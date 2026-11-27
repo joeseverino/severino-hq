@@ -352,10 +352,11 @@ it is the merge base with the branch HEAD lands on, then `origin/main`,
 `tools/gate/landing.py`, which the composed set reads too. A branch with an
 upstream is a pull request's head, so it lands as itself, as CI reads it.
 One without, as a worktree's branch is, lands on its own name where that is
-among the branches asked about, else on the nearest of them (fewest commits
-of its own off it, then fewest it lacks), the one a worktree was made from; a
-tie or a detached tree lands nowhere. Here the branches asked about are those
-tracking a remote one. The line that counts the selection names the base and
+among the branches asked about, else on the nearest of them that tracks a
+remote one (fewest commits of its own off it, then fewest it lacks), the one
+a worktree was made from: a branch with no upstream is another worktree's own
+work, never landed on however near. A tie or a detached tree lands nowhere.
+Here the branches asked about are those tracking a remote one. The line that counts the selection names the base and
 why it is the one. `--list` prints the selection.
 
 Before anything judges the tree, each selected quick gate whose tool fixes

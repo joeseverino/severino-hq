@@ -102,8 +102,11 @@ class CoordinatedBranchTests(SimpleTestCase):
         (self.host / "hq/platform/application").mkdir(parents=True)
         self.git(self.host, "init", "-q", "-b", "main")
         self.commit(self.host, "hq/platform/application/plugins.py", "PLUGIN_API_VERSION = 2\n")
+        self.git(self.host, "remote", "add", "origin", str(self.work / "remote"))
+        self.publish("main")
         self.git(self.host, "switch", "-q", "-c", "pass/x")
         self.commit(self.host, "notes.txt", "coordinated\n")
+        self.publish("pass/x")
         self.git(self.host, "switch", "-q", "-c", "worker")
         # The checkout named stands on main at API 1, and no commit of its history declares API 2.
         self.extensions = self.work / "extensions"
@@ -135,6 +138,12 @@ class CoordinatedBranchTests(SimpleTestCase):
         }
         done = subprocess.run(["git", "-C", str(root), *args], env=isolated, capture_output=True, text=True, check=True)
         return done.stdout.strip()
+
+    def publish(self, branch: str) -> None:
+        """``branch`` of the host, pushed: tracking its remote one, as a branch a worktree is made from does."""
+
+        self.git(self.host, "update-ref", f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
+        self.git(self.host, "branch", "-q", f"--set-upstream-to=origin/{branch}", branch)
 
     def commit(self, root: Path, path: str, text: str) -> None:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -194,9 +203,7 @@ class CoordinatedBranchTests(SimpleTestCase):
     def test_a_pushed_branch_composes_the_branch_of_its_own_name_or_the_default(self):
         # A pull request's head made from pass/x, so pass/x is the host branch it is nearest.
         self.git(self.host, "switch", "-q", "-c", "fix/y", "pass/x")
-        self.git(self.host, "remote", "add", "origin", str(self.work / "remote"))
-        self.git(self.host, "update-ref", "refs/remotes/origin/fix/y", "HEAD")
-        self.git(self.host, "branch", "-q", "--set-upstream-to=origin/fix/y")
+        self.publish("fix/y")
         picked = self.picked()
         self.assertNotIn("pass/x", picked.said)
         self.assertFalse(any(source.startswith(str(self.coordinated)) for source in picked.sources))
@@ -212,3 +219,17 @@ class CoordinatedBranchTests(SimpleTestCase):
                 picked = self.picked()
                 self.assertNotIn("pass/x", picked.said)
                 self.assertFalse(any(source.startswith(str(self.coordinated)) for source in picked.sources))
+
+    def test_another_worktrees_branch_is_never_landed_on_however_near(self):
+        # Another worker's branch, made from pass/x as this one was and a commit along it, while pass/x moved
+        # on by two, beside its own extension worktree.
+        self.git(self.host, "branch", "sibling")
+        for branch, notes in (("sibling", ("own",)), ("pass/x", ("landed", "landed again"))):
+            self.git(self.host, "switch", "-q", branch)
+            for note in notes:
+                self.commit(self.host, "notes.txt", f"{note}\n")
+        self.git(self.host, "switch", "-q", "worker")
+        sibling = self.work / "sibling"
+        self.git(self.extensions, "worktree", "add", "-q", "-b", "sibling", str(sibling), "pass/x")
+        self.declare(sibling, 2, "sibling")
+        self.assertEqual(self.picked().sources, (str(self.coordinated / "packages/alpha/src"),))
