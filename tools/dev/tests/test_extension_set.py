@@ -174,6 +174,8 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.assertIn("# uncommitted", self.imported(picked.sources[0]))
         self.assertIn("pass/x", picked.said)
         self.assertEqual(picked.stood, ((str(self.extensions), str(self.coordinated)),))
+        head = self.git(self.coordinated, "rev-parse", "HEAD")
+        self.assertEqual(picked.commits, (f"extensions at {head[:12]} with uncommitted changes",))
 
     def test_a_branch_no_worktree_holds_is_composed_at_its_commit(self):
         self.git(self.extensions, "worktree", "remove", "--force", str(self.coordinated))
@@ -199,6 +201,7 @@ class CoordinatedBranchTests(SimpleTestCase):
         picked = self.picked()
         self.assertEqual(picked.sources, (str(self.extensions / "packages/alpha/src"),))
         self.assertEqual(picked.plugins, ("example_alpha.plugin:plugin",))
+        self.assertEqual(picked.commits, (f"extensions at {self.git(self.extensions, 'rev-parse', 'HEAD')[:12]}",))
 
     def test_a_pushed_branch_composes_the_branch_of_its_own_name_or_the_default(self):
         # A pull request's head made from pass/x, so pass/x is the host branch it is nearest.

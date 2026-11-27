@@ -45,7 +45,8 @@ class RunThereTests(SimpleTestCase):
 
 class HostHalfTests(SimpleTestCase):
     def test_head_there_is_the_senders_with_the_rest_of_the_tree_uncommitted(self):
-        """So a step that reads the change from HEAD (a look's catalog:<sheet>) reads the one it reads here."""
+        """So a step that reads the change from HEAD (a look's catalog:<sheet>) reads the one it reads here,
+        and the extension checkout sent beside it (here the same repository) names the commit it names here."""
 
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         checkout = work / "checkout"
@@ -72,8 +73,8 @@ class HostHalfTests(SimpleTestCase):
             "HOME": str(work),
             "XDG_CACHE_HOME": str(work / "cache"),
         }
-        asked = ["example-run", "example-key", str(checkout), tree, commit, head, "-", "", ""]
-        reads = "git rev-parse HEAD; git status --porcelain"
+        asked = ["example-run", "example-key", str(checkout), tree, commit, head, str(checkout), commit, head, ""]
+        reads = 'for here in . "$PWD.ext"; do git -C "$here" rev-parse HEAD; git -C "$here" status --porcelain; done'
         done = subprocess.run(
             ["sh", "-c", remote.HOST_HALF.read_text(), "remote-host.sh", "run", *asked, "sh", "-c", reads],
             env=environment,
@@ -82,6 +83,7 @@ class HostHalfTests(SimpleTestCase):
             check=False,
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        _, there, *status = done.stdout.splitlines()
-        self.assertEqual(there, head)
-        self.assertEqual(sorted(status), [" M sheet.css", "?? added.css"])
+        _, *said = done.stdout.splitlines()
+        for there in (said[:3], said[3:]):
+            self.assertEqual(there[0], head)
+            self.assertEqual(sorted(there[1:]), [" M sheet.css", "?? added.css"])

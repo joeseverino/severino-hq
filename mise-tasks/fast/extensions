@@ -12,11 +12,14 @@
 # set is the host's own example package, as CI's Test job checks it
 # (test:plugin-check), and each one this checkout composes (mise.local.toml,
 # tools/lib/extension-set.sh), picked in a subshell so its environment reaches
-# no check.
+# no check. The commit of each repository checked is said, and joins the
+# verdict of the gate this runs under (HQ_GATE_DETAIL, tools/gate/verdict.py).
 set -eu
 # shellcheck source=tools/lib/extension-set.sh
 . ./tools/lib/extension-set.sh
-sources="$(compose_extensions && printf '%s' "${PYTHONPATH}")"
+picked="$(compose_extensions && printf '%s\n%s' "${PYTHONPATH}" "${extensions_at}")"
+sources="$(printf '%s\n' "${picked}" | sed -n 1p)"
+checked="fast:extensions checked $(printf '%s\n' "${picked}" | sed -n 2p)"
 set --
 IFS=:
 for source in ${sources}; do
@@ -25,4 +28,8 @@ for source in ${sources}; do
     set -- "$@" ::: plugin:check --plugin-root "${package}"
 done
 unset IFS
+if [ "$#" -gt 0 ]; then
+    echo "${checked}"
+    [ -z "${HQ_GATE_DETAIL:-}" ] || printf '%s\n' "${checked}" >>"${HQ_GATE_DETAIL}"
+fi
 exec mise run --output keep-order test:plugin-check "$@"

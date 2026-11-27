@@ -3,14 +3,15 @@
 # tools/gate/remote.py (docs/Development.md, Gates on a second machine).
 #   stage <id>
 #     keeps the archive on its input (files no commit holds) for run <id>.
-#   run <id> <key> <checkout> <tree> <commit> <head> <extension checkout> <commit> <packages> <command...>
+#   run <id> <key> <checkout> <tree> <commit> <head> <extension checkout> <commit> <head> <packages> <command...>
 #     takes the first free worktree of the sending checkout's (<key>-1,
 #     <key>-2, ...), holding it until the run ends, so a run never shares one;
 #     resets it to the commit pushed as refs/gate/<id>, its HEAD then the
 #     sender's <head> with the rest as uncommitted work, so HEAD names the
 #     same commit there as on the sending machine, with what run <id>
-#     staged laid over it and the extension commit's beside it when one is named
-#     (- names none); prints the worktree and $HOME on its first line; runs the
+#     staged laid over it and the extension commit's beside it, its HEAD the
+#     extension's <head> as HEAD is the host's, when one is named (- names
+#     none); prints the worktree and $HOME on its first line; runs the
 #     command there, the extension set composed from the extension commit's
 #     packages, until it ends or the input closes; fails a run that left the
 #     worktree holding a tree other than the one sent; and keeps what the run
@@ -65,8 +66,10 @@ case "$step" in
         cat >"$gates/staged/$1.tar"
         ;;
     run)
-        id=$1 key=$2 checkout=$3 sent=$4 commit=$5 head=$6 extension_checkout=$7 extension_commit=$8 packages=$9
+        id=$1 key=$2 checkout=$3 sent=$4 commit=$5 head=$6 extension_checkout=$7 extension_commit=$8 extension_head=$9
         shift 9
+        packages=$1
+        shift
         mkdir -p "$gates/back" "$gates/staged" "$checkout/.git/severino"
         find "$gates" -path "$gates/*" -prune -type d ! -name staged ! -name back -mtime +0 -exec rm -rf {} +
         find "$gates/staged" "$gates/back" -type f -mtime +0 -exec rm -f {} +
@@ -81,7 +84,7 @@ case "$step" in
         done
         worktree "$checkout" "$id" "$commit" "$slot" "$head"
         if [ "$extension_checkout" != - ]; then
-            worktree "$extension_checkout" "$id" "$extension_commit" "$slot.ext"
+            worktree "$extension_checkout" "$id" "$extension_commit" "$slot.ext" "$extension_head"
         fi
         cd "$slot"
         # Every dependency group, as a checkout there has them once its

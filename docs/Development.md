@@ -527,7 +527,9 @@ which runs in the heavy turn beside the tests: the check (`plugin:check`) of
 the example extension, as CI's Test job runs it (`test:plugin-check`), and of
 each extension package this checkout composes, as
 `tools/lib/extension-set.sh` picks the set, side by side, each line naming
-its package and how long it took.
+its package and how long it took. A line before them names the commit of
+each extension repository it checks, which fast's verdict line names too
+when the run fails.
 
 The generated API cases (`test:api-properties`) stay CI's Test job and
 `mise run check`'s: every change Django loads reaches every operation, and
@@ -731,7 +733,8 @@ other package is asked the plugin API its manifest requires, beside the
 - no commit does: no extension is composed, and the step runs the host alone.
 
 The step's first line says which: the `src` each package is imported from, the
-commit picked and why, or why none is composed.
+commit of each repository composed (HEAD, and whether its files hold
+uncommitted changes) and why, or why none is composed.
 
 `mise run test --composed` runs the suite as the image does: in a copy of only
 the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
@@ -1005,7 +1008,9 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    run left that git tracks or does not ignore removed, and the pushed refs
    are deleted. Its HEAD is then this checkout's HEAD, with the rest of the
    tree as uncommitted work, so a step that reads HEAD (a look's
-   `catalog:<sheet>`) reads the change it would read here. A new one holds the files `.worktreeinclude` names as that
+   `catalog:<sheet>`) reads the change it would read here. The extension
+   tree sent beside it is laid out the same way, so a step there names the
+   extension commit it would name here. A new one holds the files `.worktreeinclude` names as that
    checkout has them. A file under `var/` that an argument names (a `--eval`
    probe) is staged before the run and laid in. A worktree untouched for a
    day is removed as the next run starts.

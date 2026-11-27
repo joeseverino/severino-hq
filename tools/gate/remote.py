@@ -195,15 +195,15 @@ def as_here(line: bytes, task: str, where: str, home: str) -> bytes:
 class Sent(NamedTuple):
     """A tree sent there: its commit and this checkout's HEAD, which HEAD there names too, the arguments that
     ask for the task again, the run's id there (what it staged and what it keeps for back), and the
-    extension checkout there and commit a composed run composes, with its packages' paths in it, or none,
-    and the files fast's fixes rewrote here first."""
+    extension checkout there, the commit a composed run composes and the extension checkout's HEAD here, with its
+    packages' paths in it, or none, and the files fast's fixes rewrote here first."""
 
     tree: str
     commit: str
     head: str
     argv: list[str]
     id: str
-    extension: tuple[str, str] | None
+    extension: tuple[str, str, str] | None
     packages: str
     fixed: list[str]
 
@@ -270,9 +270,12 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
         common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", root=top)[0])
         chosen = extension_set.for_tree(ROOT)
         stands = Path(dict(chosen.stood).get(str(top), top))
-        picked = dict(chosen.at).get(str(top)) or gate_commit(stands, working_tree(stands))
-        extension = (str(PurePosixPath(checkout).parent / common.parent.name), picked)
-        push(top, f"{host}:{extension[0]}", [f"{extension[1]}:refs/gate/{run}"])
+        picked = dict(chosen.at).get(str(top))
+        # HEAD there names the commit HEAD names here, so the run there says it checked what this machine has.
+        head = picked or git("rev-parse", "HEAD", root=stands)[0]
+        picked = picked or gate_commit(stands, working_tree(stands))
+        extension = (str(PurePosixPath(checkout).parent / common.parent.name), picked, head)
+        push(top, f"{host}:{extension[0]}", [f"{picked}:refs/gate/{run}"])
     argv = words(json.loads(done(["mise", "tasks", "info", "--json", task]))["usage_spec"]["cmd"], values)
     # A file the run reads that no commit holds (a probe under var/) goes with the tree.
     if extras := chain.answered("check-ignore", "--", *(word for word in argv if (ROOT / word).is_file())):
@@ -300,7 +303,7 @@ def run_there(task: str, host: str, checkout: str, values: dict[str, str], took:
         # Its shots come back into this checkout's runs, so their folder is named here, where every run lands.
         carried[look_runs.RUN] = look_runs.new_run(ROOT / "var" / "look").name
     handed = [f"{name}={value}" for name, value in carried.items()]
-    composed = [*(sent.extension or ("-", "")), sent.packages]
+    composed = [*(sent.extension or ("-", "", "")), sent.packages]
     asked = [sent.id, sender(), checkout, sent.tree, sent.commit, sent.head, *composed, "env", *handed]
     # Its input closing is what stops the run there.
     stream = subprocess.Popen(
