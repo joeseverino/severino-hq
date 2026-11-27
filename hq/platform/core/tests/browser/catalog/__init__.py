@@ -164,7 +164,7 @@ def page(name) -> str:
 def _worker_pages() -> dict[str, str]:
     """The Worker's pages, with the nonce a page a test puts together carries."""
 
-    return inbound_worker.pages(inbound_worker.routes(), csp_nonce=NONCE)
+    return inbound_worker.pages(csp_nonce=NONCE)
 
 
 def left_out_on(name) -> tuple[str, ...]:

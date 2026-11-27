@@ -7,7 +7,7 @@ provider's route and the listener's socket, ``arrival.json`` the bridge
 contract's ``InboundArrival``, the one shape the Worker sends, and
 ``wrangler.jsonc`` requires each route's secret and sends only those paths to
 the Worker. Every other request is answered from ``public/``: HQ's page frame
-rendered once, naming the providers and their events, and its not-found page.
+rendered once, saying what the Worker is, and its not-found page.
 The stylesheet, font and scripts those pages link are HQ's own ``static/``,
 which ``worker:deploy`` copies beside them.
 """
@@ -20,7 +20,6 @@ from pathlib import Path
 from django.conf import settings
 from django.template.loader import render_to_string
 
-from hq.platform.application.entity_links import provider_label
 from hq.platform.application.pages import Page
 from hq.platform.core import source
 
@@ -132,15 +131,16 @@ def _drawn(template: str, context: dict[str, object]) -> str:
     return "".join(line.rstrip() + "\n" for line in drawn.splitlines() if line.strip())
 
 
-def pages(served: list[dict[str, object]], **frame: object) -> dict[str, str]:
+def pages(**frame: object) -> dict[str, str]:
     """The Worker's static pages, by file: its root, then what any path the
     Worker does not answer is given. ``frame`` is what a page drawn for a
     test also carries (the gate's nonce), which the Worker's own have none of."""
 
-    head = Page(title="Inbound events", lede="Receives HQ's signed webhooks")
-    listed = [{"label": provider_label(str(route["provider"])), "events": route["events"]} for route in served]
+    site = settings.SEVERINO_SITE_NAME
+    lede = f"The Cloudflare Worker that receives {site}'s webhooks, so {site} itself is never exposed to the internet"
+    head = Page(title="Inbound events", lede=lede)
     links = (("Demo", source.DEMO), ("Repository", source.REPOSITORY))
-    root = {"page": head, "routes": listed, "links": links}
+    root = {"page": head, "links": links}
     return {
         ROOT: _drawn("control_plane/inbound_worker.html", {**root, **frame}),
         MISSING: _drawn("404.html", {"back": "Back to inbound events", **frame}),
@@ -166,7 +166,7 @@ def _worker_files() -> dict[Path, str]:
         worker / "wrangler.jsonc": HEADER + json.dumps(wrangler, indent=2) + "\n",
         worker / "src/generated/routes.json": json.dumps(generated, separators=(",", ":")) + "\n",
         worker / "src/generated/arrival.json": json.dumps(arrival(), indent=2) + "\n",
-        **{worker / PUBLIC / name: page for name, page in pages(served).items()},
+        **{worker / PUBLIC / name: page for name, page in pages().items()},
     }
 
 
