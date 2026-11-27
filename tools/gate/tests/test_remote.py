@@ -76,7 +76,8 @@ class HostHalfTests(SimpleTestCase):
         asked = ["example-run", "example-key", str(checkout), tree, commit, head, str(checkout), commit, head, ""]
         reads = 'for here in . "$PWD.ext"; do git -C "$here" rev-parse HEAD; git -C "$here" status --porcelain; done'
         done = subprocess.run(
-            ["sh", "-c", remote.HOST_HALF.read_text(), "remote-host.sh", "run", *asked, "sh", "-c", reads],
+            # The line ssh hands the shell there, as the host half is sent.
+            shlex.split(remote.host_half("example-host", "run", *asked, "sh", "-c", reads)[-1]),
             env=environment,
             capture_output=True,
             text=True,

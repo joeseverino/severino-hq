@@ -149,7 +149,14 @@ def push(root: Path, remote: str, refspecs: list[str]) -> None:
 
 
 def host_half(host: str, step: str, *args: str) -> list[str]:
-    return [*SSH, host, shlex.join(["sh", "-c", HOST_HALF.read_text(), "remote-host.sh", step, *args])]
+    """The SSH command that runs ``step`` of the host half there, sent without its comment lines: through the
+    connection's master, macOS fails a command a little short of a multiple of 8 KiB (its socket buffer)
+    with "send fds failed", so the script and its arguments stay well under one."""
+
+    script = "".join(
+        line for line in HOST_HALF.read_text().splitlines(keepends=True) if not line.lstrip().startswith("#")
+    )
+    return [*SSH, host, shlex.join(["sh", "-c", script, "remote-host.sh", step, *args])]
 
 
 def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -> None:
