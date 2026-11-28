@@ -4,11 +4,11 @@ from datetime import date
 
 from django.test import TestCase
 
+from hq.domains.docs_index.services import sync_documentation
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import Project
 
-from ..documentation import sync_documentation
 from ..expenses import ExpenseCommand, save_expense
 from ..record_errors import RecordNotFound
 from ..security import OPERATOR_CAPABILITIES, Principal, cli_principal

@@ -15,14 +15,15 @@ from urllib.parse import urlparse
 
 lazy from django import urls
 
+from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
+lazy from hq.domains.projects.services import last_push
 lazy from hq.platform.core.network import split_host_port
 
 from .absence import Absent, Unreadable
-from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import EntityLink, entity_link, kind_label
 from .moments import Span, when
 from .published_sites import projects_by_hostname
@@ -40,7 +41,6 @@ lazy from .npm_sections import access
 lazy from .pages import PageBadge, principal_opens
 lazy from .path_dependencies import consequence_of
 lazy from .path_model import Route
-lazy from .projects import last_push
 lazy from .reach import network_of
 lazy from .record_timeline import record_timeline
 lazy from .request_path import request_path

@@ -17,12 +17,12 @@ from typing import Any
 from django.utils import timezone
 
 from hq.platform.application.url_query import with_query
+lazy from hq.domains.calendars.services import CHOOSE_SOURCE, own_sources
 lazy from hq.platform.application.routes import reverse
 
 from .display_words import refused
 from .entity_links import link_url
 lazy from . import domains
-lazy from .calendar_entries import CHOOSE_SOURCE, own_sources
 lazy from .moments import clock, month as month_name, weekday
 lazy from .pages import PageAction
 lazy from .ui import ended

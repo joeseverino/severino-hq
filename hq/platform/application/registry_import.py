@@ -13,18 +13,18 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from pydantic import ValidationError as PydanticValidationError
 
+from hq.domains.assets.services import AssetCommand
 from hq.domains.projects.models import Project
+from hq.domains.projects.services import ProjectCommand
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
 from .answer_fields import RecordSlug
-from .assets import AssetCommand
 from .command_fields import Describe
 from .describe import listed
 from .domains import records_of
 from .host_sections import load
 from .integration_specs import command_adapter
-from .projects import ProjectCommand
 from .record_declaration import Records
 from .record_errors import RecordConflict, RecordNotFound
 from .refusal_codes import Code

@@ -13,9 +13,9 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from hq.domains.analytics import services as service
 from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDaily, VitalsDaily
 from hq.domains.content.models import ContentItem
-from hq.platform.application import analytics as service
 from hq.platform.application.markup_testing import hrefs, text
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.resources import InvalidResourceInput, list_resource

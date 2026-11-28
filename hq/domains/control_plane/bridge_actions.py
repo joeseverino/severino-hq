@@ -15,10 +15,10 @@ from typing import Any, final
 
 from django.core.exceptions import ValidationError
 
+from hq.domains.analytics.services import analytics_plan, record_analytics
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
-from hq.platform.application.analytics import analytics_plan, record_analytics
 from hq.platform.application.cadence import note_automation, note_controller, pass_due, sweep_due
 from hq.platform.application.certificates import material_for
 from hq.platform.application.controller import (

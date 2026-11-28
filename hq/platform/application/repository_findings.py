@@ -13,6 +13,7 @@ from typing import Any
 
 from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
+lazy from hq.domains.projects.services import projects_by_repository
 
 from .action_links import read_link
 from .derivations import reached, whole
@@ -32,13 +33,13 @@ from .github_estate import (
     repositories,
 )
 from .github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
+from .github_public import repository_key
 from .moments import Span, moment
 from .standard_findings import Help, Measured, Per, Standard
 from .standards import Check
 from .tone import Tone
 from .ui import counted, ended
 lazy from .plugins import installed_plugins
-lazy from .projects import projects_by_repository, repository_key
 
 PROJECTS = "hq.projects"
 WAITING = "github-waiting"

@@ -18,24 +18,22 @@ from django.utils import timezone
 from pydantic import Field, WithJsonSchema
 
 from hq.domains.calendars.models import INTERVAL_MAXIMUM, INTERVAL_MINIMUM, Entry, Preference
+from hq.platform.application.answer_fields import CallMessage, UpdatedAt
+from hq.platform.application.calendar import CalendarEvent, CalendarSource, gather
+from hq.platform.application.command_fields import Checked, Choices, Describe, Reason, Refers, stored_in
+from hq.platform.application.derivations import derivation
+from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.labels import dotted
+from hq.platform.application.moments import clock, in_units, weekday, when_day, when_range
+from hq.platform.application.projection import iso, page_of
+from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.record_fields import Notes
+from hq.platform.application.record_saves import Created, Held, as_sent, found, held, row, written
 from hq.platform.application.routes import reverse
-
-from .calendar import CalendarEvent, CalendarSource, gather
-from .command_fields import Checked, Choices, Describe, Reason, Refers, stored_in
-from .derivations import derivation
-from .integration_specs import Kept, keeps
-from .moments import clock, in_units, weekday, when_day, when_range
-from .projection import iso, page_of
-from .record_errors import RecordNotFound
-from .record_fields import Notes
-from .record_saves import Held, as_sent, found, held, row, written
-from .security import Principal, person
-from .ui import ended
-from .url_query import with_query
-lazy from . import calendar
-lazy from .calendar_specs import EntryRecord
-lazy from .record_answers import EntrySaved
+from hq.platform.application.security import Principal, person
+from hq.platform.application.ui import ended
+from hq.platform.application.url_query import with_query
+lazy from hq.platform.application import calendar
 
 _ENTRY = Held("That calendar event was not found.", "This event changed after it was read.")
 
@@ -414,3 +412,36 @@ def when_label(entry: Entry) -> str:
         days = f"{weekday(entry.starts_on, short=True)}, {when_day(entry.starts_on)}"
     times = [clock(datetime.combine(entry.starts_on, at)) for at in (entry.starts_at, entry.ends_at) if at]
     return dotted(days, " – ".join(times if entry.starts_at else ()))
+
+
+class EntryRecord(TypedDict):
+    """One of your own events, as its command writes it."""
+
+    uid: Annotated[str, Describe("The event's id, which reading it, changing it and deleting it each take.")]
+    title: CalendarEntryTitle
+    # A day is read back as its ISO text, which the command's date type does not hold.
+    starts_on: Annotated[str, Describe("The day it starts, an ISO 8601 date.")]
+    ends_on: Annotated[
+        str | None, Describe("The day it ends, an ISO 8601 date; null for one that ends the day it starts.")
+    ]
+    starts_at: Annotated[str | None, Describe("The time it starts, as `HH:MM`; null for one that takes the whole day.")]
+    ends_at: Annotated[str | None, Describe("The time it ends, as `HH:MM`; null for none.")]
+    location: CalendarEntryLocation
+    notes: Notes
+    repeat: CalendarEntryRepeat
+    repeat_label: Annotated[str, Describe("How it repeats, in words, such as `Every 2 weeks on Mon`; empty for once.")]
+    interval: CalendarEntryInterval
+    weekdays: CalendarEntryWeekdays
+    repeat_until: Annotated[str | None, Describe("The last day it repeats, an ISO 8601 date; null for no last day.")]
+    about: CalendarEntryAbout
+    url: Annotated[str, Describe("Its day on HQ's calendar, a path.")]
+    updated_at: UpdatedAt
+
+
+class EntrySaved(TypedDict):
+    """The calendar entry as saved, and whether the call created it."""
+
+    ok: Literal[True]
+    created: Created
+    entry: EntryRecord
+    message: CallMessage

@@ -4,9 +4,9 @@ from typing import Annotated, TypedDict
 
 from django.db.models import Q
 
+from hq.domains.assets.services import PaymentMethod
 from hq.platform.application import expenses
 from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
-from hq.platform.application.assets import PaymentMethod
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.describe import Describe
 from hq.platform.application.integration_specs import (

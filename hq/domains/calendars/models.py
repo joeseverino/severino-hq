@@ -17,7 +17,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 from hq.platform.core.models import TimestampedModel
 from hq.platform.core.rules import Rule, has_text
-lazy from hq.platform.application.calendar_entries import repeat_label
+lazy from hq.domains.calendars.services import repeat_label
 lazy from hq.platform.application.moments import when_day
 
 # How far apart a repeating entry's occurrences may be, in its own unit: a

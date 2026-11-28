@@ -4,7 +4,7 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field, create_model
 
-from hq.platform.application import analytics
+from hq.domains.analytics import services as analytics
 from hq.platform.application.describe import Describe, listed
 from hq.platform.application.integration_specs import ListRead, ResourceSpec
 from hq.platform.application.resources import TopQuery, one_of

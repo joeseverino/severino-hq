@@ -1,22 +1,13 @@
 """The projects' commands and resource, declared on its domain in application/domains.py."""
 
-from typing import Annotated, NotRequired, TypedDict
-
 from django.db.models import Exists, OuterRef, Q
 
 from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import dependency_updates, projects, registry_import
-from hq.platform.application.answer_fields import (
-    LinkedContent,
-    LinkedDocs,
-    LinkedExpenses,
-    PageUrl,
-    RecordSlug,
-    UpdatedAt,
-)
+from hq.domains.projects import services as projects
+from hq.domains.projects.services import ProjectRecord, ProjectRow
+from hq.platform.application import dependency_updates, registry_import
 from hq.platform.application.contracts import Effect
-from hq.platform.application.describe import Describe
 from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
@@ -27,7 +18,6 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
-from hq.platform.application.record_fields import Notes, PublishedUrl
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -186,70 +176,6 @@ SORTS = (
         )
     ),
 )
-
-
-class UpdateRun(TypedDict):
-    """How the latest dependency update run that covered the repository went."""
-
-    outcome: Annotated[
-        str,
-        Describe("How it ended: `ok`, `failed` or `timeout`, or `handed_off` while it still runs."),
-    ]
-    started_at: Annotated[str | None, Describe("When it started, an ISO 8601 date-time.")]
-    finished_at: Annotated[str | None, Describe("When it ended, an ISO 8601 date-time; null while it still runs.")]
-
-
-class Updates(TypedDict):
-    """What HQ's update run has open in the repository, and its latest run, null before any; a count it
-    could not read is null."""
-
-    open_pulls: Annotated[int | None, Describe("How many pull requests the update run has open in the repository.")]
-    oldest_pull_days: Annotated[
-        int | None, Describe("How many days the oldest of them has been open; null when none is.")
-    ]
-    unmatched_alerts: Annotated[
-        int | None, Describe("How many open Dependabot alerts no open update pull request answers.")
-    ]
-    last_run: UpdateRun | None
-
-
-class ProjectRow(TypedDict):
-    """One project; `updates` only where its repository is on GitHub."""
-
-    slug: RecordSlug
-    url: PageUrl
-    name: projects.ProjectName
-    category: projects.ProjectCategory
-    status: projects.ProjectStatus
-    description: projects.ProjectDescription
-    technologies: Annotated[list[str], Describe("The technologies it uses, in the order they were written.")]
-    repository_url: projects.RepositoryUrl
-    public_url: PublishedUrl
-    last_push_at: Annotated[
-        str | None,
-        Describe("When its repository was last pushed to, an ISO 8601 date-time; null until HQ has read it."),
-    ]
-    dependency_updates: projects.DependencyUpdates
-    deployment_notes: projects.DeploymentNotes
-    security_notes: projects.SecurityNotes
-    notes: Notes
-    updated_at: UpdatedAt
-    updates: NotRequired[Updates]
-
-
-class ProjectLinks(TypedDict):
-    """The records a project is linked to."""
-
-    assets: Annotated[list[str], Describe("The slugs of the assets this project uses, sorted.")]
-    content: LinkedContent
-    documentation: LinkedDocs
-    expense_ids: LinkedExpenses
-
-
-class ProjectRecord(ProjectRow):
-    """One project with the records it is linked to."""
-
-    relationships: ProjectLinks
 
 
 def resources() -> tuple[ResourceSpec, ...]:

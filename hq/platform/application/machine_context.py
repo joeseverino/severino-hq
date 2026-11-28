@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
+from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.url_query import with_query
@@ -19,7 +20,6 @@ lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
 from .absence import NOT_MANAGED, DoesNotApply
-from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import entity_link, kind_label, provider_label
 from .moments import Span
 from .projection import projection_scope

@@ -15,10 +15,10 @@ from hq.domains.calendars.models import Entry
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import DashboardConfiguration, DashboardMachine, ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
+from hq.domains.docs_index.services import SYNC as DOCUMENTATION_SYNC
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
-from hq.platform.application.documentation import SYNC as DOCUMENTATION_SYNC
 from hq.platform.application.security import JOB_INTERFACE, MCP_INTERFACE
 from hq.platform.core.audit import audited_labels, stamped
 from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount, ReleaseSnapshot

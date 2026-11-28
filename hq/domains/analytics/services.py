@@ -23,15 +23,14 @@ from hq.domains.analytics.contracts import (
 )
 from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDaily, VitalsDaily
 from hq.domains.control_plane.names import normalized_hostname
+from hq.platform.application.absence import Unreadable
+from hq.platform.application.cadence import sweep_interval
+from hq.platform.application.display_words import Code
+from hq.platform.application.freshness import freshness
+from hq.platform.application.moments import Span, stamp_day
+from hq.platform.application.projection import page_of
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
-
-from .absence import Unreadable
-from .cadence import sweep_interval
-from .display_words import Code
-from .freshness import freshness
-from .moments import Span, stamp_day
-from .projection import page_of
-lazy from .projection import iso
+lazy from hq.platform.application.projection import iso
 
 # The window the analytics page opens on. A day, because the question that
 # brings someone to this page is "what is happening", and a four-week average is

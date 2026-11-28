@@ -12,7 +12,9 @@ platform file it needs. The descriptor carries:
 - `integration`: providers for its resources (`<app>/specs.py`), other commands,
   attention items, dashboard cards, connections and calendars.
 - `records`, for a plain record domain: one model created, updated and deleted
-  by command ([Records](#records)).
+  by command ([Records](#records)), the command and its save in
+  `<app>/services.py`, which the descriptor names by string, so the platform
+  imports none of it (`lint:imports`).
 
 The `expenses` descriptor is the worked example.
 

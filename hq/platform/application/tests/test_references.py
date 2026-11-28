@@ -11,7 +11,9 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 from django.urls import reverse
 
 from hq.domains.assets.models import Asset
+from hq.domains.assets.services import AssetCommand, save_asset
 from hq.domains.calendars.models import Entry
+from hq.domains.calendars.services import EntryCommand, save_entry
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import all_elements, elements, hrefs, links, select, text, texts
@@ -20,8 +22,6 @@ from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
 from .. import references
-from ..assets import AssetCommand, save_asset
-from ..calendar_entries import EntryCommand, save_entry
 from ..plugin_testing import form_keyed
 from ..references import Referable, Reference, ReferenceField, Target
 from ..security import Principal, cli_principal, internal_principal

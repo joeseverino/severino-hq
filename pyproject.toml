@@ -209,6 +209,32 @@ forbidden_modules = ["hq.platform.api", "hq.platform.mcp"]
 # The application's tests drive a call through the doors end to end.
 ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
 
+[[tool.importlinter.contracts]]
+name = "A host domain's commands live in its app: the platform names them by string in the domain's descriptor and imports none"
+type = "forbidden"
+source_modules = ["hq.platform.application"]
+forbidden_modules = ["hq.domains.*.services"]
+allow_indirect_imports = true
+# The reads the platform composes from a domain: a project by its repository
+# and its last push for the estate, a host's traffic for the machine and
+# service pages, the operator's own events leading the calendar, and the
+# registry import of projects and assets. The tests drive a domain's commands.
+ignore_imports = [
+  "hq.platform.application.tests.** -> hq.**",
+  "hq.platform.application.calendar -> hq.domains.calendars.services",
+  "hq.platform.application.containers -> hq.domains.projects.services",
+  "hq.platform.application.expenses -> hq.domains.assets.services",
+  "hq.platform.application.machine_context -> hq.domains.analytics.services",
+  "hq.platform.application.registry_import -> hq.domains.assets.services",
+  "hq.platform.application.registry_import -> hq.domains.projects.services",
+  "hq.platform.application.repository_findings -> hq.domains.projects.services",
+  "hq.platform.application.sections -> hq.domains.projects.services",
+  "hq.platform.application.service_context -> hq.domains.analytics.services",
+  "hq.platform.application.service_context -> hq.domains.projects.services",
+  "hq.platform.application.sweep -> hq.domains.projects.services",
+  "hq.platform.application.topology -> hq.domains.analytics.services",
+]
+
 # A low-level piece with one home lives in a module of its own, which only
 # that home imports, whole, so the home re-exports none of its names: a
 # second caller cannot be written.

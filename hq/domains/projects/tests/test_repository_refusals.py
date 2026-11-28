@@ -4,7 +4,7 @@ from unittest import mock
 
 from django.test import TestCase
 
-from hq.platform.application import projects
+from hq.domains.projects import services as projects
 from hq.platform.application.github_estate import Repository
 from hq.platform.application.record_errors import RecordConflict
 from hq.platform.application.security import cli_principal

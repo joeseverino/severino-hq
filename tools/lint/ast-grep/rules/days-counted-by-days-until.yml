@@ -12,7 +12,7 @@ ignores:
   - "**/test*/**"
   - "hq/platform/application/expiry.py"
   - "hq/platform/application/ui.py"
-  - "hq/platform/application/analytics.py"
+  - "hq/domains/analytics/services.py"
 rule:
   any:
     - kind: binary_operator

@@ -28,12 +28,13 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
+lazy from hq.domains.projects.services import projects_by_repository
 
 from .container_state import ContainerState, HealthCheck, uptime_of
 from .container_words import UP_TO_DATE, ImageStandingWords
 from .display_words import as_members
 from .figured import Figure
-from .github_public import github_repository
+from .github_public import github_repository, repository_key
 from .image_findings import SERIOUS, ImageFindings, ranked
 from .images import ImageRef, affected, compare, newer, version
 from .moments import Span, moment
@@ -54,7 +55,6 @@ lazy from .infrastructure import enabled_resources
 lazy from .inventory import record_token
 lazy from .machines import Serving, machine as machine_named, served_by
 lazy from .osv import grouped
-lazy from .projects import projects_by_repository, repository_key
 lazy from .supply_chain import supply_chain_of
 
 VULNERABLE = "vulnerable"

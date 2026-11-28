@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, create_model
 
+from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS
@@ -33,7 +34,6 @@ from .action_links import (
     read_link,
     topology_url,
 )
-from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .conditions import DRIFTED, holding
 from .connection_catalog import CONTROLLER_CONNECTIONS, ConnectionGroup, connection_catalog
 from .connection_lifecycle import STATE_FACT

@@ -3,10 +3,10 @@ as every update does: it needs only the message it reviews."""
 
 from django.test import SimpleTestCase, TestCase
 
+from hq.domains.contacts.services import ASSIGNEE_LENGTH, REVIEW
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.provider_adapters.cloudflare import ContactReview
 from hq.platform.application.capabilities import command_spec, execute_capability
-from hq.platform.application.contact_submissions import ASSIGNEE_LENGTH, REVIEW
 from hq.platform.application.integration_specs import capability_schema
 from hq.platform.application.json_schemas import fields
 from hq.platform.application.tests.writers import keyed

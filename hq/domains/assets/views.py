@@ -8,9 +8,9 @@ from django.views.generic import (
     UpdateView,
 )
 
+from hq.domains.assets.services import managed_domain
+from hq.domains.docs_index.services import related_documents
 from hq.platform.application import related
-from hq.platform.application.assets import managed_domain
-from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.expenses import said_totals
 from hq.platform.application.labels import dotted_html

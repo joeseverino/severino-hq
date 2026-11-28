@@ -12,8 +12,8 @@ from django.views.generic import (
     View,
 )
 
+from hq.domains.docs_index.services import SYNC
 from hq.platform.application import related
-from hq.platform.application.documentation import SYNC
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import dotted, dotted_html
 from hq.platform.application.list_pages import ListPageMixin

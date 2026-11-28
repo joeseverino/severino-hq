@@ -10,14 +10,8 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DeleteView, TemplateView, UpdateView
 
+from hq.domains.calendars.services import CHOOSE_SOURCE, calendar_choices, repeat_label, upcoming, when_label
 from hq.platform.application.calendar import calendar_day, calendar_month, month_of, month_url
-from hq.platform.application.calendar_entries import (
-    CHOOSE_SOURCE,
-    calendar_choices,
-    repeat_label,
-    upcoming,
-    when_label,
-)
 from hq.platform.application.capabilities import capability_title
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.entity_links import web_url

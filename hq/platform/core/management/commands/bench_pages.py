@@ -32,10 +32,10 @@ from django.test.utils import setup_databases, teardown_databases
 from django.urls import URLPattern
 from jwt.algorithms import RSAAlgorithm
 
+from hq.domains.projects.services import REFRESH
 from hq.platform.application.automation_runs import capability_name
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.outbound_work import SUBJECT_FIELD
-from hq.platform.application.projects import REFRESH
 from hq.platform.application.resources import describe_resources
 from hq.platform.application.routes import reverse, routed
 from hq.platform.application.security import host_capabilities

@@ -1631,7 +1631,7 @@ hq/
     api/                  HTTP adapter and the derived OpenAPI description
     mcp/                  MCP adapter
     search_index/         shared search persistence
-  domains/                domain apps, models, declarations and migrations
+  domains/                domain apps, models, commands, declarations and migrations
 hq_sdk/                   the supported Python surface for extensions
 controller/               Go: the controller, hq-host, hq-secrets and hq-edge
 templates/  static/       shared and domain templates, authored assets

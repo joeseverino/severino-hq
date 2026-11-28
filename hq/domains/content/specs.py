@@ -1,22 +1,18 @@
 """The content resource, declared on its domain in application/domains.py."""
 
-from typing import Annotated, TypedDict
+from typing import TypedDict
 
 from django.db.models import Q
 
+from hq.domains.content import services as content
+from hq.domains.content.services import ContentRow
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import content
 from hq.platform.application.answer_fields import (
-    AddedAt,
     LinkedAssets,
     LinkedDocs,
     LinkedProjects,
-    PageUrl,
     RecordedExpenses,
-    RecordSlug,
-    UpdatedAt,
 )
-from hq.platform.application.describe import Describe
 from hq.platform.application.integration_specs import (
     DetailRead,
     ListFilter,
@@ -25,7 +21,6 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
-from hq.platform.application.record_fields import Notes, PublishedAt, PublishedUrl
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -65,23 +60,6 @@ SORTS = (
     *ListSort.both("content_type", "Type"),
     *ListSort.both("status", "Status"),
 )
-
-
-class ContentRow(TypedDict):
-    """One writeup, video or page, published or not."""
-
-    slug: RecordSlug
-    url: PageUrl
-    title: content.ContentTitle
-    content_type: content.ContentType
-    status: content.ContentStatus
-    topic: content.ContentTopic
-    tags: Annotated[list[str], Describe("The tags it is filed under, in the order they were written.")]
-    published_url: PublishedUrl
-    published_at: PublishedAt
-    notes: Notes
-    created_at: AddedAt
-    updated_at: UpdatedAt
 
 
 class ContentLinks(TypedDict):

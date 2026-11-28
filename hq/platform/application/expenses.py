@@ -8,10 +8,10 @@ from typing import Annotated, Any, TypedDict
 from django.db.models import Count, QuerySet, Sum
 from pydantic import Field
 
+from hq.domains.assets.services import PaymentMethod
 from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICES, Expense
 lazy from hq.domains.expenses.specs import ExpenseRecord, ExpenseRow
 
-from .assets import PaymentMethod
 from .business_use import BusinessUseShare
 from .card_items import Kpi
 from .command_fields import Day, Describe, Names, Refers

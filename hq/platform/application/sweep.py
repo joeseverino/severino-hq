@@ -17,6 +17,7 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, RUNTIME_KIND
 lazy from hq.domains.control_plane.observations.public_registry import IMAGE_KIND as REGISTRY_IMAGE_KIND
+lazy from hq.domains.projects.services import sync_repositories
 
 from .adoption import adopt_discovered, unmanaged
 from .inventory import (
@@ -30,7 +31,6 @@ lazy from . import automation_adoption, problems, release_snapshots
 lazy from .automation_sources import SCAN, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
-lazy from .projects import sync_repositories
 lazy from .public_registry import registry_due
 
 logger = logging.getLogger("severino.sweep")

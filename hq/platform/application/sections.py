@@ -15,6 +15,7 @@ from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.routes import reverse
+lazy from hq.domains.projects.services import last_push
 lazy from hq.domains.projects.specs import UPDATES_ON
 
 from .card_items import Counted
@@ -26,7 +27,6 @@ from .ui import counted
 lazy from .github_estate import repository_for
 lazy from .github_profile import accounts, profile, profiles
 lazy from .moments import moment
-lazy from .projects import last_push
 
 # The display projection of a reading, in the shape an extension emits, so the
 # dashboard renders host and extension cards through one loop and a new section

@@ -4,22 +4,21 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import partial
-from typing import Annotated, Any
+from typing import Annotated, Any, TypedDict
 
 from pydantic import Field
 
 from hq.domains.assets.models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
-lazy from hq.domains.assets.specs import AssetRow
-
-from .business_use import BusinessUseShare
-from .command_fields import Describe, Names, Refers
-from .entity_links import EntityLink, entity_link
-from .projection import addressable, listing
-from .record_fields import Notes, Slug, one_of
-from .record_links import linked
-from .record_saves import Held, Link, linked_saver, row
-from .references import Kind
-lazy from . import zones
+from hq.platform.application.answer_fields import PageUrl, RecordSlug, UpdatedAt
+from hq.platform.application.business_use import BusinessUseShare
+from hq.platform.application.command_fields import Describe, Names, Refers
+from hq.platform.application.entity_links import EntityLink, entity_link
+from hq.platform.application.projection import addressable, listing
+from hq.platform.application.record_fields import Notes, Slug, one_of
+from hq.platform.application.record_links import linked
+from hq.platform.application.record_saves import Held, Link, linked_saver, row
+from hq.platform.application.references import Kind
+lazy from hq.platform.application import zones
 
 # An asset's fields as its command writes them and its row reads them back, each said once.
 type AssetName = Annotated[str, Describe("What the asset is called.")]
@@ -119,3 +118,24 @@ save_asset = linked_saver(
     refusals=Held("That asset was not found.", "That asset changed after it was read."),
     links={"related_projects": Link("slug", "A related project was not found.")},
 )
+
+
+class AssetRow(TypedDict):
+    """One asset: what it is, what it cost and what it is to the business."""
+
+    slug: RecordSlug
+    url: PageUrl
+    item_name: AssetName
+    vendor: AssetVendor
+    category: AssetCategory
+    status: AssetStatus
+    purchase_date: PurchaseDate
+    total_cost: AssetCostAmount
+    business_use_percentage: BusinessUseShare
+    estimated_deductible_amount: AssetDeductible
+    payment_method: PaymentMethod
+    serial_number: SerialNumber
+    warranty_date: WarrantyDate
+    notes: Notes
+    infrastructure: AssetInfrastructure
+    updated_at: UpdatedAt

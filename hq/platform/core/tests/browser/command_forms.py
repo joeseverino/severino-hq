@@ -12,10 +12,10 @@ from django.template import Context, Template
 from django.test import Client
 
 from hq.domains.projects.models import Project
+from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.pages import PageAction
-from hq.platform.application.projects import DEPENDENCY_UPDATES
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.core.tests.browser.gate import BrowserGate, answered
 from hq.platform.core.tests.browser.probes.settle import PAINTED

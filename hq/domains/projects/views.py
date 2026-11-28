@@ -14,26 +14,25 @@ from django.views.generic import (
 lazy from django.template.defaultfilters import linebreaksbr
 lazy from django.template.loader import render_to_string
 
-from hq.domains.projects.github import github_repository
+from hq.domains.docs_index.services import related_documents
+from hq.domains.projects.services import (
+    DEPENDENCY_UPDATES,
+    REFRESH,
+    hq_sections,
+    projects_by_repository,
+)
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, NotRead
 from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
-from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
 from hq.platform.application.github_profile import READ_NOW, profile, standing
+from hq.platform.application.github_public import github_repository, repository_key
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
-from hq.platform.application.projects import (
-    DEPENDENCY_UPDATES,
-    REFRESH,
-    hq_sections,
-    projects_by_repository,
-    repository_key,
-)
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind

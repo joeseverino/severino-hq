@@ -7,29 +7,11 @@ has loaded.
 
 from typing import Literal, TypedDict
 
-from hq.domains.projects.specs import ProjectRecord
 from hq.domains.receipts.specs import ReceiptRow
 
 from .answer_fields import CallMessage
-from .calendar_specs import EntryRecord
 from .receipts import StoredReceiptFile
 from .record_saves import Created
-
-
-class DependencyUpdatesSet(TypedDict):
-    """The project, with its dependency updates as the call left them."""
-
-    ok: Literal[True]
-    project: ProjectRecord
-
-
-class EntrySaved(TypedDict):
-    """The calendar entry as saved, and whether the call created it."""
-
-    ok: Literal[True]
-    created: Created
-    entry: EntryRecord
-    message: CallMessage
 
 
 class ReceiptSaved(TypedDict):

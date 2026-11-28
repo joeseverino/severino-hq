@@ -9,12 +9,12 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
+from hq.domains.calendars.services import calendar_choices
 from hq.domains.contacts import inbox
 from hq.platform.application import action_items as queue_state, fragments, getting_started
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import controller_standing
 from hq.platform.application.calendar import calendar_month, month_of
-from hq.platform.application.calendar_entries import calendar_choices
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_forms import command_form_class

@@ -16,16 +16,11 @@ from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
+from hq.domains.contacts.services import DELETE, REVIEW, change_gap, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
 from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
-from hq.platform.application.contact_submissions import (
-    DELETE,
-    REVIEW,
-    change_gap,
-    find_submission,
-)
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import moment, when

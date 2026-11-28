@@ -40,6 +40,7 @@ from .derivations import whole
 from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
+from .github_public import repository_key
 from .image_findings import SERIOUS
 from .inbound_events import told
 from .moments import Span, moment, when
@@ -51,7 +52,6 @@ from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import record_read_at, snapshots_of
 lazy from .images import GHCR, ImageRef
-lazy from .projects import repository_key
 
 # An admission artifact that lapses stops the composition admitting its
 # extension, and nothing else says so until a deploy fails.

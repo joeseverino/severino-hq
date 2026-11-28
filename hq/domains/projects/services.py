@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from functools import partial
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -21,35 +21,40 @@ from django.db.models import Case, Value, When
 from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 from hq.domains.projects.github import GitHubMetadataError, fetch_last_push
 from hq.domains.projects.models import PROJECT_CATEGORY_CHOICES, Project
+from hq.platform.application.answer_fields import (
+    LinkedContent,
+    LinkedDocs,
+    LinkedExpenses,
+    PageUrl,
+    RecordSlug,
+    UpdatedAt,
+)
+from hq.platform.application.command_fields import Describe
+from hq.platform.application.domains import records_of
+from hq.platform.application.github_public import repository_key
+from hq.platform.application.outbound_work import OutboundWork
+from hq.platform.application.projection import addressable, iso, listing, projection_scope, read_once
+from hq.platform.application.record_errors import RecordConflict, RecordNotFound
+from hq.platform.application.record_fields import Notes, PublishedUrl, Slug, one_of
+from hq.platform.application.record_links import linked
+from hq.platform.application.record_saves import Held, held, linked_saver, row
+from hq.platform.application.refusal_codes import Code
+from hq.platform.application.refusal_status import RefusalEnvelope, refusal_of, refuse
+from hq.platform.application.security import Principal
+from hq.platform.application.standards import Standing
+from hq.platform.application.ui import counted
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
-lazy from hq.domains.projects.specs import ProjectRecord, ProjectRow
+lazy from hq.platform.application import capabilities
+lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
+lazy from hq.platform.application.dependency_updates import last_run
+lazy from hq.platform.application.entity_links import EntityLink, entity_link
+lazy from hq.platform.application.github_estate import Repository, repositories, repository_for
+lazy from hq.platform.application.github_posture import STANDARD, posture_of
+lazy from hq.platform.application.moments import moment
+lazy from hq.platform.application.plugins import installed_plugins
+lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
-
-from .command_fields import Describe
-from .domains import records_of
-from .github_public import github_repository
-from .outbound_work import OutboundWork
-from .projection import addressable, iso, listing, projection_scope, read_once
-from .record_errors import RecordConflict, RecordNotFound
-from .record_fields import Notes, PublishedUrl, Slug, one_of
-from .record_links import linked
-from .record_saves import Held, held, linked_saver, row
-from .refusal_codes import Code
-from .refusal_status import RefusalEnvelope, refusal_of, refuse
-from .security import Principal
-from .standards import Standing
-from .ui import counted
-lazy from . import capabilities
-lazy from .action_links import READ_NOW_CAPABILITY
-lazy from .dependency_updates import last_run
-lazy from .entity_links import EntityLink, entity_link
-lazy from .github_estate import Repository, repositories, repository_for
-lazy from .github_posture import STANDARD, posture_of
-lazy from .moments import moment
-lazy from .plugins import installed_plugins
-lazy from .record_answers import DependencyUpdatesSet
-lazy from .references import Kind
 
 # A project's fields as its command writes them and its row reads them back, each said once.
 type ProjectName = Annotated[str, Describe("What the project is called.")]
@@ -71,19 +76,6 @@ type DependencyUpdates = Annotated[
 ]
 
 _PROJECT = Held("That project was not found.", "That project changed after it was read.")
-
-
-def repository_key(repository: str) -> str:
-    """How HQ compares repositories: ``owner/name``, lower-cased, as GitHub does.
-
-    Takes a repository's URL or its ``owner/name``. A URL that names no GitHub
-    repository has no key.
-    """
-
-    if "://" not in repository:
-        return repository.strip().lower()
-    parts = github_repository(repository)
-    return "/".join(parts).lower() if parts else ""
 
 
 def projects_by_repository() -> dict[str, Project]:
@@ -512,3 +504,74 @@ def _take_on(repository: Repository, named: Project | None, *, principal: Princi
         return save_project(command, principal=principal, current_slug=named.slug)
     status = Project.Status.ARCHIVED if repository.archived else Project.Status.ACTIVE
     return save_project(ProjectCommand(name=repository.short, status=status, repository_url=url), principal=principal)
+
+
+class UpdateRun(TypedDict):
+    """How the latest dependency update run that covered the repository went."""
+
+    outcome: Annotated[
+        str,
+        Describe("How it ended: `ok`, `failed` or `timeout`, or `handed_off` while it still runs."),
+    ]
+    started_at: Annotated[str | None, Describe("When it started, an ISO 8601 date-time.")]
+    finished_at: Annotated[str | None, Describe("When it ended, an ISO 8601 date-time; null while it still runs.")]
+
+
+class Updates(TypedDict):
+    """What HQ's update run has open in the repository, and its latest run, null before any; a count it
+    could not read is null."""
+
+    open_pulls: Annotated[int | None, Describe("How many pull requests the update run has open in the repository.")]
+    oldest_pull_days: Annotated[
+        int | None, Describe("How many days the oldest of them has been open; null when none is.")
+    ]
+    unmatched_alerts: Annotated[
+        int | None, Describe("How many open Dependabot alerts no open update pull request answers.")
+    ]
+    last_run: UpdateRun | None
+
+
+class ProjectRow(TypedDict):
+    """One project; `updates` only where its repository is on GitHub."""
+
+    slug: RecordSlug
+    url: PageUrl
+    name: ProjectName
+    category: ProjectCategory
+    status: ProjectStatus
+    description: ProjectDescription
+    technologies: Annotated[list[str], Describe("The technologies it uses, in the order they were written.")]
+    repository_url: RepositoryUrl
+    public_url: PublishedUrl
+    last_push_at: Annotated[
+        str | None,
+        Describe("When its repository was last pushed to, an ISO 8601 date-time; null until HQ has read it."),
+    ]
+    dependency_updates: DependencyUpdates
+    deployment_notes: DeploymentNotes
+    security_notes: SecurityNotes
+    notes: Notes
+    updated_at: UpdatedAt
+    updates: NotRequired[Updates]
+
+
+class ProjectLinks(TypedDict):
+    """The records a project is linked to."""
+
+    assets: Annotated[list[str], Describe("The slugs of the assets this project uses, sorted.")]
+    content: LinkedContent
+    documentation: LinkedDocs
+    expense_ids: LinkedExpenses
+
+
+class ProjectRecord(ProjectRow):
+    """One project with the records it is linked to."""
+
+    relationships: ProjectLinks
+
+
+class DependencyUpdatesSet(TypedDict):
+    """The project, with its dependency updates as the call left them."""
+
+    ok: Literal[True]
+    project: ProjectRecord

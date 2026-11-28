@@ -8,34 +8,26 @@ from typing import Annotated, TypedDict
 
 from pydantic import Field
 
+from hq.domains.calendars import services as calendar_entries
 from hq.domains.calendars.models import Entry
-
-from . import calendar_entries
-from .answer_fields import UpdatedAt
-from .calendar import EVENT_STATES
-from .calendar_entries import (
+from hq.domains.calendars.services import (
     CHOOSE_SOURCE,
-    CalendarEntryAbout,
-    CalendarEntryInterval,
-    CalendarEntryLocation,
-    CalendarEntryRepeat,
-    CalendarEntryTitle,
-    CalendarEntryWeekdays,
     EntryCommand,
+    EntryRecord,
     SourceChoiceCommand,
     choose_source,
     save_entry,
 )
-from .command_fields import Day
-from .contracts import Effect
-from .deletion import DeleteCommand, delete_calendar_entry
-from .describe import Describe, listed
-from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
-from .record_fields import Notes
-from .records import EDIT, KEPT
-from .resources import BoundedQuery, limit_words
-from .search_contracts import SearchDefinition
-from .security import Capability
+from hq.platform.application.calendar import EVENT_STATES
+from hq.platform.application.command_fields import Day
+from hq.platform.application.contracts import Effect
+from hq.platform.application.deletion import DeleteCommand, delete_calendar_entry
+from hq.platform.application.describe import Describe, listed
+from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
+from hq.platform.application.records import EDIT, KEPT
+from hq.platform.application.resources import BoundedQuery, limit_words
+from hq.platform.application.search_contracts import SearchDefinition
+from hq.platform.application.security import Capability
 
 # The agenda's page, bounded by how many entries a span may hold.
 type AgendaLimit = Annotated[
@@ -74,30 +66,6 @@ class AgendaItem(TypedDict):
     ]
     detail: Annotated[str, Describe("More about it in a line, such as where it is and how often; empty for none.")]
     url: Annotated[str, Describe("Where HQ shows it, a path; empty for none.")]
-
-
-class EntryRecord(TypedDict):
-    """One of your own events, as its command writes it."""
-
-    uid: Annotated[str, Describe("The event's id, which reading it, changing it and deleting it each take.")]
-    title: CalendarEntryTitle
-    # A day is read back as its ISO text, which the command's date type does not hold.
-    starts_on: Annotated[str, Describe("The day it starts, an ISO 8601 date.")]
-    ends_on: Annotated[
-        str | None, Describe("The day it ends, an ISO 8601 date; null for one that ends the day it starts.")
-    ]
-    starts_at: Annotated[str | None, Describe("The time it starts, as `HH:MM`; null for one that takes the whole day.")]
-    ends_at: Annotated[str | None, Describe("The time it ends, as `HH:MM`; null for none.")]
-    location: CalendarEntryLocation
-    notes: Notes
-    repeat: CalendarEntryRepeat
-    repeat_label: Annotated[str, Describe("How it repeats, in words, such as `Every 2 weeks on Mon`; empty for once.")]
-    interval: CalendarEntryInterval
-    weekdays: CalendarEntryWeekdays
-    repeat_until: Annotated[str | None, Describe("The last day it repeats, an ISO 8601 date; null for no last day.")]
-    about: CalendarEntryAbout
-    url: Annotated[str, Describe("Its day on HQ's calendar, a path.")]
-    updated_at: UpdatedAt
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

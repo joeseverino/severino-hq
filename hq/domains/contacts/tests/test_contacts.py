@@ -7,11 +7,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
-from hq.domains.control_plane.permissions import Cloudflare
-from hq.platform.application.absence import NotRead
-from hq.platform.application.capabilities import execute_capability
-from hq.platform.application.contact_submissions import (
+from hq.domains.contacts.services import (
     DELETE,
     REVIEW,
     ContactReviewCommand,
@@ -19,6 +15,10 @@ from hq.platform.application.contact_submissions import (
     execute_contact_review,
     list_contact_submissions,
 )
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.permissions import Cloudflare
+from hq.platform.application.absence import NotRead
+from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.markup_testing import elements, select, with_class
 from hq.platform.application.plugin_testing import form_keyed

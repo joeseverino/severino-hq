@@ -9,6 +9,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
@@ -16,7 +17,7 @@ from hq.domains.control_plane.models import OperationRequest, OperationState, So
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import analytics, approval_review, approvals, github_profile
+from hq.platform.application import approval_review, approvals, github_profile
 from hq.platform.application.automation_adoption import ADOPT
 from hq.platform.application.findings import findings
 from hq.platform.application.linked_accounts import GITHUB, linked_login

@@ -10,11 +10,11 @@ from django.views.generic import (
     UpdateView,
 )
 
+from hq.domains.analytics.services import CONTENT_TRAFFIC_DAYS, attach_traffic, item_traffic
+from hq.domains.content.services import published_on
+from hq.domains.docs_index.services import related_documents
 from hq.platform.application import related
 from hq.platform.application.absence import Absent
-from hq.platform.application.analytics import CONTENT_TRAFFIC_DAYS, attach_traffic, item_traffic
-from hq.platform.application.content import published_on
-from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link, web_url
 from hq.platform.application.labels import adding, dotted_html
 from hq.platform.application.list_pages import ListPageMixin

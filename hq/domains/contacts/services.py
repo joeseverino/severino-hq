@@ -24,20 +24,19 @@ from hq.domains.control_plane.provider_adapters.cloudflare import (
     SubmissionStatus,
 )
 from hq.domains.control_plane.providers import validate_spec
-
-from .adoption import WriteGap, require_writable, write_gap
-from .answer_fields import CallMessage
-from .cadence import ask
-from .command_fields import Describe, confirm
-from .deletion import DeleteCommand
-from .integration_specs import Kept, keeps
-from .projection import page_of
-from .record_errors import PolicyError, RecordNotFound
-from .record_saves import written
-from .resource_operations import queue_reconcile
-from .ui import ended
-lazy from .asks import APPLIES_SHORTLY
-lazy from .capabilities import Consented, consent
+from hq.platform.application.adoption import WriteGap, require_writable, write_gap
+from hq.platform.application.answer_fields import CallMessage
+from hq.platform.application.cadence import ask
+from hq.platform.application.command_fields import Describe, confirm
+from hq.platform.application.deletion import DeleteCommand
+from hq.platform.application.integration_specs import Kept, keeps
+from hq.platform.application.projection import page_of
+from hq.platform.application.record_errors import PolicyError, RecordNotFound
+from hq.platform.application.record_saves import written
+from hq.platform.application.resource_operations import queue_reconcile
+from hq.platform.application.ui import ended
+lazy from hq.platform.application.asks import APPLIES_SHORTLY
+lazy from hq.platform.application.capabilities import Consented, consent
 
 REVIEW = "contact.submission.review"
 DELETE = "contact.submission.delete"

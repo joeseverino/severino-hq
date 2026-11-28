@@ -220,7 +220,7 @@ class TrafficSectionTests(TestCase):
     def test_the_host_join_is_case_and_trailing_dot_insensitive(self):
         # Ingest stores it normalized; the lookup is what must tolerate mess.
         self._measure("probe.example.com")
-        from ..analytics import traffic_for_hosts
+        from hq.domains.analytics.services import traffic_for_hosts
 
         self.assertEqual(
             traffic_for_hosts({"  PROBE.example.com. "}, days=7)["probe.example.com"]["pageviews"],
@@ -228,7 +228,7 @@ class TrafficSectionTests(TestCase):
         )
 
     def test_traffic_for_many_hosts_costs_no_more_than_for_one(self):
-        from ..analytics import traffic_for_hosts
+        from hq.domains.analytics.services import traffic_for_hosts
 
         def hosts(count):
             return {f"h{index}.example.com" for index in range(count)}
@@ -256,8 +256,9 @@ class OneWindowTests(TestCase):
     """
 
     def test_the_page_and_the_graph_share_one_window(self):
+        from hq.domains.analytics.services import HOST_TRAFFIC_DAYS
+
         from .. import service_context, topology
-        from ..analytics import HOST_TRAFFIC_DAYS
 
         self.assertIs(service_context.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
         self.assertIs(topology.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
