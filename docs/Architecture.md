@@ -62,9 +62,9 @@ computed by the read that shows them, and marked by the hourly `due` work.
 
 Reads cross the same boundary. `hq.platform.application.resources.ResourceSpec`
 is the registry of readable domains. Query projections live in their
-application services and `hq/platform/application/read_models.py`. Adapters
-filter or render those results; they do not import models or rebuild result
-shapes. An architecture test rejects model access from the MCP service adapter.
+application services. Adapters filter or render those results; they do not
+import models or rebuild result shapes. An import contract (`lint:imports`)
+keeps the MCP service adapter off every model.
 
 Projections declare their `select_related()` plans and read through
 `projection.guarded`. Under `DEBUG` and in tests, Django's `FETCH_RAISE` mode
@@ -82,7 +82,7 @@ every adapter:
 | A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
 | The connections page | `connection_context.py` | the `connections` resource |
-| HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release`, `work`, `sight`, composed in `__init__`) | the `hq` resource |
+| HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release_part.py`, `work_part.py`, `sight_part.py`, composed in `__init__.py`) | the `hq` resource |
 | How HQ reaches a connection: network, machine, tailnet peering | `connection_reach.py` | inside `connections` |
 | Days left on anything | `expiry.py` | every page that says it |
 
@@ -604,7 +604,7 @@ once admitted, so an open stream holds neither; its brakes each borrow a thread
 for the moment they are asked. The agent limits' counts are kept in the serving
 process's memory, and the listen bus (`hq/platform/mcp/listen.py`) reaches
 every stream from there. That is right only while the image serves from one
-process (`test_one_serving_process.py`). An agent not calling holds nothing
+process (`hq/config/serve.py`). An agent not calling holds nothing
 there. The Agents page reads each agent's open streams from those counts, and
 says when it holds all of them, since its next is refused `too_many_calls`.
 

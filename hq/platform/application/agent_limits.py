@@ -1,7 +1,7 @@
 """How much one agent may ask of HQ: calls at once, a call rate, and listen streams open at once.
 
 Held in this process's memory, which every request sees because HQ serves from
-one process (``test_one_serving_process``). The rate is a generic cell rate
+one process (``hq.config.serve``). The rate is a generic cell rate
 algorithm bucket, one time per agent: pyrate-limiter keeps a timestamp per call
 and a thread, and django-ratelimit needs a shared cache and a Django request.
 """

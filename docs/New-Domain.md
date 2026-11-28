@@ -1,8 +1,8 @@
 # New Domain
 
 A new host domain is its own Django app (such as `hq/domains/expenses/`) plus one
-`DomainDescriptor` in `HOST_DOMAINS` (`hq/platform/application/host_sections.py`). No other
-file names it. The descriptor carries:
+`DomainDescriptor` in `HOST_DOMAINS` (`hq/platform/application/host_sections.py`), the one
+platform file it needs. The descriptor carries:
 
 - `apps` and `mounts`: `hq/config/settings.py` installs the apps and `hq/config/urls.py`
   mounts each urlconf at its prefix.
@@ -14,7 +14,7 @@ file names it. The descriptor carries:
 - `records`, for a plain record domain: one model created, updated and deleted
   by command ([Records](#records)).
 
-`expenses` is the worked example.
+The `expenses` descriptor is the worked example.
 
 ### Records
 
