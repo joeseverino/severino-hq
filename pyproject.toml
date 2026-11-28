@@ -216,18 +216,20 @@ source_modules = ["hq.platform.application"]
 forbidden_modules = ["hq.domains.*.services"]
 allow_indirect_imports = true
 # The reads the platform composes from a domain: a project by its repository
-# and its last push for the estate, a host's traffic for the machine and
-# service pages, the operator's own events leading the calendar, and the
+# and its last push for the estate, the year's costs on the dashboard, a
+# host's traffic for the machine and service pages, the operator's own events
+# leading the calendar, and the
 # registry import of projects and assets. The tests drive a domain's commands.
 ignore_imports = [
   "hq.platform.application.tests.** -> hq.**",
   "hq.platform.application.calendar -> hq.domains.calendars.services",
   "hq.platform.application.containers -> hq.domains.projects.services",
-  "hq.platform.application.expenses -> hq.domains.assets.services",
+  "hq.domains.expenses.services -> hq.domains.assets.services",
   "hq.platform.application.machine_context -> hq.domains.analytics.services",
   "hq.platform.application.registry_import -> hq.domains.assets.services",
   "hq.platform.application.registry_import -> hq.domains.projects.services",
   "hq.platform.application.repository_findings -> hq.domains.projects.services",
+  "hq.platform.application.sections -> hq.domains.expenses.services",
   "hq.platform.application.sections -> hq.domains.projects.services",
   "hq.platform.application.service_context -> hq.domains.analytics.services",
   "hq.platform.application.service_context -> hq.domains.projects.services",
@@ -317,7 +319,7 @@ allowed_importers = [
   "hq.domains.control_plane.bridge_application",
   "hq.platform.application.agent_registry",
   "hq.platform.application.capabilities",
-  "hq.platform.application.reports",
+  "hq.domains.reports.services",
   "hq.platform.application.sweep",
   "hq.platform.core.attribution",
   "hq.platform.core.example_estate",

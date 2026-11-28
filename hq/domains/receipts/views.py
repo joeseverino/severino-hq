@@ -22,13 +22,7 @@ from django.views.generic import (
 )
 
 from hq.domains.expenses.models import Expense
-from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted, dotted_html, human_bytes
-from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import moment, stamp_day, when
-from hq.platform.application.money import money
-from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
-from hq.platform.application.receipts import (
+from hq.domains.receipts.services import (
     REPLACE,
     UPDATE,
     UPLOAD,
@@ -37,6 +31,12 @@ from hq.platform.application.receipts import (
     served_type,
     stored_file,
 )
+from hq.platform.application.entity_links import entity_link
+from hq.platform.application.labels import dotted, dotted_html, human_bytes
+from hq.platform.application.list_pages import ListPageMixin
+from hq.platform.application.moments import moment, stamp_day, when
+from hq.platform.application.money import money
+from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.url_query import with_query

@@ -9,9 +9,9 @@ from django.views.generic import (
 )
 
 from hq.domains.docs_index.services import document_link
+from hq.domains.expenses.services import category_figures, said_totals
 from hq.platform.application import related
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.expenses import category_figures, said_totals
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day, when_day

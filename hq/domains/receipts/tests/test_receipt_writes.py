@@ -15,10 +15,10 @@ from django.urls import reverse
 
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts.models import Receipt
+from hq.domains.receipts.services import REPLACE, UPDATE, UPLOAD
 from hq.platform.application.capabilities import Ran, execute_capability
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.receipts import REPLACE, UPDATE, UPLOAD
 from hq.platform.application.security import OPERATOR_CAPABILITIES, Capability, Principal, cli_principal
 from hq.platform.core.models import AuditLog, IdempotencyRecord
 from hq.platform.core.testing import operator

@@ -13,6 +13,7 @@ from django.conf import settings
 
 from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import Expense
+from hq.domains.expenses.services import cost_totals
 from hq.domains.projects.models import Project
 from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.services import last_push
@@ -20,7 +21,6 @@ lazy from hq.domains.projects.specs import UPDATES_ON
 
 from .card_items import Counted
 from .derivations import passed, today as local_today
-from .expenses import cost_totals
 from .money import money
 from .projection import iso, read_once
 from .ui import counted

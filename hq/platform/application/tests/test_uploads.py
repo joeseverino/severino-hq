@@ -12,6 +12,7 @@ from django.test import TestCase, override_settings
 from pydantic import Field
 
 from hq.domains.control_plane.models import ManagedResource
+from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.testing import declare, managing_everything
@@ -22,7 +23,6 @@ from ..integration_specs import CapabilitySpec
 from ..integration_testing import override_integration_graph
 from ..integrations import compile_integration_graph
 from ..projection import projection_scope
-from ..receipts import ReceiptFile
 from ..security import Capability, Principal, mcp_principal
 
 HQ = "hq.example.com"

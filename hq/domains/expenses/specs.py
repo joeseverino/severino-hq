@@ -1,14 +1,9 @@
 """The expenses resource, declared on its domain in application/domains.py."""
 
-from typing import Annotated, TypedDict
-
 from django.db.models import Q
 
-from hq.domains.assets.services import PaymentMethod
-from hq.platform.application import expenses
-from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
-from hq.platform.application.business_use import BusinessUseShare
-from hq.platform.application.describe import Describe
+from hq.domains.expenses import services as expenses
+from hq.domains.expenses.services import ExpenseRecord
 from hq.platform.application.integration_specs import (
     DetailRead,
     ListFilter,
@@ -18,7 +13,7 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.projection import years_of
-from hq.platform.application.record_fields import Notes, RecordId
+from hq.platform.application.record_fields import RecordId
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -65,44 +60,6 @@ def _receiptless() -> tuple[tuple[int, ...], tuple[int, ...]]:
 NO_RECEIPT = ListToggle(
     "no_receipts", "No receipt", "True for only the expenses with no receipt.", Q(receipts__isnull=True), _receiptless
 )
-
-
-class ExpenseRow(TypedDict):
-    """One expense; each related record by its slug or id, or null."""
-
-    id: Annotated[int, Describe("The expense's id, which its page and the records linked to it name it by.")]
-    label: Annotated[str, Describe("What the expense is called wherever it is named: who was paid, and for what.")]
-    date: expenses.ExpenseDate
-    vendor: expenses.ExpenseVendor
-    item: expenses.ExpenseItem
-    category: expenses.ExpenseCategory
-    total_cost: TotalCostAmount
-    business_use_percentage: BusinessUseShare
-    estimated_deductible_amount: DeductibleAmount
-    payment_method: PaymentMethod
-    business_purpose: expenses.BusinessPurpose
-    notes: Notes
-    related_project: expenses.ExpenseProject
-    related_asset: expenses.ExpenseAsset
-    related_content: expenses.ExpenseContent
-    related_documentation: expenses.ExpenseDoc
-    paid_from: expenses.PaidFrom
-    about: expenses.ExpenseAbout
-    updated_at: UpdatedAt
-
-
-class ExpenseRecord(ExpenseRow):
-    """One expense with the words and names its related records are said by."""
-
-    url: PageUrl
-    category_label: Annotated[str, Describe("Its category, in words.")]
-    payment_method_label: Annotated[str, Describe("How it was paid for, in words; empty when not recorded.")]
-    project_name: Annotated[str, Describe("The related project's name; empty for none.")]
-    asset_name: Annotated[str, Describe("The related asset's name; empty for none.")]
-    content_title: Annotated[str, Describe("The related writeup's or page's title; empty for none.")]
-    document_title: Annotated[
-        str, Describe("The related doc's title; empty for none, or for one too sensitive to share.")
-    ]
 
 
 def resources() -> tuple[ResourceSpec, ...]:

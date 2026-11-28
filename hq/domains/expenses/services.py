@@ -10,21 +10,20 @@ from pydantic import Field
 
 from hq.domains.assets.services import PaymentMethod
 from hq.domains.expenses.models import DEFAULT_CATEGORY, EXPENSE_CATEGORY_CHOICES, Expense
-lazy from hq.domains.expenses.specs import ExpenseRecord, ExpenseRow
-
-from .business_use import BusinessUseShare
-from .card_items import Kpi
-from .command_fields import Day, Describe, Names, Refers
-from .entity_links import entity_link
-from .money import money
-from .projection import listing
-from .record_errors import RecordNotFound
-from .record_fields import Notes, TotalCost, one_of
-from .record_saves import Held, Link, linked_saver, row
-from .references import Kind
-from .security import Principal
-from .sensitivity import shared_doc
-from .url_query import with_query
+from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, TotalCostAmount, UpdatedAt
+from hq.platform.application.business_use import BusinessUseShare
+from hq.platform.application.card_items import Kpi
+from hq.platform.application.command_fields import Day, Describe, Names, Refers
+from hq.platform.application.entity_links import entity_link
+from hq.platform.application.money import money
+from hq.platform.application.projection import listing
+from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.record_fields import Notes, TotalCost, one_of
+from hq.platform.application.record_saves import Held, Link, linked_saver, row
+from hq.platform.application.references import Kind
+from hq.platform.application.security import Principal
+from hq.platform.application.sensitivity import shared_doc
+from hq.platform.application.url_query import with_query
 
 # An expense's fields as its command writes them and its row reads them back, each said once.
 _CATEGORY = one_of(EXPENSE_CATEGORY_CHOICES)
@@ -234,3 +233,41 @@ save_expense = linked_saver(
         "related_documentation": Link("doc_id", "A related documentation record was not found."),
     },
 )
+
+
+class ExpenseRow(TypedDict):
+    """One expense; each related record by its slug or id, or null."""
+
+    id: Annotated[int, Describe("The expense's id, which its page and the records linked to it name it by.")]
+    label: Annotated[str, Describe("What the expense is called wherever it is named: who was paid, and for what.")]
+    date: ExpenseDate
+    vendor: ExpenseVendor
+    item: ExpenseItem
+    category: ExpenseCategory
+    total_cost: TotalCostAmount
+    business_use_percentage: BusinessUseShare
+    estimated_deductible_amount: DeductibleAmount
+    payment_method: PaymentMethod
+    business_purpose: BusinessPurpose
+    notes: Notes
+    related_project: ExpenseProject
+    related_asset: ExpenseAsset
+    related_content: ExpenseContent
+    related_documentation: ExpenseDoc
+    paid_from: PaidFrom
+    about: ExpenseAbout
+    updated_at: UpdatedAt
+
+
+class ExpenseRecord(ExpenseRow):
+    """One expense with the words and names its related records are said by."""
+
+    url: PageUrl
+    category_label: Annotated[str, Describe("Its category, in words.")]
+    payment_method_label: Annotated[str, Describe("How it was paid for, in words; empty when not recorded.")]
+    project_name: Annotated[str, Describe("The related project's name; empty for none.")]
+    asset_name: Annotated[str, Describe("The related asset's name; empty for none.")]
+    content_title: Annotated[str, Describe("The related writeup's or page's title; empty for none.")]
+    document_title: Annotated[
+        str, Describe("The related doc's title; empty for none, or for one too sensitive to share.")
+    ]

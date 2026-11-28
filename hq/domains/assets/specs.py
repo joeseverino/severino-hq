@@ -7,7 +7,7 @@ from django.db.models import Q
 
 from hq.domains.assets import services as assets
 from hq.domains.assets.services import AssetRow
-from hq.platform.application import expenses
+from hq.domains.expenses import services as expenses
 from hq.platform.application.answer_fields import (
     LinkedContent,
     LinkedDocs,

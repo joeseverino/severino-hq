@@ -5,7 +5,7 @@ import hashlib
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from django.core.files.uploadedfile import SimpleUploadedFile, UploadedFile
 from django.db import transaction
@@ -16,25 +16,34 @@ from hq.domains.expenses.models import Expense
 from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.validation import (
     ALLOWED_RECEIPT_CONTENT_TYPES,
+    FILE_TYPE_LABELS,
     MAX_RECEIPT_BYTES,
     validate_receipt_file,
 )
+from hq.platform.application.answer_fields import CallMessage, PageUrl, UpdatedAt
+from hq.platform.application.command_fields import (
+    Checked,
+    Day,
+    Describe,
+    Names,
+    Reason,
+    RequiredText,
+    Upload,
+    stored_in,
+)
+from hq.platform.application.describe import listed
+from hq.platform.application.entity_links import entity_link
+from hq.platform.application.integration_specs import Kept, keeps
+from hq.platform.application.projection import listing
+from hq.platform.application.record_errors import RecordNotFound
+from hq.platform.application.record_fields import Notes, RecordId
+from hq.platform.application.record_saves import Created, Held, as_sent, found, held, row, written
+from hq.platform.application.references import Kind
+from hq.platform.application.security import Principal
+from hq.platform.application.ui import ended
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
-lazy from hq.domains.receipts.specs import ReceiptRecord, ReceiptRow
-
-from .command_fields import Checked, Day, Describe, Names, Reason, RequiredText, Upload, stored_in
-from .entity_links import entity_link
-from .integration_specs import Kept, keeps
-from .projection import listing
-from .record_errors import RecordNotFound
-from .record_fields import Notes, RecordId
-from .record_saves import Held, as_sent, found, held, row, written
-from .references import Kind
-from .security import Principal
-lazy from .projection import iso
-lazy from .record_answers import ReceiptSaved, ReceiptUploaded
-lazy from .ui import ended
+lazy from hq.platform.application.projection import iso
 
 UPLOAD = "receipt.upload"
 REPLACE = "receipt.replace"
@@ -332,3 +341,55 @@ def file_cleanup(receipt: Receipt):
     if not name or storage is None:
         return None
     return lambda: storage.delete(name)
+
+
+class ReceiptRow(TypedDict):
+    """One receipt's metadata; never its file, path or address."""
+
+    id: Annotated[int, Describe("The receipt's id, which its page names it by.")]
+    original_filename: Annotated[str, Describe("The file's name as it was uploaded; empty when it had none.")]
+    content_type: Annotated[str, Describe(ended(f"The file's media type: {listed(FILE_TYPE_LABELS)}"))]
+    size_bytes: Annotated[int, Describe("How big the file is, in bytes.")]
+    vendor: Annotated[str, Describe("Who was paid, as the receipt names them; empty when not recorded.")]
+    date: Annotated[str | None, Describe("The day on the receipt, an ISO 8601 date; null when not recorded.")]
+    amount: Annotated[
+        str, Describe("The amount on the receipt, a decimal string with two places.", examples=("12.50",))
+    ]
+    notes: Notes
+    label: Annotated[str, Describe("What the receipt is called wherever it is named: who it is from, else its file.")]
+    related_expense: ReceiptExpense
+    expense_item: Annotated[str, Describe("What the expense it proves paid for; empty for none.")]
+    related_asset: ReceiptAsset
+    asset_name: Annotated[str, Describe("The name of the asset it is for; empty for none.")]
+    uploaded_at: Annotated[str, Describe("When the file was uploaded, an ISO 8601 date-time.")]
+    updated_at: UpdatedAt
+
+
+class ReceiptRecord(ReceiptRow):
+    """One receipt with whether HQ holds its file, and the name and day of the expense it proves."""
+
+    url: PageUrl
+    file: Annotated[
+        Literal["stored", "missing", "none"],
+        Describe(
+            "Whether HQ holds its file: `stored`, `missing` when HQ's storage no longer has it, or `none` for no file."
+        ),
+    ]
+    file_type_label: Annotated[str, Describe("The file's type in words; empty for one HQ does not accept.")]
+    expense_label: Annotated[str, Describe("What the expense it proves is called; empty for none.")]
+    expense_date: Annotated[str | None, Describe("That expense's day, an ISO 8601 date; null for none.")]
+
+
+class ReceiptSaved(TypedDict):
+    """The receipt as saved, and whether the call created it."""
+
+    ok: Literal[True]
+    created: Created
+    receipt: ReceiptRow
+    message: CallMessage
+
+
+class ReceiptUploaded(ReceiptSaved):
+    """The receipt as saved with its file, and whether the call created it."""
+
+    file: StoredReceiptFile

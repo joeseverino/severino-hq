@@ -8,6 +8,7 @@ from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, FILESYS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts.models import Receipt
+from hq.domains.receipts.services import UPDATE as RECEIPT_UPDATE, serialize_receipt
 from hq.platform.application.action_items import SET_ASIDE
 from hq.platform.application.approvals import REJECT, offers
 from hq.platform.application.attention import readable_by
@@ -17,7 +18,6 @@ from hq.platform.application.controller import ControllerReport, claim_next_oper
 from hq.platform.application.dashboard import work_queue
 from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.receipts import UPDATE as RECEIPT_UPDATE, serialize_receipt
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.run_outcome import Ending, ended_as

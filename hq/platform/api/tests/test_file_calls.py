@@ -8,13 +8,13 @@ from typing import Annotated
 
 from django.test import TestCase, override_settings
 
+from hq.domains.receipts.services import ReceiptFile
 from hq.domains.receipts.validation import MAX_RECEIPT_BYTES
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.command_fields import Upload
 from hq.platform.application.integration_specs import CapabilitySpec
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import compile_integration_graph
-from hq.platform.application.receipts import ReceiptFile
 from hq.platform.application.security import Principal
 
 from .tokens import ISSUER, RESOURCE, _serving, _token

@@ -12,14 +12,14 @@ from django.views.generic import TemplateView, View
 from hq.domains.assets.models import ASSET_CATEGORY_CHOICES, Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import EXPENSE_CATEGORY_CHOICES, Expense
+from hq.domains.expenses.services import cost_totals, costs_by_category
 from hq.domains.projects.models import Project
+from hq.domains.reports.services import exported
 from hq.platform.application.card_items import Kpi, ListRow, RowTitle
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.expenses import cost_totals, costs_by_category
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.projection import years_of
-from hq.platform.application.reports import exported
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, TableColumn
