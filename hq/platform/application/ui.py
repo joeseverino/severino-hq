@@ -6,6 +6,7 @@ from collections.abc import Sized
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import pairwise
 from numbers import Number
 from typing import TYPE_CHECKING, ClassVar
 
@@ -363,15 +364,24 @@ class Chart:
     # Which marks partials/_chart.html draws: bars stacked from zero, or lines.
     stacked: ClassVar[bool] = False
 
+    # Whether the last axis label ends at its point (figures.css), as a
+    # line's does, rather than centering on it.
+    ends_last: ClassVar[bool] = False
+
     @property
     def _labels_px(self) -> float:
-        """What the axis labels want side by side, measured rather than
-        counted: the sum of what each label's text costs and the gaps."""
+        """The plot width the axis labels want to stand clear of each other,
+        measured rather than counted: for each neighboring pair, what half of
+        each label's text and the gap between them cost, over the share of the
+        plot between their points, the last label whole where it ends there."""
 
-        if not self.categories:
-            return 0.0
-        text = sum(len(item.label) for item in self.categories) * LABEL_CHAR_PX
-        return text + (len(self.categories) - 1) * LABEL_GAP_PX
+        last = len(self.categories) - 2
+        wanted = 0.0
+        for index, (left, right) in enumerate(pairwise(self.categories)):
+            ends = self.ends_last and index == last
+            text = (len(left.label) / 2 + len(right.label) * (1 if ends else 0.5)) * LABEL_CHAR_PX
+            wanted = max(wanted, (text + LABEL_GAP_PX) * PLOT_WIDTH / max(right.x - left.x, 1.0))
+        return wanted
 
     @property
     def dense(self) -> bool:
@@ -502,6 +512,7 @@ class LineChart(Chart):
 
     series: tuple[LineSeries, ...]
     marks: tuple[LineMark, ...]
+    ends_last: ClassVar[bool] = True
 
     @property
     def axis_marks(self) -> tuple[PlacedLabel, ...]:
