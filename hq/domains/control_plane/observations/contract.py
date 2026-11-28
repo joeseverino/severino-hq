@@ -156,9 +156,10 @@ class ObservationSpec:
     # when it is this old or somebody asks, and carried by every sweep between.
     # None for a controller's reads on every sweep.
     every: timedelta | None = None
-    # Read when a page that shows it opens and it is older than ``every``,
-    # never on a sweep or a clock.
-    on_open: bool = False
+    # What asks for it, as its row says it after "read" ("when an address is
+    # looked up"): read then, when it is older than ``every``, never on a
+    # sweep or a clock. Blank for a reading taken on one.
+    on_open: str = ""
     # The provider console page for a record, built only from ids the record
     # stores (an account id, a name). Blank when the record lacks them.
     console: Callable[[Mapping[str, Any]], str] = _blank

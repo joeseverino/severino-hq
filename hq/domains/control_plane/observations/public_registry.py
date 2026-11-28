@@ -199,7 +199,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         relation="Reverse DNS of",
         read_by="hq",
         every=_WEEK,
-        on_open=True,
+        on_open="when an address is looked up",
     ),
     ObservationSpec(
         DOMAIN_KIND,

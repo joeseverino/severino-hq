@@ -24,6 +24,7 @@ lazy from ..credential_sight import (
     NOT_CONNECTED,
     READABLE,
     Standing,
+    asked_when,
     sight as sight_of,
 )
 lazy from ..facts import stored_snapshots
@@ -66,7 +67,7 @@ class HqSight:
 
     @property
     def never(self) -> int:
-        """Listed kinds no sweep has read yet, each a "Never read" row of the table."""
+        """Listed kinds nothing has read yet, asked for or not."""
 
         return sum(row.sight.state == NEVER_SWEPT for row in self.rows)
 
@@ -78,13 +79,9 @@ class HqSight:
 
     @property
     def owed(self) -> int:
-        """Of those never read, the ones owed a reading: one read when a person
-        opens it is owed nothing until someone does."""
+        """Of those never read, the ones owed a reading, each a "Never read" row."""
 
-        return sum(
-            row.sight.state == NEVER_SWEPT and not ((spec := OBSERVATIONS.get(row.sight.kind)) and spec.on_open)
-            for row in self.rows
-        )
+        return sum(_owed(row) for row in self.rows)
 
     @property
     def failing(self) -> int:
@@ -100,7 +97,7 @@ class HqSight:
             dotted(
                 f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
                 f"{self.failing} could not be read" if self.failing else "",
-                f"{self.never} never read" if self.never else "",
+                f"{self.owed} never read" if self.owed else "",
             )
             or "All current"
         )
@@ -159,11 +156,15 @@ def _reading(row: Standing) -> Cell:
 def _age(row: Standing) -> Cell:
     """When it was last read, the moment alone since its column's header and
     its state say the rest, with its own clock beneath where it is read
-    slower than every sweep, and when it was tried where that try failed."""
+    slower than every sweep or only when asked, which a state never read
+    already says, and when it was tried where that try failed."""
 
     seen = row.sight
+    asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
     clock = (
-        (Cell(capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}"), muted=True),)
+        (Cell(asked, muted=True),)
+        if asked
+        else (Cell(capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}"), muted=True),)
         if swept(seen.kind) and not every_sweep(seen.kind)
         else ()
     )
@@ -176,9 +177,18 @@ def _age(row: Standing) -> Cell:
 
 
 def _state(row: Standing) -> Cell:
-    """Its state, in bold unless it reads as it should."""
+    """Its state, in bold unless it reads as it should, as one nobody has
+    asked for does."""
 
-    return Cell(row.label, name=row.state != READABLE)
+    unasked = row.state == NEVER_SWEPT and not _owed(row)
+    return Cell(row.label, name=row.state != READABLE and not unasked)
+
+
+def _owed(row: Standing) -> bool:
+    """Whether a kind never read is owed a reading: one read when asked is
+    owed nothing until someone asks."""
+
+    return row.sight.state == NEVER_SWEPT and not asked_when(row.sight.kind)
 
 
 _SEES_COLUMNS = (
@@ -240,7 +250,7 @@ def sight_json(seen: HqSight) -> dict[str, Any]:
         "read": seen.read,
         "out_of_date": seen.stale,
         "could_not_read": seen.failing,
-        "never_read": seen.never,
+        "never_read": seen.owed,
         "not_connected": list(seen.unconnected),
         "readings": [
             {

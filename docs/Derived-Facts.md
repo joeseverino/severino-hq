@@ -1046,7 +1046,10 @@ sweeps is not listed. Each kind is one of:
 - **Could not be read**: the read failed for another reason, shown with its
   error.
 - **Not connected**: the controller holds no connection that can read it.
-- **Never read**.
+- **Never read**, or, for a kind read only when asked
+  (`ObservationSpec.on_open`), what asks for it ("Read when an address is
+  looked up"): it is owed nothing until someone asks, so the readings'
+  summary does not count it.
 
 A connection HQ reaches itself with no credential (a public registry, the
 weather service) folds in the same way what came through it: each reading
