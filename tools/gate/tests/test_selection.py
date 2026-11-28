@@ -227,13 +227,18 @@ class RecordedReachTests(SimpleTestCase):
         self.assertIn("Page.get", found.ran["example.page"])
         self.assertEqual(found.dynamic, set())
 
-    def test_a_decorator_imported_from_outside_the_tree_leaves_a_class_to_its_names(self):
+    def test_a_decorator_from_outside_the_tree_or_a_dataclass_transform_leaves_a_class_to_its_names(self):
         from tools.gate.names import outline
 
-        text = "from dataclasses import dataclass\n\n\n@dataclass\nclass Row:\n    size: int = 1\n"
-        statements = outline(ast.parse(text), Path("example/rows.py"), frozenset({"example.rows"}))
-
-        self.assertFalse(statements[-1].decorated)
+        modules = frozenset({"example.rows", "example.shapes"})
+        for decorator, transforms, decorated in (
+            ("dataclass", frozenset(), False),
+            ("shaped", frozenset({("example.shapes", "shaped")}), False),
+            ("shaped", frozenset(), True),
+        ):
+            text = f"from dataclasses import dataclass\nfrom example.shapes import shaped\n\n\n@{decorator}\nclass Row:\n    size: int = 1\n"
+            statements = outline(ast.parse(text), Path("example/rows.py"), modules, transforms)
+            self.assertEqual(statements[-1].decorated, decorated)
 
     def test_the_record_answers_with_the_tests_and_the_start_that_ran_a_line_of_a_body(self):
         with tempfile.TemporaryDirectory() as folder:

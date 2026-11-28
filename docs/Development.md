@@ -426,7 +426,8 @@ The tests it selects are:
   changed or was reached (one that only checks the module as it loads,
   `if bad := ...: raise` or an `assert`, reaches the one test module
   fewest imports away that loads it, which shows its failure), a decorator of this tree takes a reached
-  definition (it may register it), nothing else refers to a reached
+  definition (it may register it; one its definition declares a dataclass
+  transform, PEP 681, does not), nothing else refers to a reached
   definition (Django, a registry or a string reaches it), a module was
   deleted, a migration changed its app's models, or a task definition
   changed. These walk the imports a module runs as it loads (at its top

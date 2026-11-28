@@ -64,10 +64,18 @@ def outlines(files: list[Path]) -> dict[str, tuple[Statement, ...]]:
 @functools.cache
 def _outlines(root: Path, files: tuple[Path, ...]) -> dict[str, tuple[Statement, ...]]:
     modules = frozenset(module_name(p) for p in files)
-    return {
-        module_name(path): outline(ast.parse((root / path).read_text(encoding="utf-8")), path, modules)
-        for path in files
-    }
+    texts = {path: (root / path).read_text(encoding="utf-8") for path in files}
+    # A decorator its definition declares a dataclass transform (PEP 681) makes a dataclass of what it takes,
+    # which its names reach as they reach one ``dataclass`` makes.
+    transforms = frozenset(
+        (module_name(path), node.name)
+        for path, text in texts.items()
+        if "dataclass_transform" in text
+        for node in ast.parse(text).body
+        if isinstance(node, ast.FunctionDef)
+        and any("dataclass_transform" in dotted_words(d) for d in node.decorator_list)
+    )
+    return {module_name(p): outline(ast.parse(text), p, modules, transforms) for p, text in texts.items()}
 
 
 def body(tree: ast.Module) -> list[ast.stmt]:
@@ -76,7 +84,9 @@ def body(tree: ast.Module) -> list[ast.stmt]:
     return tree.body[1:] if docstring(tree.body) else tree.body
 
 
-def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Statement, ...]:
+def outline(
+    tree: ast.Module, path: Path, modules: frozenset[str], transforms: frozenset[tuple[str, str]] = frozenset()
+) -> tuple[Statement, ...]:
     """A module's top-level statements, as ``Statement`` reads each. A module under a tests directory also
     refers to the dotted names its strings spell (a mock target)."""
 
@@ -85,7 +95,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
     statements = body(tree)
     top = {name: target for node in statements for name, target in bindings([node], here, modules).items()}
     defined = {name for node in statements for name in binds(node)} - top.keys()
-    # A name an import binds from outside this tree (``dataclass``): no decorator of this tree.
+    # A name an import binds from outside this tree (``dataclass``), and one of ``transforms``, keep nothing they take.
     outside = {
         (module, name) for node in statements if isinstance(node, ast.Import | ast.ImportFrom) for name in binds(node)
     }
@@ -99,7 +109,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
         if imports:
             refs.found |= {target for target in bindings([node], here, modules).values() if target[1]}
         decorated = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and any(
-            refs.of(decorator) - outside for decorator in node.decorator_list
+            refs.of(decorator) - outside - transforms for decorator in node.decorator_list
         )
         units = []
         for name, function in functions([node]):
