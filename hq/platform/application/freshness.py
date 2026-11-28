@@ -315,6 +315,12 @@ def reader(kind: str) -> str:
     return operator_label((spec.provider if spec is not None else kind) or "") or "HQ"
 
 
+def never_read(kind: str) -> NotRead:
+    """Why ``kind`` holds no reading: none was taken yet, by what and how often."""
+
+    return NotRead(reader(kind), cadence(kind))
+
+
 def unswept() -> NotRead:
     """What waits on the controller's sweep before anything of it is read."""
 

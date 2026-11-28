@@ -265,7 +265,8 @@ class DomainCardTests(TestCase):
         response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
 
         for insight in self.zone.insights:
-            self.assertIn(escape(insight.value), plain(response.content))
+            # An absence is drawn as its head, then its reason after a dot.
+            self.assertIn(escape(getattr(insight.value, "head", insight.value)), plain(response.content))
 
 
 class RegistrationFallbackTests(TestCase):

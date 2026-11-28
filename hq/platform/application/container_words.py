@@ -11,6 +11,7 @@ from typing import Any
 
 from django.utils.text import capfirst, get_text_list
 
+from .absence import NotRead
 from .card_items import Answer
 from .entity_links import EntityLink, declared_link
 from .images import version
@@ -48,7 +49,7 @@ class ImageStandingWords:
         if self.urgent:
             return f"{len(self.known_vulnerabilities)} serious"
         if self.awaiting_read:
-            return "not read"
+            return NotRead.HEAD
         if not self.checkable:
             return "cannot check"
         if self.unfixed:

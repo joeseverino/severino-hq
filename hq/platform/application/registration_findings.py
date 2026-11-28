@@ -2,6 +2,7 @@
 
 from datetime import UTC
 
+from .absence import UNREPORTED
 from .expiry import days_until
 from .finding_model import Finding, FindingEstate, FindingRule, parse_stamp
 from .finding_steps import Do
@@ -58,7 +59,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     ("Expires", when_day(expires)),
                     ("Auto-renew", "Off"),
-                    ("Registrar", registrar or "Unknown"),
+                    ("Registrar", registrar or UNREPORTED.head),
                 ),
                 fixes=(Do(ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}")),),
             )

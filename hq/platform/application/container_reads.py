@@ -10,6 +10,7 @@ what it would take to change it. Nothing here derives a fact.
 from collections.abc import Callable
 from typing import Any
 
+from .absence import NotRead
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .projection import iso, page_of, projection_scope
 from .record_errors import one_of
@@ -82,7 +83,7 @@ def _supply_chain(standing: Any) -> dict[str, Any]:
         "sbom": str((standing.attested or {}).get("sbom", "") or ""),
         "attestations_unread": str((standing.attested or {}).get("unread", "") or "")
         if standing.attested
-        else "not read yet",
+        else NotRead("its registry").words,
         "vulnerabilities_read_at": iso(standing.checked_at),
         "vulnerabilities": [
             {key: finding.get(key, "") for key in ("id", "package", "installed", "severity", "summary", "url")}

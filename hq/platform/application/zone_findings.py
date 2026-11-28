@@ -18,6 +18,7 @@ from .references import Kind
 from .tone import Tone
 from .ui import counted, ended
 lazy from .facts import inventory_records
+lazy from .freshness import never_read
 lazy from .mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 lazy from .zone_insights import TLS_MODES, caa_issuers, covering
 lazy from .zones import ZONE_KIND, zone_catalog
@@ -176,7 +177,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 explanation="A domain held to less than the others is the easier way in.",
                 evidence=(
-                    ("Posture", _said(mine) or "Not read"),
+                    ("Posture", _said(mine) or never_read(ZONE_KIND).words),
                     *(("Stronger on", f"{other} ({_said(posture)})") for _theirs, other, posture in stronger),
                 ),
                 fixes=(Do(ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}")),),

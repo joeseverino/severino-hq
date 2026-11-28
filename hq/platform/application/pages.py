@@ -32,7 +32,7 @@ lazy from .action_links import command_url
 lazy from .capabilities import command_spec
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
-lazy from .freshness import freshness
+lazy from .freshness import never_read
 lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
@@ -404,7 +404,7 @@ class Page:
     def unread(self) -> Absent | None:
         """Why the page shows nothing yet: what reads the first thing it shows, and how often."""
 
-        return freshness(self.reads[0], None).absent if self.reads else None
+        return never_read(self.reads[0]) if self.reads else None
 
     @property
     def lead(self) -> PageAction | None:

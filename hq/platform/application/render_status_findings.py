@@ -20,6 +20,7 @@ from hq.domains.control_plane.observations.host import (
 )
 
 from . import unit_timers
+from .absence import UNREPORTED
 from .finding_model import (
     Finding,
     FindingEstate,
@@ -64,7 +65,7 @@ UNREAD_REASONS = {
 
 SYNC_SERVICE = "sync"
 SYNC_ACTIVE = "ACTIVE"
-SYNC_UNREPORTED = "not reported"
+SYNC_UNREPORTED = UNREPORTED.why
 
 
 @dataclass(frozen=True, slots=True)

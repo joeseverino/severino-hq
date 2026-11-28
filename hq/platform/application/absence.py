@@ -70,13 +70,15 @@ class NotRead(Absent):
     cadence, or None for a thing read only when someone asks."""
 
     kind: ClassVar[str] = "not-read"
+    # Its head, which a status that keys on it compares with.
+    HEAD: ClassVar[str] = "Not read yet"
 
     by: str
     read: ReadCadence | None = None
 
     @property
     def head(self) -> str:
-        return "Not read yet"
+        return self.HEAD
 
     @property
     def detail(self) -> str:

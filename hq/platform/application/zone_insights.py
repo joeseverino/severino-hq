@@ -36,7 +36,7 @@ from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .estate import certificates as expiring
-lazy from .freshness import freshness
+lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 
 
@@ -202,7 +202,7 @@ def security(zone) -> ZoneInsight | None:
         facts.append(f"{counted(len(found), 'certificate')}, first {expiry_words(found[0].expires)}")
     return ZoneInsight(
         label="Security",
-        value=tls.value if tls else freshness(ZONE_KIND, None).absent or UNREPORTED,
+        value=tls.value if tls else never_read(ZONE_KIND),
         detail=dotted(*facts),
         url=certificates_card.url if certificates_card is not None else "",
         # Only why a part could not be read; a readable edge is in the count.

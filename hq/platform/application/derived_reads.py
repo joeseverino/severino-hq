@@ -223,6 +223,8 @@ def get_domain(name: str) -> DomainRecord:
             row(
                 insight,
                 InsightPart,
+                # An absence answers in its words, its reason with it.
+                value=str(insight.value),
                 links=[
                     {"label": label, "links": [as_written(link) for link in links]} for label, links in insight.links
                 ],

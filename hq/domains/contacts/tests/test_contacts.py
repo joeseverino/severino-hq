@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
 from hq.domains.control_plane.permissions import Cloudflare
+from hq.platform.application.absence import NotRead
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.contact_submissions import (
     DELETE,
@@ -72,7 +73,7 @@ class InboxReadingTests(TestCase):
 
         response = self.client.get(reverse("contacts:list"))
 
-        self.assertContains(response, "No reading yet")
+        self.assertContains(response, NotRead.HEAD)
         self.assertContains(response, "Connect Cloudflare API")
         self.assertEqual(with_class(response, "notice-error"), [])
         self.assertEqual(inbox.unread(), (0, "unknown"))

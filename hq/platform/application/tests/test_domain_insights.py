@@ -8,6 +8,7 @@ from django.urls import reverse
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.core.testing import declare
 
+from ..absence import NOT_MANAGED, NOT_SET_UP, NotRead, Unreadable
 from ..zones import find_zone
 from .zone_records import APEX, record, sweep
 
@@ -78,7 +79,7 @@ class ZoneInsightTests(TestCase):
 
         card = self._insight("example.com", "Certificates")
 
-        self.assertEqual(card.value, "Not managed")
+        self.assertEqual(card.value, NOT_MANAGED)
         self.assertIn("letsencrypt.org", card.detail)
 
     def test_email_names_who_receives_the_mail(self):
@@ -124,7 +125,7 @@ class ZoneInsightTests(TestCase):
 
         card = self._insight("example.com", "Email")
 
-        self.assertEqual(card.value, "Not set up")
+        self.assertEqual(card.value, NOT_SET_UP)
 
     def test_one_failing_contributor_does_not_lose_the_page(self):
         """This is the screen opened to find out what is wrong."""
@@ -307,7 +308,7 @@ class TLSPostureInsightTests(TestCase):
             )
         )
 
-        self.assertEqual(found.value, "Not readable")
+        self.assertEqual(found.value, Unreadable("refused"))
         self.assertIn("403", found.detail)
 
     def test_a_missing_permission_names_it(self):
@@ -366,7 +367,7 @@ class TLSPostureInsightTests(TestCase):
         found = registration(Zone(zone="example.com"))
 
         # A refusal that names no permission is said with the reason kept.
-        self.assertEqual(found.value, "Not read")
+        self.assertEqual(found.value, NotRead("the public registry"))
         self.assertIn("Cloudflare refused: 403", found.note)
 
 
@@ -422,4 +423,4 @@ class DomainRegistrationInsightTests(TestCase):
         found = registration(self._zone())
 
         # The card stays, so the domain page keeps its four questions.
-        self.assertEqual(found.value, "Not read")
+        self.assertEqual(found.value, NotRead("the public registry"))

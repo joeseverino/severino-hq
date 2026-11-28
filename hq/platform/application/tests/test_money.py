@@ -21,4 +21,6 @@ class MoneyTests(SimpleTestCase):
             Context({"a": Decimal("-1234.5"), "nothing": None})
         )
 
-        self.assertEqual(text(drawn), f"{money(Decimal('-1234.5'))} {money(Decimal('-1234.5'), cents=False)} {DoesNotApply().words}")
+        self.assertEqual(
+            text(drawn), f"{money(Decimal('-1234.5'))} {money(Decimal('-1234.5'), cents=False)} {DoesNotApply().words}"
+        )

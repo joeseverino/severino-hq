@@ -8,6 +8,7 @@ from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
 from hq.domains.control_plane.providers import PROVIDERS, unswept
 
+from .absence import NotRead
 from .cadence import CONTROLLER_REFRESH, sweep_interval
 from .credential_findings import UNREPORTED
 from .delivery_progress import LABELS as DEPLOYING_LABELS
@@ -26,7 +27,7 @@ from .finding_model import (
 )
 from .finding_steps import ByHand, Does, Fix, Why
 from .freshness import LAST_READ, OUT_OF_DATE, behind, freshness
-from .infrastructure import DRIFT_LABEL, NOT_READ_LABEL
+from .infrastructure import DRIFT_LABEL
 from .labels import field_label, lower_first, plural
 from .moments import Span, when
 from .reading_facts import refusals
@@ -572,7 +573,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=reconcile_remedy(node),
         )
         for node in estate.nodes()
-        if node.kind == "resource" and node.managed and node.status_label in (NOT_READ_LABEL, OUT_OF_DATE)
+        if node.kind == "resource" and node.managed and node.status_label in (NotRead.HEAD, OUT_OF_DATE)
     )
 
 

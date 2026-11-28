@@ -215,8 +215,11 @@ def present(content: Callable[[], str], value: Annotated[Any, Describe("The valu
     """``{% present repo.release %}{% entity repo.release.link %}{% endpresent %}``:
     what the tag encloses, drawn only when ``value`` is there, and otherwise
     the mark ``or_empty`` draws, for a value shown in markup (a ``<code>``, a
-    link, a status, an include) that the filter cannot hold."""
+    link, a status, an include) that the filter cannot hold. An absence is
+    drawn with its reason."""
 
+    if isinstance(value, Absent):
+        return absence(value)
     return empty_value() if no_value(value) else content()
 
 

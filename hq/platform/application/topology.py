@@ -22,6 +22,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
+from .absence import Unreadable
 from .action_links import (
     READ_NOW_CAPABILITY,
     ActionLink as TopologyAction,
@@ -133,7 +134,7 @@ def _link_node(
         id=node_id,
         kind=kind,
         label=link.label,
-        subtitle=reached if kind == "target" else "Not read yet",
+        subtitle=reached if kind == "target" else Unreadable("nothing reads it").words,
         url=link.url,
         actions=open_link(link.label, link.url),
         read_capabilities=read_capabilities,

@@ -25,6 +25,7 @@ from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDai
 from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
+from .absence import Unreadable
 from .cadence import sweep_interval
 from .display_words import Code
 from .moments import Span, stamp_day
@@ -51,6 +52,10 @@ CONTENT_TRAFFIC_DAYS = 28
 # changes one, and then the page and the graph disagree with nothing to show for
 # it: see ``test_the_page_and_the_graph_share_one_window``.
 HOST_TRAFFIC_DAYS = 7
+
+# Why a content item has no count: it has no address, or its site is not measured.
+NOT_PUBLISHED = Unreadable("not published")
+NOT_MEASURED = Unreadable("its site is not measured")
 
 
 def location_of(url: str) -> tuple[str, str]:
@@ -403,20 +408,33 @@ def measured_path_count(*, days: int = DEFAULT_WINDOW_DAYS) -> int:
 
 
 def attach_traffic(items, *, days: int = CONTENT_TRAFFIC_DAYS):
-    """Give each content list item what its published URL earned, in one query.
+    """Give each content list item what its published URL earned, in two queries.
 
     Sets each item's ``pageviews`` in place, so a page of a list read keeps
-    its rows and their order. It is None where nothing was measured, so a
-    template tells nobody looking from a real zero, nobody visiting.
+    its rows and their order. A page of a measured site nobody visited has
+    zero; one HQ cannot count says why, so nobody looking is never a zero.
     """
 
     items = list(items)
     if not items:
         return items
-    traffic = _traffic_for_locations({location_of(item["published_url"]) for item in items}, days=days)
+    locations = {location_of(item["published_url"]) for item in items}
+    traffic = _traffic_for_locations(locations, days=days)
+    sites = {
+        site.lower()
+        for site in AnalyticsSite.objects.filter(host__in={host for host, _path in locations if host}).values_list(
+            "host", flat=True
+        )
+    }
     for item in items:
-        measured = traffic.get(location_of(item["published_url"]))
-        item["pageviews"] = measured["pageviews"] if measured else None
+        host, path = location_of(item["published_url"])
+        measured = traffic.get((host, path))
+        if not host:
+            item["pageviews"] = NOT_PUBLISHED
+        elif host not in sites:
+            item["pageviews"] = NOT_MEASURED
+        else:
+            item["pageviews"] = measured["pageviews"] if measured else 0
     return items
 
 

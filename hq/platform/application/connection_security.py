@@ -15,6 +15,7 @@ from types import SimpleNamespace as Row
 from typing import Any
 
 from django.conf import settings
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations.host import FIREWALL_KIND
@@ -25,8 +26,9 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 lazy from hq.domains.control_plane.models import ProviderInventory
 
+from .absence import NotRead
 from .connection_lifecycle import ATTENTION, WORKING, Lifecycle
-from .freshness import OUT_OF_DATE
+from .freshness import OUT_OF_DATE, never_read
 from .posture import SCOPE, STANDARD, Inputs, advanced
 from .reach import TAILNET
 from .request_standard import ADMISSION
@@ -76,7 +78,7 @@ def _edge_reading(hostname: str, snapshots: Mapping[str, Any]) -> Reading:
         )
         if policy is not None:
             return _judged(policy, reachable=snapshot.reachable, proxy=operator_label(kind))
-    return Reading.unavailable("Not read")
+    return Reading.unavailable(NotRead(get_text_list([operator_label(kind) for kind in ingress_kinds()], "or")).words)
 
 
 def _judged(policy: IngressPolicy, *, reachable: bool, proxy: str) -> Reading:
@@ -127,7 +129,7 @@ def tailnet_policy_reading() -> Reading:
         )
     policy = tailnet.policy()
     if not policy.known and not policy.acls:
-        return Reading.unavailable("Not read")
+        return Reading.unavailable(never_read(TAILNET_POLICY_KIND).words)
     if _allows_everyone(policy):
         return Reading.unmet("An allow-all rule", detail="A rule in the policy lets every device reach every device.")
     return Reading.met(
@@ -153,7 +155,7 @@ def _firewall_reading(snapshot) -> Reading:
         else None
     )
     if record is None:
-        return Reading.unavailable("Not read")
+        return Reading.unavailable(never_read(FIREWALL_KIND).words)
     interface = str(record.get("interface") or "the tailnet interface")
     if not record.get("accept_requires_interface"):
         return Reading.unmet(

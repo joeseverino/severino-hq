@@ -11,6 +11,7 @@ from django.views.generic import (
 )
 
 from hq.platform.application import related
+from hq.platform.application.absence import Absent
 from hq.platform.application.analytics import CONTENT_TRAFFIC_DAYS, attach_traffic, item_traffic
 from hq.platform.application.content import published_on
 from hq.platform.application.documentation import related_documents
@@ -107,7 +108,9 @@ class _ContentSectionView(ListPageMixin, TemplateView):
                 f"Views ({Span(timedelta(days=CONTENT_TRAFFIC_DAYS))})",
                 kind="numeric",
                 drop=5,
-                cell=lambda row: Cell("" if row["pageviews"] is None else str(row["pageviews"])),
+                cell=lambda row: Cell(
+                    row["pageviews"] if isinstance(row["pageviews"], Absent) else str(row["pageviews"])
+                ),
             ),
             TableColumn(
                 "Published",
