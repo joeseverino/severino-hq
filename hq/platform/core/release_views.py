@@ -11,7 +11,7 @@ from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.releases import RELEASES
-from hq.platform.application.tables import Cell, DataTable, TableColumn
+from hq.platform.application.tables import Cell, DataTable, StatusMark, TableColumn
 lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
@@ -21,7 +21,10 @@ from .models import ReleaseSnapshot
 
 
 def _outcome(row) -> Cell:
-    return Cell(row["outcome_said"], tone=str(deploy_outcomes.said(row)[1]))
+    said = deploy_outcomes.said(row)
+    return Cell(
+        status=StatusMark(said.state, tone=said.tone), lines=(Cell(said.note, muted=True),) if said.note else ()
+    )
 
 
 def _release(row) -> Cell:
@@ -34,7 +37,7 @@ def _release(row) -> Cell:
 
 def _verdict(row) -> Cell:
     verdict = row["verdict"]
-    return Cell(verdict["said"], tone=verdict["tone"] if verdict["said"] else "")
+    return Cell(status=StatusMark(verdict["said"], tone=verdict["tone"], pill=False)) if verdict["said"] else Cell()
 
 
 class ReleaseListView(ListPageMixin, TemplateView):
@@ -81,7 +84,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal = web_principal(self.request.user)
         url = self.record["url"]
-        context["tone"] = deploy_outcomes.said(self.record)[1]
+        context["tone"] = deploy_outcomes.said(self.record).tone
         # What a release's readings and pages wait on before any is taken.
         context["unread"] = unswept()
         context["charts"] = releases.charts(self.record)

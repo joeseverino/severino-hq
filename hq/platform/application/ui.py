@@ -29,21 +29,7 @@ from .drawings import LegendKey
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
-from .tone import Tone
 lazy from .absence import DoesNotApply
-
-# An advisory's severity as the tone it is drawn in, wherever one is listed:
-# critical and high serious, medium attention, the rest neutral. A weather
-# alert's severity (extreme, severe, moderate, minor) reads the same way.
-SEVERITY_TONES = {
-    "critical": Tone.SERIOUS,
-    "extreme": Tone.SERIOUS,
-    "high": Tone.SERIOUS,
-    "severe": Tone.SERIOUS,
-    "medium": Tone.ATTENTION,
-    "moderate": Tone.ATTENTION,
-}
-
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -64,12 +50,6 @@ def button_classes(look: str = "") -> str:
     if {"link", "menu"} & set(words):
         words = [word for word in words if word not in _PAINTED]
     return " ".join(dict.fromkeys(("btn", *words)))
-
-
-def severity_tone(severity: object) -> Tone:
-    """The tone an advisory's severity is drawn in."""
-
-    return SEVERITY_TONES.get(str(severity or "").lower(), Tone.NEUTRAL)
 
 
 def _one_of(name: str, value: str, allowed: frozenset[str], *, or_empty: bool = False) -> None:

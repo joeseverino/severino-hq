@@ -14,7 +14,7 @@ from .describe import Describe
 from .entity_links import link_url
 from .labels import human_bytes
 from .release_snapshots import RehearsedPage, ReleaseReadings
-from .tables import Cell, DataTable, TableColumn
+from .tables import Cell, DataTable, StatusMark, TableColumn
 from .thresholds import Threshold
 from .tone import Tone
 from .ui import measured
@@ -175,7 +175,7 @@ def _answered(page: Mapping[str, Any]) -> Cell:
 
     status = page["status"]
     fails = status != HTTPStatus.OK and not HTTPStatus(status).is_redirection
-    return Cell(str(status), tone=str(Tone.SERIOUS) if fails else "")
+    return Cell(status=StatusMark(str(status), tone=Tone.SERIOUS, pill=False)) if fails else Cell(str(status))
 
 
 def _page(page: Mapping[str, Any]) -> Cell:
@@ -185,7 +185,11 @@ def _page(page: Mapping[str, Any]) -> Cell:
 def _changes(page: Mapping[str, Any]) -> Cell:
     """Each measure that moved, a line each, worse in the tone a reader checks."""
 
-    return Cell(lines=tuple(Cell(change["said"], tone=str(_tone(change["worse"]))) for change in page["moved"]))
+    return Cell(
+        lines=tuple(
+            Cell(status=StatusMark(change["said"], tone=_tone(change["worse"]), pill=False)) for change in page["moved"]
+        )
+    )
 
 
 def moved_table(release: Mapping[str, Any]) -> DataTable:

@@ -46,8 +46,7 @@ from .moments import Span, moment, when
 from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
-from .tone import Tone
-from .ui import severity_tone
+from .tone import Severity, Tone
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import record_read_at, snapshots_of
@@ -394,7 +393,7 @@ class Repository:
             )
         for alert in self.unmatched_alerts:
             fixed = alert.get("first_patched_version")
-            severity = str(alert.get("severity") or "")
+            severity = Severity.of(alert.get("severity")) if alert.get("severity") else None
             rows.append(
                 ListRow(
                     RowTitle(str(alert.get("package") or ""), web_url(alert.get("url")), external=True),
@@ -403,7 +402,7 @@ class Repository:
                         f"fixed in {fixed}" if fixed else "no fixed version yet",
                         str(alert.get("manifest_path") or ""),
                     ),
-                    state=Badge(severity, severity_tone(severity)) if severity else None,
+                    state=Badge(severity, severity.tone) if severity else None,
                 )
             )
         return tuple(rows)
@@ -498,13 +497,13 @@ class Repository:
     def production_said(self) -> str:
         """How production's last deploy ended, in a few words: "" where there is none."""
 
-        return deploy_outcomes.said(self.production)[0] if self.production else ""
+        return deploy_outcomes.said(self.production).words if self.production else ""
 
     @property
     def production_tone(self) -> str:
         """Production's last deploy as a tone: none where there is none."""
 
-        return deploy_outcomes.said(self.production)[1] if self.production else ""
+        return deploy_outcomes.said(self.production).tone if self.production else ""
 
     @property
     def verified_tone(self) -> str:
