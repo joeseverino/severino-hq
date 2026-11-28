@@ -384,12 +384,8 @@ The tests it selects are:
   fast runs, under coverage.py's C tracer, each class's lines kept under its
   module's name (a dynamic context), in coverage's own database, kept under
   the common git directory for every worktree and named by the tree it
-  measured (`tools/gate/ran.py`). Each landing renews it: the main
-  checkout's `git:post-commit`, which a fast-forward runs too, starts
-  `fast:renew` in the background, which runs it on the second machine alone
-  and logs to `var/gate/fast-map.log`; one landing while a renewal runs is
-  skipped (mise's lock `test-map`, asked with no wait). Run it by hand when
-  fast's line says the record describes few of the test modules. A
+  measured (`tools/gate/ran.py`). Run it when fast's line says the record
+  describes few of the test modules. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
   constant, an import) that refer to a definition it edits as its module

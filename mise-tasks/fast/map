@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Record which lines each test module runs, which fast selects tests from: renewed after each landing (fast:renew), or run when fast says its record is behind"
+#MISE description="Record which lines each test module runs, which fast selects tests from: run when fast says its record is behind"
 #MISE extends="django"
 #MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 
