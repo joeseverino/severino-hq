@@ -495,12 +495,19 @@ ROOM_UNSHARED = (
     const cells = [...band.children].filter((cell) => cell.checkVisibility() && getComputedStyle(cell).gridColumnEnd !== '-1');
     if (cells.length < 2 || new Set(cells.map((cell) => Math.round(cell.getBoundingClientRect().left))).size > 1) continue;
     // Each cell as wide as its words, laid out again unseen in the band: a
-    // band and a headline cell contain their width (`container`), which a
-    // copy of the whole would measure as nothing.
+    // band and a headline cell's value contain their width (`container`),
+    // which a copy of the whole would measure as nothing, so no box in the
+    // copy contains it, each at the size its original is drawn at, which a
+    // size in container units would otherwise read off another box.
     const widths = cells.map((cell) => {
       const ruler = cell.cloneNode(true);
       ruler.setAttribute('aria-hidden', 'true');
-      ruler.style.cssText += '; position: absolute; visibility: hidden; inset: 0 auto auto 0; inline-size: max-content; container-type: normal';
+      const drawn = [cell, ...cell.querySelectorAll('*')];
+      [ruler, ...ruler.querySelectorAll('*')].forEach((box, at) => {
+        box.style.containerType = 'normal';
+        box.style.fontSize = getComputedStyle(drawn[at]).fontSize;
+      });
+      ruler.style.cssText += '; position: absolute; visibility: hidden; inset: 0 auto auto 0; inline-size: max-content';
       band.append(ruler);
       const width = ruler.getBoundingClientRect().width;
       ruler.remove();
