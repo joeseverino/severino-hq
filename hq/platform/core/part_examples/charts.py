@@ -1,6 +1,6 @@
 """The chart parts' examples: a line, a month, a cadence and a week's plan."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
@@ -119,6 +119,26 @@ SHARES = (
 CHART = Example(
     context=lambda: {"chart": readings("Example pace", "Example readings over a week, two of them.", "Easy", "Hard")}
 )
+# Releases one step apart, labeled by their dates: two on one day, and a
+# week with none closing to one step, the one marked last.
+RELEASED = tuple(
+    datetime(2026, 1, day, hour, tzinfo=UTC) for day, hour in ((5, 9), (6, 9), (6, 15), (9, 11), (16, 10), (17, 12))
+)
+CHART_STATES = {
+    "in-order": Example(
+        '{% include "partials/_chart.html" %}',
+        lambda: {
+            "chart": line_chart(
+                "Example memory",
+                "Example readings once each release went live.",
+                (("Memory", tuple(zip(RELEASED, (72.0, 74.0, 71.0, 73.0, 85.0, 83.0), strict=True)), 1),),
+                unit="MB",
+                marks=((RELEASED[-1], "abc1234"),),
+                in_order=True,
+            )
+        },
+    ),
+}
 ACTIVITY_CALENDAR = Example(context=lambda: {"calendar": _month()})
 # Whether a thing happened, week by week: hits, a miss, a week counted more
 # than once, one nothing is known of, and a run up to now.

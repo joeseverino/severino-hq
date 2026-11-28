@@ -388,6 +388,7 @@ def charts(release: Mapping[str, Any]) -> tuple[LineChart, ...]:
             (series("Memory", 1, lambda item: item["memory"] / 1_048_576 if item["memory"] is not None else None),),
             unit="MB",
             marks=marks,
+            in_order=True,
         ),
         line_chart(
             "CPU",
@@ -395,6 +396,7 @@ def charts(release: Mapping[str, Any]) -> tuple[LineChart, ...]:
             (series("CPU", 1, lambda item: item["cpu_percent"]),),
             unit="%",
             marks=marks,
+            in_order=True,
         ),
         line_chart(
             "Unit runs",
@@ -405,13 +407,13 @@ def charts(release: Mapping[str, Any]) -> tuple[LineChart, ...]:
             ),
             unit="s",
             marks=marks,
+            in_order=True,
         ),
     )
 
 
-def _day(item: Mapping[str, Any]) -> date | None:
-    at = moment(item["went_live_at"])
-    return at.date() if at is not None else None
+def _day(item: Mapping[str, Any]) -> datetime | None:
+    return moment(item["went_live_at"])
 
 
 def resources() -> tuple[ResourceSpec, ...]:

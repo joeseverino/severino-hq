@@ -529,13 +529,20 @@ def line_chart(
     trend: bool = False,
     minimum: float | None = None,
     maximum: float | None = None,
+    in_order: bool = False,
 ) -> LineChart:
     """Dated readings as lines, on an axis fitted to what they actually are.
 
     Each series is `(label, ((date, value), ...), slot)`. Dates rather than
     positions: readings are not evenly spaced, and plotting against index
-    silently restates a month's gap as one step.
+    silently restates a month's gap as one step. `in_order` places each
+    reading one step after the one before, labeled by its date, for events
+    whose sequence is the question (releases, two on one day among them);
+    their readings are dated by instant, each its own.
     """
+    if in_order and trend:
+        # A line fitted against steps would claim a rate per event, not per day.
+        raise ValueError("A chart in order draws no trend.")
     cleaned = tuple((label, tuple(sorted(points)), slot) for label, points, slot in series if points)
     _check_line_slots([slot for _, _, slot in cleaned])
     every = [value for _, points, _ in cleaned for _, value in points]
@@ -555,7 +562,9 @@ def line_chart(
     # Fitted to the data's own range, so the variation is the drawing. A fitted
     # axis exaggerates small movements, which is why the range is printed on
     # the axis and the numbers stay in the table underneath.
-    plot = DatePlot(min(days), max(days), fitted_range(every, minimum, maximum))
+    plot = DatePlot(
+        min(days), max(days), fitted_range(every, minimum, maximum), order=tuple(sorted(set(days))) if in_order else ()
+    )
     return LineChart(
         title=title,
         description=description,
@@ -563,7 +572,7 @@ def line_chart(
         series=tuple(_placed_line(item, plot, unit=unit, trend=trend) for item in cleaned),
         ticks=plot.axis.ticks(unit, plot.y),
         categories=plot.categories(),
-        marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.first_day <= day <= plot.last_day),
+        marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.holds(day)),
         rows=_dated_rows(cleaned),
         empty=False,
     )
@@ -583,18 +592,24 @@ def _check_line_slots(slots: list[int]) -> None:
 
 @dataclass(frozen=True)
 class DatePlot:
-    """Where a dated reading lands in the plot: days across, the fitted range up."""
+    """Where a dated reading lands in the plot: days across, or with ``order``
+    its place among those readings, and the fitted range up."""
 
     first_day: date
     last_day: date
     axis: Axis
+    order: tuple[date, ...] = ()
 
     @property
     def span(self) -> int:
-        return max(1, (self.last_day - self.first_day).days)
+        return max(1, len(self.order) - 1 if self.order else (self.last_day - self.first_day).days)
 
     def x(self, day: date) -> float:
-        return PLOT_LEFT + PLOT_WIDTH * ((day - self.first_day).days / self.span)
+        across = self.order.index(day) if self.order else (day - self.first_day).days
+        return PLOT_LEFT + PLOT_WIDTH * (across / self.span)
+
+    def holds(self, day: date) -> bool:
+        return day in self.order if self.order else self.first_day <= day <= self.last_day
 
     def y(self, value: float) -> float:
         return PLOT_TOP + PLOT_HEIGHT * (1 - (value - self.axis.low) / (self.axis.high - self.axis.low))
@@ -602,12 +617,15 @@ class DatePlot:
     def stamps(self) -> list[date]:
         """The days the axis labels: six at most, always ending on the last day."""
         # Six labels at most: a date every few pixels is a smear, not an axis.
-        step = timedelta(days=max(1, (self.span + 1) // 5))
-        stamps = []
-        cursor = self.first_day
-        while cursor <= self.last_day:
-            stamps.append(cursor)
-            cursor += step
+        every = max(1, (self.span + 1) // 5)
+        if self.order:
+            stamps = list(self.order[::every])
+        else:
+            stamps = []
+            cursor = self.first_day
+            while cursor <= self.last_day:
+                stamps.append(cursor)
+                cursor += timedelta(days=every)
         if stamps[-1] == self.last_day:
             return stamps
         # The last day is always labeled (it is the one an eye goes to) but

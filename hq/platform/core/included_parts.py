@@ -44,6 +44,7 @@ CHART = _part(
     tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
     """,
     example=charts.CHART,
+    states=charts.CHART_STATES,
 )
 CADENCE = _part(
     "cadence",
