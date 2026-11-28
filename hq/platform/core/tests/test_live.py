@@ -7,6 +7,7 @@ from asgiref.sync import async_to_sync
 from django.urls import reverse
 
 from hq.domains.jobs.models import Job
+from hq.platform.application.derived_inputs import reads
 from hq.platform.core import ahead, live
 from hq.platform.core.models import UpstreamReading
 from hq.platform.core.testing import SignedInTestCase
@@ -90,7 +91,7 @@ class StreamTests(SignedInTestCase):
     def test_a_change_this_process_cannot_answer_for_names_every_read_set(self):
         _response, event = self._events(heard="elsewhere.5")
 
-        self.assertEqual(_names(event), set(live.reads()))
+        self.assertEqual(_names(event), set(reads()))
 
     def test_a_speculative_request_is_refused_the_stream(self):
         response = self.client.get(reverse("live"), headers={"Sec-Purpose": "prefetch"})

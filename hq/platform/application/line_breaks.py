@@ -12,9 +12,10 @@ from html import unescape
 from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe
 
-from hq.platform.application.labels import DOT, DOT_MARKUP
-from hq.platform.application.printable import admitted
 from hq.platform.core.held_values import format_html
+
+from .labels import DOT, DOT_MARKUP
+from .printable import admitted
 
 # Where an address, a hostname, a path or an image reference may wrap: after a
 # slash, after a colon run (never inside a scheme's "://" or an IPv6 "::"), and

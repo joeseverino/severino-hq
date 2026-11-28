@@ -17,10 +17,10 @@ from django.utils.text import slugify
 lazy from django.template.loader import render_to_string
 
 from hq.platform.core.held_values import format_html
-lazy from hq.platform.core import live
-lazy from hq.platform.core.templatetags.value_tags import breakable
 
+from .derived_inputs import region
 from .display_words import display
+from .line_breaks import breakable
 from .tone import Tone
 lazy from .ui import counted
 
@@ -38,7 +38,7 @@ def html_attributes(named: Mapping[str, object]) -> SafeString:
 
     if follows := named.get("data-fragment-live"):
         # A part drawn from a read set core.live declares is a region of its page.
-        live.region(follows)
+        region(follows)
         named = {"data-fragment": True} | named
     flags = {key: True if value else None for key, value in named.items() if isinstance(value, bool | None)}
     drawn = [(key, value) for key, value in (named | flags).items() if value is not None and value != ""]

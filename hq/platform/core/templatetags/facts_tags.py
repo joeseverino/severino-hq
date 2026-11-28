@@ -13,12 +13,12 @@ from django.utils.text import capfirst
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import DOT
+from hq.platform.application.line_breaks import code_breaks
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import tone_of
 from hq.platform.core.part_examples import facts
 from hq.platform.core.template_parts import Option, Part, SlotsNode
 from hq.platform.core.templatetags.icon_tags import drawn
-from hq.platform.core.templatetags.line_breaks import code_breaks
 
 register = template.Library()
 

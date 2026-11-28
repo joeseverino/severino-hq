@@ -10,9 +10,9 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
+from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
-from hq.platform.core import table_layout
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, answers, slotted
 lazy from hq.platform.core.drawn_tables import drawn

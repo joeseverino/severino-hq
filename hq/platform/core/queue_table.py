@@ -14,12 +14,12 @@ from hq.platform.application.action_links import read_now_link
 from hq.platform.application.asks import Ask, read_now_standing
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
+from hq.platform.application.derived_inputs import region
 from hq.platform.application.moments import Span
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
-from hq.platform.core import live
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip, urgency_tone
@@ -113,7 +113,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             put_away=away,
             id=_id(item, where),
             # A row HQ is acting on is drawn again as that work moves, until it ends.
-            data={"attention-item": "", **live.region("queue", bool(item.get("under_way")))},
+            data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
             folded=folded,
         )
 

@@ -13,7 +13,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import models
 from django.db.models import Model
 
-from hq.platform.core.table_layout import SAYS_NOTHING, TRACKS
+from hq.platform.application.table_layout import SAYS_NOTHING, TRACKS
 lazy from hq.platform.core.included_parts import METER
 lazy from hq.platform.core.templatetags import status_tags
 

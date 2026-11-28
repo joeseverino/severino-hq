@@ -991,7 +991,7 @@ own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.
 ### live_region (host only)
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
-`data_fragment_live` is; its set is one `core.live` declares (`hand_drawn`'s live-region shape).
+`data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
 
 ### muted
 

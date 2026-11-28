@@ -7,6 +7,7 @@ extension's tables cannot be named here: a derivation learns those the first
 time it reads them and keys its answers on them from then on (``derivations``).
 """
 
+from functools import cache
 from typing import Any
 
 lazy from .cadence import recently_used
@@ -94,3 +95,36 @@ def estate_variant(principal: Any = None) -> tuple[Any, ...]:
             tuple(sorted(str(item) for item in principal.capabilities)),
         )
     return (*reader, tuple(scoped_served_at()), scoped_served_port(), recently_used())
+
+
+# A part of a page names the read set it is drawn from, and the live stream
+# (``core.live``) asks for it again when one of the set's tables changes.
+def _reads() -> dict[str, tuple[str, ...]]:
+    return {
+        "estate": (*ESTATE_READS, "control_plane.InboundEvent"),
+        "queue": READER_QUEUE_READS,
+        "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
+        "run": (
+            "jobs.Job",
+            "control_plane.OperationRequest",
+            "control_plane.OperationHost",
+            "control_plane.InboundEvent",
+        ),
+    }
+
+
+@cache
+def reads() -> dict[str, tuple[str, ...]]:
+    """What each part of a page can be drawn from, by the name it declares: model labels."""
+
+    return _reads()
+
+
+def region(name: str, drawn: bool = True) -> dict[str, str]:
+    """The ``data-`` hooks of a part of a page drawn from the read set
+    ``name`` while ``drawn``: a region of its page, asked for again when a
+    change to it commits; none once the server stops drawing them."""
+
+    if name not in reads():
+        raise ValueError(f"{name!r} is no read set: {', '.join(reads())}.")
+    return {"fragment": "", "fragment-live": name} if drawn else {}

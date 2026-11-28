@@ -24,7 +24,7 @@ lazy import django
 lazy from django.apps import apps
 lazy from django.utils.text import Truncator
 
-from hq.platform.core.interface_text import TEMPLATE_COMMENT
+from hq.platform.application.interface_text import TEMPLATE_COMMENT
 
 Finds = Callable[[str], Iterable[tuple[int, str]]]
 
@@ -248,7 +248,7 @@ _TABLE_TRACKS = re.compile(r"grid-template-columns:\s*var\(--lead,\)\s*\[name\]\
 
 
 def _table_tracks(text: str) -> Iterator[tuple[int, str]]:
-    from hq.platform.core.table_layout import TRACKS
+    from hq.platform.application.table_layout import TRACKS
 
     found = list(_TABLE_TRACKS.finditer(text))
     if [track[1] for track in found] != [str(TRACKS - 1)]:

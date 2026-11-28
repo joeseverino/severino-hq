@@ -38,7 +38,7 @@ from django.apps import apps
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from django.views.decorators.http import require_GET
 
-lazy from hq.platform.application.derived_inputs import DASHBOARD_READS, ESTATE_READS, READER_QUEUE_READS
+lazy from hq.platform.application.derived_inputs import reads
 lazy from hq.platform.core import speculation
 
 # How long a stream lasts before the browser opens the next, in seconds.
@@ -61,27 +61,6 @@ KEPT = 512
 BOOT = secrets.token_hex(4)
 
 
-def _reads() -> dict[str, tuple[str, ...]]:
-    return {
-        "estate": (*ESTATE_READS, "control_plane.InboundEvent"),
-        "queue": READER_QUEUE_READS,
-        "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
-        "run": (
-            "jobs.Job",
-            "control_plane.OperationRequest",
-            "control_plane.OperationHost",
-            "control_plane.InboundEvent",
-        ),
-    }
-
-
-@cache
-def reads() -> dict[str, tuple[str, ...]]:
-    """What each part of a page can be drawn from, by the name it declares: model labels."""
-
-    return _reads()
-
-
 @cache
 def _sets_of() -> dict[str, frozenset[str]]:
     """Each table a read set reads, to the sets that read it."""
@@ -91,16 +70,6 @@ def _sets_of() -> dict[str, frozenset[str]]:
         for label in labels:
             found.setdefault(apps.get_model(label)._meta.db_table, set()).add(name)
     return {table: frozenset(names) for table, names in found.items()}
-
-
-def region(name: str, drawn: bool = True) -> dict[str, str]:
-    """The ``data-`` hooks of a part of a page drawn from the read set
-    ``name`` while ``drawn``: a region of its page, asked for again when a
-    change to it commits; none once the server stops drawing them."""
-
-    if name not in reads():
-        raise ValueError(f"{name!r} is no read set: {', '.join(reads())}.")
-    return {"fragment": "", "fragment-live": name} if drawn else {}
 
 
 class _Hub:

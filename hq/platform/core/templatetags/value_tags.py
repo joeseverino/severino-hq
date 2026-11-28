@@ -27,6 +27,7 @@ from hq.platform.application.entity_links import (
     web_url as _web_url,
 )
 from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes
+from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
@@ -50,7 +51,6 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
-from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import references, request_identity, security
 lazy from hq.platform.application.derivations import this_year

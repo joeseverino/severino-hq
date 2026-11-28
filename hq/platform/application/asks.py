@@ -23,9 +23,9 @@ from django.utils import timezone
 lazy from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
-lazy from hq.platform.core import live
 lazy from hq.platform.core.web_refusals import refusal_response
 
+from .derived_inputs import region
 from .describe import Describe, listed
 from .moments import Span
 from .projection import read_once
@@ -208,7 +208,7 @@ class Ask:
     def __post_init__(self) -> None:
         # A set nothing pulses for would leave the control under way for good.
         if self.follows:
-            live.region(self.follows)
+            region(self.follows)
 
     @property
     def anchor(self) -> str:

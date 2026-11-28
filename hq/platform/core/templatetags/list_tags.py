@@ -13,11 +13,11 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
+from hq.platform.application.line_breaks import breakable
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
 from hq.platform.core.templatetags.frame_tags import MUTED
-from hq.platform.core.templatetags.line_breaks import breakable
 from hq.platform.core.templatetags.value_tags import entity
 lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables

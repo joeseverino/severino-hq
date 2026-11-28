@@ -235,6 +235,51 @@ ignore_imports = [
   "hq.platform.application.topology -> hq.domains.analytics.services",
 ]
 
+[[tool.importlinter.contracts]]
+name = "The application sits under core's web half: a piece both need lives in the application, which the web half imports"
+type = "forbidden"
+source_modules = ["hq.platform.application"]
+forbidden_modules = [
+  "hq.platform.core.agent_tables",
+  "hq.platform.core.context_processors",
+  "hq.platform.core.drawn_tables",
+  "hq.platform.core.hand_drawn",
+  "hq.platform.core.included_actions",
+  "hq.platform.core.included_parts",
+  "hq.platform.core.included_queue",
+  "hq.platform.core.live",
+  "hq.platform.core.middleware",
+  "hq.platform.core.page_costs",
+  "hq.platform.core.part_examples",
+  "hq.platform.core.queue_table",
+  "hq.platform.core.template_contract",
+  "hq.platform.core.template_engine",
+  "hq.platform.core.template_parts",
+  "hq.platform.core.templatetags",
+  "hq.platform.core.views",
+  "hq.platform.core.web_refusals",
+]
+allow_indirect_imports = true
+# The template check reads an extension's templates as the host's are read.
+# The rest are the imports still to move: a cell's drawn parts and its pill,
+# a change's mark, a refusal said on a page, and a release's page costs.
+ignore_imports = [
+  "hq.platform.application.tests.** -> hq.**",
+  "hq.platform.application.plugin_validation -> hq.platform.core.hand_drawn",
+  "hq.platform.application.plugin_validation -> hq.platform.core.template_contract",
+  "hq.platform.application.asks -> hq.platform.core.web_refusals",
+  "hq.platform.application.automation_sources -> hq.platform.core.templatetags.change_tags",
+  "hq.platform.application.cadence_chart -> hq.platform.core.included_parts",
+  "hq.platform.application.capability_policy -> hq.platform.core.included_parts",
+  "hq.platform.application.connection_tables -> hq.platform.core.included_parts",
+  "hq.platform.application.freshness -> hq.platform.core.included_parts",
+  "hq.platform.application.hq_context.work_part -> hq.platform.core.included_parts",
+  "hq.platform.application.release_pages -> hq.platform.core.page_costs",
+  "hq.platform.application.tables -> hq.platform.core.included_parts",
+  "hq.platform.application.tables -> hq.platform.core.templatetags.status_tags",
+  "hq.platform.application.writes -> hq.platform.core.web_refusals",
+]
+
 # A low-level piece with one home lives in a module of its own, which only
 # that home imports, whole, so the home re-exports none of its names: a
 # second caller cannot be written.

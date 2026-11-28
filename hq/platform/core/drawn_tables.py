@@ -14,12 +14,22 @@ from django.utils.text import slugify
 from hq.platform.application.absence import Absent
 from hq.platform.application.asks import IDLE
 from hq.platform.application.labels import dot_after
+from hq.platform.application.line_breaks import breakable, code_spans
 from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.table_layout import (
+    GIST,
+    SAYS_NOTHING,
+    SHORT,
+    CellFacts,
+    Moved,
+    RowFacts,
+    TableFacts,
+    lay_out,
+)
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
-from hq.platform.core.templatetags.line_breaks import breakable, code_spans
 from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
 from hq.platform.core.templatetags.value_tags import (
@@ -35,8 +45,6 @@ from hq.platform.core.templatetags.value_tags import (
     when_text,
 )
 from hq.platform.core.templatetags.write_tags import row_editor
-
-from .table_layout import GIST, SAYS_NOTHING, SHORT, CellFacts, Moved, RowFacts, TableFacts, lay_out
 
 # The class a value that shows only part of the time is drawn in, which the
 # open line reads (``table_layout.HELD``).

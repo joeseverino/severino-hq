@@ -34,8 +34,8 @@ from django.utils.html import (
 )
 from django.utils.safestring import SafeString, mark_safe
 
+lazy from hq.platform.application.line_breaks import breakable
 lazy from hq.platform.core.hand_drawn import UNBOXED
-lazy from hq.platform.core.templatetags.line_breaks import breakable
 
 # Elements whose text is never a token: a span inside one is not markup, is
 # not drawn (an SVG drawing), or is not shown on the page; and a `<time>`,

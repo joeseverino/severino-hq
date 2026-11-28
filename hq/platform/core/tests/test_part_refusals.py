@@ -10,8 +10,8 @@ from django.test import RequestFactory, SimpleTestCase
 from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.pages import PageAction, RowOrder
 from hq.platform.application.printable import Unprintable
+from hq.platform.application.table_layout import TRACKS
 from hq.platform.application.tables import Cell, DataTable, Row, RowEditor, TableColumn
-from hq.platform.core.table_layout import TRACKS
 from hq.platform.core.templatetags.action_tags import MOST_BESIDE, head_actions
 from hq.platform.core.templatetags.status_tags import status_pill
 from hq.platform.core.templatetags.value_tags import or_empty

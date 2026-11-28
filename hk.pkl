@@ -60,7 +60,7 @@ hooks {
         check = "uv run python -m hq.platform.core.plain_words --changed {{files}}"
       }
       ["prose-whole"] {
-        glob = List("tools/lint/vale/**", "hq/platform/core/plain_words.py", "hq/platform/core/interface_text.py") + toolchain
+        glob = List("tools/lint/vale/**", "hq/platform/core/plain_words.py", "hq/platform/application/interface_text.py") + toolchain
         check = "uv run python -m hq.platform.core.plain_words --whole"
       }
       // The sentence rule extensions are held to (plugin_validation), over
@@ -101,8 +101,8 @@ hooks {
           "hq/platform/application/tone.py",
           "hq/platform/application/infrastructure.py",
           "hq/platform/application/connection_lifecycle.py",
-          "hq/platform/core/table_layout.py",
-          "hq/platform/core/interface_text.py",
+          "hq/platform/application/table_layout.py",
+          "hq/platform/application/interface_text.py",
           "hq/platform/core/example_estate/automation.py"
         ) + toolchain
         check = "uv run python -m hq.platform.application.file_rules . templates static hq tests examples"
