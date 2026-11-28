@@ -23,7 +23,7 @@ from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .absence import Absent
-from .asks import Ask
+from .asks import Ask, operation_ask
 from .fragments import FragmentMixin
 from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
@@ -201,15 +201,18 @@ class PageAction:
         )
 
     @classmethod
-    def of(cls, link: Any) -> PageAction:
+    def of(cls, link: Any) -> PageAction | Ask:
         """An ``ActionLink`` as a page control, drawn unusable, saying why,
-        while its command would be refused."""
+        while its command would be refused; a press that asks the controller
+        for an operation says how it stands (``asks.operation_ask``)."""
 
         if isinstance(link, PageAction):
             return link
         values = dataclasses.asdict(link) if dataclasses.is_dataclass(link) else dict(link)
         method = values.get("method", "GET").lower()
         refusal = values.get("refusal", "")
+        if method == "post" and not refusal and (asked := operation_ask(values)) is not None:
+            return asked
         return cls._built(
             label=values["label"],
             url=values["url"],

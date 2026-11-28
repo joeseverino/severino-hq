@@ -440,7 +440,7 @@ class Row:
     (``folds``), or the id of the row or group it is folded under."""
 
     cells: tuple[Cell, ...]
-    actions: tuple[PageAction, ...] = ()
+    actions: tuple[PageAction | Ask, ...] = ()
     evidence: RunEvidence | None = None
     key: Any = None
     folds: str = ""

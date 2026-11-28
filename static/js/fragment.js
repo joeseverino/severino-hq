@@ -524,6 +524,8 @@ const hqFragment = (() => {
   //                      focused one by default
   //   page               the answer is the page, the region found in it by
   //                      its id; anything else is shown as the page
+  //   gone               a region the answered page no longer draws has left
+  //                      it: `hq:gone` is told to it, then it is removed
   //
   // Resolves true when the answer was placed, false when it was unchanged.
   // Rejects when it could not be had, with nothing on the page touched.
@@ -563,6 +565,10 @@ const hqFragment = (() => {
         }
         // A press is answered with the page it was made on, never a bare part.
         if (options.page && !(single?.id && page.getElementById(single.id))) throw new Error("not this page");
+        if (options.gone && single?.id && !page.getElementById(single.id) && page.querySelector("main")) {
+          if (single.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) single.remove();
+          return true;
+        }
         answers = options.inner ? [[...page.body.childNodes]] : pair(target, page);
         // Matches that differ in number are not the page this one was: nothing
         // is touched.
@@ -651,7 +657,7 @@ const hqFragment = (() => {
       const [first] = regions;
       const asking =
         regions.length === 1
-          ? swap(first, { renew: false })
+          ? swap(first, { renew: false, gone: true })
           : swap(
               regions.map((region) => `#${CSS.escape(region.id)}`),
               { url: first.dataset.fragment || window.location.href, renew: false, strict: false },

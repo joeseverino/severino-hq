@@ -654,6 +654,11 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
 }
+# The verb each command asks for, so its press follows the operation it asked
+# for (``asks.operation_ask``). A merge is followed by its update's own steps.
+ASKED_ACTION = {
+    capability: action for action, capability in ACTION_CAPABILITY.items() if action != OperationRequest.Action.MERGE
+}
 
 
 @transaction.atomic

@@ -288,6 +288,15 @@
     drawn(control);
   });
 
+  // A control the page no longer draws (its row's finding resolved) takes
+  // the part its result shows in with it: that part is drawn again.
+  document.addEventListener("hq:gone", (event) => {
+    const control = event.target.closest("[data-ask]");
+    if (!control) return;
+    event.preventDefault();
+    land(control);
+  });
+
   placed(document);
   askAuto();
   document.addEventListener("visibilitychange", () => {

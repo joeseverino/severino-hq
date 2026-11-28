@@ -26,7 +26,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS, Observation
 lazy from hq.domains.control_plane.observations.host import DOCKER_CONTAINER
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from .asks import DONE, FAILED, QUEUED, RUNNING, Standing, read_standing
 from .automation_runs import CHECK, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -39,13 +39,14 @@ from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import automation_standing
+lazy from .cadence import automation_standing, swept
 lazy from .containers import stacks
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .hq_self import own_machine
 lazy from .labels import dotted
 lazy from .outbound_work import job_names
+lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
 lazy from .resource_operations import HANDOFF
 
@@ -102,8 +103,10 @@ def run_word(label: str) -> JobState | Problem:
 
 PROBLEM_FOUND = Problem.PROBLEM_FOUND
 NOT_STARTED = Problem.NOT_STARTED
-# What a run or scan waiting its turn says it waits on, where it is followed.
+# What a run or scan waiting its turn says it waits on, where it is followed,
+# and what any other operation, which the controller takes, says.
 WORKER_DUE = "HQ's playbook worker has not taken it yet."
+CONTROLLER_DUE = "The controller has not taken it yet."
 # The states of a run that has no outcome to say yet.
 UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 # A kind of work whose latest run ended so is one to look at.
@@ -670,9 +673,49 @@ def standing_of(run: WorkRun) -> Standing:
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
-    waits = WORKER_DUE if state == QUEUED and run.source == RUN else ""
+    controllers = run.kind in OperationRequest.Action.values and run.kind not in _LISTED
+    waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
     return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
+
+
+@dataclass(frozen=True, slots=True)
+class Followed:
+    """How the newest operation asked of one record for one verb stands, and
+    whether the part of a page that shows it still follows it once it ended
+    well: until the reading of its record's kind taken after it is in, which
+    shows what it changed, and then it is idle."""
+
+    standing: Standing
+    settling: bool = False
+
+
+_ASKED = "work_runs.asked_operations"
+
+
+def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest]]:
+    """The newest operation of each record and verb asked for while a read it
+    asks for stands, read once for every control a page draws."""
+
+    since = timezone.now() - read_request_lifetime()
+    found = OperationRequest.objects.filter(created_at__gte=since).select_related("resource").order_by("created_at")
+    newest = {(operation.resource.key, operation.action): operation for operation in seen_as_runs(found)}
+    return dict(zip(newest, zip(run_rows(newest.values()), newest.values(), strict=True), strict=True))
+
+
+def asked_operation(key: str, action: str) -> Followed:
+    """How the operation last asked of the record ``key`` for ``action`` stands."""
+
+    found = read_once(_ASKED, _asked_operations).get((key, action))
+    if found is None:
+        return Followed(Standing())
+    run, operation = found
+    standing = standing_of(run)
+    kind = operation.resource.kind
+    if standing.state != DONE or not swept(kind):
+        return Followed(standing)
+    read = read_standing((kind,), operation.completed_at or operation.updated_at)
+    return Followed(standing, settling=True) if read.live else Followed(Standing())
 
 
 def standing_tone(state: str, word: str) -> str:

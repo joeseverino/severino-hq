@@ -10,6 +10,7 @@ from hq.domains.control_plane.models import (
     DashboardMachine,
     DashboardRefreshRequest,
     ManagedResource,
+    OperationRequest,
     ProviderInventory,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -21,6 +22,9 @@ from hq.platform.application.conditions import READY
 from hq.platform.application.inventory import keep
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import report_connections
+lazy from hq.platform.application.capabilities import run_capability
+lazy from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
+lazy from hq.platform.application.security import web_principal
 
 from . import doors, network, work
 from .names import (
@@ -584,3 +588,35 @@ def glance_unanswered():
     machine = ManagedResource.objects.get(key=MACHINE)
     cadence.ask(panels={f"machine-{machine.pk}": "Asked for a due reading"})
     DashboardRefreshRequest.objects.update(requested_at=now() - timedelta(minutes=5))
+
+
+def started(owner, ended: str) -> None:
+    """The stopped on-demand container (``retired``) asked to start from its
+    finding by ``owner``, and left as ``ended`` says: ``queued``, taken by
+    the controller (``running``), or reported ``done`` or ``failed``, its
+    reading not yet taken again."""
+
+    key = "log-viewer-container"
+    with doors.page("dashboard"):
+        answer = run_capability(
+            "infrastructure.resource.start",
+            {"reason": ""},
+            principal=web_principal(owner),
+            target=key,
+            idempotency_key="example-start-log-viewer",
+        ).answer
+    if not answer.get("ok"):
+        raise RuntimeError(f"The estate's start was refused: {answer}")
+    if ended == "queued":
+        return
+    with doors.controller("claim"):
+        claimed = claim_next_operation(CONTROLLER, capabilities=(("portainer.container", "start"),))["operation"]
+    if claimed is None:
+        raise RuntimeError("The estate's start was not claimed.")
+    if ended == "running":
+        return
+    generation = OperationRequest.objects.get(pk=claimed["id"]).input.get("generation")
+    said = "log-viewer is running." if ended == "done" else "Docker refused to start log-viewer: port 8098 is in use."
+    report = ControllerReport(success=ended == "done", observed_generation=generation, message=said)
+    with doors.controller("report"):
+        report_operation(claimed["id"], report, controller_id=CONTROLLER)

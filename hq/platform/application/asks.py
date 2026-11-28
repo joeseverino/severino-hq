@@ -38,9 +38,10 @@ lazy from .action_links import read_now_payload
 lazy from .cadence import every_sweep
 lazy from .read_requests import forced_kinds, read_request_lifetime
 lazy from .refusal_status import refusal_of
+lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted
-lazy from .work_runs import standing_tone, standing_word
+lazy from .work_runs import asked_operation, standing_tone, standing_word
 
 IDLE = "idle"
 QUEUED = "queued"
@@ -196,6 +197,9 @@ class Ask:
     disabled: bool = False
     # The ``refresh`` part draws how the work ended, failure included.
     outcome: bool = False
+    # Its work ended well and the reading that shows what it changed is not
+    # in yet, so the page still follows ``follows``.
+    settling: bool = False
     # What tells this control apart from another of the same ask on one page
     # (a panel's), each standing as its own work does.
     of: str = ""
@@ -209,6 +213,12 @@ class Ask:
         # A set nothing pulses for would leave the control under way for good.
         if self.follows:
             region(self.follows)
+
+    @property
+    def following(self) -> bool:
+        """Whether the page asks for it again as ``follows`` changes."""
+
+        return self.standing.live or self.settling
 
     @property
     def anchor(self) -> str:
@@ -225,6 +235,28 @@ class Ask:
     @property
     def css(self) -> str:
         return button_classes(self.look)
+
+
+def operation_ask(link: Mapping[str, Any]) -> Ask | None:
+    """The press of an emitted link (``ActionLink``'s fields) that asks the
+    controller for its command's verb on the record it targets, saying how
+    the operation it last asked for stands until its result is read; None for
+    a command that asks for none."""
+
+    action = ASKED_ACTION.get(link.get("capability", ""))
+    target = link.get("target", "")
+    if action is None or not target:
+        return None
+    followed = asked_operation(target, action)
+    return Ask(
+        link["label"],
+        link["url"],
+        standing=followed.standing,
+        follows="estate",
+        settling=followed.settling,
+        title=link.get("reason", ""),
+        primary=link.get("recommended", False),
+    )
 
 
 # Each ask's answer extends AskedAnswer, so each field is described once here.

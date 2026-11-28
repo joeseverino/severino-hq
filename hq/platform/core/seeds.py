@@ -198,6 +198,17 @@ def _short_release() -> None:
     example_estate.work.worker_image_missing()
 
 
+def _started(ended: str) -> Callable[[Any], None]:
+    """The stopped on-demand container (``_retired``) asked to start from
+    its finding, and left as ``ended`` says (``example_estate.infra.started``)."""
+
+    def seed(owner) -> None:
+        _retired(owner)
+        example_estate.infra.started(owner, ended)
+
+    return seed
+
+
 def _neglected_domain(owner) -> None:
     """The example estate with its domain left to drift, so each finding
     about a domain is drawn on its page and its Email page."""
@@ -410,6 +421,7 @@ SEEDS: dict[str, Seed] = {
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
     "edge": Seed(_edge, _SET_UP),
     "retired": Seed(_retired, _SET_UP),
+    **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),
     "glance-asked": Seed(_glance_asked, _SET_UP),
