@@ -567,7 +567,13 @@
           "image": "example",
           "outcome": "example",
           "ended_at": "example",
-          "approved_by": "example"
+          "approved_by": "example",
+          "subject": "example",
+          "pull_request": {
+            "number": 1,
+            "title": "example",
+            "url": "example"
+          }
         }
       ],
       "alerts": {

@@ -549,6 +549,15 @@ func githubRepositoryRoutes() map[string]string {
 		api("/deployments/21/statuses?per_page=10"): `[{"state":"success","description":"Deployment finished successfully.","log_url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","target_url":"","created_at":"2030-01-02T00:10:00Z"}]`,
 		api("/deployments/20/statuses?per_page=10"): `[{"state":"inactive","description":"","log_url":"https://github.com/example/app/actions/runs/2","target_url":"","created_at":"2030-01-02T00:10:00Z"},
 			{"state":"success","description":"` + deployed.DeployLiveCheckFailed.Description + `","log_url":"https://github.com/example/app/actions/runs/2","target_url":"","created_at":"2030-01-01T00:10:00Z"}]`,
+		// Each release's commit, and the pull requests GitHub associates with
+		// it: the newer merged through one beside another left open, the
+		// older pushed straight to its branch.
+		api("/commits/aaaa"): `{"sha":"aaaa","html_url":"https://github.com/example/app/commit/aaaa","author":{"login":"octo"},
+			"commit":{"message":"Show what changed in a release\r\n\r\nIts body.","author":{"name":"Octo","date":"2030-01-01T23:00:00Z"},"committer":{"date":"2030-01-01T23:00:00Z"}}}`,
+		api("/commits/aaaa/pulls"): `[{"number":8,"title":"An open one","html_url":"https://github.com/example/app/pull/8","merged_at":null},
+			{"number":7,"title":"Show what changed in a release","html_url":"https://github.com/example/app/pull/7","merged_at":"2030-01-01T23:00:00Z"}]`,
+		api("/commits/9999"):                                 `{"sha":"9999","html_url":"https://github.com/example/app/commit/9999","author":null,"commit":{"message":"Pushed straight to main","author":{"name":"Octo","date":"2030-01-01T00:00:00Z"},"committer":{"date":"2030-01-01T00:00:00Z"}}}`,
+		api("/commits/9999/pulls"):                           `[]`,
 		api("/actions/runs/3/approvals"):                     `[{"state":"rejected","user":{"login":"octo"}},{"state":"approved","user":{"login":"example"}}]`,
 		api("/actions/runs/2/approvals"):                     `[]`,
 		api("/actions/jobs/77"):                              `{"id":77,"steps":[{"name":"Verify signature","conclusion":"success"},{"name":"Deploy","conclusion":"success"}]}`,
@@ -689,8 +698,8 @@ func TestGitHubRepositoryReading(t *testing.T) {
 			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],"carried":false}]`},
 		{"waiting", record.Waiting[0].Environments, `["production"]`},
 		{"release", record.Release, `{"tag":"v1.2.0","url":"https://github.com/example/app/releases/v1.2.0","published_at":"2030-01-01T00:00:00Z"}`},
-		{"production's releases, newest first, each with what its job verified, the outcome its deploy reported and who approved its run", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","verified":[{"name":"Verify signature","conclusion":"success"}],"check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example"},` +
-			`{"environment":"production","sha":"9999","created_at":"2030-01-01T00:00:00Z","state":"inactive","url":"https://github.com/example/app/actions/runs/2","verified":[],"check_failed":true,"outcome":"live-check-failed","ended_at":"2030-01-01T00:10:00Z"}]`},
+		{"production's releases, newest first, each with what its job verified, the outcome its deploy reported, who approved its run, its commit's subject and the pull request that merged it", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","verified":[{"name":"Verify signature","conclusion":"success"}],"check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example","subject":"Show what changed in a release","pull_request":{"number":7,"title":"Show what changed in a release","url":"https://github.com/example/app/pull/7"}},` +
+			`{"environment":"production","sha":"9999","created_at":"2030-01-01T00:00:00Z","state":"inactive","url":"https://github.com/example/app/actions/runs/2","verified":[],"check_failed":true,"outcome":"live-check-failed","ended_at":"2030-01-01T00:10:00Z","subject":"Pushed straight to main"}]`},
 		{"alerts by severity; a refused kind is absent, not zero", record.Alerts, `{"code_scanning":{"high":1,"warning":1},"dependabot":{"critical":1,"high":1}}`},
 		{"live artifacts, soonest first", record.Artifacts, `[{"name":"soon","expires_at":"2030-02-01T00:00:00Z","sha":"aaaa"},{"name":"late","expires_at":"2030-03-01T00:00:00Z","sha":"aaaa"}]`},
 		{"rules", record.Rules, `{"pull_request":true,"reviews":2,"required_checks":["lint","test"],"blocks_force_push":true,"blocks_deletion":true}`},
