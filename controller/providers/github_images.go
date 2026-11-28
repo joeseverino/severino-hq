@@ -3,6 +3,8 @@ package providers
 import (
 	"context"
 	"encoding/base64"
+	"errors"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -57,12 +59,27 @@ func (g *githubRepository) images(ctx context.Context) ([]GitHubImage, error) {
 		scope := g.name + ":" + image
 		read, err := g.image(ctx, image, token)
 		if err != nil {
-			refuse(ctx, runtime.PartImages, g.c.ref, scope, asRepositoryRefusal(err))
+			refuse(ctx, runtime.PartImages, g.c.ref, scope, asRegistryRefusal(err))
 			continue
 		}
 		found = append(found, read)
 	}
 	return found, nil
+}
+
+// errPrivateImage is the registry denying the app's token: GHCR admits a
+// GitHub App's installation token to a public image alone, whatever its
+// packages permission, so no grant HQ could ask for opens a private one.
+var errPrivateImage = &ProviderError{Message: "GitHub's registry takes no app token for a private image"}
+
+// asRegistryRefusal is the registry's denial said as errPrivateImage, which
+// a permission refusal would otherwise send a person to grant.
+func asRegistryRefusal(err error) error {
+	answered, _ := errors.AsType[*ProviderError](err)
+	if answered != nil && (answered.HTTPStatus == http.StatusUnauthorized || answered.HTTPStatus == http.StatusForbidden) {
+		return errPrivateImage
+	}
+	return err
 }
 
 // image is an image's tags, and which digests carry a cosign signature, which

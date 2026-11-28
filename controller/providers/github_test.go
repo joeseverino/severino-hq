@@ -1064,8 +1064,8 @@ func TestGitHubImagesOfTheComposition(t *testing.T) {
 	if encoded, _ := json.Marshal(record.Images); string(encoded) != `[{"name":"example/app","tags":2,"signed":["012","345","abc"]}]` {
 		t.Fatalf("images %s", encoded)
 	}
-	if len(refused) != 1 || refused[0].Part != runtime.PartImages || refused[0].Scope != "example/app:example/app-composed" {
-		t.Fatalf("an image the app may not read is refused alone: %+v", refused)
+	if len(refused) != 1 || refused[0].Part != runtime.PartImages || refused[0].Scope != "example/app:example/app-composed" || refused[0].Reason != "GitHub's registry takes no app token for a private image" {
+		t.Fatalf("an image the registry denies the app is refused alone, as private: %+v", refused)
 	}
 	for _, call := range h.recorded() {
 		if call.host == githubFakeRegistry && strings.HasPrefix(call.path, "/token") {
