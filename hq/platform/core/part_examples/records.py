@@ -6,10 +6,11 @@ lazy from datetime import UTC, date, datetime, timedelta
 
 lazy from django.templatetags.static import static
 
+from hq.platform.application.action_links import read_link
+from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
-lazy from hq.platform.application.action_links import read_link
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
@@ -29,7 +30,6 @@ lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, Piece, TableColumn
-lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core import included_parts
 

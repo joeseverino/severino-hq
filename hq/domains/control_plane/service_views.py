@@ -18,6 +18,7 @@ from hq.platform.application.hq_self import LABEL as HQ_LABEL, hq_service
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.labels import sentence
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
+from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.references import Kind
 from hq.platform.application.resource_capabilities import (
     LIFECYCLE_VERBS,
@@ -39,7 +40,6 @@ from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.page_relations import for_service
-lazy from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 
 from .forms import ServiceStartForm
 from .models import ManagedResource

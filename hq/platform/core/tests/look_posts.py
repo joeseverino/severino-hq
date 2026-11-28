@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING, Any
 from django.test import Client
 from django.urls import reverse
 
+from hq.platform.core.example_estate.automation import DISK_REPORT
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.application.capability_policy import field_name
 lazy from hq.platform.application.plugin_testing import form_keyed
 lazy from hq.platform.core.example_estate import REQUEST
-lazy from hq.platform.core.example_estate.automation import DISK_REPORT
 lazy from hq.platform.core.example_estate.names import MACHINE, ZONE
 
 if TYPE_CHECKING:

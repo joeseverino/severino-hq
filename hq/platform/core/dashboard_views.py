@@ -29,6 +29,7 @@ from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
 from hq.platform.application.pages import PageVisit, page_context
+from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request_path import request_path
 from hq.platform.application.security import safe_next, web_principal
@@ -37,7 +38,6 @@ from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 
 # A queue of this many or fewer is read on the dashboard itself, each card
 # with its button; a longer one is a count and a link to its page, beneath

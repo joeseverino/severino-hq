@@ -6,6 +6,7 @@ from django import forms
 from django.shortcuts import redirect
 from django.views.generic import TemplateView
 
+from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, answers_table
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
@@ -14,7 +15,6 @@ from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application import security
 lazy from hq.platform.application.capabilities import command_spec
 lazy from hq.platform.application.command_forms import command_form_class
-lazy from hq.platform.application.lookup import LOOK_UP_ADDRESS, LOOK_UP_NAME, answers_table
 lazy from hq.platform.application.toolkit import tab_named, tabs_for
 lazy from hq.platform.application.url_query import with_query
 

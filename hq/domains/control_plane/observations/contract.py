@@ -8,10 +8,10 @@ from typing import Annotated, Any, Literal, get_args, override
 from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.moments import moment
 from hq.platform.application.reasons import Checked, declared_only
 from hq.platform.core.digests import digest
 lazy from hq.platform.application.json_schemas import json_schema
-lazy from hq.platform.application.moments import moment
 
 from ..permissions import Permission
 lazy from . import OBSERVATIONS

@@ -31,6 +31,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .record_fields import RecordId
+from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
@@ -63,7 +64,6 @@ lazy from .labels import dotted
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
 lazy from .playbook_reach import reached
-lazy from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
 
 _COMMIT = re.compile(COMMIT)
 _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)

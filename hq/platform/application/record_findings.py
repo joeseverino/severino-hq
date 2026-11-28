@@ -13,16 +13,16 @@ from datetime import date
 from django.db.models import Count
 
 from hq.domains.assets.models import Asset
+from hq.domains.assets.specs import UNPRICED
 from hq.domains.calendars.models import Entry
 from hq.domains.contacts import inbox
 from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import Expense
+from hq.domains.expenses.specs import NO_RECEIPT
 from hq.domains.receipts.models import Receipt
+from hq.domains.receipts.specs import UNLINKED
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.assets.specs import UNPRICED
-lazy from hq.domains.expenses.specs import NO_RECEIPT
-lazy from hq.domains.receipts.specs import UNLINKED
 
 from . import sections
 from .entity_links import EntityLink, entity_link

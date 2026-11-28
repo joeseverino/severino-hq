@@ -14,12 +14,12 @@ from .display_words import Code
 from .entity_links import entity_link
 from .finding_model import Finding, FindingEstate, FindingRule, opens
 from .finding_steps import Do
+from .mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 from .references import Kind
 from .tone import Tone
 from .ui import counted, ended
 lazy from .facts import inventory_records
 lazy from .freshness import never_read
-lazy from .mail_policy import SPF_LOOKUP_LIMIT, mail_overview
 lazy from .zone_insights import TLS_MODES, caa_issuers, covering
 lazy from .zones import ZONE_KIND, zone_catalog
 

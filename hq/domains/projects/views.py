@@ -18,9 +18,12 @@ from hq.domains.projects.github import github_repository
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, NotRead
 from hq.platform.application.action_links import capability_action_link
+from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
+from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
 from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
+from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
@@ -40,13 +43,10 @@ from hq.platform.application.ui import counted, severity_tone
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
-lazy from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 lazy from hq.platform.application.connection_setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
-lazy from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
-lazy from hq.platform.application.github_profile import READ_NOW, profile, standing
 lazy from hq.platform.application.linked_accounts import GITHUB, linked_login
 lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy

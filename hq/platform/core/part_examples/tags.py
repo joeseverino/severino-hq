@@ -6,10 +6,11 @@ lazy from datetime import timedelta
 lazy from decimal import Decimal
 lazy from uuid import UUID
 
-lazy from django import forms
+from django import forms
 lazy from django.contrib.auth import get_user_model
 lazy from django.test import RequestFactory
 
+from hq.platform.application.doors import NOBODY, Attribution
 from hq.platform.core.part_examples import DRAWN_AT, table
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.models import ApprovalRequest
@@ -21,7 +22,6 @@ lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.credential_mint import CredentialFix
-lazy from hq.platform.application.doors import NOBODY, Attribution
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import dotted

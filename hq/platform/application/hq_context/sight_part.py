@@ -11,6 +11,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
 
 from ..absence import NotRead
+from ..freshness import LAST_READ, OUT_OF_DATE, unswept
 from ..labels import dotted
 from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Group, Row, TableColumn
@@ -28,7 +29,6 @@ lazy from ..credential_sight import (
     sight as sight_of,
 )
 lazy from ..facts import stored_snapshots
-lazy from ..freshness import LAST_READ, OUT_OF_DATE, unswept
 lazy from ..inbound_events import covers
 lazy from ..routes import reverse
 
