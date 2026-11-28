@@ -16,7 +16,7 @@ from hq.platform.application.labels import sentence
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import Tone, Toned, tone_of
 from hq.platform.core.held_values import format_html
-from hq.platform.core.part_examples import tags as part_examples
+from hq.platform.core.part_examples import status as status_examples
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
@@ -59,6 +59,18 @@ def _form(tone_class: str, *, pill: bool, chip: bool, dot: bool, ink: Ink) -> st
     if not pill:
         return f"toned {toned}"
     return f"pill {toned}"
+
+
+def _refuse_phrase(*, parts: object = (), pill: bool, chip: bool, dot: bool, icon: str) -> None:
+    """Refuse a pill whose words are not one declared state (a ``Toned``
+    member), so a phrase is words in a tone (``pill=False``), never a pill."""
+
+    said = [part for part in (parts if isinstance(parts, tuple) else (parts,)) if part not in (None, "")]
+    if pill and not (chip or dot or icon) and said and not (len(said) == 1 and isinstance(said[0], Toned)):
+        raise ValueError(
+            f"A pill holds one declared state, a Toned member its subject declares; got {said!r}. "
+            "Declare the state, or draw the words in their tone with pill=False."
+        )
 
 
 def _refuse_mixed(*, tone: str, pill: bool, chip: bool, dot: bool, ink: str, icon: str, shown: bool) -> None:
@@ -106,6 +118,7 @@ def status_pill(
     if not tone and not chip and parts and isinstance(parts[0], Toned):
         tone = parts[0]
     _refuse_mixed(tone=tone, pill=pill, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
+    _refuse_phrase(parts=parts, pill=pill, chip=chip, dot=dot, icon=icon)
     words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]
     if words and not chip:
         words[0] = sentence(words[0])
@@ -268,10 +281,10 @@ slotted(
         """,
         about="One short state, drawn in its tone and said in sentence case, the one way a page draws a state.",
         function=status,
-        refuses=(_refuse_mixed,),
+        refuses=(_refuse_mixed, _refuse_phrase),
         public=True,
-        example=part_examples.STATUS,
-        states=part_examples.STATUS_STATES,
+        example=status_examples.STATUS,
+        states=status_examples.STATUS_STATES,
     ),
     library=register,
 )

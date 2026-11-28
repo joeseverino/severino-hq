@@ -54,6 +54,7 @@ class LiteralTests(SimpleTestCase):
             ('{{ n|counted:"day" }}', ":2"),
             ('{% include "example/part.html" with phrase="newer release" %}', ":2"),
             ('{% status "Up" tone="goood" %}', ""),
+            ('{% status "Up" tone="good" %}', ""),
             ('{% status "Up" chip=True tone="good" %}', ""),
             ('{% button "Open" "/example/" icon="hq-no-such-icon" %}', ""),
             ('{% button "Example" "/example/" look="ghost" css="example-pin" %}', ""),
