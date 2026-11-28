@@ -56,6 +56,7 @@ from .names import (
     stamp,
 )
 from .sweep import store
+from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
@@ -689,11 +690,17 @@ def _deployment(release: rehearsals.Release) -> dict:
 
 
 def releases() -> None:
-    """What HQ read of itself forty minutes after each release went live."""
+    """What HQ read of itself once each release went live: the running one's
+    as a sweep takes it from the readings just stored, every one before it
+    forty minutes after it went live."""
 
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
-        for at, release in enumerate(rehearsals.RELEASES):
+        # Settled as production would: HQ finds its own container and knows its revision.
+        with as_production():
+            if release_snapshots.settle(repository_read=False) is None:
+                raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
+        for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
                 release_snapshots.keep(release.sha, _readings(release, at))
 
@@ -711,7 +718,8 @@ def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
         runtime_read_at=read,
         failed=release.failed,
         units=(
-            _unit_run(CONTROLLER_UNIT, "success", ago - timedelta(minutes=38), timedelta(seconds=8 + at % 4)),
+            # Read by its own pass, as it always is: its run before ended, and how.
+            UnitRun(unit=CONTROLLER_UNIT, result="success", ended_at=timezone.now() - ago + timedelta(minutes=39)),
             _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2 + at % 2)),
             _unit_run(
                 DRIFT_UNIT,
@@ -794,6 +802,10 @@ def units(*more: dict):
         }
         for service, last in started.items()
     )
+    # The controller's own pass reads the units, so it reads as running: its
+    # start is this pass's, its end and result the pass's before.
+    controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
+    controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
     found.extend(more)
     # A service HQ does not ship that systemd has kept restarting for days,
     # read beside HQ's own units because it restarts.

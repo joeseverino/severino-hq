@@ -75,8 +75,8 @@ class ReleaseItem(TypedDict):
 class UnitRunRecord(TypedDict):
     unit: Annotated[str, Describe("The unit's name, as systemd has it.")]
     result: Annotated[str, Describe("How its last run ended, in systemd's word; empty while it had not run.")]
-    started_at: Annotated[str | None, Describe("When its last run started; null unread.")]
-    ended_at: Annotated[str | None, Describe("When its last run ended; null while it runs.")]
+    started_at: Annotated[str | None, Describe("When its last run started; null where it was read running, or unread.")]
+    ended_at: Annotated[str | None, Describe("When its last run ended; null where it has not run.")]
     seconds: Annotated[float | None, Describe("How long its last run took; null without both ends.")]
 
 
@@ -112,7 +112,9 @@ class ReleaseRecord(ReleaseItem):
     pages: Annotated[
         list[release_pages.PageRecord], Describe("Each page its rehearsal drew, by path; empty where none was kept.")
     ]
-    pages_unread: Annotated[str, Describe("Why its rehearsal drew no page; empty where it drew them or none was kept.")]
+    pages_unread: Annotated[
+        str, Describe("Why no page of its rehearsal was kept; empty where pages were, or nothing was kept.")
+    ]
     verified: Annotated[list[dict[str, str]], Describe("Each check its deploy ran before deploying, and its end.")]
     previous: Annotated[PreviousRecord | None, Describe("The release production ran before it; null for none.")]
     live_from: Annotated[str | None, DateTime(), Describe("When it went live; null where it never did.")]

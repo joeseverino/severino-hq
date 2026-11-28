@@ -1,0 +1,88 @@
+"""The snapshot a release keeps, taken from production-shaped readings: the
+example estate's release production runs, its snapshot not yet kept."""
+
+from datetime import timedelta
+
+from django.test import TestCase, override_settings
+
+from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
+from hq.platform.application import release_snapshots
+from hq.platform.application.security import internal_principal
+from hq.platform.core import bindings, seeds
+from hq.platform.core.example_estate import doors, rehearsals
+from hq.platform.core.example_estate.names import HQ_REVISION, stamp
+from hq.platform.core.example_estate.sweep import store
+from hq.platform.core.example_estate.testing import as_production, throwaway_media
+from hq.platform.core.models import ReleaseSnapshot
+
+RUNNING = rehearsals.RUNNING.sha
+# A rehearsal as the controller reads one, of the image stamped ``revision``.
+PAGE = {"page": "/search/", "status": 200, "queries": 9, "repeated_queries": 1, "rows": 4, "html_bytes": 30_000}
+
+
+def rehearsal(revision: str) -> dict:
+    return {"revision": revision, "pages": [{**PAGE, "row_html_bytes": 1_200}]}
+
+
+class SettleTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        with throwaway_media(), seeds.built("standard"):
+            pass
+
+    def setUp(self):
+        ReleaseSnapshot.objects.filter(commit=RUNNING).delete()
+        self.enterContext(as_production())
+
+    def settle(self, *, repository_read: bool = True):
+        hq = internal_principal(doors.CONTROLLER)
+        with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
+            found = release_snapshots.settle(repository_read=repository_read)
+        return release_snapshots.loaded(found) if found is not None else None
+
+    def test_the_controller_read_by_its_own_pass_keeps_the_run_before_it(self):
+        # Production's record: the pass that reads it is running.
+        store(
+            UNIT_KIND,
+            {
+                "unit": CONTROLLER_UNIT,
+                "load": "loaded",
+                "active": "activating",
+                "sub": "start",
+                "result": "success",
+                "started_at": stamp(),
+                "ended_at": stamp(timedelta(seconds=62)),
+                "read_at": stamp(),
+            },
+        )
+
+        run = self.settle().run_of(CONTROLLER_UNIT)
+
+        self.assertEqual(
+            (run.result, run.ended_at is not None, run.started_at, run.took), ("success", True, None, None)
+        )
+
+    def test_a_rehearsal_read_a_sweep_after_the_units_is_kept(self):
+        store(REHEARSAL_KIND, rehearsal("0" * 40))
+        self.assertIsNone(self.settle())
+
+        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+
+        self.assertEqual([page.page for page in self.settle().pages], ["/search/"])
+
+    def test_a_release_whose_rehearsal_the_asked_read_lacks_is_kept_saying_so(self):
+        store(REHEARSAL_KIND, rehearsal("0" * 40))
+        self.assertIsNone(self.settle())
+
+        store(REHEARSAL_KIND, rehearsal("0" * 40))
+        taken = self.settle(repository_read=False)
+
+        self.assertEqual(taken.pages, ())
+        self.assertTrue(taken.pages_unread)
+
+    @override_settings(SEVERINO_HQ_REVISION="1" * 40)
+    def test_a_release_promoted_from_its_pull_request_keeps_the_rehearsal_of_its_image(self):
+        # A promoted image is stamped with its pull request's head, not the commit deployed.
+        store(REHEARSAL_KIND, rehearsal("1" * 40))
+
+        self.assertEqual(len(self.settle().pages), 1)

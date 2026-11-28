@@ -59,7 +59,6 @@ RELEASES = (
         286,
         1,
         "live-check-failed",
-        memory_mb=88,
         changes=((1, QUERIES), (2, ROWS), (3, LIGHTER)),
     ),
     Release("undeployed", "Draw the dashboard's tiles from one part", 284, 3, "not-deployed"),

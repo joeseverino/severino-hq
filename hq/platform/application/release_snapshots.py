@@ -4,11 +4,11 @@ keeps the release itself (``releases``).
 
 Taken from readings HQ already holds, never from the host: its own
 container's ``portainer.runtime`` record, its machine's ``host.unit``
-records, and the ``host.rehearsal`` record when it names the release, which
-a sweep reads with the units. A repository read that shows production's
-newest release live with no snapshot asks for them, once, and the first sweep
-after which the container's and the units' are newer than the release's end
-writes the snapshot.
+records, and the ``host.rehearsal`` record of the image it runs. A repository
+read that shows production's newest release live with no snapshot asks for
+them, once, and the first sweep after which the container's and the units'
+are newer than the release's end, and the rehearsal is the release's or was
+read since the ask without it, writes the snapshot.
 """
 
 from collections.abc import Mapping
@@ -17,6 +17,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from hq.domains.control_plane.models import attempted_at
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
@@ -46,19 +47,23 @@ ASKED = "release-snapshot-asked"
 
 
 class UnitRun(BaseModel):
-    """One unit's last run as systemd last said it."""
+    """One unit's last finished run as systemd last said it. A unit read while
+    it runs (the controller always is, since its own pass reads it) keeps how
+    its run before ended and when, and no start: systemd's start is the
+    running one's."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     unit: str
     # systemd's word for how it ended ("success", "exit-code"); "" while it has not run.
     result: str = ""
+    # None where it was read running.
     started_at: datetime | None = None
     ended_at: datetime | None = None
 
     @property
     def took(self) -> timedelta | None:
-        if self.started_at is None or self.ended_at is None or self.ended_at < self.started_at:
+        if self.started_at is None or self.ended_at is None:
             return None
         return self.ended_at - self.started_at
 
@@ -80,8 +85,7 @@ class ReleaseReadings(BaseModel):
     failed: tuple[str, ...] = ()
     units: tuple[UnitRun, ...] = ()
     units_read_at: datetime | None = None
-    # Each page its rehearsal walked, or why the walk measured none; neither
-    # where no rehearsal of this release was read.
+    # Each page its rehearsal walked, or why none was measured or read.
     pages: tuple[RehearsedPage, ...] = ()
     pages_unread: str = ""
 
@@ -133,29 +137,36 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     runtime = (container.runtime or {}) if container is not None else {}
     read_after = [moment(runtime.get("usage_read_at")), units.observed_at if units is not None else None]
     fresh = since is not None and all(at is not None and at > since for at in read_after)
+    asked = readings.stored(ASKED)
+    asked_at = asked.observed_at if asked is not None and asked.value == commit else None
     if fresh and running.runs_deployed:
-        return keep(commit, _readings(runtime, units, _rehearsal(commit)))
+        rehearsal = _rehearsal(running.revision, asked_at)
+        if rehearsal is not None:
+            return keep(commit, _readings(runtime, units, rehearsal))
     # Asked once a release: a container read older than the release still
     # names the image before it.
-    if repository_read and _asked() != commit:
+    if repository_read and asked_at is None:
         ask(reads=(UNIT_KIND, RUNTIME_KIND, CONTAINER_KIND, REHEARSAL_KIND))
         readings.record(ASKED, commit)
     return None
 
 
-def _asked() -> str:
-    found = readings.stored(ASKED)
-    return str(found.value) if found is not None else ""
+def _rehearsal(revision: str, asked_at: datetime | None) -> Mapping[str, Any] | None:
+    """The rehearsal's record of the image stamped ``revision``, which a
+    release promoted from its pull request stamps with that head rather than
+    the commit deployed; else, once a read asked for at ``asked_at`` came
+    back without it, why its pages were not read; else None, to wait for it."""
 
-
-def _rehearsal(commit: str) -> Mapping[str, Any]:
-    """The rehearsal's record when it is the release ``commit``'s, else nothing."""
-
-    for stored in stored_snapshots().get(REHEARSAL_KIND, ()):
-        for record in stored.records or ():
-            if isinstance(record, dict) and record.get("revision") == commit:
-                return record
-    return {}
+    stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
+    records = (stored.records or ()) if stored is not None else ()
+    found = next(
+        (record for record in records if isinstance(record, dict) and record.get("revision") == revision), None
+    )
+    if found is not None:
+        return found
+    if stored is None or asked_at is None or attempted_at(stored.observed_at, stored.updated_at) <= asked_at:
+        return None
+    return {"reason": f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"}
 
 
 def _readings(runtime: Mapping[str, Any], units: Any, rehearsal: Mapping[str, Any]) -> ReleaseReadings:
@@ -172,7 +183,7 @@ def _readings(runtime: Mapping[str, Any], units: Any, rehearsal: Mapping[str, An
             UnitRun(
                 unit=str(state.unit),
                 result=state.result,
-                started_at=moment(state.started_at),
+                started_at=moment(state.started_at) if state.rests else None,
                 ended_at=moment(state.ended_at),
             )
             for state in states

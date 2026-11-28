@@ -562,11 +562,11 @@ heavier or lighter in its rehearsal, more or less memory, units failing or
 recovered, server errors while it was live), or that it redeployed the release
 before it, how its deploy ended and who approved it. A release's page opens with that verdict in a sentence and its
 findings, then draws what HQ read of itself once each release went live
-(its container's memory and CPU, the controller, glance and drift units'
-last runs) across every release HQ kept, this one marked; then the pages
+(its container's memory and CPU, and how long the glance and drift units'
+last runs took) across every release HQ kept, this one marked; then the pages
 whose cost moved, each with how and by how much, the unchanged ones folded
-beneath; the server errors while it was live, each linked to its error; and
-its commit, pull request and Deploy run. Each error's page and row name the
+beneath, or why its rehearsal's pages were not read; the server errors while
+it was live, each linked to its error; and its commit, pull request and Deploy run. Each error's page and row name the
 release production ran when it failed. A release that went live with a check
 failed, the server errors since it went live, and the pages it drew heavier
 are findings. The rehearsal's verdict line in the Deploy job's log says

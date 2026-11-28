@@ -137,6 +137,12 @@ class UnitState(ReadingRow):
         return self.active == "failed"
 
     @property
+    def rests(self) -> bool:
+        """Whether it was read between runs, so its start and end are one run's."""
+
+        return self.active in ("inactive", "failed")
+
+    @property
     def installed(self) -> bool:
         return self.load == LOADED
 
