@@ -71,6 +71,7 @@ from .contracts import Effect
 from .derivations import derivation, present
 from .derived_inputs import FINDINGS_READS, estate_variant
 from .describe import Describe, listed
+from .display_words import refused
 from .finding_fold import Subsumed, beneath_causes, finding_key, finding_scopes
 from .finding_model import (
     PLAYBOOK_INVESTIGATION,
@@ -79,6 +80,7 @@ from .finding_model import (
     FindingEvidence,
     FindingRule,
     Gathered,
+    opens,
     parse_stamp,
     written_fact,
 )
@@ -104,6 +106,7 @@ lazy from .estate import estate_reading
 lazy from .gathered_findings import gather_findings
 lazy from .moments import when
 lazy from .record_saves import row
+lazy from .routes import reverse
 lazy from .ui import counted
 
 _CLAIM_NAMESPACE = "infrastructure.finding"
@@ -216,7 +219,26 @@ RULE_MODULES = (
     record_findings,
     repository_findings,
 )
-RULES: tuple[FindingRule, ...] = tuple(rule for module in RULE_MODULES for rule in module.RULES)
+
+
+def _of_checks_that_raised(_estate: FindingEstate) -> tuple[Finding, ...]:
+    """Nothing read from the estate: ``ran`` raises each of its findings, in place of a check that raised."""
+
+    return ()
+
+
+COULD_NOT_RUN = FindingRule(
+    "check-could-not-run",
+    "Checks that could not run",
+    Tone.ATTENTION,
+    _of_checks_that_raised,
+    operator_action="Read the check's error in Errors, then fix what raised it.",
+    no_help_reason="HQ keeps what the check raised, not why.",
+    bars={Tone.ATTENTION: "a check raised an error, so what it would find is not known"},
+    clears="the check runs without an error",
+    domain="hq.errors",
+)
+RULES: tuple[FindingRule, ...] = (*(rule for module in RULE_MODULES for rule in module.RULES), COULD_NOT_RUN)
 
 _RULE_BY_NAME = {rule.name: rule for rule in RULES}
 if len(_RULE_BY_NAME) != len(RULES):
@@ -227,6 +249,29 @@ def finding_rules() -> tuple[FindingRule, ...]:
     """Every claim HQ knows how to make about itself."""
 
     return RULES
+
+
+def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
+    """What ``declared`` finds in ``estate``: the one place a rule's detector
+    runs, so a rule that raises costs only its own findings, said in their
+    place as a finding of ``COULD_NOT_RUN``."""
+
+    try:
+        return declared.detect(estate)
+    except Exception as error:  # noqa: BLE001 - one check that raises never takes every other's findings with it
+        refused(f"The finding rule {declared.name} raised.", f"The finding rule {declared.name} could not run.", error)
+        return (
+            Finding(
+                rule=COULD_NOT_RUN.name,
+                subject="",
+                part=declared.name,
+                title=f"{declared.title} not checked",
+                severity=COULD_NOT_RUN.severity,
+                explanation="What it would find is not known.",
+                evidence=(("Error", type(error).__name__),),
+                primary=opens("Open errors", reverse("errors:list")),
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -539,7 +584,7 @@ def derive_findings(
     raised: dict[str, tuple[Finding, ...]] = {}
     found = gathered or {}
     for declared in RULES:
-        raised[declared.name] = found.get(declared.name, ()) if declared.gathered else declared.detect(estate)
+        raised[declared.name] = found.get(declared.name, ()) if declared.gathered else ran(declared, estate)
 
     # A rule that fired takes its subsumed rules off the same subject, and off
     # the whole kind when it speaks for one.
@@ -547,9 +592,10 @@ def derive_findings(
     by_id = {node.id: node for node in topology.nodes}
     findings = []
     for declared in RULES:
-        if wanted is not None and declared.name != wanted.name:
-            continue
         for finding in raised[declared.name]:
+            # A rule asked for answers with its own findings, or with its check that could not run.
+            if wanted is not None and wanted.name not in (declared.name, finding.rule):
+                continue
             node = by_id.get(finding.subject)
             if wanted is None and subsumed.silences(finding, declared, node):
                 continue
@@ -573,8 +619,9 @@ def estate_findings(*, principal: Principal, rule: str = "") -> tuple[Any, ...]:
 )
 def _estate_findings(principal: Principal, rule: str) -> tuple[Any, ...]:
     topology = derive_topology(principal=principal)
-    # A name no rule has asks for every finding, as derivation reads it.
-    asked = rule if rule in _RULE_BY_NAME else ""
+    # A name no rule has asks for every finding, as derivation reads it, and
+    # so does the rule every check that could not run is told under.
+    asked = rule if rule in _RULE_BY_NAME and rule != COULD_NOT_RUN.name else ""
     gathered = gather_findings(_estate(topology, principal), principal=principal, rule=asked)
     raised = derive_findings(topology, principal=principal, rule=rule, gathered=gathered)
     seen = recorded() if raised else {}

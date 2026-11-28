@@ -169,19 +169,26 @@ def _holds_its_words(declared: Any, value: Any) -> bool:
     return isinstance(value, tuple(option for option in options if isinstance(option, type)))
 
 
-def refused(said: str, logged: str, error: type[Exception] = ValueError) -> None:
-    """The one answer to a value built or printed in a shape no page may show.
+def refused(said: str, logged: str, error: type[Exception] | Exception = ValueError) -> None:
+    """The one answer to a value built or printed in a shape no page may show,
+    and to a part of a page that raised ``error``.
 
     Where a developer sees it (``SEVERINO_STRICT_PRINT``), it raises ``error``
-    with ``said`` where it was built. On a served page, a value HQ did not
-    write (a host's message, a registry's answer, an extension's data) never
-    takes the page down, so it is shown as it is and ``logged`` says where,
-    never what.
+    with ``said`` where it was built, or the error raised with ``said`` noted
+    on it. On a served page, a value HQ did not write (a host's message, a
+    registry's answer, an extension's data) never takes the page down, so it
+    is shown as it is and ``logged`` says where, never what. An error raised
+    is logged with its traceback, which HQ keeps as its request's server error
+    (``server_errors``).
     """
 
-    if settings.SEVERINO_STRICT_PRINT:
+    if not settings.SEVERINO_STRICT_PRINT:
+        logger.error(logged, exc_info=error if isinstance(error, Exception) else None, extra={"event": "print.refused"})
+        return
+    if not isinstance(error, Exception):
         raise error(said)
-    logger.error(logged, extra={"event": "print.refused"})
+    error.add_note(said)
+    raise error
 
 
 def _texts(value: Any) -> Iterator[str]:

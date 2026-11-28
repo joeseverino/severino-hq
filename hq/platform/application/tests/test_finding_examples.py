@@ -1,6 +1,8 @@
 """Every finding rule walked through its examples (``finding_examples``)."""
 
+from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from importlib import import_module
 from importlib.util import find_spec
 from itertools import zip_longest
@@ -14,14 +16,14 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
-from .. import hq_self
+from .. import findings, hq_self
 from ..action_items import item_key
 from ..attention import finding_why
 from ..dashboard import work_queue
 from ..derivation_testing import frozen, uncached
 from ..finding_model import Finding, FindingRule
 from ..finding_steps import Press
-from ..findings import RULE_MODULES, _estate, estate_findings, finding_key, read_gate, rule_for
+from ..findings import RULE_MODULES, _estate, estate_findings, finding_key, read_gate, rule_for, rule_of
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..projection import projection_scope
@@ -88,12 +90,13 @@ def a_controller() -> None:
 class Walked:
     """What one example's estate raises, read as every door reads it."""
 
-    def __init__(self, rule: FindingRule, example: Example, *, failed: bool = False):
+    def __init__(self, rule: FindingRule, example: Example, *, failed: bool = False, raising: Exception | None = None):
         a_controller()
         _store(example.readings, failed=failed)
         with (
             _entered(example.given() if example.given else None),
-            override_settings(**example.settings),
+            override_settings(**example.settings, **({"SEVERINO_STRICT_PRINT": False} if raising else {})),
+            _raises(rule, raising) if raising else nullcontext(),
             mock.patch.object(hq_self, "host_addresses", return_value=frozenset({*LOOPBACK, *example.hq_at})),
             uncached(),
             projection_scope(),
@@ -104,6 +107,16 @@ class Walked:
             self.every: tuple[Finding, ...] = estate_findings(principal=EVERYTHING)
             self.queued = {item["key"] for item in work_queue()}
         self.subjects = {node.id: node for node in topology.nodes}
+
+
+def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[object]:
+    """Every rule as HQ runs them, ``rule``'s detector raising ``error``."""
+
+    def detect(_estate: object) -> tuple[Finding, ...]:
+        raise error
+
+    held = tuple(replace(each, detect=detect) if each is rule else each for each in findings.RULES)
+    return mock.patch.object(findings, "RULES", held)
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -175,6 +188,7 @@ class EveryRuleTests(TestCase):
                 )
 
     def test_every_example_of_every_rule(self):
+        walked_beside = False
         for module in RULE_MODULES:
             rules = {rule.name: rule for rule in module.RULES}
             for examples in examples_of(module):
@@ -183,10 +197,18 @@ class EveryRuleTests(TestCase):
                 of_failure = {
                     raised.title for example in examples.fires if _fails(example) for raised in example.raises
                 }
+                beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
                     with self.subTest(rule=rule.name, example=index), transaction.atomic():
-                        self._walk(rule, example)
+                        others = _others(rule, self._walk(rule, example).every)
                         transaction.set_rollback(True)
+                    if index < len(examples.fires) and (beside is None or len(others) > len(beside[2])):
+                        beside = (index, example, others)
+                if beside is not None:
+                    with self.subTest(rule=rule.name, example=beside[0], detector="raises"), transaction.atomic():
+                        self._walk_raising(rule, beside[1], beside[2])
+                        transaction.set_rollback(True)
+                    walked_beside |= bool(beside[2])
                     if example.readings and not _fails(example):
                         with self.subTest(rule=rule.name, example=index, readings="failed"), transaction.atomic():
                             walked = Walked(rule, example, failed=True)
@@ -197,8 +219,33 @@ class EveryRuleTests(TestCase):
                                 "a reading that failed raises nothing it would not raise read, but what it "
                                 "raises of the failure",
                             )
+        self.assertTrue(walked_beside, "some rule raises beside another rule's findings")
 
-    def _walk(self, rule: FindingRule, example: Example) -> None:
+    def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
+        error = RuntimeError("An example check raised.")
+        with _raises(findings.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
+            estate_findings(principal=EVERYTHING)
+        self.assertIs(raised.exception, error)
+
+    def _walk_raising(self, rule: FindingRule, example: Example, others: set[str]) -> None:
+        """``rule``'s detector raising in the example of it beside the most
+        other findings: its own finding in place of its findings, logged with
+        the error, and every other rule's findings standing."""
+
+        error = RuntimeError("An example check raised.")
+        with self.assertLogs("severino.print", "ERROR") as logged:
+            walked = Walked(rule, example, raising=error)
+        self.assertIs(logged.records[0].exc_info[1], error, "the error is logged with its traceback")
+        if (failed := rule_for("check-could-not-run")) is None:
+            self.fail("HQ declares the rule a check that could not run is told under")
+        self.assertEqual(
+            [(finding.rule, finding.title) for finding in walked.found],
+            [("check-could-not-run", f"{rule.title} not checked")],
+        )
+        self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
+        self._keeps_promises(failed, walked, walked.found)
+
+    def _walk(self, rule: FindingRule, example: Example) -> Walked:
         walked = Walked(rule, example)
         titles = [finding.title for finding in walked.detected]
         self.assertEqual(titles, sorted(titles), "its detector raises in title order")
@@ -218,6 +265,11 @@ class EveryRuleTests(TestCase):
                 "what follows from it is said beneath it",
             )
             self.assertFalse(key in standing and key in causes, "a consequence never stands beside its cause")
+        self._keeps_promises(rule, walked, found)
+        return walked
+
+    def _keeps_promises(self, rule: FindingRule, walked: Walked, found: Iterable[Finding]) -> None:
+        causes = {finding_key(each): finding for finding in walked.every for each in finding.consequences}
         for finding in found:
             self.assertIn(finding.severity, rule.bars)
             self.assertIn(rule.bars[finding.severity], finding_why(finding, rule))
@@ -238,6 +290,13 @@ class EveryRuleTests(TestCase):
             item = causes.get(finding_key(finding), finding)
             if item.severity.acted_on and not item.awaiting_fix and _confirmed(item):
                 self.assertIn(item_key(_section(item), finding_key(item)), walked.queued)
+
+
+def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:
+    """The key of each finding in ``every``, and each said beneath one, that ``rule`` did not raise."""
+
+    keys = (finding_key(each) for finding in every for each in (finding, *finding.consequences))
+    return {key for key in keys if rule_of(key) not in (rule.name, "check-could-not-run")}
 
 
 def _section(finding: Finding) -> str:

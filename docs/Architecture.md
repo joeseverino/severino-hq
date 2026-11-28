@@ -205,6 +205,12 @@ findings (`perimeter_findings`, `controller_findings`, `docker_estate`,
 is derived from the closed `RULE_MODULES` tuple; that module keeps only the
 pipeline: estate, derivation, suppression, resolution, serialization.
 
+Every detector runs through `findings.ran`, so a rule that raises costs only
+its own findings. Where a developer sees it (`SEVERINO_STRICT_PRINT`), the
+error raises; served, it is logged with its traceback, which Errors keeps as
+the request's server error (`display_words.refused`), and one finding of
+`check-could-not-run` stands in the rule's place, under Errors.
+
 A host section puts an item on "Needs you" only as a finding of a rule that
 names it (`FindingRule.domain`, as `record_findings` and `repository_findings`
 do for their records), or, under Approvals, as a held request. A rule with no
