@@ -174,8 +174,6 @@ EXAMPLES = (
                 {
                     "name": "example-router",
                     "advertised_routes": ["0.0.0.0/0", "::/0"],
-                    "offers_exit_node": True,
-                    "exit_node_approved": False,
                 },
                 raises=(
                     Raised(

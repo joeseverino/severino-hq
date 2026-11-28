@@ -102,7 +102,7 @@ last done to it is read before its parts.
     receives it. Showing only what was offered is how a dead subnet route
     reads as a working one.
     {% endcomment %}
-    {% if machine.presence.advertised_routes or machine.presence.offers_exit_node %}
+    {% if machine.presence.advertised_routes %}
       {% fact "Exit node" %}{% if not machine.presence.offers_exit_node %}Not offered{% elif machine.presence.exit_node_approved %}Offered and approved{% else %}<strong>Offered, not approved</strong>{% endif %}{% endfact %}
       {% fact "Routes" %}
         {% list %}{% for route in machine.presence.advertised_routes %}<li><code>{{ route }}</code>{% if route in machine.presence.enabled_routes %} approved{% else %} <strong>not approved</strong>{% endif %}</li>{% empty %}<li>None advertised</li>{% endfor %}{% endlist %}

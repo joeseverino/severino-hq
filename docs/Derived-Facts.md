@@ -983,8 +983,10 @@ settings page.
 ## Machine roles
 
 What a machine does for the estate is derived from the tailnet readings by the
-rules in `hq.platform.application.machine_roles.ROLES`. An exit node offers and
-has approved both default routes. The tailnet DNS server holds an address the
+rules in `hq.platform.application.machine_roles.ROLES`. An exit node has both
+default routes approved, read from its routes alone by
+`Presence.exit_node_approved`, which the machine page's Tailnet card and the
+tailnet findings read too. The tailnet DNS server holds an address the
 policy names as a nameserver. The machine list, the machine page's Serves card
 and search read `Machine.roles`.
 

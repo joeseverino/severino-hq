@@ -249,8 +249,6 @@ def edge():
             "tags": ["tag:server"],
             "advertised_routes": sorted(EXIT_ROUTES),
             "enabled_routes": sorted(EXIT_ROUTES),
-            "offers_exit_node": True,
-            "exit_node_approved": True,
             "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
             "last_handshake": iso(timedelta(minutes=1)),
         },

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
+lazy from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 
 from .tailnet import TAILNET_KIND, snapshots
 lazy from .arrivals import arrivals
@@ -40,12 +41,10 @@ class Presence:
     tailnet_name: str = ""
     dns_name: str = ""
     os: str = ""
-    offers_exit_node: bool = False
-    # Offered and approved are two facts, and only their agreement means the
+    # Offered and approved are two facts, and only their agreement means a
     # route works. A route is advertised by the machine and must then be
     # approved in the coordination server; until it is, the machine goes on
     # reporting that it offers the route and nothing can use it.
-    exit_node_approved: bool = False
     advertised_routes: tuple[str, ...] = ()
     enabled_routes: tuple[str, ...] = ()
     # Facts with no symptom until they matter. A device the tailnet has not
@@ -143,6 +142,20 @@ class Presence:
         return "relayed" if self.relay else "negotiating"
 
     @property
+    def offers_exit_node(self) -> bool:
+        """Whether it advertises both default routes, Tailscale's own test
+        for an exit node."""
+
+        return set(self.advertised_routes) >= EXIT_ROUTES
+
+    @property
+    def exit_node_approved(self) -> bool:
+        """Whether the tailnet hands both default routes out: an exit node
+        other devices can use, which is the machine's exit node role."""
+
+        return set(self.enabled_routes) >= EXIT_ROUTES
+
+    @property
     def unapproved_routes(self) -> tuple[str, ...]:
         """Routes this machine offers that the tailnet has not approved.
 
@@ -199,8 +212,6 @@ def tailnet_presence() -> dict[str, Presence]:
                 tailnet_name=name,
                 dns_name=str(record.get("dns_name", "")),
                 os=str(record.get("os", "")),
-                offers_exit_node=bool(record.get("offers_exit_node")),
-                exit_node_approved=bool(record.get("exit_node_approved")),
                 advertised_routes=tuple(str(r) for r in record.get("advertised_routes") or ()),
                 enabled_routes=tuple(str(r) for r in record.get("enabled_routes") or ()),
                 authorized=bool(record.get("authorized", True)),

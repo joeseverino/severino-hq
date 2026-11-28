@@ -1248,7 +1248,6 @@
       ],
       "os": "example",
       "exit_node_in_use": true,
-      "offers_exit_node": true,
       "self": true,
       "direct_endpoint": "example",
       "endpoints": [
@@ -1296,8 +1295,7 @@
       "ssh_enabled": true,
       "blocks_incoming": true,
       "external": true,
-      "key_expiry_disabled": true,
-      "exit_node_approved": true
+      "key_expiry_disabled": true
     }
   ],
   "tailscale.dns": [

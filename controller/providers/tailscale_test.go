@@ -127,7 +127,7 @@ const tailnetStatus = `{
 	"Self": {"HostName": "this-node", "ID": "nSELF", "Online": true, "TailscaleIPs": ["192.0.2.1"]},
 	"Peer": {
 		"p1": {"HostName": "an-edge", "ID": "nEDGE", "Online": true, "KeyExpiry": "2026-11-04T00:00:00Z"},
-		"p2": {"HostName": "a-server", "ID": "nSERV", "Online": true}
+		"p2": {"HostName": "a-server", "ID": "nSERV", "Online": true, "ExitNodeOption": true}
 	}
 }`
 
@@ -540,7 +540,8 @@ func TestDeviceInventoryFromTheAPI(t *testing.T) {
 		t.Fatalf("each device carries its tailnet lock key, which the signers are matched by: %s", raw)
 	}
 	if edge.Name != "an-edge" || !edge.Online || edge.KeyExpires != "2027-01-01T00:00:00Z" || !edge.Authorized ||
-		!reflect.DeepEqual(edge.Tags, []string{"tag:edge", "tag:server"}) || !edge.OffersExitNode || !edge.ExitNodeApproved ||
+		!reflect.DeepEqual(edge.Tags, []string{"tag:edge", "tag:server"}) ||
+		!reflect.DeepEqual(edge.AdvertisedRoutes, []string{"0.0.0.0/0", "::/0"}) || !reflect.DeepEqual(edge.EnabledRoutes, []string{"0.0.0.0/0"}) ||
 		!reflect.DeepEqual(edge.Endpoints, []string{"192.0.2.10:41641"}) || edge.KeyExpiryDisabled == nil || *edge.KeyExpiryDisabled {
 		t.Fatalf("%#v", edge)
 	}
@@ -566,8 +567,14 @@ func TestDeviceInventoryFromTheLocalReading(t *testing.T) {
 	if self.NodeID != "nSELF" || edge.NodeID != "nEDGE" || server.NodeID != "nSERV" {
 		t.Fatalf("each device carries the daemon's stable id: %q %q %q", self.NodeID, edge.NodeID, server.NodeID)
 	}
-	if !self.Self || edge.Self || edge.User != "ops@example.com" || !edge.ExitNodeApproved || server.KeyExpiryDisabled != nil || !server.Authorized {
+	if !self.Self || edge.Self || edge.User != "ops@example.com" || !reflect.DeepEqual(edge.EnabledRoutes, []string{"0.0.0.0/0"}) ||
+		server.KeyExpiryDisabled != nil || !server.Authorized {
 		t.Fatalf("%#v\n%#v\n%#v", self, edge, server)
+	}
+	exit := []string{"0.0.0.0/0", "::/0"}
+	if !reflect.DeepEqual(server.AdvertisedRoutes, exit) || !reflect.DeepEqual(server.EnabledRoutes, exit) ||
+		!reflect.DeepEqual(self.AdvertisedRoutes, []string{}) {
+		t.Fatalf("an exit node only the daemon lists carries both default routes, approved: %#v %#v", server, self)
 	}
 
 	r.Env.TailnetStatus = writeTailnetStatus(t, `{"Self": "not a node"}`)

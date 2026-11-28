@@ -9,8 +9,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
-
 from .locate import host_of
 lazy from .tailnet import policy
 
@@ -39,13 +37,7 @@ class MachineRole:
 
 
 def _exit_node(machine: Machine, _context: RoleContext) -> bool:
-    presence = machine.presence
-    if presence is None:
-        return False
-    # Offered and approved: the machine advertises both default routes and the
-    # tailnet hands them out.
-    routed = set(presence.advertised_routes) >= EXIT_ROUTES and set(presence.enabled_routes) >= EXIT_ROUTES
-    return routed or (presence.offers_exit_node and presence.exit_node_approved)
+    return machine.presence is not None and machine.presence.exit_node_approved
 
 
 def _tailnet_dns(machine: Machine, context: RoleContext) -> bool:

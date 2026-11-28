@@ -67,7 +67,6 @@ class Device:
     # two keys that have completed a handshake, and this is the half of that
     # pair a page can show.
     public_key: str = ""
-    offers_exit_node: bool = False
     # What actually admits a node, as distinct from what lists one. A device in
     # the inventory has been seen; a device the tailnet has authorized and lock
     # has signed is one the tailnet will carry traffic for.
@@ -186,7 +185,6 @@ def devices() -> dict[str, Device]:
                 lock_error=str(record.get("lock_error", "")),
                 endpoints=tuple(str(endpoint) for endpoint in record.get("endpoints") or ()),
                 key_expires=str(record.get("key_expires", "")),
-                offers_exit_node=bool(record.get("offers_exit_node")),
                 observed_at=snapshot.observed_at,
             )
     return found
