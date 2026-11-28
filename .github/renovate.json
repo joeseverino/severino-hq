@@ -127,6 +127,11 @@
       "description": "min_version and the mise image the image builds copy move as one update: lint:toolchain holds the image's tag to min_version.",
       "matchPackageNames": ["jdx/mise", "ghcr.io/jdx/mise"],
       "groupName": "mise"
+    },
+    {
+      "description": "uv and the uv_build backend the example extension builds with are one release of uv, so they move as one update.",
+      "matchPackageNames": ["uv", "uv_build"],
+      "groupName": "uv"
     }
   ],
   "customManagers": [

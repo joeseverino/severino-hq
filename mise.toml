@@ -31,7 +31,7 @@
 # command to; nothing here needs a virtualenv made by hand. uv itself is one of
 # the tools below.
 
-min_version = "2026.11.13"
+min_version = "2026.11.14"
 
 [settings]
 # The runners, which build the images, the machines gates run on by hand, and
@@ -81,11 +81,11 @@ shellcheck = "0.11.0"
 # Runs the Go tests (test:controller) and renders go test's JSON events, which
 # it also keeps in a file for a reader that decides from them.
 "aqua:gotestyourself/gotestsum" = "1.13.0"
-jactionlint = "2.6.0"
+jactionlint = "2.7.0"
 # The workflows' security audit (lint:workflows), offline.
 zizmor = "1.33.1"
 # The prose linter: HQ's wording rules, in tools/lint/vale/.vale.ini (lint:prose).
-vale = "3.28.1"
+vale = "3.29.0"
 # The spelling check, American English, in _typos.toml (lint:spelling).
 typos = "1.52.2"
 # Structural rules over the source, in tools/lint/ast-grep/ (lint:ast-grep), and the
@@ -96,7 +96,7 @@ ast-grep = "0.51.3"
 "aqua:jdx/hk" = "2.14.0"
 yq = "4.54.3"
 jq = "1.8.2"
-uv = "0.13.9"
+uv = "0.13.10"
 # The Scorecard the pinned ossf/scorecard-action builds against (its go.mod).
 # Lazy, as age is: only lint:scorecard runs it.
 scorecard = { version = "5.7.0", lazy = true }
@@ -117,7 +117,7 @@ hyperfine = { version = "2.0.0", lazy = true }
 # Signs and verifies the composition, here, in CI, in an extension's admission
 # and on the host, whose verifier is generated from this lock's linux-x64 entry
 # (controller/host/verifier.gen.go). Lazy, as age is.
-cosign = { version = "3.1.4", lazy = true }
+cosign = { version = "3.1.6", lazy = true }
 # Known advisories in the npm tools' lock and the controller's modules, the
 # Go ones judged by whether the controller calls the vulnerable code
 # (lint:audit). Lazy, as age is.
@@ -165,7 +165,7 @@ linux-arm64 = { asset_pattern = "codebase-memory-mcp-linux-arm64-portable.tar.gz
 # src/defaults.json), so the local analysis runs the queries CI runs. Bump with
 # that action. Lazy, as age is: only scan:codeql runs it.
 [tools."github:github/codeql-action"]
-version = "2.27.5"
+version = "2.27.6"
 version_prefix = "codeql-bundle-v"
 bin_path = "codeql"
 lazy = true
