@@ -23,10 +23,14 @@ opens with, and says in ``reader_sees`` what that is."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.platform.core.template_parts import Part
 from hq.platform.core.tests.browser.widths import WIDE
+
+# Named by type alone, so the settle probes the demo's check waits with come
+# without Django, which the check runs without.
+if TYPE_CHECKING:
+    from hq.platform.core.template_parts import Part
 
 
 @dataclass(frozen=True)
