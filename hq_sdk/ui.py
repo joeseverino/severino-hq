@@ -38,7 +38,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.path_chart import PathChart, PathMarker, PathScale, PathSegment
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.ui import (
     ActivityCalendar,
     CalendarDay,
@@ -96,6 +96,8 @@ __all__ = [
     "Timeline",
     "TimelineItem",
     "Tone",
+    "Toned",
+    "TonedChoices",
     "Trend",
     "Unreadable",
     "WeekPlan",
