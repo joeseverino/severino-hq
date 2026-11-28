@@ -3,7 +3,7 @@ way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from django import template
@@ -120,8 +120,8 @@ def _checks() -> tables.DataTable:
             tables.Cell(said, muted=True) for said in ("An example reason it is not read.", "Another example reason.")
         ),
     )
-    result = tables.Cell(
-        status=tables.StatusMark(JobState.FAILED),
+    result = replace(
+        tables.Cell.state(JobState.FAILED),
         lines=(tables.Cell("2 example names differ", name=True),),
         below=(tables.Below("Example affected", affected),),
     )
@@ -410,7 +410,7 @@ LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a fun
                         "example-02": ("Django", "SQLite"),
                         "example-03": tuple(f"example-part-{at:02}" for at in range(1, 10)),
                     },
-                    lambda part: tables.Cell(status=tables.StatusMark(part, chip=True)),
+                    tables.Cell.chip,
                 )
             },
         ),

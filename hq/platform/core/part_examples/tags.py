@@ -778,7 +778,7 @@ def _every_kind() -> DataTable:
     )
     rest = tables.Row((Cell("1 more change", "/example/rest/"),), folded="example-fold", across=True)
     blank = row("example-host-03")
-    run = tuple(Cell(status=tables.StatusMark(name, chip=True)) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
+    run = tuple(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
     from hq.platform.core.included_parts import READING_AGE
 
@@ -787,7 +787,7 @@ def _every_kind() -> DataTable:
             Cell(
                 "example-host-04",
                 title="An example host",
-                parts=(Cell(status=tables.StatusMark("Edge", chip=True)),),
+                parts=(Cell.chip("Edge"),),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
                     tables.Below("Also sees", (Cell("example-zone", data={"example": "zone"}), Cell("example-bucket"))),
@@ -800,7 +800,7 @@ def _every_kind() -> DataTable:
             ),
             Cell(piece=tables.Piece(READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago")),
             Cell(amount=Decimal(3)),
-            Cell(status=tables.StatusMark("Update", tone="attention", icon="deploy", tip="1.4.2")),
+            Cell.toned("Update", "attention", icon="deploy", tip="1.4.2"),
             Cell(
                 "an example note",
                 muted=True,
@@ -854,7 +854,7 @@ def _queue_kind() -> DataTable:
 
     def row(item: dict) -> tables.Row:
         css = "is-mark" if item["status"] == "serious" else "is-mark visually-hidden"
-        mark = Cell(status=tables.StatusMark(item["urgency"], tone=item["status"], css=css))
+        mark = Cell.toned(item["urgency"], item["status"], css=css)
         gist = Cell(item["detail"], shows="gist", data={"example": "gist"})
         pieces = (
             piece(INSIGHT_FACTS, facts=item["facts"]),

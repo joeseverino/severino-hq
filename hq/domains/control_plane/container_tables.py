@@ -12,7 +12,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted, ended, measured
 
@@ -28,24 +28,18 @@ def standing_cells(standing: Any) -> tuple[Cell, Cell]:
     alone, heard as available."""
 
     if standing.state == "vulnerable":
-        known = Cell(
-            status=StatusMark(
-                standing.vulnerabilities,
-                tone=standing.vulnerability_tone,
-                icon="shield",
-                tip=standing.vulnerabilities_note,
-            )
+        known = Cell.toned(
+            standing.vulnerabilities, standing.vulnerability_tone, icon="shield", tip=standing.vulnerabilities_note
         )
     else:
         known = Cell(capfirst(standing.vulnerabilities), muted=True, tip=standing.vulnerabilities_note)
     if standing.update_state == "available":
         newer = standing.latest or standing.update
-        update = Cell(
-            status=StatusMark(newer, tone="attention", icon="deploy"),
-            aloud=f"{newer} available" if standing.latest else "",
+        update = replace(
+            Cell.toned(newer, "attention", icon="deploy"), aloud=f"{newer} available" if standing.latest else ""
         )
     elif standing.update_state == "current":
-        update = Cell(status=StatusMark(standing.update, tone="good", icon="check-circle", ink="context"))
+        update = Cell.toned(standing.update, "good", icon="check-circle", ink="context")
     else:
         update = Cell(capfirst(standing.update), muted=True, tip=standing.update_note)
     return known, update
@@ -61,7 +55,7 @@ def status_cell(container: Any, up: str) -> Cell:
     lasted = str(up.figure) if isinstance(up, Figure) else ""
     checked = (Cell(str(check), muted=True, title=capfirst(check.said)),) if check else ()
     said = Cell(f"{up},", parts=checked, sort=lasted) if check else Cell(up)
-    return replace(Cell(status=StatusMark(container.state)), lines=(said,)) if not container.state.running else said
+    return replace(Cell.state(container.state), lines=(said,)) if not container.state.running else said
 
 
 MACHINE_COLUMNS = (
@@ -170,7 +164,7 @@ def _hardening(posture: Any) -> Cell:
     machine, else how many are left to fix, else how many pass."""
 
     if posture.serious:
-        return Cell(status=StatusMark("Can control its machine", tone="serious", tip=posture.serious_unmet))
+        return Cell.toned("Can control its machine", "serious", tip=posture.serious_unmet)
     if posture.unmet:
         return Cell(
             f"{len(posture.unmet)} to fix",
@@ -207,7 +201,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         if standing.newer
         else Cell(standing.label, readout=True)
     )
-    known = Cell(status=StatusMark("Vulnerable", tone=standing.vulnerability_tone))
+    known = Cell.toned("Vulnerable", standing.vulnerability_tone)
     if plan and plan.fixes:
         fixes = f"the change fixes {len(plan.fixes)} of {len(standing.known_vulnerabilities)}"
         known = replace(known, lines=(Cell(fixes, muted=True),))
@@ -240,22 +234,13 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
     if standing.release and standing.release.get("published"):
         said += f" Released {when(standing.release['published'])}."
     moved = (
-        (
-            Cell(
-                status=StatusMark(
-                    "Its tag",
-                    standing.tag,
-                    "now names a newer build than the one running.",
-                    tone="attention",
-                )
-            ),
-        )
+        (Cell.toned(f"Its tag {standing.tag} now names a newer build than the one running.", "attention"),)
         if standing.moved_to
         else ()
     )
     advisories = tuple(
-        Cell(
-            status=StatusMark(Severity.of(advisory["severity"])),
+        replace(
+            Cell.state(Severity.of(advisory["severity"])),
             role="prose" if advisory.get("summary") else "",
             parts=(
                 Cell.of(declared_link(advisory["id"], web_url(advisory.get("url", "")), kind="dependency")),
@@ -265,8 +250,8 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
         for advisory in standing.advisories
     )
     urgent = tuple(
-        Cell(
-            status=StatusMark(Severity.of(finding["severity"]), tone="serious"),
+        replace(
+            Cell.toned(Severity.of(finding["severity"]), "serious"),
             parts=(
                 Cell.of(declared_link(finding["id"], web_url(finding.get("url", "")), kind="dependency")),
                 Cell(finding["package"], readout=True),

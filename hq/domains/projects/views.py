@@ -39,7 +39,7 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
@@ -112,22 +112,18 @@ def _updates(row) -> tuple[Cell, ...]:
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(
-            Cell(status=StatusMark("On", tone="good")) if row["dependency_updates"] else Cell("Off", muted=True)
-        )
+        found.append(Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True))
         if pulls := len(repository.update_pulls) if repository else 0:
             found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
     if repository and repository.open_alerts:
-        found.append(
-            Cell(status=StatusMark(counted(repository.open_alerts, "open alert", "open alerts"), tone="attention"))
-        )
+        found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
     return tuple(found)
 
 
 def _chips(names) -> Cell:
     """Each of a project's technologies, a chip."""
 
-    chips = [Cell(status=StatusMark(name, chip=True)) for name in names]
+    chips = [Cell.chip(name) for name in names]
     return replace(chips[0], parts=tuple(chips[1:])) if chips else Cell()
 
 
@@ -143,7 +139,7 @@ def _repository(row) -> tuple[Cell, ...]:
         found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
-        found.append(Cell(status=StatusMark(f"Checks {failed.word.lower()}", tone=failed.tone)))
+        found.append(Cell.toned(f"Checks {failed.word.lower()}", failed.tone))
     return tuple(found)
 
 
@@ -318,8 +314,8 @@ def _advisories(repo) -> Cell:
 
     advisories = repo["advisories"]
     lines = [
-        Cell(
-            status=StatusMark(Severity.of(item.get("severity"))),
+        replace(
+            Cell.state(Severity.of(item.get("severity"))),
             parts=(
                 Cell(item["id"], item["url"], external=True),
                 Cell(Quoted(Truncator(item["summary"]).chars(90))),
@@ -473,15 +469,15 @@ def _access(subject) -> Cell:
         return Cell("Access not read", muted=True)
     others = len(access["collaborators"]) - 1
     reach = (
-        Cell(status=StatusMark(counted(others, "other person has", "other people have"), "access", tone="serious"))
+        Cell.toned(f"{counted(others, 'other person has', 'other people have')} access", "serious")
         if others > 0
         else Cell("Only you")
     )
     parts = []
     for key in access["deploy_keys"]:
-        parts.append(Cell(status=StatusMark(key["title"], icon="lock", ink="context"), dot=True))
+        parts.append(replace(Cell.toned(key["title"], "", icon="lock", ink="context"), dot=True))
         if not key["read_only"]:
-            parts.append(Cell(status=StatusMark("Can write", tone="serious"), dot=True))
+            parts.append(replace(Cell.toned("Can write", "serious"), dot=True))
         used = moment(key.get("last_used") or "")
         parts.append(Cell(f"used {when(used)}" if used else "never used", dot=True))
     if not access["deploy_keys"]:
@@ -494,8 +490,8 @@ def _access(subject) -> Cell:
 
 def _met(posture) -> Cell:
     short = get_text_list([result.check.label for result in posture.short], "and")
-    mark = StatusMark(posture.met, "of", posture.measured, tone=posture.tone, tip=short)
-    return Cell(status=mark, sort=str(posture.met))
+    met = Cell.toned(f"{posture.met} of {posture.measured}", posture.tone, tip=short)
+    return replace(met, sort=str(posture.met))
 
 
 _POSTURE_COLUMNS = (

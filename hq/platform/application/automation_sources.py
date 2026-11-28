@@ -27,7 +27,7 @@ lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.templatetags.change_tags import change_mark
+lazy from hq.platform.core.templatetags.change_tags import change_cell
 
 from .automation_manifest import DottedName, ProcedureTerms
 from .command_fields import Checked, Reason, RequiredText
@@ -504,7 +504,7 @@ def _row(
         if rejects:
             actions.append(pages.PageAction.post(automation_adoption.REJECT, review.proposal.pk, sends=sent))
     kind = change.change if change is not None else ""
-    state = Cell(status=change_mark(kind)) if change_mark(kind) else Cell()
+    state = change_cell(kind)
     shown = tuple(filter(None, actions))
     data = {"change": kind} if kind else {}
     # Each reason HQ can't adopt it, under its name, where every width shows them.

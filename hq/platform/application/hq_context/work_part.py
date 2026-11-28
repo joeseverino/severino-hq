@@ -17,7 +17,7 @@ from ..backup_findings import OffSiteCopy, off_site_copies
 from ..drawings import Dot, Dots
 from ..moments import Span, moment, when_at
 from ..projection import iso, read_once
-from ..tables import Cell, DataTable, Piece, StatusMark, TableColumn
+from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
@@ -135,9 +135,7 @@ _JOB_COLUMNS = (
     TableColumn("Unit", kind="identifier", cell=_unit),
     TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
     TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn(
-        "Result", kind="status", css="key-col", cell=lambda job: Cell(status=StatusMark(job.result, tone=job.tone))
-    ),
+    TableColumn("Result", kind="status", css="key-col", cell=lambda job: Cell.toned(job.result, job.tone)),
     TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
 )
 
@@ -158,7 +156,7 @@ _SCHEDULED_COLUMNS = (
         "Last result",
         kind="status",
         css="key-col",
-        cell=lambda item: Cell(status=StatusMark(item.result, tone=item.tone)),
+        cell=lambda item: Cell.toned(item.result, item.tone),
     ),
     TableColumn(
         "Next due",
@@ -170,9 +168,7 @@ _SCHEDULED_COLUMNS = (
 )
 _RENDERER_COLUMNS = (
     TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn(
-        "Result", kind="status", css="key-col", cell=lambda item: Cell(status=StatusMark(item.result, tone=item.tone))
-    ),
+    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell.toned(item.result, item.tone)),
     TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
     TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )

@@ -6,7 +6,7 @@ from django import forms
 
 from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.core import included_parts
 from hq.platform.core.part_examples import runs, table
 from hq.platform.core.template_parts import Example
@@ -191,7 +191,7 @@ def _crowded() -> DataTable:
                 chip("wildcard-example-com"),
                 "example-host-01 · example-app",
                 "Served through the proxy with a certificate from the example authority.",
-                Cell(status=StatusMark("Health check passing", tone="good")),
+                Cell.toned("Health check passing", "good"),
                 "1 day",
             )
             for name, address, port in (

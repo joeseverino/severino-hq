@@ -57,7 +57,7 @@ class PostureViewTests(SignedInTestCase):
         gaps = [gap["label"] for gap in response.context["unmet"]]
         self.assertEqual(gaps, [checks["token-read-only"].unmet, checks["no-secret-variables"].unmet])
         self.assertIn("only-you", [check.id for check in response.context["everywhere"]])
-        self.assertContains(response, "6 of 8")
+        self.assertContains(response, "6\xa0of 8")
         self.assertContains(response, "DEPLOY_TOKEN")
         # A failing check is titled by what is wrong, never by what passing is.
         titles = [element.words for element in select(response, "data-attention-title")]

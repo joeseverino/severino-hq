@@ -55,7 +55,7 @@ from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import operation_history
-from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
@@ -321,8 +321,8 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     )
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
-        Cell(
-            status=StatusMark(RecordState(standing["state"]), title=standing.get("detail", "")),
+        replace(
+            Cell.state(RecordState(standing["state"]), title=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
@@ -337,7 +337,7 @@ def _change_cells(change: dict) -> tuple[Cell, ...]:
     return (
         Cell.of(entity_link("resource", change["resource"])),
         Cell(asked.title),
-        Cell(status=StatusMark(asked.word), parts=(Cell(note),) if note else ()),
+        replace(Cell.state(asked.word), parts=(Cell(note),) if note else ()),
         Cell(asked.by.words),
         Cell(moment=asked.created_at, muted=True),
     )
@@ -557,14 +557,14 @@ def _saved(publication: dict) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
     if publication.get("detail"):
-        return Cell(status=StatusMark("Not saved", tone="serious"), lines=(Cell(publication["detail"], muted=True),))
+        return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
-        return Cell(status=StatusMark("Already up to date", tone="good"))
+        return Cell.toned("Already up to date", "good")
     fields = [
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return Cell(status=StatusMark("Saved", tone="good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
 CONSUMER_COLUMNS = (

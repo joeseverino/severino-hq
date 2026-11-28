@@ -36,7 +36,6 @@ lazy from .payload_words import ChangeRow, field_words, value_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
 lazy from .service_context import Cell, ServiceSection, machines_cell, recent_work
-lazy from .tables import StatusMark
 lazy from .work_runs import recent_runs, wording
 
 
@@ -64,12 +63,10 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
     records = tuple(
         (
             machines_cell([str(host) for host in held.baseline.get("hosts") or ()]),
-            Cell(
-                status=StatusMark(
-                    "Waiting for approval",
-                    tone=Tone.ATTENTION,
-                    href=reverse("core:approval_entry", kwargs={"approval_id": held.id}),
-                )
+            Cell.toned(
+                "Waiting for approval",
+                Tone.ATTENTION,
+                reverse("core:approval_entry", kwargs={"approval_id": held.id}),
             ),
             Cell(when(held.created_at), muted=True),
             Cell(who.get(str(held.pk), NOBODY).words),

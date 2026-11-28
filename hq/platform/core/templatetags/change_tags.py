@@ -8,10 +8,11 @@ from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
-from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.templatetags.status_tags import status_pill
 lazy from hq.platform.application.approval_review import ChangeGroup, ChangePreview
 
 register = template.Library()
@@ -48,16 +49,13 @@ def change_status(
 ) -> SafeString:
     """A row's kind of change as the status its Status column says (its Part's about)."""
 
-    mark = change_mark(kind, preview)
-    return SafeString(mark.__html__()) if mark else SafeString("")
+    return status_pill(_words(kind, preview), tone=_KINDS[kind].tone) if kind in _KINDS else SafeString("")
 
 
-def change_mark(kind: str, preview: ChangePreview | None = None) -> StatusMark | None:
-    """A row's kind of change as its Status column's state, or None for a row that stays."""
+def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
+    """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
 
-    if kind not in _KINDS:
-        return None
-    return StatusMark(_words(kind, preview), tone=_KINDS[kind].tone)
+    return Cell.toned(_words(kind, preview), _KINDS[kind].tone) if kind in _KINDS else Cell()
 
 
 slotted(
@@ -88,8 +86,7 @@ def _head(group: ChangeGroup, preview: ChangePreview) -> ChangeRow:
 def _status(kind: str, preview: ChangePreview) -> Cell:
     """A row's kind of change under Status, nothing for a kind it has none of."""
 
-    mark = change_mark(kind, preview)
-    return Cell(status=mark) if mark else Cell(blank=True)
+    return change_cell(kind, preview) if kind in _KINDS else Cell(blank=True)
 
 
 def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:

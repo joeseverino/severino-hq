@@ -5,7 +5,7 @@ from typing import Any
 
 lazy from hq.platform.core.included_parts import RESPONSE_CHECK
 
-from .tables import Cell, DataTable, Piece, Row, StatusMark, TableColumn
+from .tables import Cell, DataTable, Piece, Row, TableColumn
 from .ui import ended
 
 
@@ -32,9 +32,7 @@ def evidence(hop: Any) -> DataTable:
 
     columns = (
         TableColumn("Value", kind="identifier", cell=lambda item: Cell(item.value, readout=True)),
-        TableColumn(
-            "Type", kind="status", cell=lambda item: Cell(status=StatusMark(item.role or item.label, tone=item.tone))
-        ),
+        TableColumn("Type", kind="status", cell=lambda item: Cell.toned(item.role or item.label, item.tone)),
         TableColumn("Note", drop=1, cell=lambda item: Cell(item.detail)),
     )
     return DataTable.of("Evidence", columns, hop.evidence)
@@ -46,9 +44,7 @@ def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:
 
     columns = (
         TableColumn("Address", kind="identifier", cell=lambda address: Cell(address.value, readout=True)),
-        TableColumn(
-            "Network", kind="status", cell=lambda address: Cell(status=StatusMark(address.label, tone=address.tone))
-        ),
+        TableColumn("Network", kind="status", cell=lambda address: Cell.toned(address.label, address.tone)),
         *((TableColumn("Known from", cell=lambda address: Cell(address.source)),) if known else ()),
     )
     return DataTable.of(label, columns, found, data={"addresses": side})
@@ -63,7 +59,7 @@ def headers_read(path: Any) -> DataTable:
 
     columns = (
         TableColumn("Header", cell=_header),
-        TableColumn("HQ", kind="status", cell=lambda header: Cell(status=StatusMark(header.state))),
+        TableColumn("HQ", kind="status", cell=lambda header: Cell.state(header.state)),
         TableColumn("For", drop=1, cell=lambda header: Cell(header.purpose, role="prose")),
     )
     used = (header for header in path.headers if header.used)
@@ -75,7 +71,7 @@ def headers_unread(path: Any) -> DataTable:
 
     columns = (
         TableColumn("Header", cell=_header),
-        TableColumn("HQ", kind="status", drop=2, cell=lambda header: Cell(status=StatusMark(header.state))),
+        TableColumn("HQ", kind="status", drop=2, cell=lambda header: Cell.state(header.state)),
         TableColumn("Reason", drop=1, cell=lambda header: Cell(header.declined, role="prose")),
     )
     return DataTable.of("Unread headers", columns, path.unread_headers, data={"request-headers": "unread"})

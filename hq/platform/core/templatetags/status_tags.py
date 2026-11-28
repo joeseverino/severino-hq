@@ -5,6 +5,7 @@ every state reads alike wherever it stands. `lint:file-rules` refuses a
 pill or tone class written by hand in any shipped template.
 """
 
+from dataclasses import replace
 from typing import Annotated, Any, Literal, get_args
 
 from django import template
@@ -20,7 +21,7 @@ from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.value_tags import breakable
-lazy from hq.platform.application.tables import Cell, DataTable, StatusMark, TableColumn
+lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.application.ui import ended
 
 register = template.Library()
@@ -243,7 +244,7 @@ def _state_in_a_cell() -> DataTable:
     state = TableColumn(
         "State",
         kind="status",
-        cell=lambda each: Cell(status=StatusMark(each), lines=(Cell(notes[each], muted=True),) if notes[each] else ()),
+        cell=lambda each: replace(Cell.state(each), lines=(Cell(notes[each], muted=True),) if notes[each] else ()),
     )
     return DataTable.of(
         "Example states",

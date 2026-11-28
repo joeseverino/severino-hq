@@ -1,10 +1,11 @@
 """Probes of tables: their cells, rows, columns and gutter, and the tables drawn to probe them."""
 
 import json
+from dataclasses import replace
 
 from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Piece, Row, TableColumn
 from hq.platform.application.tone import Urgency
 from hq.platform.core import included_parts
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
@@ -1240,7 +1241,7 @@ def _popover_values() -> dict[str, object]:
     row = Row(
         (
             Cell("Example item"),
-            Cell(status=StatusMark(Urgency.URGENT, tone="attention"), data={"origin": "example-origin"}),
+            replace(Cell.toned(Urgency.URGENT, "attention"), data={"origin": "example-origin"}),
         )
     )
     return {

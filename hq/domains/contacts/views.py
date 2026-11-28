@@ -5,6 +5,7 @@ review or a deletion waits for the controller to apply it, the message showing
 it as waiting until then, and every change is recorded in the audit log.
 """
 
+from dataclasses import replace
 from functools import cached_property
 from typing import Any, override
 from urllib.parse import quote
@@ -32,7 +33,7 @@ from hq.platform.application.pages import PageAction, RecordListMixin, RecordPag
 from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, safe_next
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted
@@ -113,8 +114,8 @@ def _sender(submission: dict) -> Cell:
 def _status(submission: dict) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
-    waiting = (Cell(status=StatusMark(WAITING, tone="attention"), dot=True),)
-    return Cell(status=StatusMark(submission_state(submission)), parts=waiting if submission.get("pending") else ())
+    waiting = (replace(Cell.toned(WAITING, "attention"), dot=True),)
+    return replace(Cell.toned(submission_state(submission), ""), parts=waiting if submission.get("pending") else ())
 
 
 _MESSAGE_COLUMNS = (

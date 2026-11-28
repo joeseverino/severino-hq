@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db import models
@@ -26,6 +26,7 @@ lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
     from hq.platform.core.template_parts import Part
+    from hq.platform.core.templatetags.status_tags import Ink
 
     from .asks import Ask
     from .entity_links import EntityLink
@@ -136,6 +137,25 @@ class StatusMark:
 
     def __html__(self) -> str:
         return status_tags.status_pill(*self.parts, **self.options)
+
+
+class Look(TypedDict, total=False):
+    """How a state's words are drawn beside their tone, as ``status_pill`` takes
+    it: a ``tip`` or ``title``, a steady ``dot`` or an ``icon`` before them in
+    ``ink``, the words ``shown`` or said only aloud, a class, ``data-`` attributes."""
+
+    tip: str
+    title: str
+    dot: bool
+    icon: str
+    ink: Ink
+    shown: bool
+    css: str
+    data: Mapping[str, str]
+
+
+def _mark(*parts: Any, data: Mapping[str, str] = MappingProxyType({}), **options: Any) -> StatusMark:
+    return StatusMark(*parts, **options, **{f"data_{name}": value for name, value in data.items()})
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,11 +295,24 @@ class Cell:
         return cls(link.label, link.url, external=link.external, muted=muted, link=link, name=name)
 
     @classmethod
-    def state(cls, state: Toned, url: str = "") -> Cell:
+    def state(cls, state: Toned, url: str = "", **look: Unpack[Look]) -> Cell:
         """A cell saying a subject's state in its own words and tone, a pill,
         leading to ``url`` where it has one."""
 
-        return cls(status=StatusMark(state, href=url))
+        return cls(status=_mark(state, href=url, **look))
+
+    @classmethod
+    def toned(cls, text: str, tone: str, url: str = "", **look: Unpack[Look]) -> Cell:
+        """Words in a tone, leading to ``url`` where they have one; the missing
+        mark for none. A pill only where they are one declared state."""
+
+        return cls(status=_mark(text, tone=tone, href=url, **look)) if text else cls()
+
+    @classmethod
+    def chip(cls, name: str, title: str = "") -> Cell:
+        """A record's name in no tone and its own case."""
+
+        return cls(status=StatusMark(name, chip=True, title=title))
 
     @classmethod
     def reading(

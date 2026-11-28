@@ -40,7 +40,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.resources import every_item
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
-from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
@@ -384,7 +384,7 @@ def records_table(
 def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cell, ...]:
     summary = record.get("summary")
     name = Cell.of(entity_link("service", record["service"])) if record.get("service") else Cell(record["name"])
-    proxied = (Cell(status=StatusMark("Proxied", tone="neutral")),) if record.get("proxied") else ()
+    proxied = (Cell.toned("Proxied", "neutral"),) if record.get("proxied") else ()
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),
         Cell(record["record_type"], readout=True),
@@ -399,11 +399,11 @@ def _record_state(record: Mapping) -> Cell:
     shown, and said to be outside HQ's reach, rather than labeled New."""
 
     if not record.get("manageable"):
-        return Cell(status=StatusMark(record["record_type"], Tone.NEUTRAL))
+        return Cell.toned(record["record_type"], Tone.NEUTRAL)
     if not record.get("declaration"):
-        return Cell(status=StatusMark("New", tone="attention"))
+        return Cell.toned("New", "attention")
     health = record["health"]
-    return Cell(status=StatusMark(health["label"], tone=health["state"])) if health["state"] != "healthy" else Cell()
+    return Cell.toned(health["label"], health["state"]) if health["state"] != "healthy" else Cell()
 
 
 def _record_actions(record, here: str) -> tuple[PageAction, ...]:

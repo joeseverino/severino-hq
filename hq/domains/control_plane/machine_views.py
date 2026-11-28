@@ -30,7 +30,7 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
@@ -107,7 +107,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
     """A machine's row: its name and roles, the connections that read it, its
     containers, what it serves and its one state."""
 
-    roles = tuple(Cell(status=StatusMark(role["label"], chip=True, title=role["detail"])) for role in item["roles"])
+    roles = tuple(Cell.chip(role["label"], role["detail"]) for role in item["roles"])
     name = Cell.of(entity_link("machine", item["name"]))
     unanswered = set(item["unanswered"])
     if item["containers"]:

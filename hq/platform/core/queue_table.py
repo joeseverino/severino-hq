@@ -16,7 +16,7 @@ from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.moments import Span
 from hq.platform.application.security import Principal
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.core import live
@@ -86,7 +86,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any) -> R
     status = entry["status"]
     css = "is-mark" if status == "serious" else "is-mark visually-hidden"
     words = Tone(status).urgency
-    mark = Cell(status=StatusMark(words, css=css, tip=words))
+    mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
     name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
     return Row(
@@ -140,15 +140,15 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
 
     dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or item["status"] != "serious"
-    mark = StatusMark(
+    mark = Cell.toned(
         item["urgency"],
-        tone=urgency_tone(item),
+        urgency_tone(item),
         css="is-mark visually-hidden" if quiet else "is-mark",
         tip=origin_tip(item, "mark"),
-        data_origin=dialog,
+        data={"origin": dialog},
     )
     # What raised it opens from its urgency, drawn on its line and never seen there.
-    line = [Cell(status=mark), Cell(piece=Piece(ORIGIN_PANEL, {"item": item}, words=""))]
+    line = [mark, Cell(piece=Piece(ORIGIN_PANEL, {"item": item}, words=""))]
     if item.get("detail"):
         line.insert(1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
     said = [] if where.grouped else [Cell(item["source"])]
@@ -171,8 +171,7 @@ def _under_way(standing: Mapping[str, Any]) -> Cell:
 
     since = Span(timedelta(seconds=standing["seconds"])) if standing["seconds"] else ""
     rest = tuple(Cell(said, dot=True) for said in (standing["note"], since) if said)
-    said = StatusMark(standing["label"], tone=standing["tone"], href=standing["url"])
-    return Cell(status=said, parts=rest)
+    return replace(Cell.toned(standing["label"], standing["tone"], standing["url"]), parts=rest)
 
 
 def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:

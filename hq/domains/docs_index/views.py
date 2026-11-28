@@ -20,7 +20,7 @@ from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, page_context
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.tables import Cell, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, TableColumn
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
 from hq.platform.core.held_values import format_html
@@ -52,9 +52,7 @@ class DocsListView(ListPageMixin, TemplateView):
         TableColumn("Type", "doc_type", cell=lambda row: Cell(row["doc_type_label"])),
         TableColumn("Environment", "environment", cell=lambda row: Cell(row["environment_label"])),
         TableColumn("Status", "status", cell=lambda row: Cell.state(row["state"])),
-        TableColumn(
-            "Sensitivity", "sensitivity", cell=lambda row: Cell(status=StatusMark(row["sensitivity_label"], chip=True))
-        ),
+        TableColumn("Sensitivity", "sensitivity", cell=lambda row: Cell.chip(row["sensitivity_label"])),
         TableColumn(
             "Last changed",
             "last_reviewed",
