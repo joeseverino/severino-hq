@@ -8,7 +8,7 @@ lazy from django.templatetags.static import static
 
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, runs, table
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.absence import DoesNotApply, NoneHeld, NotRead, Unreadable
+lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.action_links import read_link
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
 lazy from hq.platform.application.asks import Ask
@@ -398,7 +398,7 @@ def absences():
             Cell(DoesNotApply()),
         ),
         ("example-host-02", Cell(NotRead("Example")), "example-net", "example-project"),
-        ("example-host-03", Cell(Unreadable("not set up")), "example-net", Cell(DoesNotApply())),
+        ("example-host-03", Cell(NOT_SET_UP), "example-net", Cell(DoesNotApply())),
     )
 
 

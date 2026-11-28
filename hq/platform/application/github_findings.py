@@ -23,6 +23,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.provider_adapters import INBOUND
 
+from .absence import NoneHeld
 from .entity_links import web_url
 from .facts import records_for_connection
 from .finding_model import Finding, FindingEstate, FindingRule, opens
@@ -149,7 +150,7 @@ def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
         newest = Delivery.model_validate(record.get("newest") or {"event": ""})
         title = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
         facts += [
-            ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or "None"),
+            ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),
             ("Event", newest.event),
             ("Delivered", when(newest.delivered_at, now=now)),
         ]

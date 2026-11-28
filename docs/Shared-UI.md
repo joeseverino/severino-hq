@@ -1115,9 +1115,9 @@ sense over data wait for the data. An absence where a value would stand (a fact,
 the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
 
 The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
-it: the action and the page's controls say what to do. An absence every page shares (nothing
-read yet) is `absent="no reading yet"`, said in the words `tone.Absent` declares, which the
-`absent` filter also hands `{% status %}` and refuses any other wording for.
+it: the action and the page's controls say what to do. An absence that has a reason (nothing
+read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
+view hands over, drawn as every absent value is.
 
 ### partials/_error_page.html (host only)
 

@@ -11,6 +11,7 @@ from django.urls.converters import StringConverter
 from pydantic import Field, GetJsonSchemaHandler, WithJsonSchema, field_validator, model_validator
 from pydantic_core import CoreSchema
 
+from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Reason, RequiredText, checked
 from hq.platform.application.stored_columns import IPV4, IPV6
 from hq.platform.application.ui import ended
@@ -318,7 +319,7 @@ def _network_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tupl
     del status
     return (
         ("Range", "", str(spec.get("cidr", ""))),
-        ("Gateway", "", str(spec.get("gateway", "")) or "none"),
+        ("Gateway", "", str(spec.get("gateway", "")) or NoneHeld("gateway").words),
         ("Purpose", "", str(spec.get("purpose", ""))),
     )
 
@@ -392,7 +393,7 @@ def _delivery_target_readout(spec: dict[str, Any], _status: dict[str, Any]) -> t
         (
             "Name used by",
             "",
-            str(spec.get("certificate_resource", "")) or "none",
+            str(spec.get("certificate_resource", "")) or NoneHeld("certificate").words,
         ),
     ]
     if settings and settings[1]:

@@ -15,6 +15,7 @@ from hq.domains.jobs.models import Job
 from hq.platform.core.models import ReleaseSnapshot
 
 from . import deploy_outcomes, release_pages
+from .absence import NoneHeld
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
 from .entity_links import web_url
@@ -223,7 +224,7 @@ def _measures(readings: Mapping[str, Any] | None) -> dict[str, Cell]:
         "CPU since start": Cell(f"{measured(readings['cpu_percent'], '%', -1)} of one core")
         if readings["cpu_percent"] is not None
         else Cell(),
-        "Failed units": Cell(", ".join(readings["failed"]) or "None"),
+        "Failed units": Cell(", ".join(readings["failed"]) or NoneHeld("failed units")),
         **{unit: _ran(runs.get(unit)) for unit in TIMED},
     }
 

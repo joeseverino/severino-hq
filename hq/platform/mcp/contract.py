@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from hq.platform.application.absence import NoneHeld
 from hq.platform.application.resources import list_filters, resource_registry
 
 
@@ -48,7 +49,8 @@ def filters(resources: tuple[Resource, ...]) -> str:
 
     return (
         "; ".join(
-            f"`{resource.name}` by " + (", ".join(f"`{name}`" for name in resource.filters) or "none")
+            f"`{resource.name}` by "
+            + (", ".join(f"`{name}`" for name in resource.filters) or NoneHeld("filter").words.lower())
             for resource in resources
         )
         + "."
