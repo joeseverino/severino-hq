@@ -41,7 +41,7 @@ from hq.platform.application.resources import every_item
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Tone, Toned
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.zone_findings import MAIL_CARD
@@ -394,25 +394,16 @@ def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cel
     )
 
 
-class RecordStanding(Toned):
-    """Where a zone's record stands with HQ before its health is read."""
-
-    UNMODELED = "Outside HQ", Tone.NEUTRAL
-    NEW = "New", Tone.ATTENTION
-
-
 def _record_state(record: Mapping) -> Cell:
     """A type HQ does not model is still a real record in the zone, so it is
     shown, and said to be outside HQ's reach, rather than labeled New."""
 
     if not record.get("manageable"):
-        return Cell.state(RecordStanding.UNMODELED)
+        return Cell(status=StatusMark(record["record_type"], Tone.NEUTRAL))
     if not record.get("declaration"):
-        return Cell.state(RecordStanding.NEW)
+        return Cell(status=StatusMark("New", tone="attention"))
     health = record["health"]
-    if health["state"] == "healthy":
-        return Cell()
-    return Cell(status=StatusMark(health["label"], tone=health["state"]))
+    return Cell(status=StatusMark(health["label"], tone=health["state"])) if health["state"] != "healthy" else Cell()
 
 
 def _record_actions(record, here: str) -> tuple[PageAction, ...]:

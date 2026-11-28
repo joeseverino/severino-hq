@@ -13,7 +13,7 @@ from hq.platform.application.entity_links import declared_link, entity_link, web
 from hq.platform.application.figured import Figure
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Severity, Tone, Toned
+from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted, ended, measured
 
 from .cells import change
@@ -62,12 +62,6 @@ def status_cell(container: Any, up: str) -> Cell:
     checked = (Cell(str(check), muted=True, title=capfirst(check.said)),) if check else ()
     said = Cell(f"{up},", parts=checked, sort=lasted) if check else Cell(up)
     return replace(Cell(status=StatusMark(container.state)), lines=(said,)) if not container.state.running else said
-
-
-class Known(Toned):
-    """What is known against an image, where something is."""
-
-    VULNERABLE = "Vulnerable", Tone.SERIOUS
 
 
 MACHINE_COLUMNS = (
@@ -213,7 +207,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         if standing.newer
         else Cell(standing.label, readout=True)
     )
-    known = Cell(status=StatusMark(Known.VULNERABLE, tone=standing.vulnerability_tone))
+    known = Cell(status=StatusMark("Vulnerable", tone=standing.vulnerability_tone))
     if plan and plan.fixes:
         fixes = f"the change fixes {len(plan.fixes)} of {len(standing.known_vulnerabilities)}"
         known = replace(known, lines=(Cell(fixes, muted=True),))

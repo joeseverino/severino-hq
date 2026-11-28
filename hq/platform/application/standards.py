@@ -32,24 +32,8 @@ class Standing(Toned):
 # A result, not a standing: a check failed on purpose, for a declared reason.
 INTENDED = "intended"
 
-
-class Answer(Toned):
-    """The word a page answers a check's statement with; its tone the
-    result's own (``CheckResult.tone``)."""
-
-    YES = "Yes", Tone.GOOD
-    NO = "No", Tone.SERIOUS
-    UNKNOWN = "Unknown", Tone.ATTENTION
-    BY_DESIGN = "By design", Tone.NEUTRAL
-
-
-# The answer to a check's statement, by its result's state.
-ANSWER = {
-    Standing.MET: Answer.YES,
-    Standing.UNMET: Answer.NO,
-    Standing.UNAVAILABLE: Answer.UNKNOWN,
-    INTENDED: Answer.BY_DESIGN,
-}
+# The word a page answers a check's statement with, by its result's state.
+ANSWER = {Standing.MET: "Yes", Standing.UNMET: "No", Standing.UNAVAILABLE: "Unknown", INTENDED: "By design"}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -211,7 +195,7 @@ class CheckResult:
         return self.reading.standing is Standing.MET
 
     @property
-    def answer(self) -> Answer:
+    def answer(self) -> str:
         return ANSWER[self.state]
 
     @property

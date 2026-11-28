@@ -497,13 +497,13 @@ class Repository:
     def production_said(self) -> str:
         """How production's last deploy ended, in a few words: "" where there is none."""
 
-        return deploy_outcomes.said(self.production).words if self.production else ""
+        return deploy_outcomes.said(self.production)[0] if self.production else ""
 
     @property
     def production_tone(self) -> str:
         """Production's last deploy as a tone: none where there is none."""
 
-        return deploy_outcomes.said(self.production).tone if self.production else ""
+        return deploy_outcomes.said(self.production)[1] if self.production else ""
 
     @property
     def verified_tone(self) -> str:

@@ -21,10 +21,7 @@ from .models import ReleaseSnapshot
 
 
 def _outcome(row) -> Cell:
-    said = deploy_outcomes.said(row)
-    return Cell(
-        status=StatusMark(said.state, tone=said.tone), lines=(Cell(said.note, muted=True),) if said.note else ()
-    )
+    return Cell(status=StatusMark(row["outcome_said"], tone=deploy_outcomes.said(row)[1]))
 
 
 def _release(row) -> Cell:
@@ -84,7 +81,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal = web_principal(self.request.user)
         url = self.record["url"]
-        context["tone"] = deploy_outcomes.said(self.record).tone
+        context["tone"] = deploy_outcomes.said(self.record)[1]
         # What a release's readings and pages wait on before any is taken.
         context["unread"] = unswept()
         context["charts"] = releases.charts(self.record)

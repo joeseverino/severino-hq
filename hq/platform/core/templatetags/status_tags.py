@@ -14,13 +14,13 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import sentence
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import Tone, Toned, tone_of
+from hq.platform.application.tone import Tone, Toned, Urgency, tone_of
 from hq.platform.core.held_values import format_html
-from hq.platform.core.part_examples import status as status_examples
 from hq.platform.core.template_literals import Reads
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.value_tags import breakable
+lazy from hq.platform.application.tables import Cell, DataTable, StatusMark, TableColumn
 lazy from hq.platform.application.ui import ended
 
 register = template.Library()
@@ -232,6 +232,26 @@ def status(
     )
 
 
+def _state_in_a_cell() -> DataTable:
+    """States over their notes, which wrap between words, never inside one."""
+
+    notes = {
+        Urgency.URGENT: "exit-code 2",
+        Urgency.NEEDS_ATTENTION: "since the example machine started",
+        Urgency.FINE: "",
+    }
+    state = TableColumn(
+        "State",
+        kind="status",
+        cell=lambda each: Cell(status=StatusMark(each), lines=(Cell(notes[each], muted=True),) if notes[each] else ()),
+    )
+    return DataTable.of(
+        "Example states",
+        (TableColumn("Check", cell=lambda each: Cell(f"Example {each.lower()} check")), state),
+        tuple(notes),
+    )
+
+
 slotted(
     Part(
         name="status",
@@ -265,8 +285,8 @@ slotted(
         function=status,
         refuses=(_refuse_mixed,),
         public=True,
-        example=status_examples.STATUS,
-        states=status_examples.STATUS_STATES,
+        example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
+        states={"in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()})},
     ),
     library=register,
 )

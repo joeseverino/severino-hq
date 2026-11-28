@@ -20,7 +20,7 @@ lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 
 from .moments import span
 from .projection import read_once
-from .tone import Tone, Toned
+from .tone import Tone
 from .ui import ended
 lazy from . import connections
 lazy from .facts import inventory_records
@@ -100,14 +100,6 @@ class Device:
         return frozenset({self.user, *self.tags, *self.aliases} - {""})
 
 
-class Answer(Toned):
-    """The policy test's answer: its tone the verdict's own (``Verdict.tone``)."""
-
-    UNKNOWN = "Cannot say", Tone.NEUTRAL
-    ALLOWED = "Allowed", Tone.GOOD
-    REFUSED = "Not allowed", Tone.SERIOUS
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Verdict:
     """One answer, and the reason it is that answer."""
@@ -123,10 +115,10 @@ class Verdict:
     reaches: bool = True
 
     @property
-    def label(self) -> Answer:
+    def label(self) -> str:
         if not self.known:
-            return Answer.UNKNOWN
-        return Answer.ALLOWED if self.allowed else Answer.REFUSED
+            return "Cannot say"
+        return "Allowed" if self.allowed else "Not allowed"
 
     @property
     def tone(self) -> Tone:

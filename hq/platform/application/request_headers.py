@@ -76,15 +76,6 @@ HEADERS_DECLINED = {
 }
 
 
-class Received(Toned):
-    """What the browser found of one thing HQ's response should carry."""
-
-    READING = "Reading", Tone.NEUTRAL
-    ENFORCED = "Enforced", Tone.GOOD
-    SENT = "Sent", Tone.GOOD
-    ABSENT = "Absent", Tone.SERIOUS
-
-
 @dataclass(frozen=True, slots=True)
 class ResponseCheck:
     """One thing the browser reads back from HQ's own response: a header, or a
@@ -93,14 +84,6 @@ class ResponseCheck:
     name: str
     purpose: str
     directive: bool = False
-
-    # The states its cell is drawn in, each shown as the script finds it.
-    reading = Received.READING
-    absent = Received.ABSENT
-
-    @property
-    def present(self) -> Received:
-        return Received.ENFORCED if self.directive else Received.SENT
 
 
 # What HQ sends back, read by the browser from a real response rather than

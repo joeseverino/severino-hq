@@ -56,7 +56,6 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Tone, Toned
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
@@ -554,26 +553,18 @@ def _consumer(consumer: dict) -> Cell:
     )
 
 
-class Saved(Toned):
-    """Whether the last reconcile saved a certificate's facts to its item."""
-
-    NOT_SAVED = "Not saved", Tone.SERIOUS
-    CURRENT = "Up to date", Tone.GOOD
-    SAVED = "Saved", Tone.GOOD
-
-
 def _saved(publication: dict) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
     if publication.get("detail"):
-        return replace(Cell.state(Saved.NOT_SAVED), lines=(Cell(publication["detail"], muted=True),))
+        return Cell(status=StatusMark("Not saved", tone="serious"), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
-        return Cell.state(Saved.CURRENT)
+        return Cell(status=StatusMark("Already up to date", tone="good"))
     fields = [
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return replace(Cell.state(Saved.SAVED), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return Cell(status=StatusMark("Saved", tone="good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
 CONSUMER_COLUMNS = (

@@ -5,42 +5,22 @@ import json
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from django.conf import settings
 
 from . import release_timeline
-from .tone import Tone, Toned
+from .tone import Tone
 
 OUTCOMES = Path(settings.BASE_DIR) / "deploy" / "outcomes.json"
-
-
-class Ended(Toned):
-    """Where a deployment ended."""
-
-    DEPLOYED = "Deployed", Tone.GOOD
-    FAILED = "Deploy failed", Tone.SERIOUS
-    REPLACED = "Replaced", Tone.ATTENTION
-    DEPLOYING = "Deploying", Tone.ATTENTION
-    LIVE = "Live", Tone.GOOD
-    NOT_DEPLOYED = "Not deployed", Tone.NEUTRAL
-    UNKNOWN = "Production unknown", Tone.SERIOUS
-
-
-class Said(NamedTuple):
-    """How a deployment ended: its state, its tone, and a failed check."""
-
-    state: Ended
-    tone: Tone
-    note: str = ""
-
-    @property
-    def words(self) -> str:
-        return f"{self.state}, {self.note}" if self.note else str(self.state)
-
-
 # A state no declared outcome names, as what happened to the deployment.
-_STATES = {"success": Ended.DEPLOYED, "failure": Ended.FAILED, "error": Ended.FAILED, "inactive": Ended.REPLACED}
+_STATES = {
+    "success": ("Deployed", Tone.GOOD),
+    "failure": ("Deploy failed", Tone.SERIOUS),
+    "error": ("Deploy failed", Tone.SERIOUS),
+    "inactive": ("Replaced", Tone.ATTENTION),
+}
+_GOING = ("Deploying", Tone.ATTENTION)
 
 
 @cache
@@ -73,16 +53,14 @@ def went_live(deployment: Mapping[str, Any]) -> bool:
     return production(deployment) == release_timeline.RELEASE
 
 
-def said(deployment: Mapping[str, Any]) -> Said:
-    """How it ended."""
+def said(deployment: Mapping[str, Any]) -> tuple[str, Tone]:
+    """How it ended, in a few words, and in which tone."""
 
     declared_outcome = outcome(deployment)
     if declared_outcome is None:
-        state = _STATES.get(str(deployment.get("state") or ""), Ended.DEPLOYING)
-        return Said(state, state.tone)
-    failed = "a check failed" if declared_outcome["check_failed"] else ""
+        return _STATES.get(str(deployment.get("state") or ""), _GOING)
     if declared_outcome["production"] == "release":
-        return Said(Ended.LIVE, Tone.ATTENTION if failed else Tone.GOOD, failed)
+        return ("Live, a check failed", Tone.ATTENTION) if declared_outcome["check_failed"] else ("Live", Tone.GOOD)
     if declared_outcome["production"] == "previous":
-        return Said(Ended.NOT_DEPLOYED, Tone.SERIOUS if failed else Tone.NEUTRAL, failed)
-    return Said(Ended.UNKNOWN, Tone.SERIOUS)
+        return "Not deployed", Tone.SERIOUS if declared_outcome["check_failed"] else Tone.NEUTRAL
+    return "Production unknown", Tone.SERIOUS

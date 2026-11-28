@@ -9,7 +9,7 @@ from django.utils import timezone
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
-from hq.domains.jobs.models import Job as JobRow, JobState
+lazy from hq.domains.jobs.models import Job as JobRow
 lazy from hq.platform.core.included_parts import DOTS
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
@@ -18,7 +18,7 @@ from ..drawings import Dot, Dots
 from ..moments import Span, moment, when_at
 from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Piece, StatusMark, TableColumn
-from ..tone import Tone, Toned
+from ..tone import Tone
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
 lazy from ..freshness import Freshness, freshness
@@ -26,21 +26,6 @@ lazy from ..render_status_findings import FAILURE_CLASSES, UNKNOWN_FAILURE, UNRE
 lazy from ..routes import reverse
 lazy from ..unit_findings import unit_state
 lazy from ..work_runs import job_run
-
-
-class Unit(Toned):
-    """How a unit HQ ships stands where no job state says it, a socket or a
-    mount in systemd's word for its work, and a credentials renderer's run."""
-
-    LISTENING = "listening", Tone.GOOD
-    MOUNTED = "mounted", Tone.GOOD
-    SKIPPED = "Skipped", Tone.NEUTRAL
-    NOT_RUN = "Not run", Tone.NEUTRAL
-    NOT_READ = "Not read", Tone.ATTENTION
-    REFRESHED = "Refreshed", Tone.GOOD
-    CURRENT = "Already current", Tone.GOOD
-    NOT_RUN_LATELY = "Not run lately", Tone.ATTENTION
-    NOT_DONE_YET = "Not done yet", Tone.NEUTRAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,11 +37,9 @@ class WorkUnit:
     unit: str
     runs: str
     last_run: datetime | None
-    result: Toned
+    result: str
     tone: Tone
     next_run: datetime | None = None
-    # What its result needs under it: why it failed, since when it has not run.
-    note: str = ""
     # The unit's name as a person reads it: ``unit`` with its escapes decoded.
     name: str = ""
     # Whether ``runs`` is a unit's name, an identifier, rather than words.
@@ -70,12 +53,10 @@ class Renderer:
     """One credentials renderer's account of its own runs."""
 
     name: str
-    result: Toned
+    result: str
     tone: Tone
     attempted: datetime | None = None
     succeeded: datetime | None = None
-    # Why it was not read, or how it failed.
-    note: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +68,8 @@ class Scheduled:
     label: str
     every: str
     last_run: datetime | None
-    result: Toned
+    result: str
+    tone: Tone
     # When it is next due; None while it is due now.
     next_due: datetime | None
     # Its recent runs, oldest first: filled for each that succeeded.
@@ -122,7 +104,7 @@ class Work:
         """What keeps running rather than running on a schedule: the unit that
         serves HQ is one of these."""
 
-        return tuple(job for job in self.jobs if job.next_run is None and job.result == JobState.RUNNING)
+        return tuple(job for job in self.jobs if job.next_run is None and job.result == "Running")
 
     @property
     def jobs_table(self) -> DataTable:
@@ -149,19 +131,13 @@ def _unit(job: WorkUnit) -> Cell:
     return Cell(lines=(Cell(job.title), name)) if job.title else name
 
 
-def _result_cell(item: WorkUnit | Renderer) -> Cell:
-    """Its result's state, and under it what that needs."""
-
-    return Cell(
-        status=StatusMark(item.result, tone=item.tone), lines=(Cell(item.note, muted=True),) if item.note else ()
-    )
-
-
 _JOB_COLUMNS = (
     TableColumn("Unit", kind="identifier", cell=_unit),
     TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
     TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn("Result", kind="status", css="key-col", cell=_result_cell),
+    TableColumn(
+        "Result", kind="status", css="key-col", cell=lambda job: Cell(status=StatusMark(job.result, tone=job.tone))
+    ),
     TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
 )
 
@@ -178,7 +154,12 @@ _SCHEDULED_COLUMNS = (
     TableColumn("Scheduled work", cell=lambda item: Cell(item.label)),
     TableColumn("Schedule", kind="status", css="optional-col", drop=2, cell=lambda item: Cell(item.every)),
     TableColumn("Recent runs", kind="status", drop=3, cell=_runs),
-    TableColumn("Last result", kind="status", css="key-col", cell=lambda item: Cell.state(item.result)),
+    TableColumn(
+        "Last result",
+        kind="status",
+        css="key-col",
+        cell=lambda item: Cell(status=StatusMark(item.result, tone=item.tone)),
+    ),
     TableColumn(
         "Next due",
         kind="status",
@@ -189,7 +170,9 @@ _SCHEDULED_COLUMNS = (
 )
 _RENDERER_COLUMNS = (
     TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn("Result", kind="status", css="key-col", cell=_result_cell),
+    TableColumn(
+        "Result", kind="status", css="key-col", cell=lambda item: Cell(status=StatusMark(item.result, tone=item.tone))
+    ),
     TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
     TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )
@@ -275,7 +258,7 @@ def _runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, boo
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
     """A timer, path or socket, as the work it starts."""
 
-    result, tone, note = _result(starter) if target is None or starter.absent else _result(target)
+    result, tone = _result(starter) if target is None or starter.absent else _result(target)
     runs, runs_unit = (
         _runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
@@ -290,7 +273,6 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
         last_run=moment(starter.last_trigger_at) or (moment(target.started_at) if target is not None else None),
         result=result,
         tone=tone,
-        note=note,
         next_run=moment(starter.next_elapse_at),
     )
 
@@ -299,7 +281,7 @@ def _standing(unit: Any) -> WorkUnit:
     """A service, mount or other unit that is the work itself: it starts no
     other unit, so its Runs is empty beyond the scheduled work its name says."""
 
-    result, tone, note = _result(unit)
+    result, tone = _result(unit)
     return WorkUnit(
         unit=unit.unit,
         name=unit.unit.said,
@@ -308,32 +290,30 @@ def _standing(unit: Any) -> WorkUnit:
         last_run=moment(unit.started_at),
         result=result,
         tone=tone,
-        note=note,
     )
 
 
-def _result(unit: Any) -> tuple[Toned, Tone, str]:
-    """How a unit's last run went, its tone, and what that needs beside it."""
+def _result(unit: Any) -> tuple[str, Tone]:
+    """How a unit's last run went, in words, and its tone."""
 
     if unit.absent:
-        return unit.absent, Tone.SERIOUS, ""
+        return unit.absent, Tone.SERIOUS
     if unit.failed:
-        return JobState.FAILED, Tone.SERIOUS, unit.result or "unknown"
+        return f"Failed: {unit.result or 'unknown'}", Tone.SERIOUS
     if unit.active in ("activating", "reloading"):
-        return JobState.RUNNING, Tone.NEUTRAL, ""
+        return JobRow.State.RUNNING.label, Tone.NEUTRAL
     if unit.active == "active" and unit.sub == "running":
-        return JobState.RUNNING, Tone.GOOD, ""
+        return JobRow.State.RUNNING.label, Tone.GOOD
     if unit.active == "active" and unit.sub in ("listening", "mounted"):
-        return Unit(unit.sub), Tone.GOOD, ""
+        # A socket or a mount doing its work, in systemd's word for it.
+        return unit.sub.capitalize(), Tone.GOOD
     if unit.condition == "no":
-        return Unit.SKIPPED, Tone.NEUTRAL, ""
+        return "Skipped", Tone.NEUTRAL
     if unit.result == "success":
-        return JobState.SUCCEEDED, Tone.GOOD, ""
+        return JobRow.State.SUCCEEDED.label, Tone.GOOD
     if unit.result:
-        return JobState.LOST, Tone.ATTENTION, ""
-    return (
-        (JobState.QUEUED, Tone.GOOD, "") if unit.starter else (Unit.NOT_RUN, Tone.NEUTRAL, "since the machine started")
-    )
+        return JobRow.State.LOST.label, Tone.ATTENTION
+    return ("Waiting", Tone.GOOD) if unit.starter else ("Not run since the machine started", Tone.NEUTRAL)
 
 
 def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
@@ -346,20 +326,19 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
             continue
         run = rendering(record, snapshot.observed_at)
         if run.reason:
-            result, note = Unit.NOT_READ, UNREAD_REASONS.get(run.reason, run.reason)
+            result, tone = UNREAD_REASONS.get(run.reason, run.reason), Tone.ATTENTION
         elif run.failed:
-            result, note = JobState.FAILED, FAILURE_CLASSES.get(run.failure, UNKNOWN_FAILURE)
+            result, tone = f"Failed: {FAILURE_CLASSES.get(run.failure, UNKNOWN_FAILURE)}", Tone.SERIOUS
         else:
-            result, note = (Unit.REFRESHED if run.outcome == "rendered" else Unit.CURRENT), ""
-        found.append(Renderer(run.name, result, result.tone, moment(run.attempted_at), moment(run.confirmed_at), note))
+            result, tone = ("Refreshed" if run.outcome == "rendered" else "Already current"), Tone.GOOD
+        found.append(Renderer(run.name, result, tone, moment(run.attempted_at), moment(run.confirmed_at)))
     return tuple(found), ""
 
 
 def _plain(row: WorkUnit | Renderer) -> dict[str, Any]:
     """A row of words and moments as JSON: every field, each moment in ISO 8601."""
 
-    said = {**asdict(row), "result": row.result.label}
-    return {name: iso(value) if isinstance(value, datetime) else value for name, value in said.items()}
+    return {name: iso(value) if isinstance(value, datetime) else value for name, value in asdict(row).items()}
 
 
 def _every(span: timedelta) -> str:
@@ -415,7 +394,11 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     found = []
     for name, label, every in declared:
         runs = recent.get(name, [])[:RECENT]
-        result = job_run(runs[0]).word if runs else Unit.NOT_RUN_LATELY if name in last_seen else Unit.NOT_DONE_YET
+        if runs:
+            latest = job_run(runs[0])
+            result, tone = str(latest.word.label), latest.tone
+        else:
+            result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
         last = succeeded.get(name)
         found.append(
             Scheduled(
@@ -424,6 +407,7 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
                 every=_every(every),
                 last_run=(runs[0].started_at or runs[0].created_at) if runs else last_seen.get(name),
                 result=result,
+                tone=tone,
                 next_due=last + every if last is not None else None,
                 runs=Dots(tuple(_run_dot(job) for job in reversed(runs)), ordered=True) if runs else None,
             )
@@ -451,7 +435,7 @@ def _scheduled_json(item: Scheduled) -> dict[str, Any]:
         "label": item.label,
         "every": item.every,
         "last_run": iso(item.last_run),
-        "result": item.result.label,
+        "result": item.result,
         "next_due": iso(item.next_due),
         "recent": [dot.tip for dot in item.runs.dots] if item.runs else [],
     }
