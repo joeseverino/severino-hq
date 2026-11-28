@@ -265,7 +265,7 @@ def ran(declared: FindingRule, estate: FindingEstate) -> tuple[Finding, ...]:
                 rule=COULD_NOT_RUN.name,
                 subject="",
                 part=declared.name,
-                title=f"{declared.title} not checked",
+                claim=f"{declared.title} not checked",
                 severity=COULD_NOT_RUN.severity,
                 explanation="What it would find is not known.",
                 evidence=(("Error", type(error).__name__),),
@@ -701,6 +701,7 @@ class SerializedFinding(FindingFacts):
 def _computed(finding: Finding) -> dict[str, Any]:
     return {
         "id": finding_id(finding),
+        "title": finding.said,
         "evidence": [written_fact(*fact) for fact in finding.evidence],
     }
 

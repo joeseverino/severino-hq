@@ -33,7 +33,7 @@ def _deploys(_estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=DEPLOYING,
                 subject=Kind.RESOURCE.of(resource.key),
-                title="A deploy is running" if progress.state == "running" else "A deploy is about to start",
+                claim="A deploy is running" if progress.state == "running" else "A deploy is about to start",
                 severity=Tone.ATTENTION,
                 explanation=ended(health["message"]),
                 evidence=(

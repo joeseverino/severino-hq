@@ -259,7 +259,7 @@ def stopped_reporting(
     *,
     rule: str,
     unit: str,
-    title: str,
+    claim: str,
     explanation: str,
     severity: Tone,
     primary: ActionLink,
@@ -277,7 +277,7 @@ def stopped_reporting(
         subject="",
         part=part,
         read_capabilities=WORKER_READ,
-        title=title,
+        claim=claim,
         severity=severity,
         explanation=explanation,
         evidence=(("Last seen", when(seen_at, now=estate.now)),),
@@ -321,11 +321,9 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule=FAILED,
                 subject=node.id,
                 scope=UNIT_KIND,
-                title=(
-                    f"{failed[0].named} failed on {node.label}"
-                    if len(failed) == 1
-                    else f"{counted(len(failed), 'HQ unit', 'HQ units')} failed on {node.label}"
-                ),
+                claim=f"{failed[0].named} failed"
+                if len(failed) == 1
+                else f"{counted(len(failed), 'HQ unit', 'HQ units')} failed",
                 severity=Tone.ATTENTION if all(unit.unit in scheduled for unit in failed) else Tone.SERIOUS,
                 # What HQ's own program said as the run failed, where one unit
                 # failed and said it; each one's, beside it, where several did.
@@ -477,11 +475,9 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule=NOT_INSTALLED,
                 subject=node.id,
                 scope=UNIT_KIND,
-                title=(
-                    f"{absent[0].named} is not set up on {node.label}"
-                    if len(absent) == 1
-                    else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up on {node.label}"
-                ),
+                claim=f"{absent[0].named} is not set up"
+                if len(absent) == 1
+                else f"{counted(len(absent), 'HQ unit', 'HQ units')} are not set up",
                 severity=Tone.SERIOUS,
                 explanation=sentence,
                 evidence=tuple(item for unit in absent for item in (("Job", unit.unit.said), ("State", unit.absent))),
@@ -547,11 +543,9 @@ def _stalled_finding(
         rule="timer-stalled",
         subject=node.id,
         scope=UNIT_KIND,
-        title=(
-            f"{timers[0].named} on {node.label} is not starting its job"
-            if len(timers) == 1
-            else f"{counted(len(timers), 'timer')} on {node.label} are not starting their jobs"
-        ),
+        claim=f"{timers[0].named} is not starting its job"
+        if len(timers) == 1
+        else f"{counted(len(timers), 'timer')} are not starting their jobs",
         severity=Tone.SERIOUS,
         # Why one is stalled, said as its reason; each one's, beside it, where several are.
         explanation=ended(stalled[0][1]) if len(stalled) == 1 else "None of their jobs is running on schedule.",
@@ -581,10 +575,10 @@ _restarting = OnEachMachine(
     picked=lambda unit: bool(unit.unit) and unit.looping,
     look_into=lambda unit: LookInto(service_unit=unit.unit),
     severity=lambda _looping: Tone.SERIOUS,
-    title=lambda node, looping: (
-        f"{looping[0].named} keeps restarting on {node.label}"
+    claim=lambda looping: (
+        f"{looping[0].named} keeps restarting"
         if len(looping) == 1
-        else f"{counted(len(looping), 'service keeps', 'services keep')} restarting on {node.label}"
+        else f"{counted(len(looping), 'service keeps', 'services keep')} restarting"
     ),
     explanation=lambda looping: (
         _why(looping[0])
@@ -619,9 +613,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     they do.
     """
 
-    found = [
-        aged.finding("unit-state-unread", UNIT_KIND, _cannot_check(aged.node)) for aged in unjudged(estate, UnitState)
-    ]
+    found = [aged.finding("unit-state-unread", UNIT_KIND, CANNOT_CHECK) for aged in unjudged(estate, UnitState)]
     for node, rows in stated(estate, UnitState):
         reasons = tuple(dict.fromkeys(row.reason for row in rows if row.reason))
         if not reasons:
@@ -631,7 +623,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="unit-state-unread",
                 subject=node.id,
                 scope=UNIT_KIND,
-                title=_cannot_check(node),
+                claim=CANNOT_CHECK,
                 severity=Tone.ATTENTION,
                 explanation=ended(
                     capfirst(
@@ -646,8 +638,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _cannot_check(node: TopologyNode) -> str:
-    return f"HQ cannot check its units on {node.label}"
+CANNOT_CHECK = "HQ cannot check its units"
 
 
 # The rules this module raises, beside the detectors that decide them.

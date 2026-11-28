@@ -327,7 +327,7 @@ class Measurement:
             Finding(
                 rule=_rule(result.check),
                 subject="",
-                title=f"{result.check.unmet} by design",
+                claim=f"{result.check.unmet} by design",
                 severity=Tone.GOOD,
                 explanation=result.reason,
             )

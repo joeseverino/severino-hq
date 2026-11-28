@@ -16,7 +16,7 @@ def finding(rule: str, severity: Tone = Tone.SERIOUS, **fields) -> Finding:
     return Finding(
         rule=rule,
         subject="machine:example-host",
-        title=f"Example {rule}",
+        claim=f"Example {rule}",
         severity=severity,
         explanation="Example reason.",
         **fields,
@@ -42,7 +42,7 @@ class ReasonTests(SimpleTestCase):
     def test_a_finding_that_says_no_reason_is_refused(self):
         for blank in ("", "  "):
             with self.subTest(explanation=blank), self.assertRaises(ValueError):
-                Finding(rule="example", subject="", title="Example", severity=Tone.SERIOUS, explanation=blank)
+                Finding(rule="example", subject="", claim="Example", severity=Tone.SERIOUS, explanation=blank)
 
 
 class ReaderTests(SimpleTestCase):

@@ -38,12 +38,12 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="connection-not-answering",
                 subject=node.id,
-                title=(
-                    f"{node.label}: credential refused"
+                claim=(
+                    "Credential refused"
                     if refused
-                    else f"{node.label}: the address is not {_service(node)}'s API"
+                    else f"The address is not {_service(node)}'s API"
                     if failure == ADDRESS_FAILURE
-                    else f"{node.label} is not answering"
+                    else "Not answering"
                 ),
                 severity=Tone.ATTENTION,
                 explanation=ended(reason) if reason else "HQ cannot read through it.",
@@ -55,7 +55,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=mint_steps(node) if refused else credential_findings.answer_steps(node),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _service(node) -> str:
@@ -89,11 +89,9 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="unreachable-consumer",
                 subject=node.id,
-                title=(
-                    f"Could not check {node.label} on {names[0]}"
-                    if len(names) == 1
-                    else f"Could not check {node.label} in {len(names)} places"
-                ),
+                claim=f"Could not check it on {names[0]}"
+                if len(names) == 1
+                else f"Could not check it in {len(names)} places",
                 severity=Tone.SERIOUS,
                 explanation=agreed(
                     len(names),
@@ -110,7 +108,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=open_the_path(node) if refused else reconcile_remedy(node),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 # The rules this module raises, beside the detectors that decide them.

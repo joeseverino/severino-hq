@@ -71,14 +71,14 @@ def _left_over(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=ACME_LEFT_OVER,
                 subject=Kind.ZONE.of(zone.zone),
-                title=f"{zone.zone} has {counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
+                claim=f"{counted(len(stale), 'left-over ACME challenge', 'left-over ACME challenges')}",
                 severity=Tone.ATTENTION,
                 explanation="A challenge record is made while a certificate is issued and removed after; these serve nothing.",
                 evidence=tuple(("Record", Code(name)) for name in stale),
                 fixes=(Do("Delete each record named here at the DNS provider."),),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -101,7 +101,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=CAA_REFUSES_RENEWAL,
                 subject=Kind.ZONE.of(zone.zone),
-                title=f"{zone.zone}'s CAA records refuse {MANAGED_ISSUER}",
+                claim=f"CAA records refuse {MANAGED_ISSUER}",
                 severity=Tone.ATTENTION,
                 explanation=f"The next renewal of {renewed[0].key} will be refused, and the certificate lapses.",
                 evidence=(
@@ -112,7 +112,7 @@ def _caa_refuses(estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=opens("Open certificate", certificate.url),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _strength(found: dict) -> tuple[int, tuple[int, ...]] | None:
@@ -173,7 +173,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=TLS_WEAKER,
                 subject=Kind.ZONE.of(name),
-                title=f"{name} accepts weaker TLS than {best}",
+                claim=f"Accepts weaker TLS than {best}",
                 severity=Tone.ATTENTION,
                 explanation="A domain held to less than the others is the easier way in.",
                 evidence=(
@@ -183,7 +183,7 @@ def _weaker(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(Do(ended(f"In Cloudflare's SSL/TLS settings for {name}, {change}, as on {best}")),),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _mail_page(zone) -> str:
@@ -206,7 +206,7 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=SPF_OVER_LIMIT,
                 subject=Kind.ZONE.of(zone.zone),
-                title=f"{zone.zone}'s SPF needs {counted(spf.lookups, 'DNS lookup', 'DNS lookups')}",
+                claim=f"SPF needs {counted(spf.lookups, 'DNS lookup', 'DNS lookups')}",
                 severity=Tone.ATTENTION,
                 explanation=f"Receivers stop after {SPF_LOOKUP_LIMIT}, and the policy silently stops applying.",
                 evidence=(("Lookups", f"{spf.lookups} of {SPF_LOOKUP_LIMIT}"),),
@@ -219,7 +219,7 @@ def _spf_over(estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=opens("Open senders", f"{_mail_page(zone)}#senders"),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -233,7 +233,7 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=DMARC_NOT_ENFORCING,
                 subject=Kind.ZONE.of(zone.zone),
-                title=f"{zone.zone}'s DMARC delivers mail that fails it",
+                claim="DMARC delivers mail that fails it",
                 severity=Tone.ATTENTION,
                 explanation="Mail forged in its name reaches inboxes; the policy only reports it.",
                 evidence=(("Policy", "Deliver it anyway"),),
@@ -246,7 +246,7 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
                 primary=opens("Open failed mail", f"{_mail_page(zone)}#failed-mail"),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 # The rules this module raises, beside the detectors that decide them.

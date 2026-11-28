@@ -147,9 +147,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="tailnet-key-expiring",
             subject=node.id,
             severity=Tone.SERIOUS if days <= KEY_EXPIRY_SERIOUS_DAYS.value else Tone.ATTENTION,
-            title=f"{name} leaves the tailnet in {Span(timedelta(days=days))}"
-            if days > 0
-            else f"{name} has left the tailnet",
+            claim=f"Leaves the tailnet in {Span(timedelta(days=days))}" if days > 0 else "Has left the tailnet",
             explanation=(
                 "Once its key runs out, nothing on the tailnet reaches it until it signs in again."
                 if days > 0
@@ -204,7 +202,7 @@ def _locked_out(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="tailnet-device-locked-out",
             subject=node.id,
             severity=Tone.SERIOUS,
-            title=f"{node.label} is locked out of the tailnet",
+            claim="Locked out of the tailnet",
             explanation=NOT_SIGNED,
             evidence=(("Device status", "healthy"),),
             fixes=_sign_key(node.label),
@@ -223,7 +221,7 @@ def _unauthorized(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="tailnet-device-unapproved",
                 subject=node.id,
                 severity=Tone.SERIOUS,
-                title=f"{node.label} is waiting for tailnet approval",
+                claim="Waiting for tailnet approval",
                 explanation="It cannot reach anything yet.",
                 fixes=(Do("Approve it in the Tailscale admin console, under Machines.", notes=_console(row)),),
             )
@@ -243,7 +241,7 @@ def _lock_unsigned(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="tailnet-lock-unsigned",
                 subject=node.id,
                 severity=Tone.SERIOUS,
-                title=f"{node.label} is not signed for tailnet lock",
+                claim="Not signed for tailnet lock",
                 explanation=NOT_SIGNED,
                 evidence=(("Tailscale says", row.lock_error),),
                 fixes=_sign_key(node.label),
@@ -263,7 +261,7 @@ def _server_signs(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="tailnet-lock-server-signs",
             subject=node.id,
             severity=Tone.SERIOUS,
-            title=f"{node.label} can sign devices onto the tailnet",
+            claim="Can sign devices onto the tailnet",
             explanation="Whoever takes it over can add devices.",
             fixes=tuple(
                 ByHand("On another signing device, remove its key", f"tailscale lock remove {key}", Why.OTHER_MACHINE)
@@ -292,7 +290,7 @@ def _client_update(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="tailnet-client-update",
                 subject=node.id,
                 severity=Tone.ATTENTION,
-                title=f"Tailscale update available for {node.label}",
+                claim="Tailscale update available",
                 explanation=_update_said(row),
                 fixes=(ByHand(f"On {node.label}, as an administrator", "tailscale update", Why.OTHER_MACHINE),),
             )
@@ -313,7 +311,7 @@ def _routes_unapproved(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="tailnet-routes-unapproved",
             subject=node.id,
             severity=Tone.ATTENTION,
-            title=f"{node.label} offers {counted(len(unapproved), 'unapproved route', 'unapproved routes')}",
+            claim=f"Offers {counted(len(unapproved), 'unapproved route', 'unapproved routes')}",
             explanation="Approve or stop offering each.",
             evidence=(
                 ("Not approved", ", ".join(unapproved)),

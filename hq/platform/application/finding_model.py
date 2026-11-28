@@ -109,6 +109,10 @@ class Finding:
 
     rule: str
     subject: str
+    # What is wrong with its subject, in words that never name it: its
+    # subject's own page says it alone, and everywhere else the name of what
+    # it is about leads it (``said``), from the one place that names it.
+    claim: str
     severity: Tone
     # Why it matters, in plain words: every finding says its reason, so none
     # reaches a person as a title alone.
@@ -144,12 +148,6 @@ class Finding:
     # it beside the offers, so a card links its title without the topology;
     # a detector sets it for a subject that is no node, such as a release.
     subject_link: ActionLink | None = None
-    # What is wrong with its subject, in words that never name it: its
-    # subject's own page says it alone, and everywhere else its subject's
-    # name leads it (``said``), from the one place that names the subject.
-    claim: str = field(default="", kw_only=True)
-    # Its line as one string, for a detector not yet moved to ``claim``.
-    title: str = field(default="", kw_only=True)
     # What a reader must hold to be told this, derived beside the subject link
     # (findings.read_gate). A detector sets it only for evidence that names
     # what its subject and scope do not gate, such as a posture check's.
@@ -159,6 +157,9 @@ class Finding:
     # its own problems from its neighbors' by it. Where its subject runs it as
     # a node of its own (``runs``), that node's page is the one it links.
     part: str = ""
+    # That one thing's name, where a claim is about it: it leads the claim on
+    # every page but its own, its subject's included.
+    part_label: str = ""
     # What to read again so its check runs on fresh data, set by derivation
     # where its reader may ask for it; the queue's Refresh asks it.
     read_now: ControllerSweepCommand | None = None
@@ -218,7 +219,6 @@ class Finding:
             object.__setattr__(self, "steps", tuple(step for step in shown if step is not None))
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
-        in_words(self.title, "Finding.title")
         in_words(self.claim, "Finding.claim")
         in_words(self.explanation, "Finding.explanation")
         for label, value in self.evidence:
@@ -227,12 +227,17 @@ class Finding:
 
     @property
     def said(self) -> str:
-        """Its line wherever its subject's own page is not around it: what it is about, then its claim."""
+        """Its line on every page but that of what it is about: that thing's name, then its claim."""
 
-        if not self.claim:
-            return self.title
-        about = self.subject_link.label if self.subject_link else ""
+        about = self.part_label or (self.subject_link.label if self.subject_link else "")
         return f"{about}: {self.claim}" if about else self.claim
+
+    @property
+    def said_here(self) -> str:
+        """Its line on its subject link's page, which names that thing already."""
+
+        linked = self.subject_link.label if self.subject_link else ""
+        return self.said if self.part_label and self.part_label != linked else self.claim
 
     @property
     def one_press(self) -> bool:
@@ -385,7 +390,7 @@ def connections_carrying(estate: FindingEstate, key: str) -> Iterator[tuple[Topo
 class Said(TypedDict):
     """What a connection-fact finding says of one connection; the rest is its rule's."""
 
-    title: str
+    claim: str
     explanation: RequiredText
     fixes: NotRequired[tuple[Advice, ...]]
     look_into: NotRequired[LookInto]
@@ -400,10 +405,10 @@ def per_connection(
     shown_as: str,
     says: Callable[[TopologyNode, tuple[str, ...]], Said],
 ) -> tuple[Finding, ...]:
-    """A finding of ``rule`` for each connection that carries values under ``key``, in title order.
+    """A finding of ``rule`` for each connection that carries values under ``key``, in order.
 
     Each value is a line of evidence, labeled ``shown_as``, and ``says`` words
-    the title, the explanation and anything offered.
+    the claim, the explanation and anything offered.
     """
 
     found = (
@@ -426,7 +431,7 @@ def opens(label: str, url: str) -> ActionLink:
 
 
 def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:
-    """Each of ``findings`` once by its subject, part and title, in that order:
+    """Each of ``findings`` once by its subject, part and line, in that order:
     a detector that walks several routes to one place may word it twice."""
 
     found: dict[tuple[str, str, str], Finding] = {}

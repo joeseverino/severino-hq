@@ -1,7 +1,7 @@
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import Example, Examples, Raised, ago
+from . import Example, Examples, Raised, ago, on
 
 ADDRESS = "100.64.0.5"
 RECORD = {"zone": "example.com", "name": "app.example.com", "record_type": "A", "content": ADDRESS}
@@ -30,7 +30,7 @@ EXAMPLES = (
     Examples(
         "machine-offline",
         # Serving a name, it is serious.
-        fires=(away(hours=5, raises=(Raised(title="example-host: Offline", here="Offline", severity=Tone.SERIOUS),)),),
+        fires=(away(hours=5, raises=(Raised(on("example-host", "Offline"), severity=Tone.SERIOUS),)),),
         # A restart, and a person's own device asleep, which is no outage.
         quiet=(away(minutes=5), away(tags=(), hours=48)),
     ),

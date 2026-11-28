@@ -33,7 +33,7 @@ def _refusing(_estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="proxy-refuses-uploads",
                 subject=Kind.RESOURCE.of(resource.key),
-                title=f"{resource.key} refuses uploads over {limit} MB",
+                claim=f"Refuses uploads over {limit} MB",
                 severity=Tone.SERIOUS,
                 explanation="A larger upload fails before it reaches HQ.",
                 evidence=(("Proxy lets through", f"{limit} MB"), ("HQ takes", f"{needed} MB")),

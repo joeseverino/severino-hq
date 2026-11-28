@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.platform.core.testing import connection
 
 from ...freshness import stale_after
-from . import NOW, Ago, Example, Examples, ago, stored
+from . import NOW, Ago, Example, Examples, ago, on, stored
 
 KIND = "host.reboot"
 EDGE_KIND = "host.edge_reboot"
@@ -14,7 +14,7 @@ OUT_OF_DATE = stale_after(KIND) + timedelta(minutes=10)
 AT_ELEVEN = "Jan\xa015, 11:00\xa0AM"
 
 
-NEWER = "example-edge waits on a restart"
+NEWER = on("example-edge", "Waits on a restart")
 
 
 def reading(*, pending: bool = True, **said) -> dict:
@@ -51,16 +51,16 @@ EXAMPLES = (
         "reboot-pending",
         fires=(
             # Waiting since when and for what, and how to read then schedule the restart.
-            Example(readings={KIND: (reading(),)}, raises=("example-controller waits on a restart",)),
+            Example(readings={KIND: (reading(),)}, raises=(on("example-controller", "Waits on a restart"),)),
             # A scheduled restart says when, and shows it rather than scheduling another.
             Example(
                 readings={KIND: (reading(scheduled_action="reboot", scheduled_at=ago(hours=-5)),)},
-                raises=(f"example-controller waits on a restart, scheduled for {AT_ELEVEN}",),
+                raises=(on("example-controller", f"Waits on a restart, scheduled for {AT_ELEVEN}"),),
             ),
             # A restart scheduled with nothing waiting is said too.
             Example(
                 readings={KIND: (reading(pending=False, scheduled_action="reboot", scheduled_at=ago(hours=-5)),)},
-                raises=(f"example-controller is scheduled to restart at {AT_ELEVEN}",),
+                raises=(on("example-controller", f"Scheduled to restart at {AT_ELEVEN}"),),
             ),
             # An edge that waits is its own machine's, with its steps run there.
             Example(
@@ -69,7 +69,7 @@ EXAMPLES = (
                     EDGE_KIND: (reading(connection_ref="example-edge", packages=["linux-image-example"]),),
                 },
                 given=edge,
-                raises=("example-edge waits on a restart",),
+                raises=(NEWER,),
             ),
             # A controller on its own edge waits once, as its newer reading says.
             on_its_own_edge(KIND, EDGE_KIND),

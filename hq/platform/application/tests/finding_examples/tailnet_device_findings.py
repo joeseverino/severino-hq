@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised
+from . import Ago, Example, Examples, Raised, Says, on
 
 DEVICES = "tailscale.device"
 LOCK = "host.tailnet_lock"
@@ -16,7 +16,7 @@ def expiring_in(days: int) -> Ago:
     return Ago(-timedelta(days=days))
 
 
-def devices(*records: dict, lock: dict | None = None, given=None, raises: tuple[Raised | str, ...] = ()) -> Example:
+def devices(*records: dict, lock: dict | None = None, given=None, raises: tuple[Says, ...] = ()) -> Example:
     readings = {DEVICES: tuple({"online": True, **record} for record in records)}
     if lock is not None:
         readings[LOCK] = ({"record": "lock", **lock},)
@@ -41,7 +41,7 @@ def a_declared_container() -> None:
     )
 
 
-def signers(*keys: str, enabled: bool = True, raises: tuple[Raised | str, ...] = ()) -> Example:
+def signers(*keys: str, enabled: bool = True, raises: tuple[Says, ...] = ()) -> Example:
     """A phone and a server on the tailnet, each holding its lock key, the
     lock trusting ``keys``. The server runs a declared container."""
 
@@ -64,17 +64,17 @@ EXAMPLES = (
             # Inside the window: its day and what to do.
             devices(
                 {"name": "example-edge", "addresses": ["100.64.0.7"], "key_expires": expiring_in(30)},
-                raises=("example-edge leaves the tailnet in 30\xa0days",),
+                raises=(on("example-edge", "Leaves the tailnet in 30\xa0days"),),
             ),
             # Close enough to be serious rather than routine.
             devices(
                 {"name": "example-edge", "key_expires": expiring_in(3)},
-                raises=(Raised(title="example-edge leaves the tailnet in 3\xa0days", severity=Tone.SERIOUS),),
+                raises=(Raised(on("example-edge", "Leaves the tailnet in 3\xa0days"), severity=Tone.SERIOUS),),
             ),
             # Already past: the machine has left.
             devices(
                 {"name": "example-edge", "key_expires": expiring_in(-2)},
-                raises=(Raised(title="example-edge has left the tailnet", severity=Tone.SERIOUS),),
+                raises=(Raised(on("example-edge", "Has left the tailnet"), severity=Tone.SERIOUS),),
             ),
         ),
         quiet=(
@@ -92,7 +92,7 @@ EXAMPLES = (
             devices(
                 {"name": "example-host"},
                 lock={"enabled": True, "locked_out": ["example-locked"]},
-                raises=("example-locked is locked out of the tailnet",),
+                raises=("Locked out of the tailnet",),
             ),
         ),
         quiet=(SOUND, devices({"name": "example-host"}, lock={"enabled": True})),
@@ -104,7 +104,7 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "authorized": False, "addresses": ["100.64.0.8"]},
                 {"name": "example-other"},
-                raises=("example-host is waiting for tailnet approval",),
+                raises=(on("example-host", "Waiting for tailnet approval"),),
             ),
         ),
         quiet=(SOUND,),
@@ -115,7 +115,7 @@ EXAMPLES = (
             # Tailscale's words, and the command that lists keys.
             devices(
                 {"name": "example-host", "lock_error": "node key not signed"},
-                raises=("example-host is not signed for tailnet lock",),
+                raises=(on("example-host", "Not signed for tailnet lock"),),
             ),
         ),
         quiet=(SOUND,),
@@ -124,7 +124,7 @@ EXAMPLES = (
         "tailnet-lock-server-signs",
         fires=(
             # A signing server, and how to remove its key.
-            signers(PHONE_KEY, SERVER_KEY, raises=("example-server can sign devices onto the tailnet",)),
+            signers(PHONE_KEY, SERVER_KEY, raises=(on("example-server", "Can sign devices onto the tailnet"),)),
         ),
         quiet=(
             # A signing phone.
@@ -141,13 +141,13 @@ EXAMPLES = (
             devices(
                 {"name": "example-host", "update_available": True, "client_version": "1.102.3-t0abc"},
                 {"name": "example-laptop", "client_version": "1.102.4-t0def"},
-                raises=("Tailscale update available for example-host",),
+                raises=(on("example-host", "Tailscale update available"),),
             ),
             # A device the tailnet calls by its owner's label is the machine HQ lists under its own name.
             devices(
                 {"name": "Someone’s Laptop", "addresses": ["100.64.0.5"], "update_available": True},
                 given=a_ready_laptop,
-                raises=("Tailscale update available for example-laptop",),
+                raises=(on("example-laptop", "Tailscale update available"),),
             ),
         ),
         quiet=(SOUND,),
@@ -163,23 +163,14 @@ EXAMPLES = (
                     "enabled_routes": ["198.51.100.0/24"],
                 },
                 raises=(
-                    Raised(
-                        title="example-router offers 1 unapproved route",
-                        presses=("tailnet.routes.approve",),
-                    ),
+                    Raised(on("example-router", "Offers 1 unapproved route"), presses=("tailnet.routes.approve",)),
                 ),
             ),
             # An exit node not approved cannot be used.
             devices(
-                {
-                    "name": "example-router",
-                    "advertised_routes": ["0.0.0.0/0", "::/0"],
-                },
+                {"name": "example-router", "advertised_routes": ["0.0.0.0/0", "::/0"]},
                 raises=(
-                    Raised(
-                        title="example-router offers 2 unapproved routes",
-                        presses=("tailnet.routes.approve",),
-                    ),
+                    Raised(on("example-router", "Offers 2 unapproved routes"), presses=("tailnet.routes.approve",)),
                 ),
             ),
         ),

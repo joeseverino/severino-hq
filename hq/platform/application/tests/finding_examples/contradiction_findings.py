@@ -5,7 +5,7 @@ from hq.platform.core.testing import declare
 from ...tone import Tone
 from ..service_world import declare_world, healthy
 from ..test_paths import CLOUDFLARE, PUBLIC_RANGE, declare_certificate, estate, record, store
-from . import Example, Examples, Raised
+from . import Example, Examples, Raised, Says, on
 
 APP, SHOP = (
     {"host": "lab-1", "name": "app", "ports": [8000], "state": "running"},
@@ -17,9 +17,11 @@ DB_REWRITE = {"domain": "db.example.com", "answer": "100.64.0.10", "connection_r
 APP_REWRITE = {"domain": "app.example.com", "answer": "100.64.0.10", "connection_ref": "example-adguard"}
 SPLIT = {"cloudflare.dns_record": (OLD[0], DB), "adguard.rewrite": (APP_REWRITE, DB_REWRITE)}
 CHANGE = "infrastructure.resource.update"
-UNPUBLISHED = "app.example.com forwards to an unpublished port on lab-1"
+UNPUBLISHED = "app.example.com: Forwards to an unpublished port on lab-1"
 UNPUBLISHED_ROUTE = {"domain_names": ["app.example.com"], "forward_host": "100.64.0.10", "forward_port": 8099}
-SPLIT_TITLE = "db.example.com goes to edge-1 from the internet and lab-1 from home"
+# Said with its name away from the name's own page.
+SPLIT_HERE = "Goes to edge-1 from the internet and lab-1 from home"
+SPLIT_SAID = f"db.example.com: {SPLIT_HERE}"
 
 
 def gate(name: str, domain: str, kind: str = "self_hosted") -> dict:
@@ -38,7 +40,7 @@ def open_on(*ports: int) -> dict:
     }
 
 
-def on_estate(read: dict, *declared: tuple[str, str, dict], raises: tuple[Raised | str, ...] = ()) -> Example:
+def on_estate(read: dict, *declared: tuple[str, str, dict], raises: tuple[Says, ...] = ()) -> Example:
     """``test_paths.estate``, with ``read`` stored over its readings and ``declared`` held as (key, kind, spec)."""
 
     def given():
@@ -72,7 +74,7 @@ EXAMPLES = (
                 given=lambda: declare_certificate(matches=False),
                 raises=(
                     Raised(
-                        title="app.example.com serves a certificate other than example-wildcard",
+                        on("example-wildcard", "app.example.com serves another certificate"),
                         presses=("infrastructure.resource.reconcile",),
                     ),
                 ),
@@ -82,12 +84,7 @@ EXAMPLES = (
     ),
     Examples(
         "public-name-served-by-nothing",
-        fires=(
-            on_estate(
-                {"cloudflare.dns_record": OLD},
-                raises=("old.example.com leads nowhere",),
-            ),
-        ),
+        fires=(on_estate({"cloudflare.dns_record": OLD}, raises=("old.example.com: Leads nowhere",)),),
         quiet=(
             CONSISTENT,
             # A machine HQ reads no containers on is unknown, not unserved.
@@ -118,11 +115,11 @@ EXAMPLES = (
         fires=(
             on_estate(
                 {"portainer.container": (APP, {**SHOP, "state": "exited"})},
-                raises=("shop.example.com leads to shop on edge-1, which is stopped",),
+                raises=("shop.example.com: Leads to shop on edge-1, which is stopped",),
             ),
             on_estate(
                 {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
-                raises=(Raised(title=UNPUBLISHED, severity=Tone.ATTENTION),),
+                raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
             # A declaration of the port, for a container the reading no longer lists.
             on_estate(
@@ -132,7 +129,7 @@ EXAMPLES = (
                     "portainer.container",
                     {"connection_ref": "example-portainer", "host": "lab-1", "name": "report", "serves_ports": [8099]},
                 ),
-                raises=(Raised(title=UNPUBLISHED, severity=Tone.ATTENTION),),
+                raises=(Raised(UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
         ),
         quiet=(CONSISTENT,),
@@ -142,7 +139,7 @@ EXAMPLES = (
         fires=(
             on_estate(
                 {"cloudflare.access_app": (gate("Old admin", "gone.example.com"),)},
-                raises=("gone.example.com has an access rule but no DNS record",),
+                raises=(on("gone.example.com", "Has an access rule but no DNS record"),),
             ),
         ),
         # One on a domain HQ does not read names nothing it could see.
@@ -154,23 +151,18 @@ EXAMPLES = (
     Examples(
         "split-horizon-disagrees",
         fires=(
-            on_estate(SPLIT, raises=(SPLIT_TITLE,)),
+            on_estate(SPLIT, raises=(SPLIT_SAID,)),
             # Each record HQ declares is offered its change.
             on_estate(
                 SPLIT,
                 ("example-db-rewrite", "adguard.rewrite", DB_REWRITE),
-                raises=(Raised(title=SPLIT_TITLE, presses=(CHANGE,)),),
+                raises=(Raised((SPLIT_SAID, SPLIT_HERE), presses=(CHANGE,)),),
             ),
             on_estate(
                 SPLIT,
                 ("example-db-rewrite", "adguard.rewrite", DB_REWRITE),
                 ("example-db-record", "cloudflare.dns_record", DB),
-                raises=(
-                    Raised(
-                        title=SPLIT_TITLE,
-                        presses=(CHANGE, CHANGE),
-                    ),
-                ),
+                raises=(Raised((SPLIT_SAID, SPLIT_HERE), presses=(CHANGE, CHANGE)),),
             ),
         ),
         quiet=(
@@ -201,7 +193,7 @@ EXAMPLES = (
                     "portainer.container": (APP, SHOP, {**SHOP, "name": "stray", "ports": [9000]}),
                     "host.perimeter": (open_on(8080, 9000),),
                 },
-                raises=(Raised(title="stray on edge-1 is open to the internet on port 9000", severity=Tone.SERIOUS),),
+                raises=(Raised("stray: Open to the internet on port 9000", severity=Tone.SERIOUS),),
             ),
         ),
         # The proxy every route enters through is what is in front.
@@ -223,7 +215,7 @@ EXAMPLES = (
                 lambda: declare_world(containers=True),
                 rewrite("dns-a", "app.example.com", "10.0.0.10"),
                 rewrite("dns-b", "app.example.com", "10.0.0.10"),
-                raises=("app.example.com: Two internal DNS records are set up for this name",),
+                raises=(on("app.example.com", "Two internal DNS records are set up for this name"),),
             ),
         ),
         # An internal rewrite per address family does not compete.

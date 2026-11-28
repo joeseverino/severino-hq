@@ -1,5 +1,5 @@
 from ...tone import Tone
-from . import NOW, Example, Examples, Raised
+from . import NOW, Example, Examples, Raised, on
 
 KIND = "host.filesystem"
 GIB = 1 << 30
@@ -17,22 +17,20 @@ EXAMPLES = (
             # A root with megabytes left is serious; a /boot with most of it free is fine.
             Example(
                 readings={KIND: (filesystem(free=59 * 1000 * 1000), filesystem("/boot", free=800 * MIB, total=GIB))},
-                raises=("The filesystem at / on example-controller is nearly full",),
+                raises=(on("example-controller", "The filesystem at / is nearly full"),),
             ),
             # Under two gigabytes and a tenth is attention.
             Example(
                 readings={KIND: (filesystem(free=int(1.5 * GIB)),)},
                 raises=(
-                    Raised(title="The filesystem at / on example-controller is nearly full", severity=Tone.ATTENTION),
+                    Raised(on("example-controller", "The filesystem at / is nearly full"), severity=Tone.ATTENTION),
                 ),
             ),
             # A small partition nearly full is attention.
             Example(
                 readings={KIND: (filesystem("/boot", free=50 * MIB, total=GIB),)},
                 raises=(
-                    Raised(
-                        title="The filesystem at /boot on example-controller is nearly full", severity=Tone.ATTENTION
-                    ),
+                    Raised(on("example-controller", "The filesystem at /boot is nearly full"), severity=Tone.ATTENTION),
                 ),
             ),
             # Each full filesystem is named in one finding.
@@ -40,7 +38,7 @@ EXAMPLES = (
                 readings={
                     KIND: (filesystem(free=300 * MIB), filesystem("/var/lib/example", free=GIB, total=100 * GIB))
                 },
-                raises=("2 filesystems are nearly full on example-controller",),
+                raises=(on("example-controller", "2 filesystems are nearly full"),),
             ),
         ),
         quiet=(

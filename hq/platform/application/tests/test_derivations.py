@@ -703,7 +703,7 @@ class ActionItemCountTests(TestCase):
         from hq.platform.application.finding_model import Finding
         from hq.platform.application.plugins import PluginIntegration
 
-        item = Finding(rule="example", subject="", severity="attention", title="Something waits", explanation="Body.")
+        item = Finding(rule="example", subject="", severity="attention", claim="Something waits", explanation="Body.")
         extra = Domain(
             "example.extension",
             "Example",

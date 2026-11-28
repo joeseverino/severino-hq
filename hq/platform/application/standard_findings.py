@@ -116,7 +116,7 @@ def worded(
     said: list[Help] | None = None,
     primary: ActionLink | None = None,
 ) -> Finding:
-    """What is wrong as the title, after the subject's name for a finding
+    """What is wrong as the claim, led by the subject's name for a finding
     about one; what reaches it, else why its checks matter, as the
     explanation; where it fails and what was read as the evidence; and each
     fix as a step, with why it matters, unless its help names its own."""
@@ -135,7 +135,8 @@ def worded(
         rule=rule,
         subject=about.node if about else "",
         part=about.part if about else checks[0].id,
-        title=f"{about.name}: {', '.join(map(lower_first, clauses))}" if about and about.name else ", ".join(clauses),
+        part_label=about.name if about else "",
+        claim=", ".join((clauses[0], *map(lower_first, clauses[1:]))),
         severity=severity,
         explanation=explanation,
         evidence=(

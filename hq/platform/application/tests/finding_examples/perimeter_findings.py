@@ -6,7 +6,7 @@ from hq.platform.core.testing import connection
 from ...connections import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ...plugin_testing import offering
 from ...security import Capability
-from . import AT, Example, Examples, Raised
+from . import AT, Example, Examples, Says, on
 
 PERIMETER = "host.perimeter"
 
@@ -15,7 +15,7 @@ def an_edge() -> None:
     connection("ssh", "example-edge")
 
 
-def perimeter(raises: tuple[Raised | str, ...] = (), **record) -> Example:
+def perimeter(raises: tuple[Says, ...] = (), **record) -> Example:
     """The edge's perimeter as its controller tested it: shut, by default."""
 
     return Example(
@@ -37,7 +37,7 @@ def perimeter(raises: tuple[Raised | str, ...] = (), **record) -> Example:
     )
 
 
-def reaching(*hosts: str, measured: tuple[str, ...] = (), raises: tuple[Raised | str, ...] = ()) -> Example:
+def reaching(*hosts: str, measured: tuple[str, ...] = (), raises: tuple[Says, ...] = ()) -> Example:
     """A connection that reaches ``hosts``, and analytics counting visitors to those ``measured``."""
 
     def given():
@@ -78,22 +78,22 @@ def reaching(*hosts: str, measured: tuple[str, ...] = (), raises: tuple[Raised |
 EXAMPLES = (
     Examples(
         "perimeter-open",
-        fires=(perimeter(answered_publicly=[443], raises=("example-edge is open to the internet on port 443",)),),
+        fires=(perimeter(answered_publicly=[443], raises=(on("example-edge", "Open to the internet on port 443"),)),),
         quiet=(perimeter(),),
     ),
     Examples(
         "perimeter-unchecked",
         fires=(
             # An empty probe set is not a pass.
-            perimeter(ports_checked=[], raises=("example-edge not tested for open ports",)),
+            perimeter(ports_checked=[], raises=(on("example-edge", "Not tested for open ports"),)),
             # No public address checked nothing either.
-            perimeter(public_addresses=[], raises=("example-edge not tested for open ports",)),
+            perimeter(public_addresses=[], raises=(on("example-edge", "Not tested for open ports"),)),
         ),
         quiet=(perimeter(), perimeter(answered_publicly=[443])),
     ),
     Examples(
         "firewall-stopped",
-        fires=(perimeter(firewall_unit="inactive", raises=("example-edge's firewall is not running",)),),
+        fires=(perimeter(firewall_unit="inactive", raises=(on("example-edge", "Its firewall is not running"),)),),
         quiet=(perimeter(),),
     ),
     Examples(
@@ -104,7 +104,7 @@ EXAMPLES = (
                 "counted.example.com",
                 "uncounted.example.com",
                 measured=("counted.example.com",),
-                raises=("uncounted.example.com has no visitor counts",),
+                raises=("No visitor counts",),
             ),
         ),
         quiet=(

@@ -207,7 +207,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "source_id": source_id,
         "source": source,
         "label": finding.said,
-        "claim": finding.claim or finding.said,
+        "claim": finding.said_here,
         "detail": finding.explanation,
         "count": finding.count or 1,
         "status": finding.severity,

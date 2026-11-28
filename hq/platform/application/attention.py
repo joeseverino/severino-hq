@@ -153,8 +153,8 @@ def waiting_for_approval() -> tuple[Finding, ...]:
                 rule=APPROVAL,
                 subject=str(held.id),
                 severity=Tone.ATTENTION,
-                title=str(sentence),
-                # A title that says the whole change leaves the hold itself to say.
+                claim=str(sentence),
+                # A claim that says the whole change leaves the hold itself to say.
                 explanation=("" if sentence.whole else _asked_change(shown)) or HELD,
                 why="An agent asked for this change. " + HELD,
                 primary=opens("", _approval_entry(held)),

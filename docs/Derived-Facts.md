@@ -799,7 +799,7 @@ something newer published, and changes nothing. A plan holds:
   its serious package findings) it clears, and what
   it would bring of its own (the two digests' OSV readings compared);
 - whether the move is recommended: it brings nothing of its own and, where
-  the running version is vulnerable, fixes something. A finding's title, its
+  the running version is vulnerable, fixes something. A finding's claim, its
   action and its steps all read that one answer;
 - the writable mounts that hold its data;
 - what would verify it (its health check, a request to each name it serves);

@@ -35,7 +35,7 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
             rule=RULE,
             unit=unit,
             part=str(source),
-            title=f"The {standing.named} stopped reporting",
+            claim=f"The {standing.named} stopped reporting",
             explanation="Changes outside HQ show only once HQ next reads them.",
             severity=Tone.ATTENTION,
             primary=opens("Open events", reverse("control_plane:events")),
@@ -63,7 +63,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             rule=BEHIND,
             subject=subject,
             part="" if subject else worker.connection_ref,
-            title="The events Worker is behind HQ's routes",
+            claim="The events Worker is behind HQ's routes",
             severity=Tone.ATTENTION,
             explanation="Events for a route HQ added or changed since its deploy are refused or verified the old way.",
             evidence=(
@@ -95,7 +95,7 @@ def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
             rule=REFUSING,
             subject=subject,
             part=route.path,
-            title=f"The events Worker refuses {route.named}'s {route.proof}",
+            claim=f"The events Worker refuses {route.named}'s {route.proof}",
             severity=Tone.ATTENTION,
             explanation=f"Every request to {route.path} in the last hour was refused: {route.secret} does not match.",
             evidence=(

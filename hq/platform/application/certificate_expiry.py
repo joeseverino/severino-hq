@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
@@ -168,7 +170,7 @@ def judged(found: Iterable[tuple[Any, HeldCertificate]], now: datetime) -> tuple
             _finding(node, certificate, days, apart=said(node, certificate) if said else ("", ""))
             for node, certificate, days in group
         ]
-    return tuple(sorted(findings, key=lambda item: item.title))
+    return tuple(sorted(findings, key=lambda item: item.said))
 
 
 def _served_as(node, certificate: HeldCertificate) -> tuple[Any, ...]:
@@ -188,7 +190,7 @@ def _label(kind: str) -> str:
 
 
 def _reads_as(certificate: HeldCertificate, days: int) -> tuple[str, str, str]:
-    """What a finding's title says of a certificate before it is told apart."""
+    """What a finding's claim says of a certificate before it is told apart."""
 
     return _label(certificate.kind), certificate.title, expiry_words(days)
 
@@ -233,7 +235,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     return Finding(
         rule="certificate-expiring",
         subject=node.id,
-        title=" ".join(filter(None, (label, title, tail, said))),
+        claim=" ".join(filter(None, (label, title, tail, said))),
         # One connection can hold several certificates for one name, each its
         # own matter in the queue. The day stands for the expiry, since a key
         # holds no time stamp (display_words).
@@ -277,7 +279,8 @@ def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple
                 rule="certificate-expiring",
                 subject=node.id,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-                title=f"{expiry.subject} {expiry_words(days)}",
+                claim=capfirst(expiry_words(days)),
+                part_label=expiry.subject,
                 explanation="Its renewal has not run.",
                 evidence=(("Expires", expiry_phrase(expiry.expires)),),
                 primary=opens("Open certificate", expiry.url),

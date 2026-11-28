@@ -77,7 +77,7 @@ def _about(estate: FindingEstate, hostname: str, machine: str) -> dict[str, str]
 
     if _subject(hostname) in {node.id for node in estate.nodes()}:
         return {"subject": _subject(hostname)}
-    return {"subject": machine_nodes()(machine) or _subject(hostname), "part": hostname}
+    return {"subject": machine_nodes()(machine) or _subject(hostname), "part": hostname, "part_label": hostname}
 
 
 # ----- A public name that a machine answers but nothing on it serves ---------
@@ -113,7 +113,7 @@ def _answered_by_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     rule="public-name-served-by-nothing",
                     **_about(estate, name, last.name),
-                    title=f"{name} leads nowhere",
+                    claim="Leads nowhere",
                     severity=Tone.ATTENTION,
                     explanation=f"Nothing on {last.name} serves it.",
                     evidence=(
@@ -187,19 +187,19 @@ def _routed_to_stopped(estate: FindingEstate) -> tuple[Finding, ...]:
             for machine, container, state in _dead_ends(route, containers):
                 proxies = _declared(name, (kind for kind, provider in PROVIDERS.items() if provider.facet == "proxy"))
                 if container:
-                    title = f"{name} leads to {container} on {machine}, which is {_said(state)}"
+                    claim = f"Leads to {container} on {machine}, which is {_said(state)}"
                     said = f"Requests fail until {container} runs again."
                     shown = ("Container", _said(state))
                     steps: tuple[Advice, ...] = _start(machine, container)
                 else:
-                    title = f"{name} forwards to an unpublished port on {machine}"
+                    claim = f"Forwards to an unpublished port on {machine}"
                     said = "Requests fail unless something outside Docker answers there."
                     shown, steps = ("Forwards to", state), ()
                 found.append(
                     Finding(
                         rule="route-to-stopped-container",
                         **_about(estate, name, machine),
-                        title=title,
+                        claim=claim,
                         severity=Tone.SERIOUS if container else Tone.ATTENTION,
                         explanation=said,
                         evidence=(("Name", entity_link("service", name)), ("Path", route.line), shown),
@@ -231,7 +231,8 @@ def _gates_guarding_nothing(_estate: FindingEstate) -> tuple[Finding, ...]:
                     Finding(
                         rule="gate-guards-nothing",
                         subject=Kind.SERVICE.of(name),
-                        title=f"{name} has an access rule but no DNS record",
+                        claim="Has an access rule but no DNS record",
+                        part_label=name,
                         severity=Tone.NEUTRAL,
                         explanation="Published again, it would get this rule unreviewed.",
                         evidence=(("Access rule", f"{spec.label} {title}"), ("Name", entity_link("service", name))),
@@ -281,9 +282,7 @@ def _split_horizon_finding(
     return Finding(
         rule="split-horizon-disagrees",
         **_about(estate, name, min(public)),
-        title=(
-            f"{name} goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home"
-        ),
+        claim=f"Goes to {', '.join(sorted(public))} from the internet and {', '.join(sorted(internal))} from home",
         severity=Tone.ATTENTION,
         explanation="Unless meant, one record is out of date.",
         evidence=tuple(("Path", route.line) for route in routes),
@@ -318,8 +317,8 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="published-port-unfronted",
                 subject=Kind.MACHINE.of(machine.name),
                 part=item.running.name,
-                title=f"{item.running.name} on {machine.name} is open to the internet on "
-                f"{agreed(len(open_ports), 'port')} "
+                part_label=item.running.name,
+                claim=f"Open to the internet on {agreed(len(open_ports), 'port')} "
                 f"{', '.join(str(port) for port in open_ports)}",
                 severity=Tone.SERIOUS,
                 explanation="No proxy is in front of it.",
@@ -362,7 +361,7 @@ def _served_not_held(_estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="served-certificate-not-held",
                 subject=Kind.RESOURCE.of(resource.key),
-                title=f"{names} serves a certificate other than {resource.key}",
+                claim=f"{names} serves another certificate",
                 severity=Tone.SERIOUS,
                 explanation="Visitors will not get HQ's renewals.",
                 evidence=tuple(
@@ -378,16 +377,14 @@ def _served_not_held(_estate: FindingEstate) -> tuple[Finding, ...]:
     return distinct(found)
 
 
-def _fault_said(hostname: str, faults: tuple[str, ...]) -> tuple[str, str]:
-    """What is wrong with ``hostname``, by its first fault's first sentence,
+def _fault_said(faults: tuple[str, ...]) -> tuple[str, str]:
+    """What is wrong, by its first fault's first sentence,
     and what that fault says after it; the evidence says each of the others."""
 
     first, _stop, rest = faults[0].partition(". ")
     more = len(faults) - 1
-    title = f"{hostname}: {first.rstrip('.')}" + (
-        f", and {counted(more, 'more problem', 'more problems')}" if more else ""
-    )
-    return title, rest
+    claim = first.rstrip(".") + (f", and {counted(more, 'more problem', 'more problems')}" if more else "")
+    return claim, rest
 
 
 def _wiring_incomplete(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -407,14 +404,15 @@ def wiring_incomplete(hostname: str, faults: tuple[str, ...], *, url: str = "") 
     """What is not set up right for ``hostname``, as its finding says it
     wherever it is drawn: the queue, and the service's own page."""
 
-    title, explanation = _fault_said(hostname, faults)
+    claim, explanation = _fault_said(faults)
     # A fault said in one sentence leaves what it means for the name to say.
     explanation = explanation or "It is not served as HQ declares it."
     return Finding(
         rule="service-wiring-incomplete",
         subject=_subject(hostname),
         severity=Tone.ATTENTION,
-        title=title,
+        claim=claim,
+        part_label=hostname,
         explanation=explanation,
         evidence=tuple(("Also", fault) for fault in faults[1:]),
         primary=opens("Open service", url) if url else None,

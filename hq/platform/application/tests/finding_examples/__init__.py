@@ -9,7 +9,7 @@ Kept with the tests, so no image ships them and loading HQ never loads them.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -54,17 +54,20 @@ def stored(*records: Mapping[str, Any], **fields: Any) -> Stored:
     return Stored(records, fields)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
+# A finding's line: the same on every page, or away from its subject's
+# page and on it, which names the subject already.
+type Line = str | tuple[str, str]
+
+
+@dataclass(frozen=True, slots=True)
 class Raised:
-    """What one finding says that tells it apart: its title away from its
-    subject's page and on it (``here``), its severity
+    """What one finding says that tells it apart: its line, its severity
     (its rule's, unless given) and the commands HQ offers to run, and, where
     an example is about them, its reason, its evidence, what a person does about it and
     the label and address of what its card leads with, and what follows from it."""
 
-    title: str
-    # Its line on its subject's own page, which names the subject already.
-    here: str | None = None
+    line: Line
+    _: KW_ONLY
     severity: Tone | None = None
     # Why it matters, where an example is about where its reason comes from.
     explanation: str | None = None
@@ -81,6 +84,18 @@ class Raised:
     # The occurrence a notice tells of, as it is written; none for a problem.
     notice: str | None = None
 
+    @property
+    def said(self) -> str:
+        return self.line if isinstance(self.line, str) else self.line[0]
+
+    @property
+    def here(self) -> str:
+        return self.line if isinstance(self.line, str) else self.line[1]
+
+
+# What an example raises: a finding, or its line alone.
+type Says = Raised | Line
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Example:
@@ -89,17 +104,28 @@ class Example:
     resource, a record of HQ's own) and may return what the estate is read
     inside (a connection family offered); the settings HQ runs under and the
     addresses its own machine answers on beside loopback; and what the rule
-    raises there, in title order, a title alone where that tells it apart."""
+    raises there, in the order of its lines, a line alone where that tells
+    it apart."""
 
     readings: Mapping[str, Sequence[Mapping[str, Any]] | Stored] = field(default_factory=dict)
     given: Callable[[], object] | None = None
     settings: Mapping[str, Any] = field(default_factory=dict)
     hq_at: tuple[str, ...] = ()
-    raises: tuple[Raised | str, ...] = ()
+    raises: tuple[Says, ...] = ()
 
     def __post_init__(self) -> None:
-        said = tuple(Raised(title=item) if isinstance(item, str) else item for item in self.raises)
+        said = tuple(_raised(item) for item in self.raises)
         object.__setattr__(self, "raises", said)
+
+
+def on(subject: str, claim: str) -> tuple[str, str]:
+    """``claim`` as said away from its subject's page, led by its name, and on it."""
+
+    return f"{subject}: {claim}", claim
+
+
+def _raised(item: Says) -> Raised:
+    return item if isinstance(item, Raised) else Raised(item)
 
 
 @dataclass(frozen=True, slots=True)

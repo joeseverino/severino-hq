@@ -3,7 +3,7 @@ from hq.platform.core.testing import declare
 from ...display_words import Code
 from ...finding_steps import Do
 from ..test_paths import record
-from . import Example, Examples, Raised
+from . import Example, Examples, Raised, Says, on
 
 ZONE = "cloudflare.zone"
 RECORD = "cloudflare.dns_record"
@@ -14,7 +14,7 @@ def zone(name: str = "example.com", **posture: str) -> dict:
     return {"zone": name, "connection_ref": "example-dns", **({"posture": posture} if posture else {})}
 
 
-def records(*found: dict, raises: tuple[Raised | str, ...] = (), given=None, zones=None) -> Example:
+def records(*found: dict, raises: tuple[Says, ...] = (), given=None, zones=None) -> Example:
     """A swept domain holding ``found``."""
 
     return Example(readings={ZONE: zones or (zone(),), RECORD: found}, given=given, raises=raises)
@@ -62,7 +62,7 @@ EXAMPLES = (
                 record("_acme-challenge.www.example.com", "TXT", '"example-token"', proxied=False),
                 raises=(
                     Raised(
-                        title="example.com has 2 left-over ACME challenges",
+                        on("example.com", "2 left-over ACME challenges"),
                         evidence=(
                             ("Record", Code("_acme-challenge.example.com")),
                             ("Record", Code("_acme-challenge.www.example.com")),
@@ -82,7 +82,7 @@ EXAMPLES = (
                 given=certificate(),
                 raises=(
                     Raised(
-                        title="example.com's CAA records refuse letsencrypt.org",
+                        on("example.com", "CAA records refuse letsencrypt.org"),
                         explanation="The next renewal of example-wildcard will be refused, and the certificate lapses.",
                         steps=(Do("Add this CAA record to example.com.", value='0 issue "letsencrypt.org"'),),
                     ),
@@ -106,7 +106,7 @@ EXAMPLES = (
                 ),
                 raises=(
                     Raised(
-                        title="example.com accepts weaker TLS than example.net",
+                        on("example.com", "Accepts weaker TLS than example.net"),
                         evidence=(
                             ("Posture", "Full, TLS 1.0"),
                             ("Stronger on", "example.net (Full (strict), TLS 1.2)"),
@@ -135,14 +135,14 @@ EXAMPLES = (
         fires=(
             records(
                 includes(11),
-                raises=(Raised(title="example.com's SPF needs 11 DNS lookups", evidence=(("Lookups", "11 of 10"),)),),
+                raises=(Raised(on("example.com", "SPF needs 11 DNS lookups"), evidence=(("Lookups", "11 of 10"),)),),
             ),
         ),
         quiet=(records(includes(10)),),
     ),
     Examples(
         "dmarc-not-enforcing",
-        fires=(records(SPF, dmarc("none"), raises=("example.com's DMARC delivers mail that fails it",)),),
+        fires=(records(SPF, dmarc("none"), raises=(on("example.com", "DMARC delivers mail that fails it"),)),),
         quiet=(records(SPF, dmarc("reject")),),
     ),
 )

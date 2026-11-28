@@ -5,7 +5,7 @@ from ...finding_steps import Do
 from ...github_posture import EXAMPLES as POSTURE
 from ...plugin_testing import installed, sibling
 from ...tone import Tone
-from . import NOW, Ago, Example, Examples, Raised, ago
+from . import NOW, Ago, Example, Examples, Raised, Says, ago
 
 KIND = "github.repository"
 RUN_KIND = "github.workflow_run"
@@ -18,7 +18,7 @@ ALPHA = {
 }
 
 
-def alpha(raises: tuple[Raised | str, ...] = (), runs: tuple[dict, ...] = (), **record) -> Example:
+def alpha(raises: tuple[Says, ...] = (), runs: tuple[dict, ...] = (), **record) -> Example:
     """example/alpha, as its last read stated it, with ``record`` said of it
     and ``runs`` its workflows' runs."""
 
@@ -96,14 +96,14 @@ def failed(**failures: dict) -> dict[str, Any]:
 
 QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
-WAITS = "Compose waits for your approval to deploy to production"
+WAITS = "alpha: Compose waits for your approval to deploy to production"
 
 EXAMPLES = (
     Examples(
         "github-waiting",
         # Held for hours, it is serious.
         fires=(
-            alpha(waiting=waiting(ago(hours=3)), raises=(Raised(title=WAITS, severity=SERIOUS),)),
+            alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
             alpha(waiting=waiting(ago(minutes=5)), raises=(WAITS,)),
         ),
         quiet=(QUIET,),
@@ -111,22 +111,19 @@ EXAMPLES = (
     Examples(
         "github-failing",
         fires=(
-            alpha(checks={"state": "failure", "failing": ["lint"]}, raises=("alpha is failing on main",)),
+            alpha(checks={"state": "failure", "failing": ["lint"]}, raises=("alpha: Failing on main",)),
             # A job of a workflow run says the step it failed at, and why where
             # its log was read.
             alpha(
                 checks={"state": "failure", "failing": ["lint", "test"], "failures": {"test": {"step": "Run tests"}}},
-                raises=(
-                    Raised(title="alpha is failing on main", explanation="Failing jobs: lint, test (at Run tests)"),
-                ),
+                raises=(Raised("alpha: Failing on main", explanation="Failing jobs: lint, test (at Run tests)"),),
             ),
             # A check no workflow owns says why in its own output.
             alpha(
                 checks={"state": "failure", "failing": ["license"], "failures": {"license": DENIED}},
                 raises=(
                     Raised(
-                        title="alpha is failing on main",
-                        explanation="Failing job: license. 1 dependency has a denied license",
+                        "alpha: Failing on main", explanation="Failing job: license. 1 dependency has a denied license"
                     ),
                 ),
             ),
@@ -134,7 +131,7 @@ EXAMPLES = (
                 **failed(ci=UNLOCKED),
                 raises=(
                     Raised(
-                        title="alpha is failing on main",
+                        "alpha: Failing on main",
                         explanation="Failing job: ci (at Install tools). mise ERROR Failed to install"
                         " aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
                     ),
@@ -144,7 +141,7 @@ EXAMPLES = (
                 **failed(scan=VULNERABLE, lint=MARKED),
                 raises=(
                     Raised(
-                        title="alpha is failing on main",
+                        "alpha: Failing on main",
                         explanation="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
                         " example. scan: Vulnerability #1: GO-2026-6859",
                         steps=(
@@ -170,7 +167,7 @@ EXAMPLES = (
                         "verified": [{"name": "Verify the image was signed", "conclusion": "failure"}],
                     }
                 ],
-                raises=("alpha's last deploy failed verification",),
+                raises=("alpha: Its last deploy failed verification",),
             ),
         ),
         quiet=(QUIET,),
@@ -180,11 +177,11 @@ EXAMPLES = (
         fires=(
             alpha(
                 alerts={"code_scanning": {"critical": 1, "low": 4}},
-                raises=(Raised(title="1 serious alert in alpha", severity=SERIOUS),),
+                raises=(Raised("alpha: 1 serious alert", severity=SERIOUS),),
             ),
             alpha(
                 alerts={"leaked_credentials": {"leaked": 1}},
-                raises=(Raised(title="1 leaked credential in alpha", severity=SERIOUS),),
+                raises=(Raised("alpha: 1 leaked credential", severity=SERIOUS),),
             ),
         ),
         quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
@@ -198,7 +195,7 @@ EXAMPLES = (
                     artifacts=admission(2, 6),
                     raises=(
                         Raised(
-                            title="alpha's admission lapses in 6\xa0days",
+                            "alpha: Its admission lapses in 6\xa0days",
                             primary=(
                                 "Open workflow",
                                 "https://github.com/example/alpha/actions/workflows/admit-plugin.yml",
@@ -235,7 +232,7 @@ EXAMPLES = (
                         for name in ("kept", "retired")
                     )
                 },
-                raises=(Raised(title="Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
+                raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
             ),
         ),
         quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW),),

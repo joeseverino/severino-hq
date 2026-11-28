@@ -24,7 +24,7 @@ RAISED = tuple(
         rule="alpha",
         subject=str(n),
         severity="serious",
-        title=f"Example {n} needs you",
+        claim=f"Example {n} needs you",
         explanation="Body.",
         steps=(Do("Look into it."),),
     )

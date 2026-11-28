@@ -1,6 +1,6 @@
 from hq.platform.core.testing import declare
 
-from . import Example, Examples, Raised
+from . import Example, Examples, Raised, on
 
 HQ = "hq.example.com"
 # HQ's own name, as a deployment declares it.
@@ -30,7 +30,7 @@ EXAMPLES = (
                 1,
                 raises=(
                     Raised(
-                        title="example-proxy refuses uploads over 1 MB",
+                        on("example-proxy", "Refuses uploads over 1 MB"),
                         presses=("infrastructure.resource.uploads.allow",),
                     ),
                 ),

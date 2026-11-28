@@ -70,7 +70,7 @@ def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
         found = distinct(
             finding for finding in read_once("container_findings.images", _image_findings) if finding.rule == rule
         )
-        return tuple(sorted(found, key=lambda finding: finding.title))
+        return tuple(sorted(found, key=lambda finding: finding.said))
 
     return detect
 
@@ -105,7 +105,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     """The one move of an image, carrying what it fixes of what runs, and
     as urgent as that is where it is more than the move."""
 
-    title = f"{_names(running)} has an update" + (f", {state.move}" if state.move else "")
+    claim = "Has an update" + (f", {state.move}" if state.move else "")
     upgrade = _upgrade(running, plan, state)
     severity = Tone.ATTENTION
     standing = running[0].standing
@@ -127,9 +127,9 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     under_way = at.standing if at is not None and at.live and state.at_work else None
     asked = state.at_work or (at is not None and at.standing.state == FAILED)
     explanation = ended(state.flow.said) if asked and not under_way else state.words
-    # What the title and its line say is not said again among its facts; a
+    # What the claim and its line say is not said again among its facts; a
     # link opens a page, which no words say.
-    words = f"{title} {explanation}".casefold()
+    words = f"{claim} {explanation}".casefold()
     upgrade["evidence"] = tuple(
         fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
     )
@@ -140,7 +140,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         subject,
         rule=UPDATE,
         severity=severity,
-        title=title,
+        claim=claim,
         explanation=explanation,
         under_way=under_way,
         look_into=LookInto(revision=merged),
@@ -201,6 +201,7 @@ def _found(running: list[Container], subject: str, **said: Any) -> Finding:
     return Finding(
         subject=subject,
         part=_lead(running).running.name,
+        part_label=_names(running),
         evidence=(
             *(("Container", item.link) for item in running),
             ("Machine", entity_link("machine", running[0].machine.name)),
@@ -304,7 +305,7 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
         subject,
         rule=ADVISORY,
         severity=Tone.ATTENTION,
-        title=f"{standing.label} has {standing.summary}{_held_back(standing)}",
+        claim=f"{standing.label} has {standing.summary}{_held_back(standing)}",
         explanation=reached,
         **upgrade,
     )
@@ -332,7 +333,7 @@ def _unpinned_finding(running: list[Container], subject: str) -> Finding:
         subject,
         rule=UNPINNED,
         severity=Tone.ATTENTION,
-        title=f"{running[0].running.image} runs by tag alone",
+        claim=f"{running[0].running.image} runs by tag alone",
         explanation="A tag can later name a different build.",
         evidence=tuple(("Pin it as", Code(pin)) for pin in pins),
         fixes=_compose_steps(running, _pin),
@@ -421,7 +422,7 @@ def _on_machines(estate: FindingEstate) -> Iterator[Measured]:
         if (node := Kind.MACHINE.of(item.machine.name)) in machines:
             yield Measured(
                 measurement=item.posture,
-                name=f"{item.running.name} on {item.machine.name}",
+                name=item.running.name,
                 node=node,
                 part=item.running.name,
                 reach=partial(_reached, item),

@@ -821,7 +821,7 @@ def _dangling_item(found: Dangling) -> Finding:
         subject="",
         part=found.key,
         severity=Tone.ATTENTION,
-        title=found.title,
+        claim=found.title,
         explanation=UNLINK,
         why="HQ's records hold a link to something it no longer has, so the record points nowhere.",
         primary=opens("Open record", found.url),

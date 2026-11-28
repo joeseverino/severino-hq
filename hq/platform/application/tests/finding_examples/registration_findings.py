@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import AT, Example, Examples, Raised
+from . import AT, Example, Examples, Raised, Says, on
 
 ZONE = "cloudflare.zone"
 
@@ -12,7 +12,7 @@ def a_declared_zone() -> None:
     declare("example-zone", ZONE, {"zone": "example.com", "connection_ref": "example-dns"})
 
 
-def registered(days: int, *, auto_renew: bool = False, raises: tuple[Raised | str, ...] = ()) -> Example:
+def registered(days: int, *, auto_renew: bool = False, raises: tuple[Says, ...] = ()) -> Example:
     """A declared zone whose registrar says it runs out in ``days``, a UTC day as a registrar writes it."""
 
     record = {
@@ -33,10 +33,12 @@ EXAMPLES = (
         fires=(
             registered(
                 40,
-                raises=(Raised(title="example.com expires in 40\xa0days and will not renew", severity=Tone.ATTENTION),),
+                raises=(
+                    Raised(on("example.com", "Expires in 40\xa0days and will not renew"), severity=Tone.ATTENTION),
+                ),
             ),
             # Serious inside a month.
-            registered(10, raises=("example.com expires in 10\xa0days and will not renew",)),
+            registered(10, raises=(on("example.com", "Expires in 10\xa0days and will not renew"),)),
         ),
         quiet=(
             # Every domain expires every year: with auto-renew on that is a calendar.

@@ -52,11 +52,7 @@ EXAMPLES = (
         "content-drafts",
         # Told of by the newest draft, begun as the example's clock reads.
         fires=(
-            held(
-                piece("draft"),
-                piece("draft"),
-                raises=(Raised(title="2 drafts are not published", notice=AT.isoformat()),),
-            ),
+            held(piece("draft"), piece("draft"), raises=(Raised("2 drafts are not published", notice=AT.isoformat()),)),
         ),
         quiet=(held(piece("published")),),
     ),
@@ -103,6 +99,15 @@ EXAMPLES = (
             held(
                 asset("A server", infrastructure="machine:gone"),
                 raises=("A server links to machine:gone, which HQ does not have",),
+            ),
+            # Said by the name it was given, or by the text it holds where that is no reference.
+            held(
+                asset("A server", infrastructure="machine:lab-9", infrastructure_name="lab-9"),
+                raises=("A server links to lab-9, which HQ does not have",),
+            ),
+            held(
+                asset("A server", infrastructure="the old rack"),
+                raises=("A server links to the old rack, which HQ does not have",),
             ),
         ),
         quiet=(held(asset("A server")),),

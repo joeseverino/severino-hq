@@ -189,9 +189,9 @@ class InfrastructureViewsTests(TestCase):
         finding = Finding(
             "controller-sweep-stale",
             subject.id,
+            "Stopped confirming two kinds",
             "serious",
             "The graph proves one shared cause.",
-            claim="Stopped confirming two kinds",
             offers=(read_link("open", "Open connections", "/connections/"),),
             investigations=(read_link("impact", "Trace impact", "/topology/?trace"),),
         )

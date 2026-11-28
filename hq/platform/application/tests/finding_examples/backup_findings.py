@@ -4,7 +4,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.platform.core.testing import connection
 
-from . import AT, Example, Examples, ago
+from . import AT, Example, Examples, ago, on
 
 REF = "example-backups"
 
@@ -34,8 +34,8 @@ EXAMPLES = (
     Examples(
         "offsite-backup-late",
         fires=(
-            bucket(timedelta(days=3), raises=(f"{REF}: off-site backup is late",)),
-            bucket(None, raises=(f"{REF}: no off-site backup yet",)),
+            bucket(timedelta(days=3), raises=(on(REF, "Off-site backup is late"),)),
+            bucket(None, raises=(on(REF, "No off-site backup yet"),)),
         ),
         # Last night's copy, and a connection set up today whose first copy is still to come.
         quiet=(bucket(timedelta(hours=9)), bucket(None, set_up=timedelta(hours=6))),

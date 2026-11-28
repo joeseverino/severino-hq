@@ -1,7 +1,7 @@
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.core.testing import connection, declare
 
-from . import Example, Examples, Raised, stored
+from . import Example, Examples, Raised, Says, on, stored
 
 ZONE, RECORD, TARGET = "cloudflare.zone", "cloudflare.dns_record", "tls.delivery_target"
 
@@ -22,7 +22,7 @@ def target(key: str, ref: str) -> None:
 LISTED = ({"zone": "example.com", "connection_ref": "example-dns"},)
 
 
-def in_zones(*records: dict, read=LISTED, raises: tuple[Raised | str, ...] = ()) -> Example:
+def in_zones(*records: dict, read=LISTED, raises: tuple[Says, ...] = ()) -> Example:
     """Records in a DNS connection whose read listed example.com, unless
     ``read`` says otherwise (None: never read)."""
 
@@ -37,7 +37,7 @@ def in_zones(*records: dict, read=LISTED, raises: tuple[Raised | str, ...] = ())
     return Example(readings={} if read is None else {ZONE: read}, given=given, raises=raises)
 
 
-def targets(*pairs: tuple[str, str], raises: tuple[Raised | str, ...] = ()) -> Example:
+def targets(*pairs: tuple[str, str], raises: tuple[Says, ...] = ()) -> Example:
     def given() -> None:
         connection("ssh", "example-edge")
         for key, ref in pairs:
@@ -61,7 +61,7 @@ EXAMPLES = (
                 {"key": "in-no-domain", "zone": "typo.example"},
                 raises=(
                     Raised(
-                        title="app.typo.example at 192.0.2.10 is in typo.example, which HQ does not have",
+                        on("in-no-domain", "In typo.example, which HQ does not have"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),
@@ -72,7 +72,7 @@ EXAMPLES = (
                 ("on-nothing", "example-edge-2"),
                 raises=(
                     Raised(
-                        title="on-nothing uses a connection no controller has",
+                        on("on-nothing", "Uses a connection no controller has"),
                         presses=("infrastructure.resource.update",),
                     ),
                 ),
@@ -82,12 +82,11 @@ EXAMPLES = (
                 {"key": "lost", "zone": "typo.example", "connection_ref": "example-other"},
                 raises=(
                     Raised(
-                        title="app.typo.example at 192.0.2.10 is in typo.example, which HQ does not have",
+                        on("lost", "In typo.example, which HQ does not have"),
                         presses=("infrastructure.resource.update",),
                     ),
                     Raised(
-                        title="app.typo.example at 192.0.2.10 uses a connection no controller has",
-                        presses=("infrastructure.resource.update",),
+                        on("lost", "Uses a connection no controller has"), presses=("infrastructure.resource.update",)
                     ),
                 ),
             ),

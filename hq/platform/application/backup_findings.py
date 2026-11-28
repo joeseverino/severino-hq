@@ -106,13 +106,13 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
         if not copy.late(estate.now):
             continue
         node = nodes.get(copy.connection_ref)
-        label = node.label if node is not None else copy.connection_ref
         found.append(
             Finding(
                 rule=RULE,
                 subject=node.id if node is not None else "",
                 part="" if node is not None else copy.connection_ref,
-                title=f"{label}: off-site backup is late" if copy.uploaded_at else f"{label}: no off-site backup yet",
+                part_label="" if node is not None else copy.connection_ref,
+                claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
                 severity=Tone.ATTENTION,
                 explanation="Losing HQ's machine would lose the backups no off-site copy holds.",
                 evidence=(

@@ -583,7 +583,7 @@ class AttentionContractTests(TestCase):
                         rule="example",
                         subject="A watch",
                         severity="attention",
-                        title="A watch",
+                        claim="A watch",
                         explanation="Example.",
                         steps=(Do("Look into it."),),
                     )
@@ -593,7 +593,7 @@ class AttentionContractTests(TestCase):
                         rule="example",
                         subject="B urgent",
                         severity="serious",
-                        title="B urgent",
+                        claim="B urgent",
                         explanation="Example.",
                         steps=(Do("Look into it."),),
                     )
@@ -601,7 +601,7 @@ class AttentionContractTests(TestCase):
             },
         )
         # Severity must beat source ordering, or the urgent item hides below.
-        self.assertEqual([e["finding"].title for e in gathered], ["B urgent", "A watch"])
+        self.assertEqual([e["finding"].said for e in gathered], ["B urgent", "A watch"])
 
     def test_healthy_and_neutral_items_are_not_attention(self):
         from hq.platform.application.finding_model import Finding
@@ -611,22 +611,22 @@ class AttentionContractTests(TestCase):
             (manifest,),
             {
                 "example.demo": [
-                    Finding(rule="example", subject="Fine", severity="good", title="Fine", explanation="Example."),
+                    Finding(rule="example", subject="Fine", severity="good", claim="Fine", explanation="Example."),
                     Finding(
-                        rule="example", subject="Context", severity="neutral", title="Context", explanation="Example."
+                        rule="example", subject="Context", severity="neutral", claim="Context", explanation="Example."
                     ),
                     Finding(
                         rule="example",
                         subject="Broken",
                         severity="serious",
-                        title="Broken",
+                        claim="Broken",
                         explanation="Example.",
                         steps=(Do("Look into it."),),
                     ),
                 ]
             },
         )
-        self.assertEqual([e["finding"].title for e in gathered], ["Broken"])
+        self.assertEqual([e["finding"].said for e in gathered], ["Broken"])
 
     def test_items_carry_their_source_for_attribution(self):
         from hq.platform.application.finding_model import Finding
@@ -639,7 +639,7 @@ class AttentionContractTests(TestCase):
                         rule="example",
                         subject="T",
                         severity="serious",
-                        title="T",
+                        claim="T",
                         explanation="Example.",
                         steps=(Do("Look into it."),),
                     )
@@ -707,7 +707,7 @@ class ComposedPluginTestKitTests(TestCase):
             rule="alpha-wrong",
             subject="",
             severity="serious",
-            title="Something is wrong",
+            claim="Something is wrong",
             explanation="Body.",
             steps=(Do("Look into it."),),
         )
@@ -719,7 +719,7 @@ class ComposedPluginTestKitTests(TestCase):
         entries = plugin_attention_items()
         alpha = [entry for entry in entries if entry["source"] == "Alpha"]
         self.assertEqual(len(alpha), 1)
-        self.assertEqual(alpha[0]["finding"].title, "Something is wrong")
+        self.assertEqual(alpha[0]["finding"].said, "Something is wrong")
 
     def test_a_rich_domain_still_reaches_the_attention_queue(self):
         """A DomainOverview must not displace its domain's attention items.
@@ -736,7 +736,7 @@ class ComposedPluginTestKitTests(TestCase):
             rule="alpha-wrong",
             subject="",
             severity="serious",
-            title="Still wrong",
+            claim="Still wrong",
             explanation="Body.",
             steps=(Do("Look into it."),),
         )
@@ -749,7 +749,7 @@ class ComposedPluginTestKitTests(TestCase):
             )
         )
 
-        titles = [entry["finding"].title for entry in plugin_attention_items()]
+        titles = [entry["finding"].said for entry in plugin_attention_items()]
         self.assertIn("Still wrong", titles)
 
     def test_an_overview_cannot_carry_attention_items(self):
@@ -784,7 +784,7 @@ class AttentionOrderTests(SimpleTestCase):
             rule="example",
             subject=title,
             severity=status,
-            title=title,
+            claim=title,
             explanation="Example.",
             since=since,
             notice=notice,
@@ -808,7 +808,7 @@ class AttentionOrderTests(SimpleTestCase):
             self.entry("serious", status="serious", since=old),
         ]
 
-        order = [entry["finding"].title for entry in ordered_attention(entries)]
+        order = [entry["finding"].said for entry in ordered_attention(entries)]
 
         self.assertEqual(order[:2], ["serious", "one press"])
 
@@ -822,7 +822,7 @@ class AttentionOrderTests(SimpleTestCase):
             self.entry("serious", status="serious"),
         ]
 
-        order = [entry["finding"].title for entry in ordered_attention(entries)]
+        order = [entry["finding"].said for entry in ordered_attention(entries)]
 
         self.assertEqual(order, ["serious", "older", "newer", "undated", "a notice"])
 

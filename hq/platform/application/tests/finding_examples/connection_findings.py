@@ -3,7 +3,7 @@ from hq.platform.core.testing import connection, declare
 
 from ...finding_steps import Do
 from ...report_testing import report_connections
-from . import Example, Examples, Raised, stored
+from . import Example, Examples, Raised, Says, on, stored
 
 OPERATOR = "someone@example.test"
 # HQ's machine, which took the reading, and an edge that admits it on 80 alone.
@@ -20,7 +20,7 @@ TAILNET = {
 RECONCILE = "infrastructure.resource.reconcile"
 
 
-def ssh(*, reachable: bool, raises: tuple[Raised | str, ...] = ()) -> Example:
+def ssh(*, reachable: bool, raises: tuple[Says, ...] = ()) -> Example:
     failed = {} if reachable else {"detail": "Timed out", "failure": "network"}
     return Example(
         given=lambda: connection("ssh", "example-ssh", endpoint="192.0.2.9:22", reachable=reachable, **failed),
@@ -52,13 +52,13 @@ def signed_in() -> None:
     npm("The address answered with a sign-in page at sso.example.com, not the API.", "address")
 
 
-def certificate(*consumers: dict, title: str = "", presses=(RECONCILE,), readings=None) -> Example:
-    """A certificate whose last sweep could not reach ``consumers``."""
+def certificate(*consumers: dict, claim: str = "", presses=(RECONCILE,), readings=None) -> Example:
+    """A certificate whose last sweep could not reach ``consumers``, which says ``claim``."""
 
     return Example(
         readings=readings or {},
         given=lambda: declare("a-certificate", "tls.certificate", status={"unreachable_consumers": list(consumers)}),
-        raises=(Raised(title=title, presses=presses),) if title else (),
+        raises=(Raised((f"a-certificate: {claim}", claim), presses=presses),) if claim else (),
     )
 
 
@@ -71,7 +71,7 @@ EXAMPLES = (
                 reachable=False,
                 raises=(
                     Raised(
-                        title="example-ssh is not answering",
+                        on("example-ssh", "Not answering"),
                         steps=(Do("Check that 192.0.2.9 is up and the controller can reach it"),),
                     ),
                 ),
@@ -80,7 +80,7 @@ EXAMPLES = (
                 given=lambda: npm("Provider request failed: URLError.", "network"),
                 raises=(
                     Raised(
-                        title="example-npm is not answering",
+                        on("example-npm", "Not answering"),
                         steps=(Do("Check that proxy.example.com is up and the controller can reach it"),),
                     ),
                 ),
@@ -89,36 +89,36 @@ EXAMPLES = (
             Example(
                 readings={"cloudflare.pages_project": stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="x")},
                 given=lambda: connection("cloudflare_api", "example-cf"),
-                raises=("example-cf: credential refused",),
+                raises=(on("example-cf", "Credential refused"),),
             ),
             # An address that is not the API is said to be one.
-            Example(given=signed_in, raises=("example-npm: the address is not Nginx Proxy Manager's API",)),
+            Example(given=signed_in, raises=(on("example-npm", "The address is not Nginx Proxy Manager's API"),)),
         ),
         quiet=(ssh(reachable=True),),
     ),
     Examples(
         "unreachable-consumer",
         fires=(
-            certificate({"domain": "health.example.com"}, title="Could not check a-certificate on health.example.com"),
+            certificate({"domain": "health.example.com"}, claim="Could not check it on health.example.com"),
             # Every name it could not read, since each is a place it may be stale.
             certificate(
                 {"domain": "one.example.com"},
                 {"domain": "two.example.com"},
                 {"domain": "three.example.com"},
-                title="Could not check a-certificate in 3 places",
+                claim="Could not check it in 3 places",
             ),
             # The tailnet refusing the path is offered the amendment to it.
             certificate(
                 {"domain": "app.example.com", "endpoint": "100.64.0.2", "port": "443"},
                 readings=TAILNET,
-                title="Could not check a-certificate on app.example.com",
+                claim="Could not check it on app.example.com",
                 presses=("tailnet.reach.allow", RECONCILE),
             ),
             # A path the policy admits is not sent at the policy.
             certificate(
                 {"domain": "app.example.com", "endpoint": "100.64.0.2", "port": "80"},
                 readings=TAILNET,
-                title="Could not check a-certificate on app.example.com",
+                claim="Could not check it on app.example.com",
             ),
         ),
         quiet=(certificate(),),

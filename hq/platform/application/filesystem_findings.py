@@ -90,10 +90,10 @@ _nearly_full = OnEachMachine(
     row=FilesystemSpace,
     picked=lambda row: bool(row.mount and row.severity),
     severity=lambda full: Tone.SERIOUS if any(row.severity == Tone.SERIOUS for row in full) else Tone.ATTENTION,
-    title=lambda node, full: (
-        f"The filesystem at {full[0].mount} on {node.label} is nearly full"
+    claim=lambda full: (
+        f"The filesystem at {full[0].mount} is nearly full"
         if len(full) == 1
-        else f"{counted(len(full), 'filesystem is', 'filesystems are')} nearly full on {node.label}"
+        else f"{counted(len(full), 'filesystem is', 'filesystems are')} nearly full"
     ),
     explanation=lambda _full: "Writes fail once it fills.",
     # The mount stands in the label, so no value reads as a link's path.

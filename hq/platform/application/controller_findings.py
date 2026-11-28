@@ -80,7 +80,7 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="skipped-by-a-sweep",
                 subject=node.id,
-                title=f"{node_name(node)} was missing from HQ's last read",
+                claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
                 explanation="What HQ shows of it is what it said before that read.",
                 evidence=(
@@ -190,10 +190,10 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                 # A refresh reads the containers, which is what proves it.
                 scope=CONTAINER_KIND,
                 part=name,
-                title=(
-                    f"Portainer's {name} environment on {machine} lists no containers"
+                claim=(
+                    f"Portainer's {name} environment lists no containers"
                     if name and name != machine
-                    else f"Portainer lists no containers on {machine}"
+                    else "Portainer lists no containers"
                 ),
                 severity=Tone.SERIOUS,
                 # Its step names what holds the socket, where HQ can name it.
@@ -263,7 +263,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                title=f"{_many(kind_key)} have not been read for {Span(silent)}",
+                claim=f"{_many(kind_key)} have not been read for {Span(silent)}",
                 severity=Tone.SERIOUS,
                 explanation=REFRESH_OR_FIX,
                 evidence=(
@@ -284,7 +284,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                title=f"{_many(kind_key)} have never been read",
+                claim=f"{_many(kind_key)} have never been read",
                 severity=Tone.SERIOUS,
                 explanation=REFRESH_OR_FIX,
                 evidence=(
@@ -328,7 +328,7 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
     return Finding(
         rule="controller-sweep-stale",
         subject=controller,
-        title=f"The controller on {machine} stopped reading",
+        claim="The controller stopped reading",
         severity=Tone.SERIOUS,
         explanation="What HQ shows of what it reads is what it last read.",
         evidence=(
@@ -374,10 +374,10 @@ def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
 
 
 def _fault_said(node: TopologyNode, otherwise: tuple[str, str]) -> tuple[str, str]:
-    """What the resource itself says is wrong, as a title as far as its first
+    """What the resource itself says is wrong, as a claim as far as its first
     sentence and what it says after that; a resource that says nothing, or
-    too much to title, gets ``otherwise``'s title, and one that says no more
-    than its title gets ``otherwise``'s reason."""
+    too much for a claim, gets ``otherwise``'s claim, and one that says no more
+    than its claim gets ``otherwise``'s reason."""
 
     said = node.detail.strip()
     if not said:
@@ -453,7 +453,7 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="reporting-a-fault",
             subject=node.id,
-            title=title,
+            claim=claim,
             severity=Tone.SERIOUS if node.status == Tone.SERIOUS else Tone.ATTENTION,
             explanation=explanation,
             evidence=_fault_evidence(node),
@@ -470,8 +470,8 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
         # The other rule owns the converged case and says something sharper
         # about it, so this one takes what is left rather than doubling it.
         and (node.declared_revision != node.observed_revision or _reports_itself(node))
-        for title, explanation in (
-            _fault_said(node, (f"{node_name(node)} reports an error", "Your last change to it is not applied yet.")),
+        for claim, explanation in (
+            _fault_said(node, ("Reports an error", "Your last change to it is not applied yet.")),
         )
     )
 
@@ -490,7 +490,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="reconciled-but-still-wrong",
             subject=node.id,
-            title=title,
+            claim=claim,
             severity=Tone.SERIOUS,
             explanation=explanation,
             evidence=_fault_evidence(node),
@@ -512,10 +512,8 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
         and node.declared_revision == node.observed_revision
         and node.declared_revision > 0
         and not _reports_itself(node)
-        for title, explanation in (
-            _fault_said(
-                node, (f"{node_name(node)} still differs after HQ applied it", "Applying again will not help.")
-            ),
+        for claim, explanation in (
+            _fault_said(node, ("Still differs after HQ applied it", "Applying again will not help.")),
         )
     )
 
@@ -533,7 +531,7 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="never-observed",
             subject=node.id,
-            title=f"{node_name(node)} has never been found",
+            claim="Never found",
             severity=Tone.ATTENTION,
             explanation="Check its name on the service.",
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
@@ -562,7 +560,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="resource-unchecked",
             subject=node.id,
-            title=f"{_what(node, node.label)} could not be checked",
+            claim="Could not be checked",
             severity=Tone.ATTENTION,
             explanation=(
                 "Its last reading is too old to say how it stands now."
@@ -590,7 +588,7 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="weakly-verified",
             subject=node.id,
-            title=f"HQ could not confirm {counted(len(node.unconfirmed_fields), 'setting')} of {node_name(node)}",
+            claim=f"HQ could not confirm {counted(len(node.unconfirmed_fields), 'setting')}",
             severity=Tone.ATTENTION,
             explanation="Apply HQ's config to read them back.",
             evidence=(
@@ -637,7 +635,7 @@ def _work_that_keeps_failing(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def _keeps_failing(node: TopologyNode, unfinished: tuple[str, ...], machine: str) -> Said:
     return {
-        "title": f"Work through {node.label} keeps failing",
+        "claim": "Work through it keeps failing",
         "explanation": "The controller retries it every few minutes, and each try has failed.",
         "look_into": _controller(machine),
     }
@@ -666,7 +664,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="connections-lost",
                 subject=node.id,
-                title=f"The controller on {node.label} reports no connections",
+                claim="The controller reports no connections",
                 severity=Tone.SERIOUS,
                 explanation="Check that this machine's vault still holds their items.",
                 evidence=(
@@ -707,7 +705,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="report-refused",
             subject=node.id,
             part=refusal.action,
-            title=f"HQ refuses the controller's {refusal.action} report from {node.label}",
+            claim=f"HQ refuses the controller's {refusal.action} report",
             severity=Tone.SERIOUS,
             explanation="Deploy HQ so it and the controller match.",
             evidence=(

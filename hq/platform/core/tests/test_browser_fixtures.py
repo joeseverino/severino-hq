@@ -162,7 +162,7 @@ def _urgent_dashboard():
         rule="approval",
         subject=str(held),
         severity="serious",
-        title="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
+        claim="example-agent wants to change the expected answer of photos.example.com from 192.0.2.10 to 198.51.100.20",
         explanation="DNS rewrite photos-example: answer from 192.0.2.10 to 198.51.100.20, and 2 more fields.",
         primary=opens("", reverse("core:approval_entry", kwargs={"approval_id": held})),
         held=True,
@@ -171,7 +171,7 @@ def _urgent_dashboard():
         rule="example-expiry",
         subject="wildcard-example-com",
         severity="serious",
-        title="wildcard-example-com expires in 4 days",
+        claim="wildcard-example-com expires in 4 days",
         explanation="Expires in 4 days. Renewal opens at 30 days; renew it or check why renewal did not run, since a "
         "certificate that lapses takes every name it covers down with it.",
     )
@@ -212,7 +212,7 @@ def _rechecks():
         ("Edge certificate example.com expires in 19 days", "Visitors get a certificate error once it expires."),
     )
     found = tuple(
-        Finding(rule="example-recheck", subject=str(place), severity="serious", title=title, explanation=detail)
+        Finding(rule="example-recheck", subject=str(place), severity="serious", claim=title, explanation=detail)
         for place, (title, detail) in enumerate(titles)
     )
     queue = [

@@ -188,7 +188,7 @@ class OnEachMachine[R: ReadingRow]:
     row: type[R]
     picked: Callable[[R], bool]
     severity: Callable[[tuple[R, ...]], str]
-    title: Callable[[TopologyNode, tuple[R, ...]], str]
+    claim: Callable[[tuple[R, ...]], str]
     explanation: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
     fixes: Callable[[TopologyNode, R], Iterable[Advice]] = lambda _node, _row: ()
@@ -206,7 +206,7 @@ class OnEachMachine[R: ReadingRow]:
                     rule=self.rule,
                     subject=node.id,
                     scope=self.row.KIND,
-                    title=self.title(node, picked),
+                    claim=self.claim(picked),
                     severity=self.severity(picked),
                     explanation=self.explanation(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
@@ -240,7 +240,7 @@ class Unjudged:
             *((("Why it has not been read since", self.refusal.detail),) if self.refusal else ()),
         )
 
-    def finding(self, rule: str, scope: str, title: str) -> Finding:
+    def finding(self, rule: str, scope: str, claim: str) -> Finding:
         """The reading's "not read" claim. Reading again is offered unless
         HQ refuses the report, which another reading would not get past."""
 
@@ -248,7 +248,7 @@ class Unjudged:
             rule=rule,
             subject=self.node.id,
             scope=scope,
-            title=title,
+            claim=claim,
             severity=Tone.ATTENTION,
             explanation=self.explanation,
             evidence=self.evidence,

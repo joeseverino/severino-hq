@@ -124,7 +124,7 @@ class RaisesTests(SimpleTestCase):
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")
             return {
-                (found.subject, found.part): (found.title, found.severity, dict(found.evidence).get("Not met in"))
+                (found.subject, found.part): (found.said, found.severity, dict(found.evidence).get("Not met in"))
                 for found in rule.detect(None)
             }
 
@@ -142,11 +142,11 @@ class RaisesTests(SimpleTestCase):
                 "by subject",
                 raised(Per.SUBJECT),
                 {
-                    alpha: ("alpha: drift is off, reach is off", Tone.SERIOUS, None),
-                    ("beta", "beta"): ("beta: drift is off", Tone.ATTENTION, None),
+                    alpha: ("alpha: Drift is off, reach is off", Tone.SERIOUS, None),
+                    ("beta", "beta"): ("beta: Drift is off", Tone.ATTENTION, None),
                 },
             ),
-            ("only its checks", raised(Per.SUBJECT, (reach,)), {alpha: ("alpha: reach is off", Tone.SERIOUS, None)}),
+            ("only its checks", raised(Per.SUBJECT, (reach,)), {alpha: ("alpha: Reach is off", Tone.SERIOUS, None)}),
         )
         for policy, found, expected in cases:
             with self.subTest(policy):

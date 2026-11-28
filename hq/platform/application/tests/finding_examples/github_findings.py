@@ -6,7 +6,7 @@ from hq.platform.core.testing import connection
 
 from ...finding_steps import Do
 from ...inventory import record_inventory
-from . import AT, Example, Examples, Raised
+from . import AT, Example, Examples, Raised, Says, on
 
 # What HQ takes from the App, by the name each is ticked under.
 TAKEN = {event.partition(".")[0] for event in INBOUND["github_app"].events}
@@ -14,7 +14,7 @@ TAKEN = {event.partition(".")[0] for event in INBOUND["github_app"].events}
 RESETS = AT + timedelta(minutes=50)
 
 
-def swept(*sweeps: tuple[int, int, int], resets=(), raises: tuple[Raised | str, ...] = ()) -> Example:
+def swept(*sweeps: tuple[int, int, int], resets=(), raises: tuple[Says, ...] = ()) -> Example:
     """A GitHub App's installation swept at each (minute, used, spent): when
     the sweep started, what GitHub counted, and what the sweep itself spent."""
 
@@ -46,7 +46,7 @@ FAILED = {
 }
 
 
-def hooked(raises: tuple[Raised | str, ...] = (), **said: Any) -> Example:
+def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
     """The App's webhook subscribed to every event HQ takes, its newest
     delivery a success, with ``said`` over that."""
 
@@ -76,7 +76,7 @@ EXAMPLES = (
                 (0, 100, 40),
                 (5, 140 + 700, 40),
                 (10, 880 + 400, 40),
-                raises=("Something besides HQ spent 1,100 GitHub requests on example",),
+                raises=(on("example-app", "Something besides HQ spent 1,100 GitHub requests on example"),),
             ),
         ),
         quiet=(
@@ -96,7 +96,7 @@ EXAMPLES = (
                 newest=FAILED,
                 raises=(
                     Raised(
-                        title="2 webhook deliveries to HQ failed",
+                        on("example-app", "2 webhook deliveries to HQ failed"),
                         evidence=(
                             ("Answer", "401 Unauthorized"),
                             ("Event", "push"),
@@ -122,7 +122,7 @@ EXAMPLES = (
                 ],
                 raises=(
                     Raised(
-                        title="The GitHub App does not send deployment_review",
+                        on("example-app", "The GitHub App does not send deployment_review"),
                         steps=(Do("Tick deployment_review under Subscribe to events, then save."),),
                     ),
                 ),

@@ -38,7 +38,7 @@ ITEM = Finding(
     rule="alpha-wrong",
     subject="",
     severity="serious",
-    title="Something is wrong",
+    claim="Something is wrong",
     explanation="Body.",
     steps=(Do("Look into it."),),
 )

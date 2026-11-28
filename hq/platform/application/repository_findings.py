@@ -65,6 +65,7 @@ def _about(repo: Repository, rule: str, part: str = "", **fields) -> Finding:
         rule=rule,
         subject="",
         part=f"{repo.name}:{part}" if part else repo.name,
+        part_label=repo.short,
         observed_at=repo.observed_at,
         reads=REPOSITORY_KIND,
         **fields,
@@ -78,7 +79,7 @@ def _as_read(repo: Repository, found: Said) -> Finding:
     if not repo.reading.stale:
         return finding
     # It tells of the reading it is drawn from; one with no time is the same unread reading until one arrives.
-    return replace(finding, title=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"))
+    return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"))
 
 
 def _each(said: Callable[[Repository], Iterator[Said]]) -> Callable[[FindingEstate], tuple[Finding, ...]]:
@@ -102,7 +103,7 @@ def _waiting(repo: Repository) -> Iterator[Said]:
             repo,
             WAITING,
             str(run.get("id")),
-            title=f"{name} waits for your approval to deploy to {where}",
+            claim=f"{name} waits for your approval to deploy to {where}",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
             explanation=f"Commit {run.get('sha', '')[:7]} of {repo.short}",
             evidence=(("Waiting", Span(timedelta(hours=hours))),),
@@ -132,7 +133,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
     finding = _about(
         repo,
         FAILING,
-        title=f"{repo.short} is failing on {repo.default_branch}",
+        claim=f"Failing on {repo.default_branch}",
         severity=Tone.SERIOUS,
         explanation=". ".join((_named("Failing job", "Failing jobs", failing) or "A check failed.", *said)),
         evidence=(("Failing", str(len(failing) or 1)),),
@@ -140,7 +141,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
         offers=() if one else runs,
         fixes=(*dict.fromkeys(step for job in jobs if (step := _next_step(failures.get(job) or {}))), *listed),
     )
-    yield finding, f"{repo.short} was failing on {repo.default_branch}"
+    yield finding, f"Was failing on {repo.default_branch}"
 
 
 # A mise lock that holds no entry for a version its config pins, or that
@@ -182,13 +183,13 @@ def _unverified(repo: Repository) -> Iterator[Said]:
     finding = _about(
         repo,
         UNVERIFIED,
-        title=f"{repo.short}'s last deploy failed verification",
+        claim="Its last deploy failed verification",
         severity=Tone.SERIOUS,
         explanation=_named("Failed step", "Failed steps", failed),
         evidence=(("Failed steps", str(len(failed))),),
         primary=opens("Open deploy", web_url(repo.production.get("url")) or repo.url),
     )
-    yield finding, f"{repo.short}'s last deploy had failed verification"
+    yield finding, "Its last deploy had failed verification"
 
 
 def _alerts_said(repo: Repository) -> tuple[str, str, str]:
@@ -227,7 +228,7 @@ def _alerts(repo: Repository) -> Iterator[Said]:
     finding = _about(
         repo,
         ALERTS,
-        title=f"{counted(repo.serious_alerts, one, many)} in {repo.short}",
+        claim=counted(repo.serious_alerts, one, many),
         severity=Tone.SERIOUS if repo.leaked_credentials or repo.alerts_at("critical") else Tone.ATTENTION,
         explanation=body,
         evidence=(("Open", str(repo.serious_alerts)),),
@@ -236,7 +237,7 @@ def _alerts(repo: Repository) -> Iterator[Said]:
         # Every one a Dependabot alert no version fixes yet.
         awaiting_fix=unfixed == repo.serious_alerts,
     )
-    yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open in {repo.short}"
+    yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open"
 
 
 def _lapsing(repo: Repository) -> Iterator[Said]:
@@ -254,13 +255,13 @@ def _lapsing(repo: Repository) -> Iterator[Said]:
             repo,
             LAPSING,
             artifact["name"],
-            title=f"{repo.short}'s admission lapses in {Span(timedelta(days=days))}",
+            claim=f"Its admission lapses in {Span(timedelta(days=days))}",
             severity=Tone.SERIOUS if days <= ARTIFACT_SERIOUS_DAYS.value else Tone.ATTENTION,
             explanation="Run its admission again to keep it in the build.",
             evidence=(("Lapses in", Span(timedelta(days=days))),),
             primary=opens("Open workflow", f"{repo.url}/actions/workflows/{workflow}"),
         )
-        yield finding, f"{repo.short}'s admission was due to lapse in {Span(timedelta(days=days))}"
+        yield finding, f"Its admission was due to lapse in {Span(timedelta(days=days))}"
 
 
 def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:

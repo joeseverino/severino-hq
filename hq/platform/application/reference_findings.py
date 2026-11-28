@@ -15,7 +15,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 
 from .connection_lifecycle import UNREPORTED_NODE
-from .entity_links import entity_link, node_name
+from .entity_links import entity_link
 from .finding_model import Finding, FindingEstate, FindingRule
 from .finding_steps import Does
 from .references import Kind
@@ -94,11 +94,10 @@ def _edit(node: TopologyNode) -> tuple[Does, ...]:
 
 
 def _no_connection(node: TopologyNode, ref: str, reported: tuple[str, ...]) -> Finding:
-    name = node_name(node)
     return Finding(
         rule=RULE,
         subject=node.id,
-        title=f"{name} uses a connection no controller has",
+        claim="Uses a connection no controller has",
         severity=Tone.ATTENTION,
         explanation="Nothing reads it or applies its settings.",
         evidence=(
@@ -110,12 +109,11 @@ def _no_connection(node: TopologyNode, ref: str, reported: tuple[str, ...]) -> F
 
 
 def _no_parent(node: TopologyNode, kind: str, missing: str) -> Finding:
-    name = node_name(node)
     what = PROVIDERS[kind].label.lower()
     return Finding(
         rule=RULE,
         subject=node.id,
-        title=f"{name} is in {missing}, which HQ does not have",
+        claim=f"In {missing}, which HQ does not have",
         severity=Tone.ATTENTION,
         explanation="It cannot be applied anywhere.",
         evidence=((f"{what.capitalize()} it names", missing),),
@@ -141,7 +139,7 @@ def _names_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
         kind, missing = parents.get(resource.key, ("", ""))
         if kind in PROVIDERS and missing:
             found.append(_no_parent(node, kind, missing))
-    return tuple(sorted(found, key=lambda finding: (finding.title, finding.subject)))
+    return tuple(sorted(found, key=lambda finding: (finding.said, finding.subject)))
 
 
 # The rules this module raises, beside the detectors that decide them.

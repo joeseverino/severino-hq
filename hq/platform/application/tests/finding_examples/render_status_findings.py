@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised, ago, stored
+from . import Ago, Example, Examples, Raised, Says, ago, on, stored
 
 KIND = "host.render_status"
 # Past what each threshold allows (render_status_findings.CONFIRMED_WITHIN, RENDERED_WITHIN).
@@ -50,7 +50,7 @@ def unread(reason: str, renderer: str = "hq") -> dict:
     return {"renderer": renderer, "state": "unreadable", "reason": reason}
 
 
-def rendering(*records: dict, raises: tuple[Raised | str, ...] = (), **fields) -> Example:
+def rendering(*records: dict, raises: tuple[Says, ...] = (), **fields) -> Example:
     return Example(readings={KIND: stored(*records, **fields)}, raises=raises)
 
 
@@ -64,15 +64,16 @@ QUIET = (
     Example(),
 )
 STALE = CONFIRMED_WITHIN + MINUTE
-REFUSED = "example-controller could not refresh its credentials: "
-UNTOLD = "HQ cannot tell whether example-controller's credentials are fresh"
+HOST = "example-controller: "
+REFUSED = "Could not refresh its credentials: "
+UNTOLD = on("example-controller", "HQ cannot tell whether its credentials are fresh")
 
 
 def failing(reason: str, severity: Tone | None = Tone.ATTENTION) -> Raised:
-    return Raised(title=REFUSED + reason, severity=severity)
+    return Raised((HOST + REFUSED + reason, REFUSED + reason), severity=severity)
 
 
-SYNCED = "1Password Connect on example-controller has stopped syncing"
+SYNCED = on("example-controller", "1Password Connect has stopped syncing")
 
 
 EXAMPLES = (
@@ -107,7 +108,15 @@ EXAMPLES = (
             # A renderer with no known unit gets its steps in words.
             rendering(
                 read("other-apps", outcome="failed", failure="content"),
-                raises=(Raised(title=REFUSED + "something in the vault was refused", severity=Tone.ATTENTION),),
+                raises=(
+                    Raised(
+                        (
+                            HOST + REFUSED + "something in the vault was refused",
+                            REFUSED + "something in the vault was refused",
+                        ),
+                        severity=Tone.ATTENTION,
+                    ),
+                ),
             ),
             # Two renderers on one machine are one finding naming both.
             rendering(
@@ -115,7 +124,10 @@ EXAMPLES = (
                 read("other-apps", outcome="failed", failure="busy"),
                 raises=(
                     Raised(
-                        title=REFUSED + "something in the vault was refused, another refresh was already running",
+                        (
+                            HOST + REFUSED + "something in the vault was refused, another refresh was already running",
+                            REFUSED + "something in the vault was refused, another refresh was already running",
+                        ),
                         severity=Tone.ATTENTION,
                     ),
                 ),
@@ -135,12 +147,12 @@ EXAMPLES = (
             # A renderer that stopped running is serious.
             rendering(
                 read(attempted=STALE, confirmed=STALE, rendered=STALE),
-                raises=("example-controller has not refreshed its credentials since 2:57\xa0AM",),
+                raises=(on("example-controller", "Has not refreshed its credentials since 2:57\xa0AM"),),
             ),
             # A full read overdue is stale while every run says current.
             rendering(
                 read(rendered=RENDERED_WITHIN + MINUTE),
-                raises=("example-controller has not read its credentials in full since Jan\xa014",),
+                raises=(on("example-controller", "Has not read its credentials in full since Jan\xa014"),),
             ),
             # Behind when it was read, it is still behind hours later.
             rendering(
@@ -150,7 +162,7 @@ EXAMPLES = (
                     rendered=timedelta(hours=2) + STALE,
                 ),
                 age=timedelta(hours=2),
-                raises=("example-controller has not refreshed its credentials since 12:57\xa0AM",),
+                raises=(on("example-controller", "Has not refreshed its credentials since 12:57\xa0AM"),),
             ),
         ),
         quiet=(
@@ -217,22 +229,20 @@ EXAMPLES = (
         "render-status-unread",
         fires=(
             # A missing document names the renderer.
-            rendering(unread("missing"), raises=(Raised(title=UNTOLD),)),
+            rendering(unread("missing"), raises=(UNTOLD,)),
             # One unread beside one healthy names only the unread.
-            rendering(read(), unread("invalid", "other-apps"), raises=(Raised(title=UNTOLD),)),
+            rendering(read(), unread("invalid", "other-apps"), raises=(UNTOLD,)),
             # A record the schema refused is a finding, not a silence.
-            rendering(error="1 record did not match the reading's schema", raises=(Raised(title=UNTOLD),)),
+            rendering(error="1 record did not match the reading's schema", raises=(UNTOLD,)),
             # A reading the controller could not take.
-            rendering(
-                reachable=False, error="the render status list is not name=path pairs", raises=(Raised(title=UNTOLD),)
-            ),
+            rendering(reachable=False, error="the render status list is not name=path pairs", raises=(UNTOLD,)),
             # A reading the controller stopped taking says no more whether the job runs.
             rendering(
                 read(attempted=timedelta(days=1), confirmed=timedelta(days=1), rendered=timedelta(days=1)),
                 age=timedelta(days=1),
                 raises=(
                     Raised(
-                        title="HQ cannot tell whether example-controller's credentials are fresh",
+                        on("example-controller", "HQ cannot tell whether its credentials are fresh"),
                         presses=("infrastructure.controller.refresh",),
                     ),
                 ),

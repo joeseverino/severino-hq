@@ -593,7 +593,7 @@ class RequestPath:
                     subject="",
                     part=hop.step,
                     severity=Tone.ATTENTION,
-                    title=hop.label,
+                    claim=hop.label,
                     explanation=hop.check.detail,
                     fixes=(Do(hop.check.step),) if hop.check.step else (),
                 )

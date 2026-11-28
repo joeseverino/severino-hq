@@ -108,7 +108,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     rule=RULE,
                     subject=node.id,
                     part=account,
-                    title=f"Something besides HQ spent {spent} GitHub requests{on}",
+                    claim=f"Something besides HQ spent {spent} GitHub requests{on}",
                     severity=Tone.ATTENTION,
                     explanation="Check whether its key or a token leaked.",
                     evidence=(
@@ -148,21 +148,21 @@ def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
     facts: list[tuple[str, str]] = []
     if failing:
         newest = Delivery.model_validate(record.get("newest") or {"event": ""})
-        title = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
+        claim = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
         facts += [
             ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),
             ("Event", newest.event),
             ("Delivered", when(newest.delivered_at, now=now)),
         ]
     else:
-        title = f"The GitHub App does not send {events}"
+        claim = f"The GitHub App does not send {events}"
     if missing:
         facts.append(("Not subscribed", events))
     return Finding(
         rule=WEBHOOK_RULE,
         subject=subject,
         part=str(record.get("app", "")),
-        title=title,
+        claim=claim,
         severity=Tone.ATTENTION,
         explanation="Changes on GitHub show only once HQ next reads them.",
         evidence=tuple(facts),

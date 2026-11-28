@@ -61,7 +61,6 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             explanation=ended(declared.get("description") or "A check its deploy ran failed"),
             evidence=(("Went live", when(release.get("ended_at"), now=estate.now)),),
             since=moment(release.get("ended_at")),
-            primary=opens("Open release", _page(release)),
         ),
     )
 
@@ -129,7 +128,6 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             explanation=ended("Its rehearsal on production's copy drew them with more queries or bytes"),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
             since=moment(release.get("ended_at")),
-            primary=opens("Open release", _page(release)),
             count=len(heavier),
         ),
     )

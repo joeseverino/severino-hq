@@ -5,7 +5,7 @@ from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFU
 from hq.platform.core.testing import connection
 
 from ...tone import Tone
-from . import AT, Example, Examples, Raised, stored
+from . import AT, Example, Examples, Raised, Says, on, stored
 
 PAGES = "cloudflare.pages_project"
 READ = {PAGES: ({"name": "example", "account_id": "0123abcd"},)}
@@ -19,7 +19,7 @@ SOME_REFUSED = READ | {
 STORE = {"vault": "Example Vault", "item": "exampleitem01", "bootstrap": "op://Operator Vault/Cloudflare bootstrap"}
 
 
-def connected(readings=READ, raises: tuple[Raised | str, ...] = (), expires_in: int | None = None) -> Example:
+def connected(readings=READ, raises: tuple[Says, ...] = (), expires_in: int | None = None) -> Example:
     """A Cloudflare connection whose token is kept in an item HQ can mint into."""
 
     expires = {} if expires_in is None else {"expires_at": AT + timedelta(days=expires_in)}
@@ -33,16 +33,16 @@ def connected(readings=READ, raises: tuple[Raised | str, ...] = (), expires_in: 
 EXAMPLES = (
     Examples(
         "credential-missing-permissions",
-        fires=(connected(SOME_REFUSED, raises=("example-api's token is missing 12 permissions",)),),
+        fires=(connected(SOME_REFUSED, raises=(on("example-api", "Its token is missing 12 permissions"),)),),
         # Refused outright is a credential refused, said by connection-not-answering.
         quiet=(connected(), connected({PAGES: REFUSED})),
     ),
     Examples(
         "credential-expiring",
         fires=(
-            connected(expires_in=10, raises=("example-api's token expires in 10\xa0days",)),
+            connected(expires_in=10, raises=(on("example-api", "Its token expires in 10\xa0days"),)),
             connected(
-                expires_in=-1, raises=(Raised(title="example-api's token expired today", severity=Tone.SERIOUS),)
+                expires_in=-1, raises=(Raised(on("example-api", "Its token expired today"), severity=Tone.SERIOUS),)
             ),
         ),
         quiet=(connected(), connected(expires_in=60)),

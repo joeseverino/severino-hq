@@ -248,7 +248,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="render-failing",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                title=f"{node.label} could not refresh its credentials: {reasons}",
+                claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
                 explanation=(
                     f"Changes in 1Password since {when(failed[0].confirmed_at, estate.now)} have not reached it."
@@ -282,7 +282,7 @@ def _stale_evidence(rendering: Rendering, now: datetime) -> tuple[tuple[str, str
     )
 
 
-def _stale_title(machine: str, stale: tuple[Rendering, ...]) -> str:
+def _stale_claim(stale: tuple[Rendering, ...]) -> str:
     """What has not happened, and since when: the refresh, or only the full read."""
 
     first = stale[0]
@@ -293,8 +293,8 @@ def _stale_title(machine: str, stale: tuple[Rendering, ...]) -> str:
     )
     since = moment(stamp)
     if since is None:
-        return f"{machine} has never {did}"
-    return f"{machine} has not {did} {since_when(since)}"
+        return f"Has never {did}"
+    return f"Has not {did} {since_when(since)}"
 
 
 def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -321,7 +321,7 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="render-stale",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                title=_stale_title(node.label, stale),
+                claim=_stale_claim(stale),
                 severity=Tone.SERIOUS,
                 explanation="Its refresh job is not running.",
                 evidence=(
@@ -357,7 +357,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="connect-sync-stalled",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                title=f"1Password Connect on {node.label} has stopped syncing",
+                claim="1Password Connect has stopped syncing",
                 severity=Tone.ATTENTION,
                 explanation=ended(f"Changes in 1Password are not reaching {node.label}"),
                 evidence=tuple(
@@ -391,8 +391,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found = [
-        aged.finding("render-status-unread", RENDER_STATUS_KIND, _cannot_tell(aged.node))
-        for aged in unjudged(estate, Rendering)
+        aged.finding("render-status-unread", RENDER_STATUS_KIND, CANNOT_TELL) for aged in unjudged(estate, Rendering)
     ]
     for node, renderings in _stated(estate):
         unread = tuple(rendering for rendering in renderings if rendering.state != RENDER_READ)
@@ -403,7 +402,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="render-status-unread",
                 subject=node.id,
                 scope=RENDER_STATUS_KIND,
-                title=_cannot_tell(node),
+                claim=CANNOT_TELL,
                 severity=Tone.ATTENTION,
                 explanation="Its refresh job has not reported.",
                 evidence=tuple(
@@ -424,8 +423,7 @@ def _unread(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _cannot_tell(node: TopologyNode) -> str:
-    return f"HQ cannot tell whether {node.label}'s credentials are fresh"
+CANNOT_TELL = "HQ cannot tell whether its credentials are fresh"
 
 
 # The rules this module raises, beside the detectors that decide them.

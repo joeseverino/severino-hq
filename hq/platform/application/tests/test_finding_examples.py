@@ -4,7 +4,6 @@ from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from importlib import import_module
-from importlib.util import find_spec
 from itertools import zip_longest
 from typing import Any
 from unittest import mock, skipUnless
@@ -43,19 +42,11 @@ EVERYTHING = Principal("test", "operator", frozenset(Capability))
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
 LOOPBACK = ("127.0.0.1", "::1")
-# The rule modules whose tests still hold their rules, each to move to
-# examples of its own; the list only shrinks.
-UNWALKED: frozenset[str] = frozenset()
-
-
-def _short(module: Any) -> str:
-    return module.__name__.rsplit(".", 1)[1]
 
 
 def examples_of(module: Any) -> tuple[Examples, ...]:
-    if _short(module) in UNWALKED:
-        return ()
-    return import_module(f"hq.platform.application.tests.finding_examples.{_short(module)}").EXAMPLES
+    short = module.__name__.rsplit(".", 1)[1]
+    return import_module(f"hq.platform.application.tests.finding_examples.{short}").EXAMPLES
 
 
 def _written(value: Any) -> Any:
@@ -133,7 +124,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     presses = tuple(press.capability for press in finding.presses)
     return (
         finding.said,
-        finding.claim if raised and raised.here is not None else None,
+        finding.said_here,
         finding.severity,
         str(finding.explanation) if raised is None or raised.explanation is not None else None,
         presses,
@@ -153,7 +144,7 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
     """What an example says a finding says, its rule's severity where it leaves it out."""
 
     return (
-        raised.title,
+        raised.said,
         raised.here,
         raised.severity or rule.severity,
         raised.explanation,
@@ -183,12 +174,6 @@ class EveryRuleTests(TestCase):
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in RULE_MODULES:
             with self.subTest(module=module.__name__):
-                if _short(module) in UNWALKED:
-                    self.assertIsNone(
-                        find_spec(f"hq.platform.application.tests.finding_examples.{_short(module)}"),
-                        "a module with examples leaves UNWALKED",
-                    )
-                    continue
                 self.assertEqual(
                     [examples.rule for examples in examples_of(module)], [rule.name for rule in module.RULES]
                 )
@@ -200,9 +185,7 @@ class EveryRuleTests(TestCase):
             for examples in examples_of(module):
                 rule = rules[examples.rule]
                 # What it raises of a reading that failed, where that is what it is about.
-                of_failure = {
-                    raised.title for example in examples.fires if _fails(example) for raised in example.raises
-                }
+                of_failure = {raised.said for example in examples.fires if _fails(example) for raised in example.raises}
                 beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
                     with self.subTest(rule=rule.name, example=index), transaction.atomic():
@@ -221,7 +204,7 @@ class EveryRuleTests(TestCase):
                             transaction.set_rollback(True)
                             self.assertLessEqual(
                                 {finding.said for finding in walked.found},
-                                of_failure | {raised.title for raised in example.raises},
+                                of_failure | {raised.said for raised in example.raises},
                                 "a reading that failed raises nothing it would not raise read, but what it "
                                 "raises of the failure",
                             )
@@ -254,7 +237,7 @@ class EveryRuleTests(TestCase):
     def _walk(self, rule: FindingRule, example: Example) -> Walked:
         walked = Walked(rule, example)
         titles = [finding.said for finding in walked.detected]
-        self.assertEqual(titles, sorted(titles), "its detector raises in title order")
+        self.assertEqual(titles, sorted(titles), "its detector raises in the order of its lines")
         found = sorted(walked.found, key=lambda finding: finding.said)
         self.assertEqual(
             [said(finding, raised) if finding else None for finding, raised in zip_longest(found, example.raises)],
@@ -281,7 +264,8 @@ class EveryRuleTests(TestCase):
             self.assertIn(rule.bars[finding.severity], finding_why(finding, rule))
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
-                finding.presses or finding.subject or finding.primary, "it has something to press or a page to open"
+                finding.presses or finding.subject or finding.subject_link or finding.primary,
+                "it has something to press or a page to open",
             )
             gate = read_gate(finding, walked.subjects.get(finding.subject))
             self.assertIsNotNone(gate, "its read gate is derived from what it is about")
@@ -334,11 +318,12 @@ def _fails(example: Example) -> bool:
 def _as_example(rule: FindingRule, finding: Finding) -> str:
     """``finding`` written as the ``Raised`` an example states, leaving out what its rule says."""
 
-    parts = [f"title={finding.said!r}"]
+    said = repr(finding.said) if finding.said == finding.said_here else repr((finding.said, finding.said_here))
+    parts = [f"said={finding.said!r}, here={finding.said_here!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
     if presses := tuple(press.capability for press in finding.presses):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")
-    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{finding.said!r},"
+    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{said},"

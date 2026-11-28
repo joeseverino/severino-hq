@@ -1,6 +1,6 @@
 from hq.platform.core.testing import connection, declare
 
-from . import Example, Examples, Raised
+from . import Example, Examples, Says, on
 
 DNS = "adguard.dns"
 QUERIES = "adguard.query_summary"
@@ -47,7 +47,7 @@ def looked_up(domain: str, queries: int, window_hours: float = 24.0) -> dict:
     }
 
 
-def resolver(*records: dict, queries: tuple[dict, ...] = (), raises: tuple[Raised | str, ...] = ()) -> Example:
+def resolver(*records: dict, queries: tuple[dict, ...] = (), raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={DNS: records, QUERIES: queries}, given=adguard, raises=raises)
 
 
@@ -56,12 +56,12 @@ HEALTHY = resolver(dns(), queries=(looked_up("app.example.com", 3),))
 EXAMPLES = (
     Examples(
         "dns-protection-off",
-        fires=(resolver(dns(protection_enabled=False), raises=("AdGuard protection is off on example-adguard",)),),
+        fires=(resolver(dns(protection_enabled=False), raises=(on("example-adguard", "Protection is off"),)),),
         quiet=(HEALTHY, resolver(dns(filtering_enabled=False))),
     ),
     Examples(
         "dns-filtering-off",
-        fires=(resolver(dns(filtering_enabled=False), raises=("AdGuard filtering is off on example-adguard",)),),
+        fires=(resolver(dns(filtering_enabled=False), raises=(on("example-adguard", "Filtering is off"),)),),
         quiet=(
             HEALTHY,
             # Protection off is said as protection off, not as each thing it stops.
@@ -73,27 +73,22 @@ EXAMPLES = (
         fires=(
             resolver(
                 dns(upstreams=plain("198.51.100.53")),
-                raises=("AdGuard on example-adguard sends lookups to 198.51.100.53 unencrypted",),
+                raises=(on("example-adguard", "Sends lookups to 198.51.100.53 unencrypted"),),
             ),
             # Two servers are named, and more are counted.
             resolver(
                 dns(upstreams=plain("192.0.2.1", "192.0.2.2")),
-                raises=("AdGuard on example-adguard sends lookups to 192.0.2.1, 192.0.2.2 unencrypted",),
+                raises=(on("example-adguard", "Sends lookups to 192.0.2.1, 192.0.2.2 unencrypted"),),
             ),
             resolver(
                 dns(upstreams=plain("192.0.2.1", "192.0.2.2", "192.0.2.3")),
-                raises=("AdGuard on example-adguard sends lookups to 3 servers unencrypted",),
+                raises=(on("example-adguard", "Sends lookups to 3 servers unencrypted"),),
             ),
             # A resolver with nothing unencrypted does not end the search, and each is its own, in title order.
             Example(
-                readings={
-                    DNS: (
-                        dns("example-adguard-a"),
-                        dns("example-adguard-b", upstreams=plain("192.0.2.9")),
-                    )
-                },
+                readings={DNS: (dns("example-adguard-a"), dns("example-adguard-b", upstreams=plain("192.0.2.9")))},
                 given=two_resolvers,
-                raises=("AdGuard on example-adguard-b sends lookups to 192.0.2.9 unencrypted",),
+                raises=(on("example-adguard-b", "Sends lookups to 192.0.2.9 unencrypted"),),
             ),
         ),
         quiet=(HEALTHY,),
@@ -112,10 +107,7 @@ EXAMPLES = (
                     ),
                 },
                 given=served,
-                raises=(
-                    "No device looked up idle.example.com",
-                    "No device looked up old.example.com",
-                ),
+                raises=(on("idle.example.com", "No device looked it up"), "old.example.com: No device looked it up"),
             ),
         ),
         quiet=(

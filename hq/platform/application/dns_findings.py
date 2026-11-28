@@ -38,7 +38,7 @@ def _switched_off(estate: FindingEstate, fact: str, rule: str, setting: str, exp
         Finding(
             rule=rule,
             subject=node.id,
-            title=f"AdGuard {setting.lower()} is off on {node.label}",
+            claim=f"{setting} is off",
             severity=Tone.ATTENTION,
             explanation=explanation,
             evidence=((setting, "Off"),),
@@ -72,9 +72,8 @@ def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="dns-plain-upstream",
                 subject=node.id,
-                title=(
-                    f"AdGuard on {node.label} sends lookups to "
-                    f"{', '.join(hosts) if len(hosts) <= 2 else counted(len(hosts), 'server')} "
+                claim=(
+                    f"Sends lookups to {', '.join(hosts) if len(hosts) <= 2 else counted(len(hosts), 'server')} "
                     "unencrypted"
                 ),
                 severity=Tone.NEUTRAL,
@@ -97,7 +96,8 @@ def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="dns-name-unused",
             subject=services.get(name, node.id),
-            title=f"No device looked up {name}",
+            claim="No device looked it up",
+            part_label=name,
             severity=Tone.NEUTRAL,
             explanation="AdGuard still has a record for it.",
             evidence=(

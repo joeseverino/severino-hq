@@ -79,7 +79,7 @@ class _Backlog:
             Finding(
                 rule=rule,
                 subject="",
-                title=counted(count, self.one, self.many),
+                claim=counted(count, self.one, self.many),
                 severity=Tone.ATTENTION,
                 explanation=ended(names) if names else self.why,
                 evidence=((self.counts, f"{count:,}"),),
@@ -149,7 +149,7 @@ def _links_to_nothing(rule: str, model: type) -> FindingRule:
                 rule=rule,
                 subject="",
                 part=found.key,
-                title=found.title,
+                claim=found.title,
                 severity=Tone.ATTENTION,
                 explanation="What it links to is no longer in HQ.",
                 primary=opens("Open record", found.url),

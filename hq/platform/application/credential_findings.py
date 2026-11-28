@@ -148,7 +148,7 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="credential-missing-permissions",
                 subject=node.id,
-                title=f"{node.label}'s token is missing {counted(len(missing), 'permission')}",
+                claim=f"Its token is missing {counted(len(missing), 'permission')}",
                 severity=Tone.ATTENTION,
                 explanation=f"It works, but {_service(node)} refuses it some reads.",
                 evidence=(
@@ -158,7 +158,7 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=mint_steps(node),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -177,7 +177,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="credential-expiring",
                 subject=node.id,
-                title=f"{node.label}'s token {expiry_words(when)}",
+                claim=f"Its token {expiry_words(when)}",
                 severity=Tone.SERIOUS if expired else Tone.ATTENTION,
                 explanation=(
                     f"HQ cannot read {node.label} until it is replaced."
@@ -188,7 +188,7 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=mint_steps(node),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 _CANNOT_ISSUE = "HQ cannot issue a token."

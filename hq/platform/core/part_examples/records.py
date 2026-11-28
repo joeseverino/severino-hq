@@ -888,7 +888,8 @@ def opened_problems():
                     rule="example",
                     subject="example-host-01",
                     severity=Tone.ATTENTION,
-                    title="example-host-01 waits on a restart",
+                    claim="Waits on a restart",
+                    subject_link=read_link("subject", HOST, HOST_PAGE),
                     explanation="An installed update takes effect only once the machine restarts.",
                     evidence=facts,
                     investigations=_INVESTIGATIONS,
@@ -913,7 +914,7 @@ def opened_problems():
                     rule="example",
                     subject="example.com",
                     severity=Tone.SERIOUS,
-                    title="Example certificate expired",
+                    claim="Example certificate expired",
                     explanation="It serves no name, so nothing breaks when it expires.",
                     evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
                     fixes=(Do("Renew the certificate where it is held."),),
@@ -952,14 +953,14 @@ ICON_LINKS_STATES = {
 
 
 def _glance():
-    """The dashboard's short queue: a held request whose meaning runs long, then two failing runs."""
+    """The dashboard's short queue: a held request whose meaning outruns its line, then two failing runs."""
 
     held = "00000000-0000-4000-8000-000000000001"
     said = "Asked with: machines set to example-host-01, security only set to yes, and 2 more fields."
-    asked = Finding("approval", held, Tone.ATTENTION, said, claim="example-agent wants to run a playbook", held=True)
+    asked = Finding("approval", held, "example-agent wants to run a playbook", Tone.ATTENTION, said, held=True)
     run = opens("Open run", "https://github.example/runs/1")
     failing = [
-        Finding("example", n, Tone.SERIOUS, "Failing job: test", claim=f"{n} is failing", primary=run)
+        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
         for n in ("example-app", "example-site")
     ]
     first, *runs = finding_rows("example", "Example", (asked, *failing))

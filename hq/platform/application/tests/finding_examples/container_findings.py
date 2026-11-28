@@ -16,7 +16,7 @@ from ..test_container_standard import KEPT, runtime
 from ..test_containers import HIGH, built, estate, exposed, inventory, running
 from ..test_github_estate import store
 from ..test_upgrades import TARGET
-from . import Example, Examples, Raised
+from . import Example, Examples, Raised, on
 
 PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64
@@ -62,8 +62,9 @@ def started(reference: str, *digests: str, registry: dict | None = None, raises=
     return Example(given=given, raises=raises)
 
 
-def pinned(title: str, pin: str) -> Raised:
-    return Raised(title=title, evidence=(("Container", "proxy"), ("Machine", "example-box"), ("Pin it as", pin)))
+def pinned(claim: str, pin: str) -> Raised:
+    said = f"proxy: {claim}"
+    return Raised(said, evidence=(("Container", "proxy"), ("Machine", "example-box"), ("Pin it as", pin)))
 
 
 ADVISED = "ghcr.io/example/app:v1.2.0 has 1 known vulnerability"
@@ -85,15 +86,18 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
     not urged, and no step makes one."""
 
     steps = (Do("Move it to a release that fixes it."),)
-    return box(reach=OPEN, raises=(Raised(title=f"{ADVISED}, and {why}", primary=primary, steps=steps),), **said)
+    away, here = on("app", f"{ADVISED}, and {why}")
+    # On the page of a container HQ declares, it is said without the container's name.
+    here = here if "declared" in said else away
+    return box(reach=OPEN, raises=(Raised((away, here), primary=primary, steps=steps),), **said)
 
 
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
-KUMA = "kuma has an update, 1 to 2"
-APP = "app has an update, v1.2.0 to v1.3.0"
+KUMA = "kuma: Has an update, 1 to 2"
+APP = "app: Has an update, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
-MOVED = "app has an update, v1.2.0 to v1.2.1"
+MOVED = "app: Has an update, v1.2.0 to v1.2.1"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
 # The digest the new pin names, as its publisher attached nothing to it.
 UNLISTED = {"digest": f"ghcr.io/example/app@{TARGET}", "image": "ghcr.io/example/app", "packages": [], "sbom": ""}
@@ -144,7 +148,7 @@ NO_PLAYBOOK = "No adopted playbook applies an app update. On Playbooks, adopt th
 def held_by(why: str) -> Raised:
     """The update, held back by ``why``, which is all it says to do."""
 
-    return Raised(title=MOVED, steps=(Do(why),))
+    return Raised(MOVED, steps=(Do(why),))
 
 
 def facts(pulled, brings) -> tuple[tuple[str, str], ...]:
@@ -167,7 +171,7 @@ def local(*pulls) -> Example:
 
 # thumb's update: what moves is built on the host, so nothing scanned what it brings.
 LOCAL = Raised(
-    title="thumb has an update",
+    "thumb: Has an update",
     presses=(APPROVE,),
     evidence=(
         ("Container", "thumb"),
@@ -183,13 +187,7 @@ STATES = (
     # An open pull request is approved in one press, which previews, merges and applies it.
     update(
         pull(moves=[moved()]),
-        raises=(
-            Raised(
-                title=MOVED,
-                presses=(APPROVE,),
-                evidence=facts(PULLED, ("New vulnerabilities", "Nothing serious")),
-            ),
-        ),
+        raises=(Raised(MOVED, presses=(APPROVE,), evidence=facts(PULLED, ("New vulnerabilities", "Nothing serious"))),),
     ),
     # Its new pin not checked yet, or never checkable: its publisher attached no package list.
     update(
@@ -197,7 +195,7 @@ STATES = (
         scanned=(),
         raises=(
             Raised(
-                title=MOVED,
+                MOVED,
                 presses=(APPROVE,),
                 evidence=facts(
                     PULLED, ("New vulnerabilities", "Not checked yet. Its new image's packages are not read yet.")
@@ -211,7 +209,7 @@ STATES = (
         digests=(UNLISTED,),
         raises=(
             Raised(
-                title=MOVED,
+                MOVED,
                 presses=(APPROVE,),
                 evidence=facts(PULLED, ("New vulnerabilities", "Can't check. example/app publishes no package list.")),
             ),
@@ -222,7 +220,7 @@ STATES = (
         pull(),
         raises=(
             Raised(
-                title=MOVED,
+                MOVED,
                 presses=(APPROVE,),
                 evidence=facts(PULLED, ("New vulnerabilities", "Not checked. It rebuilds on the host.")),
             ),
@@ -239,7 +237,7 @@ STATES = (
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
-        raises=(Raised(title=MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
+        raises=(Raised(MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
     ),
     # Renovate holds its branch, or has not seen the release: one press has it open the pull request.
     # Where HQ can't match the repository's files to what runs, it says so.
@@ -254,9 +252,9 @@ STATES = (
                 "files": ["compose/app/compose.yaml"],
             }
         ],
-        raises=(Raised(title=MOVED, presses=(OPEN_PR,)),),
+        raises=(Raised(MOVED, presses=(OPEN_PR,)),),
     ),
-    update(compose=["compose/app/compose.yaml"], raises=(Raised(title=MOVED, presses=(OPEN_PR,)),)),
+    update(compose=["compose/app/compose.yaml"], raises=(Raised(MOVED, presses=(OPEN_PR,)),)),
     update(
         compose=["compose/app/docker-compose.yml"],
         raises=(
@@ -275,7 +273,7 @@ EXAMPLES = (
             box(
                 advisories=[HIGH, {**HIGH, "id": "GHSA-high-2"}],
                 app_tags=("v1.2.0",),
-                raises=("ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and no release fixes them yet",),
+                raises=("app: ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and no release fixes them yet",),
             ),
             held("v1.3.0 is not known to fix it", advisories=[UNFIXED]),
             # Whatever it fixes, a release that brings its own is no move to make.
@@ -293,12 +291,7 @@ EXAMPLES = (
         "container-image-update",
         fires=(
             # No repository holds them: a person moves each by hand, and a major move says so where the card leads.
-            box(
-                raises=(
-                    Raised(title=APP, steps=(SET_APP,)),
-                    Raised(title=KUMA, primary=("Upgrade to 2 (major)", LISTED)),
-                )
-            ),
+            box(raises=(Raised(APP, steps=(SET_APP,)), Raised(KUMA, primary=("Upgrade to 2 (major)", LISTED)))),
             # The vulnerability a move fixes is a fact of the move, which is as urgent as what reaches it,
             # where HQ does not know what reaches it as if anyone may, and never less than a move.
             # A watched one leads with the move on its page, and says how to make it; its title opens
@@ -308,7 +301,7 @@ EXAMPLES = (
                 declared={"app": {}},
                 raises=(
                     Raised(
-                        title=APP,
+                        (APP, "Has an update, v1.2.0 to v1.3.0"),
                         severity=Tone.SERIOUS,
                         opens="/infrastructure/example-box-app/",
                         primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
@@ -321,10 +314,10 @@ EXAMPLES = (
                             ("Exposure", "Reach not checked."),
                         ),
                     ),
-                    Raised(title=KUMA, opens="/infrastructure/machines/example-box/"),
+                    Raised(KUMA, opens="/infrastructure/machines/example-box/"),
                 ),
             ),
-            box(advisories=[HIGH], reach=OPEN, raises=(Raised(title=APP, severity=Tone.SERIOUS), KUMA)),
+            box(advisories=[HIGH], reach=OPEN, raises=(Raised(APP, severity=Tone.SERIOUS), KUMA)),
             box(advisories=[HIGH], reach=PRIVATE, raises=(APP, KUMA)),
             box(advisories=[HIGH], reach=UNROUTED, raises=(APP, KUMA)),
             # A newer release that brings a vulnerability is no update to make.
@@ -367,8 +360,8 @@ EXAMPLES = (
             box(
                 runtimes=(runtime("web", privileged=True, user=""), runtime("kuma", privileged=True, user="")),
                 raises=(
-                    Raised(title="kuma on example-box: runs privileged", presses=(ADOPT,)),
-                    Raised(title="web on example-box: runs privileged", presses=(ADOPT,)),
+                    Raised("kuma: Runs privileged", presses=(ADOPT,)),
+                    Raised("web: Runs privileged", presses=(ADOPT,)),
                 ),
             ),
             # The socket is marked where the container is watched, else adopted.
@@ -379,9 +372,9 @@ EXAMPLES = (
                 ),
                 declared={"web": {}},
                 raises=(
-                    Raised(title="kuma on example-box: holds the Docker socket", presses=(ADOPT,)),
+                    Raised("kuma: Holds the Docker socket", presses=(ADOPT,)),
                     Raised(
-                        title="web on example-box: holds the Docker socket",
+                        on("web", "Holds the Docker socket"),
                         presses=("infrastructure.resource.update",),
                         opens="/infrastructure/example-box-web/",
                     ),

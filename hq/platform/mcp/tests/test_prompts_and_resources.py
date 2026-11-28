@@ -58,7 +58,7 @@ class PromptTests(TestCase):
         raised = Finding(
             rule=RULES[0].name,
             subject="example-subject",
-            title="Example",
+            claim="Example",
             severity="serious",
             explanation="Example.",
             # As resolution leaves it: its remedy the press that runs it.

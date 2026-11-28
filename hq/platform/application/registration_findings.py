@@ -2,6 +2,8 @@
 
 from datetime import UTC
 
+from django.utils.text import capfirst
+
 from .absence import UNREPORTED
 from .expiry import days_until
 from .finding_model import Finding, FindingEstate, FindingRule, parse_stamp
@@ -53,7 +55,8 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="registration-lapsing",
                 # About the domain, so the domain's own page draws it.
                 subject=Kind.ZONE.of(domain),
-                title=f"{domain} {expiry_words(days)} and will not renew",
+                claim=capfirst(f"{expiry_words(days)} and will not renew"),
+                part_label=domain,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
                 explanation="Every name under it stops when it lapses.",
                 evidence=(
@@ -64,7 +67,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
                 fixes=(Do(ended(f"Renew {domain} or turn on auto-renew at {registrar or 'its registrar'}")),),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 # The rules this module raises, beside the detectors that decide them.

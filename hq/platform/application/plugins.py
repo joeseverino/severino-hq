@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 33
+PLUGIN_API_VERSION = 34
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -508,7 +508,7 @@ def source_attention(
                 rule=UNREADABLE,
                 subject=source_id,
                 severity=Tone.ATTENTION,
-                title=f"{label} could not be read",
+                claim=f"{label} could not be read",
                 explanation="What it reports is missing from this queue until it reads again. The failure is logged.",
                 why="Asking this source for its items raised an error, so anything it would report is missing.",
                 fixes=(
@@ -564,7 +564,7 @@ def checked_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, 
         # request's decision.
         helped = item.steps or item.fixes or item.primary or item.no_help_reason.strip() or item.held
         if item.severity.acted_on and not helped:
-            raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.title!r}.")
+            raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
     return items
 
 
@@ -772,7 +772,7 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
             since is None,
             since.timestamp() if since is not None else 0.0,
             entry["source"],
-            item.title,
+            item.said,
         )
 
     return tuple(sorted(entries, key=order))

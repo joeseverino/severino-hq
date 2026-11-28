@@ -1,7 +1,7 @@
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import NOW, Example, Examples, Raised, ago, stored
+from . import NOW, Example, Examples, Raised, Says, ago, on, stored
 from .render_status_findings import KIND as RENDERED, read
 
 KIND = "host.unit"
@@ -94,13 +94,18 @@ def units(*records: dict) -> Example:
     return Example(readings={KIND: records})
 
 
-def raising(*records: dict, raises: tuple[Raised | str, ...], **fields) -> Example:
+def raising(*records: dict, raises: tuple[Says, ...], **fields) -> Example:
     return Example(readings={KIND: stored(*records, **fields) if fields else records}, raises=raises)
 
 
-STALLED = f"{TIMER} on example-controller is not starting its job"
-LOOPING = "“Example upload” keeps restarting on example-controller"
-UNREAD = "HQ cannot check its units on example-controller"
+def on_host(claim: str) -> tuple[str, str]:
+    return on("example-controller", claim)
+
+
+FAILED = on_host(f"{SERVICE} failed")
+STALLED = on_host(f"{TIMER} is not starting its job")
+LOOPING = on_host("“Example upload” keeps restarting")
+UNREAD = on_host("HQ cannot check its units")
 
 
 # Units that run: a job, its timer, a template's instance, the controller
@@ -134,12 +139,7 @@ QUIET = (RUNNING, ACTIVE, NONE, READ_A_DAY_AGO)
 SHORT_DEPLOY = raising(
     failed(requires=["run-example.mount"]),
     socket("run-example.mount", activates="", active="inactive", sub="dead"),
-    raises=(
-        Raised(
-            title="run-example.mount is not set up on example-controller",
-            beneath=(f"{SERVICE} failed on example-controller",),
-        ),
-    ),
+    raises=(Raised(on("example-controller", "run-example.mount is not set up"), beneath=(FAILED[0],)),),
 )
 
 EXAMPLES = (
@@ -147,65 +147,53 @@ EXAMPLES = (
         "unit-failed",
         fires=(
             # A failed service nothing starts again is serious, and says how it ended.
-            raising(failed(ended_at=ago(hours=5)), raises=(f"{SERVICE} failed on example-controller",)),
+            raising(failed(ended_at=ago(hours=5)), raises=(FAILED,)),
             # A failed job its timer starts again is attention.
-            raising(
-                failed(),
-                timer(),
-                raises=(Raised(title=f"{SERVICE} failed on example-controller", severity=Tone.ATTENTION),),
-            ),
+            raising(failed(), timer(), raises=(Raised((FAILED[0], FAILED[1]), severity=Tone.ATTENTION),)),
             # One service among scheduled jobs makes it serious.
             raising(
                 failed(),
                 timer(),
                 failed("severino-hq-example-web.service"),
-                raises=("2 HQ units failed on example-controller",),
+                raises=(on("example-controller", "2 HQ units failed"),),
             ),
             # Every failed unit on a machine is one finding.
             raising(
                 failed(),
                 failed(TIMER, result="resources"),
                 failed("severino-hq-example-job@example.work.service"),
-                raises=("3 HQ units failed on example-controller",),
+                raises=(on("example-controller", "3 HQ units failed"),),
             ),
             # A looping service that failed is a failed one, called by its title.
             raising(
                 looping(active="failed", sub="failed", result="start-limit-hit"),
-                raises=("“Example upload” failed on example-controller",),
+                raises=(on("example-controller", "“Example upload” failed"),),
             ),
             # A title holds whatever its unit file says, a "|" included.
             raising(
-                failed(title="Example | nightly"),
-                raises=("“Example | nightly” failed on example-controller",),
+                failed(title="Example | nightly"), raises=(on("example-controller", "“Example | nightly” failed"),)
             ),
             # A record the schema refused leaves the units that were read judged.
-            raising(
-                failed(),
-                error="1 record did not match the reading's schema",
-                raises=(f"{SERVICE} failed on example-controller",),
-            ),
+            raising(failed(), error="1 record did not match the reading's schema", raises=(FAILED,)),
             # A renderer that says why it failed is its own finding, so its unit is left out.
             Example(
                 readings={KIND: (failed(SECRETS), failed()), RENDERED: (read(outcome="failed", failure="host"),)},
-                raises=(f"{SERVICE} failed on example-controller",),
+                raises=(FAILED,),
             ),
             # Where a deploy left a unit it requires not set up, it is that unit's item.
-            Example(readings=SHORT_DEPLOY.readings, raises=(f"{SERVICE} failed on example-controller",)),
+            Example(readings=SHORT_DEPLOY.readings, raises=(FAILED,)),
             # What HQ's own program told systemd as it failed is why.
             raising(
                 failed(status="the example image is not on this host: `hq-host deploy` pulls it"),
                 raises=(
                     Raised(
-                        title=f"{SERVICE} failed on example-controller",
+                        (FAILED[0], FAILED[1]),
                         explanation="The example image is not on this host: `hq-host deploy` pulls it.",
                     ),
                 ),
             ),
             # One that failed before it could say so is its unit's to report.
-            Example(
-                readings={KIND: (failed(SECRETS),), RENDERED: (read(),)},
-                raises=(f"{SECRETS} failed on example-controller",),
-            ),
+            Example(readings={KIND: (failed(SECRETS),), RENDERED: (read(),)}, raises=(on_host(f"{SECRETS} failed"),)),
         ),
         quiet=QUIET,
     ),
@@ -227,7 +215,7 @@ EXAMPLES = (
                 timer("severino-hq-example-idle.timer", active="inactive", sub="dead"),
                 {**timer("severino-hq-example-idle.path"), "sub": "waiting", "active": "inactive"},
                 timer(),
-                raises=("5 HQ units are not set up on example-controller",),
+                raises=(on("example-controller", "5 HQ units are not set up"),),
             ),
             # A unit HQ declares is turned on by its verbs, pressed.
             Example(
@@ -239,7 +227,7 @@ EXAMPLES = (
                 given=lambda: declare("example-off-timer", KIND, {"unit": "severino-hq-example-off.timer"}),
                 raises=(
                     Raised(
-                        title="severino-hq-example-off.timer is not set up on example-controller",
+                        on("example-controller", "severino-hq-example-off.timer is not set up"),
                         presses=("infrastructure.resource.enable", "infrastructure.resource.start"),
                     ),
                 ),
@@ -249,7 +237,7 @@ EXAMPLES = (
                 service(),
                 socket("severino-hq-example.socket", active="inactive", sub="dead"),
                 socket("run-example.mount", activates="", active="inactive", sub="dead"),
-                raises=("2 HQ units are not set up on example-controller",),
+                raises=(on("example-controller", "2 HQ units are not set up"),),
             ),
             # A failed job of HQ's follows from a deploy that stopped short of it.
             SHORT_DEPLOY,
@@ -257,12 +245,12 @@ EXAMPLES = (
             raising(
                 failed(),
                 socket("run-example.mount", activates="", active="inactive", sub="dead"),
-                raises=("run-example.mount is not set up on example-controller",),
+                raises=(on("example-controller", "run-example.mount is not set up"),),
             ),
             # A shipped service switched off is said even while it runs.
             raising(
                 looping(SERVICE, foreign=False, active="active", sub="running", active_at=ago(days=3)),
-                raises=("“Example upload” is not set up on example-controller",),
+                raises=(on("example-controller", "“Example upload” is not set up"),),
             ),
         ),
         quiet=(

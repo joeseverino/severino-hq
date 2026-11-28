@@ -9,7 +9,7 @@ from ... import readings
 from ...automation_findings import AUTOMATION_UNIT
 from ...cadence import automation_heartbeat
 from ...tone import Tone
-from . import AT, Example, Examples, Raised
+from . import AT, Example, Examples, Raised, Says
 from .unit_findings import KIND as UNITS, failed, timer
 
 # A profile HQ asked a run of, beside the read one.
@@ -22,7 +22,7 @@ def worker(
     source: bool = True,
     units: tuple[dict, ...] = (),
     profiles: Mapping[str, timedelta | None] | None = None,
-    raises: tuple[Raised | str, ...] = (),
+    raises: tuple[Says, ...] = (),
 ) -> Example:
     """HQ's read profile's playbook worker last arrived ``seen`` ago, or
     never, with a playbook source unless not ``source``, on a machine whose
@@ -55,15 +55,12 @@ EXAMPLES = (
         "automation-worker-absent",
         fires=(
             worker(raises=("Playbooks are not set up",)),
-            worker(
-                timedelta(hours=3),
-                raises=(Raised(title="Playbooks stopped reporting", severity=Tone.SERIOUS),),
-            ),
+            worker(timedelta(hours=3), raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),)),
             # Its unit failed: the failure is the item, and this is said beneath it.
             worker(
                 timedelta(hours=3),
                 units=(failed(AUTOMATION_UNIT), timer(activates=AUTOMATION_UNIT)),
-                raises=(Raised(title="Playbooks stopped reporting", severity=Tone.SERIOUS),),
+                raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),),
             ),
             # One profile's worker absent alone.
             worker(
@@ -74,13 +71,13 @@ EXAMPLES = (
             worker(
                 timedelta(minutes=20),
                 profiles={ADMIN: timedelta(hours=3)},
-                raises=(Raised(title=f"The {ADMIN} playbook worker stopped reporting", severity=Tone.SERIOUS),),
+                raises=(Raised(f"The {ADMIN} playbook worker stopped reporting", severity=Tone.SERIOUS),),
             ),
             # The read profile's absence is every other's, said once.
             worker(
                 timedelta(hours=3),
                 profiles={ADMIN: timedelta(hours=3)},
-                raises=(Raised(title="Playbooks stopped reporting", severity=Tone.SERIOUS),),
+                raises=(Raised("Playbooks stopped reporting", severity=Tone.SERIOUS),),
             ),
         ),
         # Where nobody set automation up, and where each arrived within its interval.

@@ -97,13 +97,13 @@ def edge_reboot_state(record: dict[str, Any]) -> EdgeRebootState:
     return EdgeRebootState(**_said(record), connection_ref=str(record.get("connection_ref", "") or ""))
 
 
-def _title(node: TopologyNode, rows: tuple[RebootState, ...]) -> str:
+def _claim(rows: tuple[RebootState, ...]) -> str:
     (row, *_) = rows
     if not row.waiting:
-        return f"{node.label} is scheduled to {row.action} at {row.scheduled}"
+        return f"Scheduled to {row.action} at {row.scheduled}"
     if row.scheduled:
-        return f"{node.label} waits on a restart, scheduled for {row.scheduled}"
-    return f"{node.label} waits on a restart"
+        return f"Waits on a restart, scheduled for {row.scheduled}"
+    return "Waits on a restart"
 
 
 def _explanation(rows: tuple[RebootState, ...]) -> str:
@@ -143,7 +143,7 @@ _waiting = OnEachMachine(
     row=RebootState,
     picked=lambda row: row.waiting or bool(row.scheduled),
     severity=lambda _rows: Tone.ATTENTION,
-    title=_title,
+    claim=_claim,
     explanation=_explanation,
     evidence=_evidence,
     fixes=_steps,

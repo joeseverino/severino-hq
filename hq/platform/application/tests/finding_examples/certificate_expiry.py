@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from ...tone import Tone
-from . import Ago, Example, Examples, Raised
+from . import Ago, Example, Examples, Raised, Says
 
 EDGE = "cloudflare.edge_certificate"
 
@@ -21,7 +21,7 @@ def edge(days: float, *hosts: str, authority: str = "lets_encrypt", ref: str = "
     }
 
 
-def edges(*records: dict, raises: tuple[Raised | str, ...] = ()) -> Example:
+def edges(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={EDGE: records}, raises=raises)
 
 
@@ -46,13 +46,13 @@ EXAMPLES = (
             # Past expiry.
             edges(
                 edge(-3, "app.example.com"),
-                raises=(Raised(title="Edge certificate example.com expired 2\xa0days ago", severity=Tone.SERIOUS),),
+                raises=(Raised("Edge certificate example.com expired 2\xa0days ago", severity=Tone.SERIOUS),),
             ),
             # A name held twice is raised once, by the one that runs out last.
             edges(
                 edge(-3, "app.example.com"),
                 edge(5, "app.example.com"),
-                raises=(Raised(title="Edge certificate example.com expires in 6\xa0days", severity=Tone.SERIOUS),),
+                raises=(Raised("Edge certificate example.com expires in 6\xa0days", severity=Tone.SERIOUS),),
             ),
             # Certificates that serve no name are each their own, told apart by
             # issuer. One title read at one moment is one certificate, so these
@@ -71,12 +71,10 @@ EXAMPLES = (
                 edge(4.2, "b.example.com"),
                 raises=(
                     Raised(
-                        title="Edge certificate example.com for a.example.com expires in 5\xa0days",
-                        severity=Tone.SERIOUS,
+                        "Edge certificate example.com for a.example.com expires in 5\xa0days", severity=Tone.SERIOUS
                     ),
                     Raised(
-                        title="Edge certificate example.com for b.example.com expires in 5\xa0days",
-                        severity=Tone.SERIOUS,
+                        "Edge certificate example.com for b.example.com expires in 5\xa0days", severity=Tone.SERIOUS
                     ),
                 ),
             ),
@@ -85,12 +83,8 @@ EXAMPLES = (
                 edge(4, "app.example.com", ref="example-cf-a"),
                 edge(4, "app.example.com", ref="example-cf-b"),
                 raises=(
-                    Raised(
-                        title="Edge certificate example.com in example-cf-a expires in 5\xa0days", severity=Tone.SERIOUS
-                    ),
-                    Raised(
-                        title="Edge certificate example.com in example-cf-b expires in 5\xa0days", severity=Tone.SERIOUS
-                    ),
+                    Raised("Edge certificate example.com in example-cf-a expires in 5\xa0days", severity=Tone.SERIOUS),
+                    Raised("Edge certificate example.com in example-cf-b expires in 5\xa0days", severity=Tone.SERIOUS),
                 ),
             ),
             # One issued and one uploaded, told apart by how each came.
