@@ -45,7 +45,16 @@ class DiscoveryItem:
 def _matches(item: DiscoveryItem, query: str) -> bool:
     # An item is found by its own words. Its badges are its state and effect,
     # which many items share, so a search for one would find them all.
-    return _contains_all((item.name, item.label, item.summary, *item.search_terms), query)
+    return _contains_all((_own_name(item), item.label, item.summary, *item.search_terms), query)
+
+
+def _own_name(item: DiscoveryItem) -> str:
+    """The name an item goes by: a connection's without the controller that
+    holds it, which is where it is read and never what it is. Searching
+    `example` finds `example-npm`, never every credential a controller
+    named `example-host` holds."""
+
+    return item.name.rpartition(":")[2] if item.kind == "connection" else item.name
 
 
 def _contains_all(values: tuple[str, ...], query: str) -> bool:
@@ -72,14 +81,9 @@ def _match_score(item: DiscoveryItem, query: str) -> int:
     """Prefer what an operator named over incidental supporting evidence."""
 
     terms = _SEARCH_WORD.findall(query.casefold())
-    # A controller-qualified connection id is globally unique, but its prefix
-    # is context rather than the connection's own name. Searching `example`
-    # should rank `example-npm` above every unrelated credential observed by a
-    # controller named `example-host`.
-    primary_name = item.name.rpartition(":")[2] if item.kind == "connection" and ":" in item.name else item.name
     return sum(
         max(
-            *(_term_score(value, term) * 4 for value in (item.label, primary_name)),
+            *(_term_score(value, term) * 4 for value in (item.label, _own_name(item))),
             _term_score(item.summary, term) * 2,
             *(_term_score(value, term) for value in item.search_terms),
         )
@@ -191,7 +195,6 @@ def _live_connection_item(group, connection) -> DiscoveryItem:
             instance.kind,
             instance.detail,
             instance.endpoint,
-            instance.controller_id,
             *(fact.label for fact in instance.facts),
             *(fact.value for fact in instance.facts),
             *(target.label for target in instance.targets),

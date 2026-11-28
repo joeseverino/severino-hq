@@ -451,6 +451,9 @@ DISCOVERY_GROUPS = {
     "views": "Map views",
     "checks": "Checks",
 }
+# What an empty search page offers to start from, each a section whose id is
+# its key: what to do, then where to go.
+STARTING_GROUPS = ("commands", "resources")
 # The palette's order: what to do leads what to read.
 PALETTE_GROUPS = ("estate", "commands", "resources", "connections", "views", "checks")
 # What a search scope's name may hold besides what a fragment id does.
@@ -516,6 +519,7 @@ class SearchView(PageMixin, TemplateView):
 
         return [
             {
+                "id": key,
                 "label": label,
                 "rows": [
                     ListRow(
@@ -547,6 +551,7 @@ class SearchView(PageMixin, TemplateView):
                     ListRow(
                         RowTitle(item["title"], item["url"] or audit),
                         detail=item["badge"],
+                        meta=item["repeated"],
                         at=item["timestamp"],
                         snippet=tuple(item["snippet"]),
                     )
@@ -598,13 +603,14 @@ class SearchView(PageMixin, TemplateView):
                 if not palette_request:
                     contacts = inbox.search(q, limit=self.result_limit)
                     total += len(contacts)
-            # With nothing asked, the page is a search box, and the palette
-            # opens on where to go: every page, as declared.
+            # With nothing asked, the palette opens on where to go, every page
+            # as declared, and the page on every command beside them.
             if q:
                 discovery = command_center(q, principal=principal, include_live_connections=True)
             else:
-                pages = command_center(q, principal=principal)["resources"] if palette_request else ()
-                discovery = {**dict.fromkeys(DISCOVERY_GROUPS, ()), "resources": pages}
+                every = command_center(q, principal=principal)
+                starts = ("resources",) if palette_request else STARTING_GROUPS
+                discovery = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: every[key] for key in starts}}
         # A page to go to: a resource with no page of its own is the API's.
         discovery = {
             **discovery,
@@ -613,7 +619,7 @@ class SearchView(PageMixin, TemplateView):
         palette_groups = self._palette_groups(discovery, q)
         palette_search_groups = self._palette_search_groups(groups)
         palette_search_count = sum(len(group["items"]) for group in palette_search_groups)
-        discovery_total = sum(len(discovery[key]) for key in discovery)
+        discovery_total = sum(len(discovery[key]) for key in discovery) if q else 0
         sections = [] if palette_request else self._result_sections(q, groups, contacts)
         ctx.update(
             q=q,

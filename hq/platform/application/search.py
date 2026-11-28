@@ -10,6 +10,7 @@ from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.search_index.backends import SnippetParts, search_backend
 from hq.platform.search_index.registry import by_scope
 
+from .alike import alike
 from .integration_specs import ListRead, ResourceSpec
 from .projection import MAX_PAGE_SIZE, projection_scope
 from .resources import TopQuery, resource_search_capabilities
@@ -114,7 +115,7 @@ def _global_search(query: str, *, principal: Principal, limit_per_scope: int) ->
             {
                 "scope": scope,
                 "label": definition.label,
-                "count": len(items),
+                "count": sum(item["times"] for item in items),
                 "items": items,
             }
         )
@@ -132,7 +133,7 @@ def _global_items(
     if not hits:
         return []
     records = _fetch_records(definition, [object_id for object_id, _ in hits])
-    return [
+    found = [
         {
             "id": object_id,
             "title": definition.title(record),
@@ -143,6 +144,16 @@ def _global_items(
         }
         for object_id, snippet in hits
         if (record := records.get(object_id)) is not None and definition.listed(record)
+    ]
+    # Hits that read the same are one result: the best ranked of them, dated
+    # by the latest and counted (``alike``).
+    return [
+        {**run.item, "timestamp": run.latest, "times": run.count, "repeated": run.repeated}
+        for run in alike(
+            found,
+            said=lambda item: (item["title"], item["badge"], tuple(item["snippet"])),
+            at=lambda item: item["timestamp"],
+        )
     ]
 
 

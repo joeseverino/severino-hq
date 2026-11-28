@@ -1,6 +1,6 @@
 """The records HQ manages: their commands and their readable resource."""
 
-from functools import partial
+from functools import cache, partial
 from typing import Any, override
 
 from django.db.models import Model
@@ -347,9 +347,23 @@ class ResourceSearchDefinition(SearchDefinition):
         """The indexed text; a withheld kind's spec is left out (``ProviderSpec.withheld``)."""
 
         # Each name is a field the definition declares on its model.
-        withheld = spec_withheld(str(instance.serializable_value("kind")))
+        kind = str(instance.serializable_value("kind"))
+        withheld = spec_withheld(kind)
         fields = tuple(field for field in self.fields if field != "spec" or not withheld)
-        return "\n".join(line for field in fields for line in search_lines(instance.serializable_value(field)))
+        return "\n".join(
+            line
+            for field in fields
+            for line in search_lines(instance.serializable_value(field), _spec_titles(kind) if field == "spec" else {})
+        )
+
+
+@cache
+def _spec_titles(kind: str) -> dict[str, str]:
+    """The titles a kind's spec gives its fields, which its record's form labels them by."""
+
+    provider = PROVIDERS.get(kind)
+    said = provider.schema().get("properties", {}) if provider is not None else {}
+    return {name: field["title"] for name, field in said.items() if "title" in field}
 
 
 InfrastructureResourceQuery = create_model(

@@ -25,12 +25,6 @@ from hq.platform.core.testing import SignedInTestCase, connection, declare
 
 
 class SearchPageTests(SignedInTestCase):
-    def test_search_with_nothing_asked_asks_nothing(self):
-        with patch("hq.platform.core.views.command_center") as discovery:
-            self.client.get("/search/")
-
-        discovery.assert_not_called()
-
     def test_a_query_finds_pages_and_commands_by_their_names(self):
         response = self.client.get("/search/", {"q": "project"})
 
