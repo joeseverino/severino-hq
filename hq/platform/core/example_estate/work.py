@@ -59,10 +59,6 @@ from .sweep import store
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
-# The releases of HQ before the one production runs: one that went live,
-# and a later one that never deployed.
-PREVIOUS = hexed("release", "previous", length=40)
-UNDEPLOYED = hexed("release", "undeployed", length=40)
 # The repository whose dependency update and alerts are open.
 UPDATED = "photo-library"
 # The repository whose default branch fails a check, so the queue holds GitHub's item.
@@ -170,49 +166,8 @@ def repositories():
             "pins": [],
         }
         if name == "hq":
-            # The release production runs, live with a check failed, one before
-            # it that went live with every check passing, and one between them
-            # that never deployed.
-            record["deployments"] = [
-                {
-                    "environment": "production",
-                    "sha": head,
-                    "image": f"ghcr.io/example/hq@{HQ_DIGEST}",
-                    "state": "success",
-                    "outcome": "live-check-failed",
-                    "check_failed": True,
-                    "created_at": iso(timedelta(days=1)),
-                    "ended_at": iso(timedelta(days=1) - timedelta(minutes=6)),
-                    "url": "https://github.com/example/hq/actions/runs/4090",
-                    "approved_by": "example",
-                    "verified": [{"name": "Verify the image signature", "conclusion": "success"}],
-                },
-                {
-                    "environment": "production",
-                    "sha": UNDEPLOYED,
-                    "image": f"ghcr.io/example/hq@{digest('hq', 'undeployed')}",
-                    "state": "failure",
-                    "outcome": "not-deployed",
-                    "check_failed": True,
-                    "created_at": iso(timedelta(days=3)),
-                    "ended_at": iso(timedelta(days=3) - timedelta(minutes=4)),
-                    "url": "https://github.com/example/hq/actions/runs/4080",
-                    "approved_by": "example",
-                    "verified": [],
-                },
-                {
-                    "environment": "production",
-                    "sha": PREVIOUS,
-                    "image": f"ghcr.io/example/hq@{digest('hq', 'previous')}",
-                    "state": "inactive",
-                    "outcome": "live",
-                    "created_at": iso(timedelta(days=6)),
-                    "ended_at": iso(timedelta(days=6) - timedelta(minutes=7)),
-                    "url": "https://github.com/example/hq/actions/runs/4070",
-                    "approved_by": "example",
-                    "verified": [],
-                },
-            ]
+            # Production's releases, as many as the reading keeps (``rehearsals``).
+            record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
             record["environments"] = [
                 {"name": "production", "reviewers": ["example"], "wait_minutes": 0, "branches": ["main"]}
             ]
@@ -700,32 +655,74 @@ def _take_on_units() -> None:
         adopt_discovered(UNIT_KIND, principal=hq)
 
 
+def _deployment(release: rehearsals.Release) -> dict:
+    """A release as GitHub's reading of production's deployments records it."""
+
+    ended = rehearsals.ended(release)
+    running = release is rehearsals.RUNNING
+    run = 4090 - 10 * rehearsals.RELEASES.index(release)
+    return {
+        "environment": "production",
+        "sha": release.sha,
+        "image": f"ghcr.io/example/hq@{HQ_DIGEST if running else digest('hq', release.name)}",
+        "state": "success" if running else "inactive" if release.went_live else "failure",
+        "outcome": release.outcome,
+        "check_failed": release.outcome != "live",
+        "created_at": iso(ended + timedelta(minutes=6)),
+        "ended_at": iso(ended),
+        "url": f"https://github.com/example/hq/actions/runs/{run}",
+        "approved_by": "example",
+        "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
+        "subject": release.subject,
+        **(
+            {
+                "pull_request": {
+                    "number": release.pull,
+                    "title": release.subject,
+                    "url": f"https://github.com/example/hq/pull/{release.pull}",
+                }
+            }
+            if release.pull
+            else {}
+        ),
+    }
+
+
 def releases() -> None:
-    """What HQ read of itself once each release went live: the one it runs
-    kept by the sweep that read it, the one before as it was read then."""
+    """What HQ read of itself forty minutes after each release went live."""
 
     hq = internal_principal(doors.CONTROLLER)
-    ago = timedelta(days=6)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
-        release_snapshots.keep(
-            PREVIOUS,
-            ReleaseReadings(
-                memory=212 * 1_048_576,
-                memory_basis=MEMORY_BASES["anon"],
-                cpu_time=int(timedelta(minutes=40).total_seconds() * 1e9 * 0.02),
-                started_at=timezone.now() - ago,
-                runtime_read_at=timezone.now() - ago + timedelta(minutes=40),
-                failed=("severino-hq-script-drift.service",),
-                units=(
-                    _unit_run(CONTROLLER_UNIT, "success", ago - timedelta(minutes=38), timedelta(seconds=9)),
-                    _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2)),
-                    _unit_run(DRIFT_UNIT, "exit-code", ago - timedelta(minutes=5), timedelta(seconds=3)),
-                ),
-                units_read_at=timezone.now() - ago + timedelta(minutes=40),
-                pages=rehearsals.before(),
+        for at, release in enumerate(rehearsals.RELEASES):
+            if release.went_live and not release.again:
+                release_snapshots.keep(release.sha, _readings(release, at))
+
+
+def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
+    """What HQ read of itself forty minutes after ``release`` went live."""
+
+    ago = rehearsals.ended(release)
+    read = rehearsals.kept_at(release.sha)
+    return ReleaseReadings(
+        memory=release.memory_mb * 1_048_576,
+        memory_basis=MEMORY_BASES["anon"],
+        cpu_time=int(timedelta(minutes=40).total_seconds() * 1e9 * (0.015 + at % 3 * 0.003)),
+        started_at=timezone.now() - ago,
+        runtime_read_at=read,
+        failed=release.failed,
+        units=(
+            _unit_run(CONTROLLER_UNIT, "success", ago - timedelta(minutes=38), timedelta(seconds=8 + at % 4)),
+            _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2 + at % 2)),
+            _unit_run(
+                DRIFT_UNIT,
+                "exit-code" if DRIFT_UNIT in release.failed else "success",
+                ago - timedelta(minutes=5),
+                timedelta(seconds=3),
             ),
-        )
-        release_snapshots.settle(repository_read=False)
+        ),
+        units_read_at=read,
+        pages=rehearsals.pages(release),
+    )
 
 
 def _unit_run(unit: str, result: str, ago: timedelta, took: timedelta) -> UnitRun:
