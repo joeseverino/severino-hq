@@ -589,6 +589,8 @@ LOGOUT_REDIRECT_URL = f"{LOGIN_URL}?signed_out=1"
 # that did not say, which HQ reports as unknown rather than guessing.
 SEVERINO_HQ_SOURCE = env_str("SEVERINO_HQ_SOURCE").rstrip("/")
 SEVERINO_HQ_REVISION = env_str("SEVERINO_HQ_REVISION")
+# HQ's own cgroup in its container's namespace, whose memory peak a release keeps.
+SEVERINO_CGROUP_DIR = "/sys/fs/cgroup"
 
 # Pocket ID / OIDC SSO is how a person signs in.
 SEVERINO_OIDC_ENABLED = env_bool("SEVERINO_OIDC_ENABLED")

@@ -653,7 +653,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="How HQ itself is doing, read as its own page shows it.",
         # HQ itself, after what configures it: the page that says how it is doing.
         navigation=(NavigationItem("HQ", "hq_self", "", HOST_ORDER_MACHINERY + 3, "System"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.hq_context:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.hq_context:resources"),
+            capabilities=_provider("hq.platform.application.release_imports:capabilities"),
+        ),
         mounts=(Mount("hq/releases/", "hq.platform.core.release_urls"),),
     ),
     DomainDescriptor(

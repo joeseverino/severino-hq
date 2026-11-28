@@ -40,6 +40,7 @@ class VerdictRecord(TypedDict):
     worse: Annotated[list[str], Describe("Each figure that got worse, in words.")]
     better: Annotated[list[str], Describe("Each figure that got better, in words.")]
     server_errors: Annotated[int, Describe("The requests HQ failed with an unhandled error while it was live.")]
+    redeploy: Annotated[str, Describe("The commit it deployed again; empty for a release of its own.")]
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,7 @@ class Verdict:
             "worse": [change.said for change in self.worse],
             "better": [change.said for change in self.better],
             "server_errors": self.server_errors,
+            "redeploy": self.redeploy,
         }
 
 

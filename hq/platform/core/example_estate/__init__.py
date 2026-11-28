@@ -82,6 +82,7 @@ def _seed(owner):
         work.units()
         rehearsals.walked()
         work.releases()
+        rehearsals.imported()
         events.told()
         work.jobs()
         records.calendar()

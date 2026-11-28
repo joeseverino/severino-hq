@@ -22,6 +22,7 @@ from hq.domains.control_plane.observations.host import (
     GLANCE_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
+    ComposedExtension,
 )
 from hq.domains.control_plane.observations.portainer import MEMORY_BASES
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
@@ -737,6 +738,11 @@ def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
         ),
         units_read_at=read,
         pages=rehearsals.pages(release),
+        memory_peak=(release.memory_mb + 24) * 1_048_576,
+        rehearsal_memory=(held := rehearsals.held(release))["memory_before"],
+        rehearsal_peak=held["memory_peak"],
+        ready_seconds=held["ready_ms"] / 1000,
+        extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
     )
 
 

@@ -16,6 +16,8 @@ from .names import HQ, HQ_REVISION, HQ_SOURCE, LAN, SSO, container_id
 
 __all__ = ("as_production", "clock_at", "sign_in", "throwaway_media")
 
+PEAK = 118 * 1_048_576
+
 
 @contextmanager
 def as_production():
@@ -25,6 +27,8 @@ def as_production():
     # readings as production's do (cadence.WorkerStanding.here).
     heartbeat = Path(tempfile.mkdtemp()) / "controller-heartbeat"
     heartbeat.touch()
+    # Its own cgroup, as its container shows it: the most it held since it started.
+    (heartbeat.parent / "memory.peak").write_text(f"{PEAK}\n")
     with ExitStack() as stack:
         stack.enter_context(
             override_settings(
@@ -37,6 +41,7 @@ def as_production():
                 SECURE_SSL_REDIRECT=True,
                 SECURE_SSL_HOST=HQ,
                 SEVERINO_CONTROLLER_HEARTBEAT=str(heartbeat),
+                SEVERINO_CGROUP_DIR=str(heartbeat.parent),
                 # The commit this build says it is, and where it came from.
                 SEVERINO_HQ_REVISION=HQ_REVISION,
                 SEVERINO_HQ_SOURCE=HQ_SOURCE,

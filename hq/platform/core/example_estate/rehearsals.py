@@ -15,6 +15,10 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.host import DRIFT_UNIT, REHEARSAL_KIND, RehearsedPage
 from hq.platform.core.page_costs import listed_pages
+lazy from hq.platform.application import release_imports, release_reports
+lazy from hq.platform.application.capabilities import run_capability
+lazy from hq.platform.application.refusal_status import refused
+lazy from hq.platform.application.security import cli_principal
 
 from .names import HQ_REVISION, hexed
 from .sweep import store
@@ -49,7 +53,7 @@ class Release:
 
     @property
     def went_live(self) -> bool:
-        return self.outcome != "not-deployed"
+        return self.outcome in {"live", "live-check-failed"}
 
 
 RELEASES = (
@@ -57,30 +61,51 @@ RELEASES = (
         "running",
         "Show what changed in each release",
         286,
-        1,
+        1.2,
         "live-check-failed",
         changes=((1, QUERIES), (2, ROWS), (3, LIGHTER)),
     ),
-    Release("undeployed", "Draw the dashboard's tiles from one part", 284, 3, "not-deployed"),
+    Release("undeployed", "Draw the dashboard's tiles from one part", 284, 3.4, "not-deployed"),
     Release(
         "previous",
         "Cut the map query to one join",
         281,
-        6,
+        5.7,
         memory_mb=70,
         failed=(DRIFT_UNIT,),
         changes=((5, LIGHTER),),
     ),
+    # Its commit's first deploy, which nobody approved: the one above retried it.
+    Release("held", "Cut the map query to one join", 281, 5.8, "not-approved", again="previous"),
     # The release before it deployed again: a release is never compared with itself.
-    Release("redeploy", "Name each container's network", 277, 8, again="networks"),
-    Release("networks", "Name each container's network", 277, 9),
-    Release("filters", "Keep the audit log's filters in the address", 274, 13, memory_mb=74, changes=((6, QUERIES),)),
-    Release("tailnet", "Keep the tailnet policy between reads", 270, 17, memory_mb=73, changes=((8, FEWER),)),
-    Release("index", "Drop the unused search index", None, 21),
-    Release("issuers", "Show each certificate's issuer", 259, 26, memory_mb=85, changes=((7, ROWS),)),
-    Release("registrars", "Group the domain list by registrar", 255, 31, memory_mb=83),
+    Release("redeploy", "Name each container's network", 277, 8.1, again="networks"),
+    Release("networks", "Name each container's network", 277, 9.3),
+    Release("filters", "Keep the audit log's filters in the address", 274, 12.8, memory_mb=74, changes=((6, QUERIES),)),
+    Release("tailnet", "Keep the tailnet policy between reads", 270, 16.6, memory_mb=73, changes=((8, FEWER),)),
+    Release("index", "Drop the unused search index", None, 21.4),
+    Release("issuers", "Show each certificate's issuer", 259, 25.9, memory_mb=85, changes=((7, ROWS),)),
+    Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),
 )
 RUNNING = RELEASES[0]
+# Releases older than any the GitHub reading keeps, newest first, each
+# known by the Mac's report of it alone, which names it by 12 characters.
+MEASURED_ON_THE_MAC = (
+    Release("imported", "Measure each page on the Mac", 248, 33.3),
+    Release("mac-cache", "Cache the navigation per person", 246, 35.6),
+    Release("mac-forms", "Draw every form from its command", 243, 38.2),
+    Release("mac-search", "Rank search by recency", 240, 41.4),
+    Release("mac-start", "Start HQ without the extensions", 236, 44.1),
+)
+IMPORTED = MEASURED_ON_THE_MAC[0]
+IMPORTED_SHA = "0123456789ab" + hexed("release", IMPORTED.name, length=28)
+
+
+def mac_sha(release: Release) -> str:
+    return IMPORTED_SHA if release is IMPORTED else hexed("release", release.name, length=40)
+
+
+# What the image of each release composed.
+EXTENSIONS = ({"id": "example.alpha", "version": "1.4.0"},)
 
 
 def _drawn(page: str, changes: frozenset[str]) -> dict:
@@ -133,14 +158,56 @@ def walked() -> None:
 
     store(
         REHEARSAL_KIND,
-        {"revision": RUNNING.sha, "pages": [page.model_dump() for page in pages(RUNNING)]},
+        {
+            "revision": RUNNING.sha,
+            "pages": [page.model_dump() for page in pages(RUNNING)],
+            "extensions": list(EXTENSIONS),
+            **held(RUNNING),
+        },
     )
+
+
+def held(release: Release) -> dict[str, int]:
+    """Its rehearsal's web container: the bytes it held before the walk and
+    at most, and milliseconds from its start to ready."""
+
+    at = RELEASES.index(release)
+    return {
+        "memory_before": (release.memory_mb + 30) * 1_048_576,
+        "memory_peak": (release.memory_mb + 52 + at % 3 * 4) * 1_048_576,
+        "ready_ms": 2_400 + at % 4 * 150,
+    }
+
+
+def imported() -> None:
+    """The Mac's reports of ``MEASURED_ON_THE_MAC``, imported by the operator from a
+    checkout, which resolves its commit (docs/Deployment.md)."""
+
+    _, report, *_ = release_reports.EXAMPLES[2]
+    for at, release in enumerate(MEASURED_ON_THE_MAC):
+        before = MEASURED_ON_THE_MAC[at + 1] if at + 1 < len(MEASURED_ON_THE_MAC) else None
+        # Each release a few queries more than the one before it.
+        queries = 480 - 4 * at
+        payload = {
+            "markdown": report.replace("0123456789ab", mac_sha(release)[:12])
+            .replace("ba9876543210", mac_sha(before)[:12] if before else "ba9876543210")
+            .replace("| 480 | 480 |", f"| {queries - 4} | {queries} |"),
+            "commit": mac_sha(release),
+            "committed_at": (timezone.now() - ended(release)).isoformat(),
+            "subject": release.subject,
+        }
+        answer = run_capability(
+            release_imports.IMPORT, payload, principal=cli_principal(), idempotency_key=f"example-import-{release.name}"
+        )
+        if refused(answer.answer):
+            raise RuntimeError(f"The estate's report import was refused: {answer.answer}")
 
 
 def kept_at(commit: str) -> datetime:
     """When the sweep after the release ``commit`` went live kept its snapshot."""
 
-    release = next(release for release in RELEASES if release.sha == commit)
+    mac = {mac_sha(release): release for release in MEASURED_ON_THE_MAC}
+    release = mac.get(commit) or next(release for release in RELEASES if release.sha == commit)
     return timezone.now() - ended(release) + timedelta(minutes=40)
 
 

@@ -559,18 +559,91 @@ own, so its deployment says production's state is unknown.
 HQ keeps each release itself. `/hq/releases/` lists each by its commit's
 subject, with what moved since the release production ran before it (pages
 heavier or lighter in its rehearsal, more or less memory, units failing or
-recovered, server errors while it was live), or that it redeployed the release
-before it, how its deploy ended and who approved it. A release's page opens with that verdict in a sentence and its
-findings, then draws what HQ read of itself once each release went live
-(its container's memory and CPU, and how long the glance and drift units'
-last runs took) across every release HQ kept, this one marked; then the pages
-whose cost moved, each with how and by how much, the unchanged ones folded
-beneath, or why its rehearsal's pages were not read; the server errors while
-it was live, each linked to its error; and its commit, pull request and Deploy run. Each error's page and row name the
-release production ran when it failed. A release that went live with a check
-failed, the server errors since it went live, and the pages it drew heavier
-are findings. The rehearsal's verdict line in the Deploy job's log says
-whether each check passed.
+recovered, server errors while it was live), or that it redeployed or retried
+a commit, and how its deploy ended: Live for the one production runs, Replaced
+once a later deploy settled production. A release's page opens with its
+findings and its own readings: its container's memory, peak and CPU as HQ read
+them once it went live, and each timed unit's last run since then, or, while
+it runs, when a unit yet to run will. The trend of each measure across the
+releases HQ kept follows, this one marked, once two releases kept it; then the
+pages whose cost moved, each with how and by how much, the unchanged ones
+folded beneath, or why its rehearsal's pages were not read; each server error
+raised while it was live, once, with how often and since when and the release that went
+live after it was last raised; and its commit, pull request and Deploy run.
+Each error's page and row name the release production ran when it failed. A
+release that went live with a check failed, the server errors since it went
+live, and the pages it drew heavier are findings. The rehearsal's verdict line
+in the Deploy job's log says whether each check passed.
+
+#### What a release keeps
+
+A snapshot keeps when its release went live and its commit's subject, so the
+history outlives the ten releases GitHub's reading holds. Each measure, where
+it is read, and whether it may raise a finding:
+
+| Measure | Read from | Finding |
+| --- | --- | --- |
+| Each page's queries, repeated queries, rows, HTML and row HTML | the rehearsal's walk (`page_costs`) | more queries on a page, or more than 10% more bytes |
+| Pages walked, and the extensions composed (each one's id and version) | the walk's document | none |
+| The rehearsal container's memory before the walk, and its peak after | its cgroup's `memory.current` and `memory.peak`, read by `docker exec` | none |
+| The rehearsal's time to ready | from the container's `State.StartedAt` to its first ready answer, asked every quarter second | none |
+| Production's memory and CPU since it started | its container's runtime reading | none |
+| Production's memory peak since it started | HQ's own cgroup's `memory.peak`, read by the web process | none |
+| Failed units, and the controller's, glance's and drift's last runs | the `host.unit` reading | the units findings already raise |
+| The drift check's verdict line | the drift unit's `StatusText` in the same reading | none |
+
+The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
+the daemon runs each container in its own cgroup namespace
+(`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is
+the container's cgroup, and Docker's stats carry no peak on cgroup v2. Both
+include the page cache the container touched, and the peak includes the
+boot's migrations on the copy and the walk's own process, which draws every
+page. Memory and time move with load, so they are shown and never judged.
+Queries are exact and compared so. Bytes are held to 10%: a page's bytes on
+a fixed seed repeat within a quarter of a percent, but the rehearsal draws
+production's data, which grows between releases.
+
+#### The releases before HQ kept them
+
+`release.import` takes one release report the Mac wrote before HQ measured
+its own releases, as the text of its markdown file. A pure parse
+(`release_reports.parse`, whose `EXAMPLES` hold one report of each format)
+reads it into the readings it holds, and refuses a file that is no such
+report. It is kept as its release's snapshot, marked imported, with the file
+whole a click deeper on its page. An imported report never replaces a
+snapshot HQ took, and importing the same file again changes nothing.
+
+A report names its commit by 8 to 12 characters and says nothing of when it
+went live. Where GitHub's reading holds the release, its whole commit and
+time are that reading's. Otherwise the call names them as a checkout of HQ
+resolves them, `git show -s --format='%H%n%cI%n%s' <commit>` giving its whole
+commit, its time and its subject, so a release older than any GitHub's
+reading holds keeps its place on the list. A report HQ cannot place, or a
+commit that is not the report's release, is refused, saying which. The call
+goes through `manage.py hq_call` on the host, as any capability's
+(`execute_capability` with the name `release.import`).
+
+A report is one of four:
+
+- **history**: its own release, every reading taken;
+- **marked**: history with what makes it unlike its neighbors (another page
+  set, a base carried forward, no perf run, the host unread, figures that
+  conflict);
+- **raw**: a release that was never deployed, whose production readings are
+  the release before's; kept, never drawn;
+- **record**: measured another commit; kept, never drawn.
+
+The Mac measured the showcase seed and the rehearsal measures production's
+data, so an imported figure is drawn as a series of its own beside the one
+that replaced it, never joined to it, and neither the comparison with the
+release before nor a finding reads one.
+
+#### The trend
+
+`/hq/releases/` draws each kept measure across every snapshot, in the order
+the releases went live, through the same line charts a release's page draws
+with that release marked. A rule marks each change in the pages walked,
+since the totals step with the page set rather than the code.
 
 ### The bridge
 

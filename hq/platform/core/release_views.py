@@ -1,23 +1,48 @@
-"""HQ's releases, and one of them whole: what changed since the release before
-it, its findings, its readings across the releases HQ read, and its pages."""
+"""HQ's releases, each measure they kept across them, and one of them whole:
+what changed since the release before it, its findings, its readings across
+the releases HQ read, and its pages."""
 
+from dataclasses import replace
 from typing import override
 
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
+from hq.platform.application.images import ImageRef
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
+from hq.platform.application.release_snapshots import TIMED
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, StatusMark, TableColumn
-lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, releases
+lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
 
 from .error_log_views import COLUMNS
 from .models import ReleaseSnapshot
+
+# Each error once (``alike``), how often and since when, and the release since which it was not raised.
+RAISED = (
+    TableColumn(
+        "Error",
+        kind="prose",
+        cell=lambda row: replace(
+            COLUMNS[0].cell(row),
+            lines=(
+                *((Cell(row["repeated"], muted=True),) if row["repeated"] else ()),
+                *(
+                    (Cell(f"Fixed by {row['fixed_by']['short']}", row["fixed_by"]["url"], muted=True),)
+                    if row["fixed_by"]
+                    else ()
+                ),
+            ),
+        ),
+    ),
+    *COLUMNS[1:3],
+    COLUMNS[-1],
+)
 
 
 def _outcome(row) -> Cell:
@@ -25,37 +50,46 @@ def _outcome(row) -> Cell:
 
 
 def _release(row) -> Cell:
-    """The release by its commit's subject, its commit after it."""
+    """The release by its commit's subject, its commit under it."""
 
     if not row["subject"]:
         return Cell(row["commit"][:7], row["url"], readout=True)
-    return Cell(row["subject"], row["url"], parts=(Cell(row["commit"][:7], readout=True, muted=True, dot=True),))
+    again = " (redeploy)" if row["verdict"]["redeploy"] else " (retry)" if row["retry"] else ""
+    return Cell(row["subject"], row["url"], after=again, lines=(Cell(row["commit"][:7], readout=True, muted=True),))
 
 
 def _verdict(row) -> Cell:
+    """What moved since the release before, a phrase in its tone, never a pill."""
+
     verdict = row["verdict"]
     return Cell(status=StatusMark(verdict["said"], tone=verdict["tone"])) if verdict["said"] else Cell()
 
 
 class ReleaseListView(ListPageMixin, TemplateView):
-    """HQ's releases, newest first: the ``releases`` list read."""
+    """HQ's releases, newest first: the ``releases`` list read, under each
+    measure they kept across them."""
 
     resource = RELEASES
     # The rows are the GitHub reading's; a kept snapshot is the one row of
     # HQ's own a derived page can fill.
     model = ReleaseSnapshot
-    template_name = "list_page.html"
+    template_name = "core/release_list.html"
     page_title = "Releases"
     page_trail = (("HQ", reverse_lazy("hq_self")),)
     table_empty = "No release read yet."
     table_empty_remedy = False
     table_columns = (
         TableColumn("Release", kind="prose", cell=_release),
-        TableColumn("Since the release before", kind="status", css="key-col", cell=_verdict),
+        TableColumn("Since the release before", kind="prose", css="key-col", cell=_verdict),
         TableColumn("Outcome", kind="status", cell=_outcome),
-        TableColumn("Approved by", kind="prose", cell=lambda row: Cell(row["approved_by"])),
         TableColumn("Deployed", cell=lambda row: Cell(moment=moment(row["ended_at"] or row["created_at"]))),
     )
+
+    @override
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["charts"] = release_trend.charts(releases.history())
+        return context
 
 
 class ReleaseView(RecordPageMixin, TemplateView):
@@ -73,21 +107,23 @@ class ReleaseView(RecordPageMixin, TemplateView):
         return self.record["subject"] or f"Release {self.record['commit'][:7]}"
 
     @override
-    def get_page_lede(self) -> str:
-        return self.record["verdict"]["sentence"]
-
-    @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         principal = web_principal(self.request.user)
         url = self.record["url"]
         context["tone"] = deploy_outcomes.said(self.record)[1]
+        context["image"] = ImageRef.parse(self.record["image"])
+        pull = self.record["pull_request"]
+        context["pull"] = f"#{pull['number']}" if pull else ""
         # What a release's readings and pages wait on before any is taken.
         context["unread"] = unswept()
-        context["charts"] = releases.charts(self.record)
+        context["charts"] = release_trend.charts(self.record["history"], self.record["commit"])
+        context["runs"] = [{**run, "label": TIMED[run["unit"]]} for run in self.record["runs"]]
+        readings = self.record["readings"] or {}
+        context["extensions"] = [f"{each['id']} {each['version']}" for each in readings.get("extensions", ())]
         context["moved"] = release_pages.moved_table(self.record)
         context["pages"] = release_pages.table(self.record)
         context["problems"] = problems_of(About(urls=(url,), under=(url,), parts=(self.record["commit"],)), principal)
         if principal.permits(Capability.READ_AUDIT_LOG):
-            context["errors"] = DataTable.of("Server errors while live", COLUMNS, error_reads.while_live(self.record))
+            context["errors"] = DataTable.of("Server errors while live", RAISED, error_reads.while_live(self.record))
         return context

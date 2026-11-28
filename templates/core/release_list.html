@@ -1,0 +1,6 @@
+{% extends "list_page.html" %}
+{% comment %}
+HQ's releases (`releases.list_releases`), under each measure they kept across
+them (`release_trend.charts`).
+{% endcomment %}
+{% block summary %}{% for group, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group %}{% endfor %}{% endblock %}
