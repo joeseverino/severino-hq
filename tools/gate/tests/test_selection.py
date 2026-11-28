@@ -169,11 +169,27 @@ class RecordedReachTests(SimpleTestCase):
                 found = named_reach(base, {"example/limits.py": edited}, RECORDED)
                 self.assertIn("example.tests.test_registry", found.names)
 
-    def test_a_body_that_ran_as_the_suite_started_reaches_what_refers_to_it(self):
+    def test_a_body_that_ran_as_the_suite_started_reaches_what_kept_its_answer_and_no_other_reader(self):
         edited = NAMED["example/limits.py"].replace("return OTHER", "return OTHER + 1")
-        found = named_reach(NAMED, {"example/limits.py": edited}, RECORDED | {"example.limits": frozenset({"unread"})})
+        started = RECORDED | {"example.limits": frozenset({"unread"})}
+        kept = NAMED | {
+            "example/registry.py": NAMED["example/registry.py"] + "TOTALS = tuple(count() for count in COUNTS)\n",
+            "example/tests/test_registry.py": NAMED["example/tests/test_registry.py"].replace("COUNTS", "TOTALS"),
+        }
+        for name, tree, reached in (("kept as its module loads", kept, True), ("only held", NAMED, False)):
+            with self.subTest(name):
+                found = named_reach(tree, {"example/limits.py": edited}, started)
+                self.assertEqual("example.tests.test_registry" in found.names, reached)
+                self.assertEqual(found.ran, {"example.limits": {"unread"}})
 
-        self.assertIn("example.tests.test_registry", found.names)
+    def test_a_body_a_lambda_calls_reaches_no_statement_that_holds_the_lambda(self):
+        """A lambda's body runs as it is called, so the tests that ran it ran what it calls."""
+
+        tree = NAMED | {"example/registry.py": "from example.limits import unread\n\nCOUNTS = (lambda: unread(),)\n"}
+        edited = NAMED["example/limits.py"].replace("return OTHER", "return OTHER + 1")
+        found = named_reach(tree, {"example/limits.py": edited}, RECORDED)
+
+        self.assertEqual((found.names, found.ran), ({}, {"example.limits": {"unread"}}))
 
     def test_a_body_a_registry_only_holds_reaches_no_reader_of_the_registry(self):
         edited = NAMED["example/limits.py"].replace("return OTHER", "return OTHER + 1")
@@ -224,3 +240,71 @@ class RecordedReachTests(SimpleTestCase):
             self.assertEqual(record.tests, {"example.tests.test_page", "example.tests.test_registry"})
             self.assertEqual(record.ran({"example.limits": {"recent"}}, texts), {"example.tests.test_page"})
             self.assertEqual(record.started(texts)["example.limits"], {"unread"})
+
+
+class StaleRecordTests(SimpleTestCase):
+    """What changed since the record's tree leaves the record answering for every test it still describes."""
+
+    def test_a_test_whose_recorded_run_changed_since_takes_the_reach_read_from_the_source(self):
+        from coverage import CoverageData
+
+        from tools.gate.names import functions
+        from tools.gate.ran import Record
+
+        limits = NAMED["example/limits.py"]
+        page = NAMED["example/page.py"]
+        # On the record's tree each test ran these bodies.
+        bodies = dict(functions(ast.parse(limits).body)) | {
+            f"page.{name}": function for name, function in functions(ast.parse(page).body)
+        }
+        ran = {
+            "example.tests.test_page": {"example/limits.py": "recent", "example/page.py": "page.Page.get"},
+            "example.tests.test_registry": {"example/limits.py": "unread"},
+        }
+        for name, since, reached in (
+            ("what it runs reaches no edit", page.replace("recent([])", "recent([1])"), set()),
+            ("what it runs now calls the edit", page.replace("recent([])", "recent([limits.unread()])"), {"page"}),
+        ):
+            with (
+                self.subTest(name),
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(chain, "ROOT", Path(folder)),
+            ):
+                root = Path(folder)
+                now = NAMED | {
+                    "example/limits.py": limits.replace("return OTHER", "return OTHER + 1"),
+                    "example/page.py": since,
+                    "example/__init__.py": "",
+                    "example/tests/__init__.py": "",
+                }
+                for path, text in now.items():
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(text)
+                data = CoverageData(str(root / "record"))
+                for test, run in ran.items():
+                    data.set_context(test)
+                    data.add_lines(
+                        {
+                            path: set(range(bodies[body].body[0].lineno, (bodies[body].end_lineno or 0) + 1))
+                            for path, body in run.items()
+                        }
+                    )
+                data.write()
+                # The base passed with the page as it is now; only the edit to limits is the change.
+                texts = {"base": {"example/limits.py": limits, "example/page.py": since}, "tree": NAMED}
+                with (
+                    patch.object(selection.ran, "recorded", return_value=Record("tree", root / "record")),
+                    patch.object(
+                        selection, "changed_paths", return_value=(["example/limits.py", "example/page.py"], [])
+                    ),
+                    patch.object(
+                        selection,
+                        "at_base",
+                        side_effect=lambda ref, paths, texts=texts: {p: texts[ref][p] for p in paths},
+                    ),
+                ):
+                    files = [Path(path) for path in now]
+                    names, _ = selection.reached({"example.limits"}, ["example/limits.py"], [], files, "base", set())
+
+                expected = {"example.tests.test_registry"} | {f"example.tests.test_{test}" for test in reached}
+                self.assertEqual(names.keys() & TESTS, expected)

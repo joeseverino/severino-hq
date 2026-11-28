@@ -76,9 +76,9 @@ class Record:
 
 class Started(Mapping[str, frozenset[str]]):
     """Each module the record holds, with the function bodies that ran as the suite started, before any test
-    (a registry's assembly): what runs as the app starts is part of its loading, which a test that never
-    runs it again still reads, so tools/gate/names.py ``name_reach`` walks it as it walks a module's loading.
-    Read as the walk asks for a module."""
+    (a registry's assembly): what one answered then may be kept for tests that never run it again, so
+    tools/gate/names.py ``name_reach`` walks from it to what ran it then and keeps its answer. Read as the
+    walk asks for a module."""
 
     def __init__(self, record: Record, texts: dict[str, str]):
         self.record, self.texts = record, texts
@@ -99,13 +99,15 @@ class Started(Mapping[str, frozenset[str]]):
         return len(self.record.files)
 
 
-def said(record: Record | None, since: int) -> str:
+def said(record: Record | None, since: int = 0, described: int = 0, tests: int = 0) -> str:
     """What fast's line on its selection says of the record it selected by."""
 
     if record is None:
         return f"no record of what each test ran, so the reach is read from the source alone: `mise run {TASK}`"
     return (
-        f"selected by the record of tree {record.tree[:9]}, {since} files changed since (`mise run {TASK}` renews it)"
+        f"selected by the record of tree {record.tree[:9]}, {since} modules changed since, which leave it"
+        f" describing {described}/{tests} test modules; the rest take the reach read from the source"
+        f" (`mise run {TASK}` renews it)"
     )
 
 

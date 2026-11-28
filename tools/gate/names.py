@@ -38,7 +38,8 @@ class Statement(NamedTuple):
     its module loads (a module and a name in it, or None for the module itself as a value), those it calls
     then (a call, a decorator), those only its function's signature names as types (``hints``), which
     Python evaluates only when something asks for them, its functions' bodies, whether a decorator of this
-    tree takes what it defines, and whether it is an import, which only binds."""
+    tree takes what it defines, whether it is an import, which only binds, and whether it calls anything as
+    its module loads, of this tree or not (``tuple(count() for count in COUNTS)``)."""
 
     binds: frozenset[str]
     refs: frozenset[tuple[str, str | None]]
@@ -47,6 +48,7 @@ class Statement(NamedTuple):
     units: tuple[Unit, ...]
     decorated: bool
     imports: bool
+    calling: bool
 
 
 def outlines(files: list[Path]) -> dict[str, tuple[Statement, ...]]:
@@ -114,6 +116,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
                 tuple(units),
                 decorated,
                 imports,
+                refs.calling,
             )
         )
     return tuple(found)
@@ -235,9 +238,11 @@ class Loading(Refs):
         self.calls: set[tuple[str, str | None]] = set()
         self.hints: set[tuple[str, str | None]] = set()
         self.classes = 0
+        self.calling = False
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         for decorator in node.decorator_list:
+            self.calling = True
             self.calls |= self.of(decorator)
         if self.classes:
             # A method's signature is read only as it is called (``Unit``).
@@ -256,14 +261,23 @@ class Loading(Refs):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         for decorator in node.decorator_list:
+            self.calling = True
             self.calls |= self.of(decorator)
         self.classes += 1
         self.generic_visit(node)
         self.classes -= 1
 
     def visit_Call(self, node: ast.Call) -> None:
+        self.calling = True
         self.calls |= self.of(node.func)
         self.generic_visit(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        # Its defaults run as the module loads; its body only when it is called, so what the body calls is
+        # read then (``load=lambda row: validate(row)``), never called as the module loads.
+        for default in [*node.args.defaults, *filter(None, node.args.kw_defaults)]:
+            self.visit(default)
+        self.found |= self.of(node.body)
 
 
 # The decorators that keep what a function answers, so a test may read it without running the function.
@@ -315,9 +329,6 @@ class Edit(NamedTuple):
     names: frozenset[str]
     bare: bool
     units: frozenset[str]
-
-    def joined(self, other: Edit) -> Edit:
-        return Edit(self.names | other.names, self.bare or other.bare, self.units | other.units)
 
 
 def changes(was: str | None, now: str) -> Edit:
@@ -397,6 +408,11 @@ class Reach(NamedTuple):
 LOADS, CALLS, HINTS = -2, -1, -3
 
 
+# What changed about a name a reached statement binds: its value, or only a body of the statement that binds
+# it, which ran either live in the tests that ran it or as the suite started, when what it answered may be kept.
+VALUE, BODY, STARTED = "value", "body", "started"
+
+
 def name_reach(
     seeds: dict[str, Edit],
     every: dict[str, tuple[Statement, ...]],
@@ -408,11 +424,14 @@ def name_reach(
 
     A function body in a ``recorded`` module (one a record of what each test ran holds, with the bodies
     that ran as the suite started) is answered by that record: the tests that ran it ran what it calls, so
-    the walk goes on from it only to what calls it as a module loads. Elsewhere, and for a body whose answer
-    a cache keeps or that ran as the suite started, a reached body reaches its statement. A reached statement is reached only as its module loads when it binds nothing, a decorator of
-    this tree takes it (which may register it) or nothing else refers to what it binds; ``exempt`` modules
-    (a test, a URL module, which the runner and the routes reach) never are, and their bodies reach their
-    statements."""
+    the walk goes on from it only to what calls it as a module loads. One that ran as the suite started
+    also goes on to what ran it then, which may keep what it answered: the bodies that ran then and call
+    it or read a statement that holds it (``COUNTS = (unread,)``), up to what keeps their answer, a statement
+    that calls one as its module loads or a cache. Elsewhere, and for a body whose answer a cache keeps, a
+    reached body reaches its statement. A reached statement is reached only as its module loads when it
+    binds nothing, a decorator of this tree takes it (which may register it) or nothing else refers to what
+    it binds; ``exempt`` modules (a test, a URL module, which the runner and the routes reach) never are,
+    and their bodies reach their statements."""
 
     recorded = recorded or {}
     users: dict[tuple[str, str | None], set[tuple[str, int, int]]] = {}
@@ -427,10 +446,9 @@ def name_reach(
     names: dict[str, set[str]] = {}
     ran: dict[str, set[str]] = {}
     dynamic = {module for module, edit in seeds.items() if edit.bare} - exempt
-    # A name, and whether its value changed or only a body of the statement that binds it.
-    queue: list[tuple[str, str, bool]] = []
+    queue: list[tuple[str, str, str]] = []
     done: set[tuple[str, int]] = set()
-    called: set[tuple[str, int]] = set()
+    walked: dict[str, set[tuple[str, int]]] = {BODY: set(), STARTED: set()}
 
     def touch(module: str, i: int) -> None:
         if (module, i) in done:
@@ -447,23 +465,31 @@ def name_reach(
         ):
             dynamic.add(module)
         names.setdefault(module, set())
-        queue.extend((module, name, True) for name in statement.binds - names[module])
+        queue.extend((module, name, VALUE) for name in statement.binds - names[module])
         names[module] |= statement.binds
 
-    def hit(module: str, i: int, j: int) -> None:
+    def answered(module: str, i: int, j: int) -> str | None:
+        """How the record answers for a body: BODY or STARTED, or None when it does not."""
+
         unit = every[module][i].units[j]
-        if module in exempt or module not in recorded or unit.cached or unit.name in recorded[module]:
+        if module in exempt or module not in recorded or unit.cached:
+            return None
+        return STARTED if unit.name in recorded[module] else BODY
+
+    def hit(module: str, i: int, j: int) -> None:
+        kind = answered(module, i, j)
+        if kind is None:
             touch(module, i)
             return
-        ran.setdefault(module, set()).add(unit.name)
-        bodies(module, i)
+        ran.setdefault(module, set()).add(every[module][i].units[j].name)
+        walk(module, i, kind)
 
-    def bodies(module: str, i: int) -> None:
-        """Go on from a statement only a body of which changed: to what calls it as a module loads."""
+    def walk(module: str, i: int, kind: str) -> None:
+        """Go on from a statement only a body of which changed, as ``kind`` says it ran."""
 
-        if (module, i) not in called:
-            called.add((module, i))
-            queue.extend((module, name, False) for name in every[module][i].binds)
+        if (module, i) not in walked[kind]:
+            walked[kind].add((module, i))
+            queue.extend((module, name, kind) for name in every[module][i].binds)
 
     for module, edit in seeds.items():
         for i, statement in enumerate(every.get(module, ())):
@@ -476,27 +502,42 @@ def name_reach(
         gone = edit.units - {unit.name for statement in every.get(module, ()) for unit in statement.units}
         if gone and module in recorded and module not in exempt:
             ran.setdefault(module, set()).update(gone)
-    valued: set[tuple[str, bool]] = set()
+    valued: set[tuple[str, str]] = set()
     while queue:
-        module, name, value = queue.pop()
+        module, name, kind = queue.pop()
         found = set(users.get((module, name), ()))
-        if (module, value) not in valued:
-            valued.add((module, value))
+        if (module, kind) not in valued:
+            valued.add((module, kind))
             found |= users.get((module, None), set())
         for user, i, part in found:
+            statement = every[user][i]
             if part >= 0:
-                if value:
+                if kind == VALUE:
                     hit(user, i, part)
-            elif every[user][i].imports and not value:
+                elif kind == STARTED:
+                    # A body that ran then and called it: on to what keeps its answer.
+                    how = answered(user, i, part)
+                    if how is None and statement.units[part].cached:
+                        touch(user, i)
+                    elif how == STARTED:
+                        walk(user, i, STARTED)
+            elif statement.imports and kind != VALUE:
                 # An import that binds it again: what calls it there, as its module loads.
-                bodies(user, i)
+                walk(user, i, kind)
             elif part == HINTS:
                 # A function whose signature names a changed type answers as it did, called; only what
                 # reads its signature sees the change, as a registry that takes it may (a decorator).
-                if value and every[user][i].decorated:
+                if kind == VALUE and statement.decorated:
                     touch(user, i)
-            elif value or part == CALLS:
+            elif kind == VALUE or part == CALLS:
                 touch(user, i)
+            elif kind == STARTED:
+                # A statement that holds it: one that calls as it loads may call it then, and what reads
+                # one that only holds it may.
+                if statement.calling:
+                    touch(user, i)
+                else:
+                    walk(user, i, STARTED)
     return Reach(names, dynamic, ran)
 
 

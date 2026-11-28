@@ -384,22 +384,27 @@ The tests it selects are:
   module's name (a dynamic context), in coverage's own database, kept under
   the common git directory for every worktree and named by the tree it
   measured (`tools/gate/ran.py`). It takes about three minutes; run it after
-  a landing, or when fast's line says many files changed since its tree. A
+  a landing, or when fast's line says the record describes few of the test
+  modules. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
   constant, an import) that refer to a definition it edits as its module
   loads, all the way through those definitions. A method's signature is part
-  of its body; a method added to a class reaches the bodies of its other
+  of its body, and so is a lambda's body, which runs only when it is called; a
+  method added to a class reaches the bodies of its other
   methods; a type a function's signature names reaches the function only
   when a decorator of this tree takes it, since only something that reads
   the signature sees it. A body reaches no further
   than the tests that ran it, since a test that runs what calls it runs it
   too, except to what calls it as a module loads (`COUNTS = (unread(),)`)
-  and, for a body a cache keeps (`functools.cache`) or one the record says
-  ran as the suite started, before any test (a registry's assembly), to all
-  that refers to it. The edit is read from the changed modules' text at the base and at the
-  record's tree, so what a test runs that its record predates is a change
-  too, and a comment or the module's docstring changes nothing. A change
+  and, for a body a cache keeps (`functools.cache`), to all that refers to
+  it. One the record says ran as the suite started, before any test (a
+  registry's assembly), also reaches what ran it then and may keep its
+  answer: the bodies that ran then and call it or read a statement that
+  holds it (`COUNTS = (unread,)`), up to a statement that calls one as its
+  module loads or a cache, which reach all that refers to them. The edit is
+  read from the changed modules' text at the base, and a comment or the
+  module's docstring changes nothing. A change
   with no Python module, migration or task definition starts from the files
   its readers name and the routes they render, so it skips the coverage record. The
   references are read from the source: a name an import binds, an attribute
@@ -408,11 +413,13 @@ The tests it selects are:
   A module used as a value (`mock.patch.object(inbox, ...)`) refers to every
   name in it. This is pytest-testmon's model. A body in a module the record
   does not hold (a test, a helper under `tests`, a module new since), and a
-  test module the record does not hold or that holds a test tagged `source`
-  (which reads files, and which the record's run leaves out), take the reach
-  read from the source
-  alone, a body reaching every definition that refers to it, as every body
-  does when there is no record;
+  test module the record does not describe, take the reach read from the
+  source alone, a body reaching every definition that refers to it, as every
+  body does when there is no record. The record does not describe a test
+  module it does not hold, one that holds a test tagged `source` (which reads
+  files, and which the record's run leaves out), or one whose recorded run
+  what changed since the record's tree reaches, which may run something else
+  now. fast's line counts those it still describes;
 - the test modules that load a changed module, where a name cannot carry
   the change: a statement that binds nothing
   changed or was reached, a decorator of this tree takes a reached
