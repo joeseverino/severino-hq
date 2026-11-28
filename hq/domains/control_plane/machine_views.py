@@ -35,7 +35,7 @@ from hq.platform.application.tailnet_context import TailnetContext, tailnet_cont
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
-lazy from hq.platform.application.containers import on_machine
+lazy from hq.platform.application.container_tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import grouped, problems_by_part

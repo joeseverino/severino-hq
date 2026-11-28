@@ -13,7 +13,8 @@ from hq_sdk.testing import plain
 
 from ..attention import infrastructure
 from ..container_findings import ADVISORY, UPDATE
-from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, Tally, containers, tally
+from ..container_tally import Tally, tally
+from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
 from ..derivation_testing import uncached
 from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
 from ..finding_steps import ByHand, Do, Why

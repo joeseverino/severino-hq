@@ -13,7 +13,8 @@ from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.app_updates import UpdateKind, managed_by, update_state
 lazy from hq.platform.application.container_findings import needs_you
-lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of, tally
+lazy from hq.platform.application.container_tally import tally
+lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.upgrades import plan_for
