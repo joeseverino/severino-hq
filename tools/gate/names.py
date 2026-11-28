@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import copy
 import functools
+import hashlib
 import re
 import subprocess
 from collections import Counter
@@ -25,12 +26,13 @@ def module_name(path: Path) -> str:
 
 class Unit(NamedTuple):
     """A function's body (a method's by its class's name, ``Page.get``), which runs only when it is called:
-    the names of this tree it refers to, and whether a decorator keeps what it answers (a cache), so a test
-    that never runs it again may still read what it once answered."""
+    the names of this tree it refers to, whether a decorator keeps what it answers (a cache), so a test
+    that never runs it again may still read what it once answered, and its ``fingerprint``."""
 
     name: str
     refs: frozenset[tuple[str, str | None]]
     cached: bool
+    fingerprint: str
 
 
 class Statement(NamedTuple):
@@ -106,7 +108,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
                 if each is not None:
                     ran.visit(each)
             cached = any(MEMOS & set(dotted_words(d)) for d in function.decorator_list)
-            units.append(Unit(name, frozenset(ran.found), cached))
+            units.append(Unit(name, frozenset(ran.found), cached, fingerprint(name, function)))
         calls = frozenset(refs.calls)
         hints = frozenset(refs.hints) - refs.found - calls
         found.append(
@@ -333,6 +335,15 @@ def functions(statements: list[ast.stmt], prefix: str = "") -> list[tuple[str, a
     return found
 
 
+def fingerprint(name: str, function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """A digest of a function body (``functions`` names it) as Python runs it, comments and layout left out."""
+
+    # A method's signature is its body's: Python reads neither as its class loads.
+    parts = [*function.body, function.args, function.returns] if "." in name else function.body
+    shape = " ".join(ast.dump(part) for part in parts if part is not None)
+    return hashlib.blake2b(shape.encode(), digest_size=8).hexdigest()
+
+
 class Edit(NamedTuple):
     """What changed in a module between two texts: the top-level names whose statements differ as the
     module loads them (a function's body left out), whether a statement that binds none does, whether a
@@ -351,9 +362,7 @@ def changes(was: str | None, now: str) -> Edit:
         units: dict[str, list[str]] = {}
         for node in body(ast.parse(text)) if text is not None else []:
             for name, function in functions([node]):
-                # A method's signature is its body's: Python reads neither as its class loads.
-                parts = [*function.body, function.args, function.returns] if "." in name else function.body
-                units.setdefault(name, []).append(" ".join(ast.dump(part) for part in parts if part is not None))
+                units.setdefault(name, []).append(fingerprint(name, function))
             shape = ast.dump(ast.Module(loaded(copy.deepcopy([node])), []))
             for name in binds(node) or [""]:
                 if name:

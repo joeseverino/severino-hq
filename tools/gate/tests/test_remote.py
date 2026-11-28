@@ -97,10 +97,10 @@ class HostHalfTests(SimpleTestCase):
             self.assertEqual(there[0], head)
             self.assertEqual(sorted(there[1:]), [" M sheet.css", "?? added.css"])
 
-    def test_the_record_a_run_there_kept_of_the_tree_sent_is_kept_here(self):
+    def test_the_record_a_run_there_kept_is_kept_here(self):
         """fast:map renews fast's record there, so the record every worktree here selects by is the new one."""
 
-        keeps = 'map="$(git rev-parse --git-common-dir)/severino/test-map"; mkdir -p "$map"; : >"$map/$HQ_GATE_SENT"'
+        keeps = 'map="$(git rev-parse --git-common-dir)/severino"; mkdir -p "$map"; : >"$map/test-map.json"'
         done, environment, tree, _ = self.run_there(keeps)
         back = subprocess.run(
             shlex.split(remote.host_half("example-host", "back", "example-run")[-1]),
@@ -115,4 +115,4 @@ class HostHalfTests(SimpleTestCase):
             mock.patch.object(remote, "ROOT", Path(environment["HOME"])),
         ):
             remote.bring_back(back, sent, there, "example-host", "fast:map")
-        self.assertEqual([call.args[1] for call in keep.call_args_list], [tree])
+        self.assertEqual([call.args[0].name for call in keep.call_args_list], ["test-map.json"])

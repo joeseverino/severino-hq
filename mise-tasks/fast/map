@@ -1,13 +1,14 @@
 #!/bin/sh
-#MISE description="Record which lines each test module runs, which fast selects tests from: run when fast says its record is behind"
+#MISE description="Record which function bodies each test module runs, which fast selects tests from: run when fast says many test modules ran a body changed since"
 #MISE extends="django"
 #MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 
 # The suite fast runs (no tree test) under coverage's C tracer, the core that
 # keeps a context per line, each class's under its module's name
-# (hq/platform/core/run_report.py, measuring). The record is kept for every
-# worktree, named by the tree the run measured (tools/gate/ran.py), whether or
-# not every test passed: a failure's lines are what it ran too. It runs on the
+# (hq/platform/core/run_report.py, measuring). The bodies each test ran, read
+# from the tree the run measured, are kept for every worktree
+# (tools/gate/ran.py), whether or not every test passed: a failure's lines are
+# what it ran too. It runs on the
 # second machine when one has room (tools/lib/remote.sh), which sends the
 # record back, and takes every token of the machine that runs it.
 set -eu

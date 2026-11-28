@@ -55,7 +55,7 @@ worktree() { # <checkout> <id> <commit> <worktree> [<head>]
     [ "${5:-$3}" = "$3" ] || git -C "$4" reset --quiet --mixed "$5"
     touch "$4"
     # The worktree holds the commit now; a ref left behind would keep every tree ever sent.
-    for ref in "$2" "$2-base" "$2-at" "$2-record"; do
+    for ref in "$2" "$2-base" "$2-at"; do
         git -C "$1" update-ref -d "refs/gate/$ref"
     done
 }
@@ -132,13 +132,13 @@ case "$step" in
             git diff --name-status "$sent" "$left"
             [ "$status" -ne 0 ] || status=1
         fi
-        # What the run wrote, and fast's pass of the tree and fast:map's
-        # record of it, while the worktree is still this run's.
+        # What the run wrote, and fast's pass of the tree and the record
+        # fast:map kept, while the worktree is still this run's.
         severino="$(git rev-parse --path-format=absolute --git-common-dir)/severino"
         rm -rf var/back
-        for kept in "fast-passes/$sent" "test-map/$sent"; do
+        for kept in "fast-passes/$sent" test-map.json; do
             if [ -n "$(find "$severino/$kept" -newer var/remote-stamp 2>/dev/null)" ]; then
-                mkdir -p "var/back/${kept%/*}"
+                mkdir -p "$(dirname "var/back/$kept")"
                 cp "$severino/$kept" "var/back/$kept"
             fi
         done

@@ -382,9 +382,10 @@ The tests it selects are:
 - the test modules that ran a function body the change reaches, as the
   record of what each test ran says. `mise run fast:map` makes it: the suite
   fast runs, under coverage.py's C tracer, each class's lines kept under its
-  module's name (a dynamic context), in coverage's own database, kept under
-  the common git directory for every worktree and named by the tree it
-  measured (`tools/gate/ran.py`). Run it when fast's line says the record
+  module's name (a dynamic context), read into the function bodies each test
+  module ran, each by its module, its name and a fingerprint of its body as
+  it ran, kept under the common git directory for every worktree
+  (`tools/gate/ran.py`). Run it when fast's line says the record
   describes few of the test modules. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
@@ -417,8 +418,8 @@ The tests it selects are:
   source alone, a body reaching every definition that refers to it, as every
   body does when there is no record. The record does not describe a test
   module it does not hold, one that holds a test tagged `source` (which reads
-  files, and which the record's run leaves out), or one whose recorded run
-  what changed since the record's tree reaches, which may run something else
+  files, and which the record's run leaves out), or one that ran a body whose
+  fingerprint differs now, or that is gone, which may run something else
   now. fast's line counts those it still describes;
 - the test modules that load a changed module, where a name cannot carry
   the change: a statement that binds nothing

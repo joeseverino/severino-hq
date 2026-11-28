@@ -2,6 +2,7 @@
 carries, and every check that reads a changed file."""
 
 import ast
+import json
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -235,47 +236,50 @@ class RecordedReachTests(SimpleTestCase):
         self.assertFalse(statements[-1].decorated)
 
     def test_the_record_answers_with_the_tests_and_the_start_that_ran_a_line_of_a_body(self):
-        from coverage import CoverageData
-
-        from tools.gate.ran import Record
-
         with tempfile.TemporaryDirectory() as folder:
-            data = CoverageData(str(Path(folder, "data")))
-            ran = (("", [10]), ("example.tests.test_page", [6]), ("example.tests.test_registry", [10]))
-            for test, lines in ran:
-                data.set_context(test)
-                data.add_lines({"example/limits.py": lines})
-            data.write()
-            record = Record("tree", Path(folder, "data"))
-            texts = {"example/limits.py": NAMED["example/limits.py"]}
+            record = kept_record(Path(folder), {"": {"example/limits.py": {10}}, **RAN})
 
-            self.assertEqual(record.tests, {"example.tests.test_page", "example.tests.test_registry"})
-            self.assertEqual(record.ran({"example.limits": {"recent"}}, texts), {"example.tests.test_page"})
-            self.assertEqual(record.started(texts)["example.limits"], {"unread"})
+        self.assertEqual(record.tests, {"example.tests.test_page", "example.tests.test_registry"})
+        self.assertEqual(record.ran({"example.limits": {"recent"}}), {"example.tests.test_page"})
+        self.assertEqual(record.started["example.limits"], {"unread"})
+
+
+# What each test ran on the record's tree (NAMED), by file and line: the page's test ran ``recent`` through
+# ``Page.get``, the registry's ran ``unread``.
+RAN = {
+    "example.tests.test_page": {"example/limits.py": {6}, "example/page.py": {6}},
+    "example.tests.test_registry": {"example/limits.py": {10}},
+}
+
+
+def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]]):
+    """The record of a coverage run of NAMED that ran ``ran`` (test -> file -> lines), as fast:map keeps it."""
+
+    from coverage import CoverageData
+
+    from tools.gate.ran import Record, recorded_from
+
+    folder.mkdir(exist_ok=True)
+    data = CoverageData(str(folder / "data"))
+    for test, lines in ran.items():
+        data.set_context(test)
+        data.add_lines(lines)
+    data.write()
+    (folder / "record.json").write_text(json.dumps(recorded_from(data, NAMED)))
+    return Record(folder / "record.json")
 
 
 class StaleRecordTests(SimpleTestCase):
-    """What changed since the record's tree leaves the record answering for every test it still describes."""
+    """A record made on another tree answers for every test whose bodies are as they ran."""
 
-    def test_a_test_whose_recorded_run_changed_since_takes_the_reach_read_from_the_source(self):
-        from coverage import CoverageData
-
-        from tools.gate.names import functions
-        from tools.gate.ran import Record
-
-        limits = NAMED["example/limits.py"]
+    def test_a_test_that_ran_a_body_changed_since_the_record_takes_the_reach_read_from_the_source(self):
         page = NAMED["example/page.py"]
-        # On the record's tree each test ran these bodies.
-        bodies = dict(functions(ast.parse(limits).body)) | {
-            f"page.{name}": function for name, function in functions(ast.parse(page).body)
-        }
-        ran = {
-            "example.tests.test_page": {"example/limits.py": "recent", "example/page.py": "page.Page.get"},
-            "example.tests.test_registry": {"example/limits.py": "unread"},
-        }
+        # The edit is to unread, which the page's test never ran on the record's tree.
+        calls = page.replace("recent([])", "recent([limits.unread()])")
         for name, since, reached in (
-            ("what it runs reaches no edit", page.replace("recent([])", "recent([1])"), set()),
-            ("what it runs now calls the edit", page.replace("recent([])", "recent([limits.unread()])"), {"page"}),
+            ("what it ran calls the edit as it did", page, set()),
+            ("a body it ran calls the edit now", calls, {"page"}),
+            ("a body it ran is gone for one that calls the edit", calls.replace("def get", "def head"), {"page"}),
         ):
             with (
                 self.subTest(name),
@@ -283,6 +287,7 @@ class StaleRecordTests(SimpleTestCase):
                 patch.object(chain, "ROOT", Path(folder)),
             ):
                 root = Path(folder)
+                limits = NAMED["example/limits.py"]
                 now = NAMED | {
                     "example/limits.py": limits.replace("return OTHER", "return OTHER + 1"),
                     "example/page.py": since,
@@ -292,27 +297,12 @@ class StaleRecordTests(SimpleTestCase):
                 for path, text in now.items():
                     (root / path).parent.mkdir(parents=True, exist_ok=True)
                     (root / path).write_text(text)
-                data = CoverageData(str(root / "record"))
-                for test, run in ran.items():
-                    data.set_context(test)
-                    data.add_lines(
-                        {
-                            path: set(range(bodies[body].body[0].lineno, (bodies[body].end_lineno or 0) + 1))
-                            for path, body in run.items()
-                        }
-                    )
-                data.write()
                 # The base passed with the page as it is now; only the edit to limits is the change.
-                texts = {"base": {"example/limits.py": limits, "example/page.py": since}, "tree": NAMED}
+                base = {"example/limits.py": limits, "example/page.py": since}
                 with (
-                    patch.object(selection.ran, "recorded", return_value=Record("tree", root / "record")),
+                    patch.object(selection.ran, "recorded", return_value=kept_record(root / "record", RAN)),
                     patch.object(
-                        selection, "changed_paths", return_value=(["example/limits.py", "example/page.py"], [])
-                    ),
-                    patch.object(
-                        selection,
-                        "at_base",
-                        side_effect=lambda ref, paths, texts=texts: {p: texts[ref][p] for p in paths},
+                        selection, "at_base", side_effect=lambda ref, paths, base=base: {p: base[p] for p in paths}
                     ),
                 ):
                     files = [Path(path) for path in now]

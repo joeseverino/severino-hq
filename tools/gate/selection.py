@@ -16,7 +16,7 @@ from typing import NamedTuple
 
 import grimp
 
-from hq.platform.core.tests.task import RefError, changed_paths, names
+from hq.platform.core.tests.task import RefError, names
 from tests.mise_tasks import run_files
 from tools.gate import chain, ran
 from tools.gate.names import Edit, at_base, changes, module_name, name_reach, outlines
@@ -243,9 +243,9 @@ def reached(
     A test depends on what it runs, pytest-testmon's model: an edited function body reaches the tests the
     record says ran it (tools/gate/ran.py), and a definition edited as its module loads (a constant, a
     class's body, a signature) reaches the bodies and the definitions that refer to it, read from the
-    source (tools/gate/names.py ``name_reach``). A test module the record does not describe (one it does
-    not hold, or one whose recorded run what changed since the record's tree reaches), or the whole
-    selection when there is no record, takes the reach read from the source alone. What a name cannot carry (a deleted module, a migration, a task definition, a
+    source (tools/gate/names.py ``name_reach``). A test module the record does not describe (one it does not
+    hold, or one that ran a body changed since), or the whole selection when there is no record, takes the
+    reach read from the source alone. What a name cannot carry (a deleted module, a migration, a task definition, a
     statement reached only as its module loads) reaches every module that loads it (``importing``).
     """
 
@@ -260,25 +260,19 @@ def reached(
     exempt = urls | tests
     reverse = with_gone(importers(files), deleted, files)
     seeded = edits(changed, every, at_base(base, python(changed, every)))
+    found = name_reach(seeded, every, exempt, record.started if record else None)
+    names = found.names
     if record is None:
         print(f"[fast] {ran.said(None)}")
-        found = name_reach(seeded, every, exempt)
-        names = found.names
     else:
-        since = python(changed_paths(record.tree, chain.ROOT)[0], every)
-        held = at_base(record.tree, sorted({*python(changed, every), *since}))
-        found = name_reach(seeded, every, exempt, record.started(held))
-        # A test the record no longer describes: one whose recorded run what changed since the record's tree
-        # reaches, which may run something else now, takes the reach read from the source, as one the record
-        # does not hold does. So does a source test, which reads the repository's files that the record's run
-        # leaves out.
-        moved = name_reach(edits(since, every, held), every, exempt, record.started(held))
-        stale = record.ran(moved.ran, held) | moved.names.keys() | importing(moved.dynamic, reverse, files)
+        # A test the record does not describe takes the reach read from the source: one it does not hold, one
+        # that ran a body changed since, which may run something else now, and a source test, which reads the
+        # repository's files that the record's run leaves out.
         sourced = {module_name(p) for p in files if is_test(p) and '@tag("source"' in (chain.ROOT / p).read_text()}
-        described = record.tests - sourced - stale
-        print(f"[fast] {ran.said(record, len(since), len(described & tests), len(tests))}")
+        described = record.tests - sourced - record.changed(every)
+        print(f"[fast] {ran.said(record, len(described & tests), len(tests))}")
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
-        names = found.names | {test: set() for test in record.ran(found.ran, held) | static}
+        names = names | {test: set() for test in record.ran(found.ran) | static}
     start = (started - seeded.keys()) | found.dynamic
     names |= {test: set() for module in found.checked for test in nearest_loader(module, tests, files)}
     return names, importing(start, reverse, files)
