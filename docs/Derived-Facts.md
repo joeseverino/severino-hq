@@ -602,7 +602,10 @@ Findings from these readings:
 An image's findings (`container-image-advisory`, `container-image-update`,
 `container-image-unpinned`) are one per image version per machine, naming each
 container that runs it, with one step for each compose project
-(`hq/platform/application/container_findings.py`). A finding's id is the hash
+(`hq/platform/application/container_findings.py`). A version with a move to
+make raises its update alone, which carries what the move fixes of what runs
+and is as urgent as that is where it reaches more than attention; an advisory
+is raised only where no move fixes it. A finding's id is the hash
 of its queue key (`findings.finding_id`), so two findings a page tells apart
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of

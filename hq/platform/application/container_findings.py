@@ -90,38 +90,58 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     once however many of its containers run it."""
 
     standing = running[0].standing
-    plan = plan_for(_lead(running))
-    if standing.state == VULNERABLE:
-        if needs_you(standing, running):
-            yield _advisory(running, subject, plan)
-    elif _moves(standing, plan) and _offered(standing, state := update_state(_lead(running))):
-        title = f"{_names(running)} has an update" + (f", {state.move}" if state.move else "")
-        upgrade = _upgrade(running, plan, state)
-        # Once a press is asked, its card says where that stands, in the
-        # words its page does; while its run is under way, the run's own
-        # standing says it (``Finding.under_way``).
-        at = state.flow.at
-        under_way = at.standing if at is not None and at.live and state.at_work else None
-        asked = state.at_work or (at is not None and at.standing.state == FAILED)
-        explanation = ended(state.flow.said) if asked and not under_way else state.words
-        # What the title and its line say is not said again among its facts;
-        # a link opens a page, which no words say.
-        said = f"{title} {explanation}".casefold()
-        upgrade["evidence"] = tuple(
-            fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in said
-        )
-        yield _found(
-            running,
-            subject,
-            rule=UPDATE,
-            severity=Tone.ATTENTION,
-            title=title,
-            explanation=explanation,
-            under_way=under_way,
-            **upgrade,
-        )
+    lead = _lead(running)
+    plan = plan_for(lead)
+    if _moves(standing, plan) and _offered(standing, state := update_state(lead)):
+        yield _update(running, subject, plan, state)
+    elif standing.state == VULNERABLE and needs_you(standing, running):
+        yield _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield _unpinned_finding(by_tag, subject)
+
+
+def _update(running: list[Container], subject: str, plan: Plan | None, state: UpdateState) -> Finding:
+    """The one move of an image, carrying what it fixes of what runs, and
+    as urgent as that is where it is more than the move."""
+
+    title = f"{_names(running)} has an update" + (f", {state.move}" if state.move else "")
+    upgrade = _upgrade(running, plan, state)
+    severity = Tone.ATTENTION
+    standing = running[0].standing
+    if standing.state == VULNERABLE:
+        level, reached = _reach(running)
+        severity = Tone.worst((severity, status_at(Tone.SERIOUS if standing.serious else Tone.ATTENTION, level)))
+        # An open pull request's facts already say what it fixes.
+        said = {label for label, _value in upgrade["evidence"]}
+        upgrade["evidence"] = (
+            *upgrade["evidence"],
+            *((("Fixes", plan.fixes_said.short),) if plan is not None and "Fixes" not in said else ()),
+            ("Worst severity", capfirst(standing.worst)),
+            ("Exposure", reached),
+        )
+    # Once a press is asked, its card says where that stands, in the words
+    # its page does; while its run is under way, the run's own standing says
+    # it (``Finding.under_way``).
+    at = state.flow.at
+    under_way = at.standing if at is not None and at.live and state.at_work else None
+    asked = state.at_work or (at is not None and at.standing.state == FAILED)
+    explanation = ended(state.flow.said) if asked and not under_way else state.words
+    # What the title and its line say is not said again among its facts; a
+    # link opens a page, which no words say.
+    words = f"{title} {explanation}".casefold()
+    upgrade["evidence"] = tuple(
+        fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
+    )
+    return _found(
+        running,
+        subject,
+        rule=UPDATE,
+        severity=severity,
+        title=title,
+        explanation=explanation,
+        under_way=under_way,
+        **upgrade,
+    )
 
 
 def _moves(standing: ImageStanding, plan: Plan | None) -> bool:
@@ -254,9 +274,7 @@ def _held_back(standing: ImageStanding, plan: Plan | None) -> str:
         return f", and no release fixes {them} yet"
     if plan.introduces:
         return f", and {plan.target_tag} has a known vulnerability of its own"
-    if not plan.recommended:
-        return f", and {plan.target_tag} is not known to fix {them}"
-    return ""
+    return f", and {plan.target_tag} is not known to fix {them}"
 
 
 def _risk(plan: Plan) -> tuple[tuple[str, str], ...]:
@@ -266,14 +284,14 @@ def _risk(plan: Plan) -> tuple[tuple[str, str], ...]:
 
 
 def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Finding:
-    """One upgrade however many advisories; none while no release fixes them."""
+    """What is known against a version no move offered fixes, said once
+    however many advisories."""
 
     standing = running[0].standing
     fixed = fixed_in(
         patched for advisory in standing.advisories for _vulnerable, patched in advisory.get("vulnerabilities") or ()
     )
-    held = _held_back(standing, plan)
-    level, reached = _reach(running)
+    _level, reached = _reach(running)
     upgrade = _upgrade(running, plan)
     upgrade["evidence"] = (
         *upgrade.get("evidence", ()),
@@ -284,8 +302,8 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
         running,
         subject,
         rule=ADVISORY,
-        severity=status_at(Tone.SERIOUS if standing.serious and not held else Tone.ATTENTION, level),
-        title=f"{standing.label} has {standing.summary}{held}",
+        severity=Tone.ATTENTION,
+        title=f"{standing.label} has {standing.summary}{_held_back(standing, plan)}",
         explanation=reached,
         **upgrade,
     )
@@ -479,11 +497,7 @@ RULES: tuple[FindingRule, ...] = (
         operator_action="Move it to a release that fixes it.",
         no_help_reason=BY_HAND,
         card=CONTAINERS_CARD,
-        bars={
-            Tone.SERIOUS: "a container anyone may reach has a serious advisory a release fixes",
-            Tone.ATTENTION: "a container has an advisory, or only a login or the tailnet stands in front of it",
-            Tone.NEUTRAL: "nothing routes to the container",
-        },
+        bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
     ),
     FindingRule(
         UPDATE,
@@ -495,6 +509,7 @@ RULES: tuple[FindingRule, ...] = (
         no_help_reason=BY_HAND,
         card=CONTAINERS_CARD,
         bars={
+            Tone.SERIOUS: "a container anyone may reach has a serious vulnerability the newer release fixes",
             Tone.ATTENTION: "a newer release of a container's image is out",
             Tone.NEUTRAL: "nothing routes to the container",
         },

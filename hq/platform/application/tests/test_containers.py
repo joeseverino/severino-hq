@@ -162,28 +162,6 @@ class StandingTests(TestCase):
 
         self.assertEqual(self.standings()["web"].state, UNKNOWN)
 
-    def test_an_advisory_and_an_update_are_each_one_item_about_their_image(self):
-        estate(advisories=[HIGH])
-
-        with exposed(OPEN):
-            (advisory,) = queued(ADVISORY)
-            (update,) = queued(UPDATE)
-
-        self.assertEqual(
-            (advisory.part, advisory.subject_link.label, advisory.severity),
-            ("ghcr.io/example/app:v1.2.0", "example-box", "serious"),
-        )
-        self.assertEqual(named(advisory, "Container"), ["app"])
-        self.assertIn(("Fixed in", "1.2.1"), advisory.evidence)
-        # The body is the images. What to do is a step, which hands the image
-        # to set as its value.
-        self.assertEqual(update.part, "example/kuma:1")
-        self.assertEqual(named(update, "Container"), ["kuma"])
-        # A card says how old its reading is, and leads with the containers' page.
-        self.assertIsNotNone(update.observed_at)
-        self.assertEqual(update.primary.url, reverse("control_plane:containers"))
-        self.assertEqual([step.value for step in update.steps], ["image: docker.io/example/kuma:2"])
-
     def test_an_update_names_the_command_when_its_compose_project_was_read(self):
         estate()
         inventory(

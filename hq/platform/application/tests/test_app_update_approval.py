@@ -463,7 +463,8 @@ class ApproveUpdateTests(TestCase):
         # Once asked, it is not offered again while it runs, and asks nothing of anyone.
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
         self.assertIsNone(page.context["container"]["act"])
-        self.assertEqual([item for item in queued("container-image-update") if "app" in named(item, "Container")], [])
+        (card,) = [item for item in queued() if "app" in named(item, "Container")]
+        self.assertIsNotNone(card.under_way)
 
     def test_a_second_apply_while_one_runs_is_answered_with_where_it_stands(self):
         from ..app_update_approval import APPLY as APPLY_UPDATE
