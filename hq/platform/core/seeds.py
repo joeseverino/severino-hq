@@ -209,7 +209,7 @@ def _neglected_domain(owner) -> None:
 def _readings_aged(owner) -> None:
     """The example estate with a reading out of date, one failing and one
     read with a part refused, so each standing the Controller page lists a
-    reading in is drawn."""
+    reading in is drawn, and the images' readings out of date."""
 
     _estate(owner)
     example_estate.work.readings_aged()

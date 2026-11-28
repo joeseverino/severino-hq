@@ -24,6 +24,7 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
 )
 from hq.domains.control_plane.observations.portainer import MEMORY_BASES
+from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -363,10 +364,16 @@ UPDATER = "example-hq[bot]"
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every
-    repository but HQ's: each standing the Controller page lists a reading in."""
+    repository but HQ's: each standing the Controller page lists a reading in.
+    Each image's registry reading past its tolerance too, so the containers
+    page says its Updates are out of date."""
 
     late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
+    images = ProviderInventory.objects.get(kind=IMAGE_KIND)
+    aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
+    images.records = [{**record, "read_at": aged} for record in images.records]
+    images.save(update_fields=["records"])
     store(
         ALLOWANCE_KIND,
         reachable=False,
