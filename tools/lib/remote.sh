@@ -11,7 +11,12 @@
 # machine that runs it reads again; one that sets none takes every token
 # (tools/gate/remote.py; docs/Development.md, Gates on a second machine).
 # HQ_GATE_THERE keeps a run off this machine: it waits for its turn there,
-# and where there is no machine to take it, nothing runs.
+# and where there is no machine to take it, nothing runs. A run of no tokens,
+# which runs beside the turn, runs here: its seconds of work are shorter than
+# the trip.
+if [ "${turn_share:-all}" = 0 ]; then
+    return 0
+fi
 if [ -z "${HQ_GATE_REMOTE+set}" ]; then
     HQ_GATE_REMOTE=$(git config --get hq.gateRemote || true)
     export HQ_GATE_REMOTE

@@ -857,7 +857,17 @@ token for each such gate, and every token beside a gate that takes the lock.
 `dev:look` declares its share (`turn_share`): a browser's two tokens for each
 process it splits its pages among, one for each twenty pages up to what the
 machine holds, or perf's when `--base` or `--perf` runs perf after it and it
-draws more. perf takes what it draws: two for this tree's server and the
+draws more. A look that is one process however many tokens it holds (fewer
+than two processes' pages, `look_shares.alone`) with no perf after it takes
+none: it starts at once on the machine it was typed on, beside whatever holds
+the turn, and never goes to a second machine, since its seconds of work are
+shorter than the trip. `all`, a family or a sweep of forty pages or more, a
+`catalog:` name and `--deep`, whose pages are counted only as they run, take
+their share as before. A share of none (`turn_share=0`) holds no lock of the
+turn and takes `heavy.beside` instead, which one run holds at a time, so what
+it adds beside a run of every token is one look's browser, about 1.2 GB at
+most, inside the room an 8 GB Mac keeps beside its four tokens (a token for
+each 2 GB) for the dev server and a browser. perf takes what it draws: two for this tree's server and the
 Chromium that reads it, one more for a base's server beside it, and every
 token with `--image`, whose Docker VM holds memory of its own; its page bytes
 and query counts do not move with load, and its times fail nothing. A task
@@ -981,8 +991,9 @@ A run kept here or left waiting says why, with each machine's free tokens:
 
 A machine that does not answer within five seconds leaves the run here, after
 one line saying so; so does a run inside a turn here, one whose flag acts on
-this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), and one
-typed with `HQ_GATE_REMOTE=` before it. One with `HQ_GATE_THERE=1` runs only
+this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one
+typed with `HQ_GATE_REMOTE=` before it, and a look that takes no share, which
+runs here without a line. One with `HQ_GATE_THERE=1` runs only
 there, waiting for its turn there, and where no machine takes it nothing
 runs. A task the release check runs that
 reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
@@ -1299,7 +1310,7 @@ the record pages it names ([Plugins](Plugins.md#demo-data)). A bare word is the
 one page of the estate whose path it ends (`contacts`), and the run's lines name that
 page as `estate/<path>`; a word that ends several paths or none is refused with
 the nearest. An unknown page, rule, probe or seed is refused in seconds, before the look
-waits for the heavy turn; a record's page, named by its route or a template,
+takes its turn; a record's page, named by its route or a template,
 is checked once the run has built the estate. Either refusal exits 64 and
 ends on the command that runs the look again with each refused name swapped
 for its nearest, the flags as given. Without `--composed`, a

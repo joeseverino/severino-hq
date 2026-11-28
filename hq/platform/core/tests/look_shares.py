@@ -16,7 +16,8 @@ own runner, while a look is one test over many pages.
 How many processes run is the share of the heavy turn the run holds
 (``tools/gate/turn.py``), a browser's tokens (``BROWSER``) for each, and never
 more than one for each ``PAGES_EACH`` pages, since a process spends its first
-seconds building what the first already built.
+seconds building what the first already built. A look that is one process
+whatever it holds (``alone``) takes no share: it runs beside the turn.
 """
 
 import json
@@ -56,6 +57,13 @@ def processes(pages: int, tokens: int) -> int:
     """How many processes look at ``pages`` pages in a share of ``tokens``."""
 
     return max(1, min(tokens // turn.BROWSER, pages // PAGES_EACH))
+
+
+def alone(pages: int) -> bool:
+    """Whether a look at ``pages`` pages is one process however many tokens it is given: a browser's for
+    each page, so the machine's budget plays no part."""
+
+    return processes(pages, tokens(pages)) == 1
 
 
 def tokens(processes: int) -> int:

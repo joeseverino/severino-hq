@@ -42,6 +42,9 @@ CAPACITY = capacity(Path(__file__).resolve().parents[2])
 # One share takes its tokens at a time, behind a door, so a share of several
 # is never starved by shares of one.
 DOOR = f"{LOCK}.door"
+# A share of no tokens runs beside the turn, one at a time on the machine, so
+# what it adds to a run holding every token is one such run's peak.
+BESIDE = f"{LOCK}.beside"
 # A process that runs tests, and one beside which a browser draws (a survey
 # holds about 1.2 GB and a core and a half).
 ONE = 1
@@ -231,10 +234,10 @@ class Waiting:
             time.sleep(poll)
             poll = min(poll * 2, MAX_POLL)
 
-    def done(self, tokens: int) -> None:
+    def done(self, got: str) -> None:
         if self.waited:
             print(
-                f"[{task_name()}] got a share of {tokens} after {human(time.monotonic() - self.began)}",
+                f"[{task_name()}] got {got} after {human(time.monotonic() - self.began)}",
                 file=sys.stderr,
                 flush=True,
             )
@@ -300,7 +303,7 @@ def share_held(tokens: int, waiting: Waiting, fits: Callable[[], bool]) -> Itera
             try:
                 waiting.until(lambda: flocked(heavy, fcntl.LOCK_SH), lambda: on(LOCK))
                 record(LOCK)
-                waiting.done(tokens)
+                waiting.done(f"a share of {tokens}")
                 yield
             finally:
                 give_back()
@@ -341,6 +344,20 @@ def tokens_taken(tokens: int, waiting: Waiting, fits: Callable[[], bool]) -> Ite
         yield
 
 
+@contextlib.contextmanager
+def beside(waiting: Waiting) -> Iterator[None]:
+    """Hold BESIDE for the block, which one run holds at a time, and none of the turn's locks."""
+
+    with opened(BESIDE) as alone:
+        waiting.until(lambda: flocked(alone, fcntl.LOCK_EX), lambda: on(BESIDE))
+        try:
+            record(BESIDE)
+            waiting.done(f"lock {BESIDE}")
+            yield
+        finally:
+            lock_file(BESIDE).with_suffix(".json").unlink(missing_ok=True)
+
+
 def give_back() -> None:
     """Take this share's records back, while its locks still keep the next holder from writing its own."""
 
@@ -367,7 +384,8 @@ def share(tokens: int, bound: str, command: list[str]) -> int:
 
     The command is told it holds the gate and the turn the way mise tells a task (MISE_TASK_LOCKS), so a task
     under it that takes the lock in its header goes ahead inside the share rather than waiting forever on the
-    share its own run holds, so a run that may start one takes every token."""
+    share its own run holds, so a run that may start one takes every token. A share of none holds no lock of
+    the turn and runs beside it (BESIDE), whatever holds it."""
 
     peak = peak_file(command)
     if not os.environ.get("HQ_MEASURED"):
@@ -375,10 +393,12 @@ def share(tokens: int, bound: str, command: list[str]) -> int:
     if inside():
         return subprocess.run(command, check=False).returncode
     tokens = min(tokens, CAPACITY)
-    held = ",".join(sorted(held_locks() | {GATE, LOCK}))
-    env = os.environ | {SHARE: str(tokens), HELD: held, PEAK: str(peak)}
+    env = os.environ | {SHARE: str(tokens), PEAK: str(peak)}
+    if tokens:
+        env[HELD] = ",".join(sorted(held_locks() | {GATE, LOCK}))
+    waiting = Waiting()
     try:
-        with share_held(tokens, Waiting(), fitting(tokens, peak)):
+        with share_held(tokens, waiting, fitting(tokens, peak)) if tokens else beside(waiting):
             return run_bounded(command, seconds(bound), bound, env)
     except TimeoutError as error:
         print(f"[{task_name()}] ERROR {error}", file=sys.stderr, flush=True)
