@@ -10,7 +10,8 @@ import (
 	"testing"
 )
 
-const held = `sentinel "held" token/0123+&`
+// A marker no log line holds by chance: a timestamp's digits can spell any run of digits.
+const held = `sentinel "held" token/QZXJ+&`
 
 // Every way Go prints or encodes a value writes none of a credential, held
 // alone, by pointer, or inside a struct, slice or map, and the file writer's
@@ -35,7 +36,7 @@ func TestAValueNeverPrintsAndOnlyItsWriterRevealsIt(t *testing.T) {
 	}
 	text, _ := value.MarshalText()
 	out.Write(text)
-	if strings.Contains(out.String(), "sentinel") || strings.Contains(out.String(), "0123") {
+	if strings.Contains(out.String(), "sentinel") || strings.Contains(out.String(), "QZXJ") {
 		t.Fatalf("a value printed its credential:\n%s", out.String())
 	}
 
