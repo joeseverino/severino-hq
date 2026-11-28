@@ -30,7 +30,7 @@ Nothing here asks it anything.
     {% if not standing.known %}After the first run{% elif controller.overdue %}Overdue{% elif controller.sweep_due %}Shortly{% elif controller.next_sweep_at %}In {{ controller.next_sweep_at|when:"length" }}{% else %}After the first run{% endif %}
   {% detail %}
     {% if not standing.known %}<small>{{ controller.cadence }} once it runs.</small>
-    {% elif controller.overdue %}<small>{{ controller.oldest.sight.label|breakable:"·" }}{% include "partials/_reading_age.html" with at=controller.oldest.sight.tried_at only %}. {{ controller.cadence }}.</small>
+    {% elif controller.overdue %}{% list kind="dots" %}<li>{{ controller.oldest.sight.label }}</li><li>{% include "partials/_reading_age.html" with at=controller.oldest.sight.tried_at only %}</li>{% endlist %}<small>{{ controller.cadence }}.</small>
     {% elif controller.sweep_due or controller.next_sweep_at %}<small>{{ controller.cadence }}.</small>{% endif %}
   {% endfact %}
   {% fact "Pending" icon="layers" tone=controller.queue_tone %}

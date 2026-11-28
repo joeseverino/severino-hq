@@ -8,7 +8,7 @@
   {% comment %}What a trace shows, and the switches that follow it another way or to another depth; every link from a trace lands here.{% endcomment %}
   <div id="trace" tabindex="-1">
   {% notice tone="info" %}
-    {% muted element="p" %}{{ topology_trace_label|breakable:"·" }}{{ topology_trace.depth|counted:"step" }}{% endmuted %}
+    {% list kind="dots" muted=True %}{% if topology_trace_label %}<li>{{ topology_trace_label }}</li>{% endif %}<li>{{ topology_trace.depth|counted:"step" }}</li>{% endlist %}
     {% switch label="Direction" %}{% for item in trace_direction_links %}{% choice url=item.url current=item.current %}{{ item.label }}{% endchoice %}{% endfor %}{% endswitch %}
     {% switch label="Steps" %}{% for item in trace_depth_links %}{% choice url=item.url current=item.current %}{{ item.depth|counted:"step" }}{% endchoice %}{% endfor %}{% endswitch %}
     {% button "Clear" trace_reset_url look="ghost compact" %}

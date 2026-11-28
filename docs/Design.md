@@ -295,7 +295,7 @@ and leaves a value in an attribute, a comment, a `<script>`, a `<title>` or a
 `<time>` as Django prints it. Markup built in Python holds each value it prints
 as text the same way, through HQ's `format_html`. `|breakable` passes a plain
 word and markup as they are, so it is safe on any value; a template writes it
-only for a mark held in a variable, or `{% dot %}`'s dot (`|breakable:"·"`).
+only for a mark held in a variable.
 A list's commas are `{% listed %}`'s.
 
 A seam is an empty `.seam` whose generated text is a zero-width space, never a

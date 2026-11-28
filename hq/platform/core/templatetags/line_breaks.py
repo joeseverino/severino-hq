@@ -182,9 +182,6 @@ def _token(word: str, *, sole: bool) -> str:
 
 # The tags that close a word's boxes, after its last letter.
 _CLOSING = re.compile(r"(?:</span>)*$")
-# The tags a drawn value closes on, its link and bold among them: the box a
-# dot after it is held in.
-_VALUE_CLOSING = re.compile(r"(?:</(?:span|a|strong)>)*$")
 
 
 def button_words(value):
@@ -203,32 +200,21 @@ def breakable(value, mark=""):
     """``value`` as tokens, one per word: escaped, with a line-break opportunity where an address or a path may wrap.
 
     The one way a template writes an identifier. ``mark`` is the punctuation
-    after it, or ``DOT_MARK`` for the dot ``{% dot %}`` draws.
+    after it. A dot is never one: it stands between two parts, which a join
+    of the parts present draws (``labels.dotted``, ``{% list kind="dots" %}``),
+    so no dot is left with nothing after it.
     """
 
     mark = str(mark)
+    if DOT.strip() in mark:
+        raise ValueError('A dot stands between two parts: join them with dotted(...) or {% list kind="dots" %}.')
     value = admitted(value)
     # Markup is whatever renders itself: a form field is not SafeData until
     # Django renders it. It passes as it is: what built it held the names in
     # it, and a seam inside a tag would break the tag.
     if hasattr(value, "__html__"):
-        if mark == DOT_MARK:
-            return dot_held(conditional_escape(value))
         return conditional_escape(value) + conditional_escape(mark)
     return mark_safe(_drawn(str(value), mark))  # noqa: S308 - each word is escaped as it is drawn
-
-
-def dot_held(drawn, css=""):
-    """Drawn markup ending with ``{% dot %}``'s dot inside its last box, then
-    the space a line breaks at (``DOT_MARK``). ``css`` is the class the part
-    after the dot shows by, so the dot hides with it."""
-
-    mark = DOT_MARKUP.rstrip()
-    if css:
-        mark = f'<span class="{css}">{mark}</span>'
-    drawn = str(drawn)
-    at = _VALUE_CLOSING.search(drawn).start()
-    return mark_safe(f"{drawn[:at]}{mark}{drawn[at:]} ")  # noqa: S308 - markup already drawn, and HQ's own literal
 
 
 @functools.lru_cache(maxsize=4096)
@@ -236,16 +222,7 @@ def _drawn(text: str, mark: str) -> str:
     """Words ``breakable`` draws, drawn once: the same words with the same mark
     draw the same markup on every page, and a table repeats them row by row."""
 
-    if mark == DOT_MARK:
-        return dot_held("".join(_line(text)))
     return "".join(_marked(_line(text), mark))
-
-
-# The mark that ends a value with ``{% dot %}``'s dot (``{{ x|breakable:"·" }}``),
-# drawn inside the value's last box as ``labels.dotted`` parts are: a box is a
-# place a line may break even before a no-break space (WebKit, as CSS Text
-# says), so a dot written after it could open the next line.
-DOT_MARK = "·"
 
 
 def _marked(drawn: list[str], mark: str) -> list[str]:

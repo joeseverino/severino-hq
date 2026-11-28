@@ -204,14 +204,14 @@ class Connection:
         return dotted(*parts)
 
     @property
-    def tally(self) -> str:
-        """The summary with the checks named and counted, for the panel, where
-        the path beside it counts steps ("6 of 7 steps confirmed") and a bare
-        "3 failed" reads as three of those."""
+    def request_line(self) -> str:
+        """The panel's line for this request: the summary with the checks named
+        and counted, since the path beside it counts steps ("6 of 7 steps
+        confirmed") and a bare "3 failed" reads as three of those; then its
+        path and its transport."""
 
-        if self.holds:
-            return self.summary
-        return f"{counted(len(self.checks.results), 'check')}, {self.summary}"
+        tally = self.summary if self.holds else f"{counted(len(self.checks.results), 'check')}, {self.summary}"
+        return dotted(tally.lower(), self.path_label, self.transport)
 
     @property
     def transport(self) -> str:

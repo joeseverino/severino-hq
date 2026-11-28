@@ -13,12 +13,13 @@ from django.utils.text import slugify
 
 from hq.platform.application.absence import Absent
 from hq.platform.application.asks import IDLE
+from hq.platform.application.labels import dot_after
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
-from hq.platform.core.templatetags.line_breaks import breakable, code_spans, dot_held
+from hq.platform.core.templatetags.line_breaks import breakable, code_spans
 from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
 from hq.platform.core.templatetags.status_tags import status
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
@@ -567,7 +568,7 @@ def _joined(
         value = _value(part, cell, drawing, own=False, hushed=hushed)
         if part.dot:
             shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
-            pieces[-1] = dot_held(pieces[-1], shown)
+            pieces[-1] = dot_after(pieces[-1], shown)
             pieces.append(value)
         elif _leads(before):
             pieces[-1] = _safe('<span class="led">', pieces[-1], " <span>", value, "</span></span>")

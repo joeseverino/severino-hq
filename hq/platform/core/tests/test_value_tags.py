@@ -25,7 +25,7 @@ class WordsGivenAreTextTests(SimpleTestCase):
     def test_markup_given_to_a_value_filter_is_drawn_as_text(self):
         for written in (
             breakable(f"{HOSTILE}.example.com"),
-            breakable(f"restart {HOSTILE}-web now", "·"),
+            breakable(f"restart {HOSTILE}-web now", ","),
             readout(f"{HOSTILE}.example.com:443"),
             cell_line(f"{HOSTILE} · example-web", "/example/"),
             code_spans(f"{HOSTILE} and `{HOSTILE}` then `x`{HOSTILE}"),

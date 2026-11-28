@@ -9,6 +9,7 @@ import math
 from typing import ClassVar, Literal
 
 from .display_words import display
+from .labels import dotted
 from .tone import Tone
 lazy from .ui import measured
 
@@ -25,6 +26,12 @@ class LegendKey:
     tone: Tone | Literal[""] = ""
     share: str = ""
     url: str = ""
+
+    @property
+    def said(self) -> str:
+        """Its name and its share, one line."""
+
+        return dotted(self.label, self.share)
 
 
 @display
