@@ -62,12 +62,24 @@ def _held(applied, merged: str) -> None:
         )
 
 
+def _stopped() -> None:
+    """The updated app's container as HQ read it after its apply failed: stopped."""
+
+    inventory = ProviderInventory.objects.get(kind="portainer.container")
+    inventory.records = [
+        {**record, "state": "exited", "status": "Exited (1) 4 minutes ago"} if record.get("name") == UPDATED_APP else record
+        for record in inventory.records
+    ]
+    inventory.save(update_fields=["records"])
+
+
 def approval(owner, ended: str) -> None:
     """The open app update approved and ended as ``ended`` says, each step
     queued as its approval queues it and ended as its worker leaves it."""
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.platform.application.app_update_approval import applier
+    from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.automation_runs import CHECK, resource_key
     from hq.platform.application.resource_operations import THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
@@ -96,8 +108,8 @@ def approval(owner, ended: str) -> None:
         OperationRequest.objects.filter(pk=operation.pk).update(**finished)
         return operation
 
-    merging = {"head_sha": update["head"], "apps": [UPDATED_APP], THEN: applies}
-    previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: merging}
+    merging = {"head_sha": update["head"], "apps": [UPDATED_APP], THEN: UPDATE.then(**applies)}
+    previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}
     if ended == PREVIEW_QUEUED:
         enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)))
         return
@@ -127,6 +139,8 @@ def approval(owner, ended: str) -> None:
     )
     if ended == HELD:
         _held(applied, merged)
+    if failed:
+        _stopped()
     record(
         pull,
         "merge",

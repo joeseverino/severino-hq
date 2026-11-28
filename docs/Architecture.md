@@ -1118,7 +1118,7 @@ declaration's `timeout_seconds` bounds from the claim, which no worker renews
 itself on the run's machines at its revision, under its correlation
 (`automation_runs.queue_settling`). That read's readings become the held
 run's, and its outcome and what follows it are any run's (`_settled`, then
-`_finish` and `app_update_approval.succeeded`). What wakes HQ to ask is
+`_finish` and `resource_operations.follow`). What wakes HQ to ask is
 level-triggered, as a Kubernetes controller's informer and resync are: the
 end of the held unit's job on HQ's machine (`unit.job.<result>`) makes
 `automation.held` due, which the host job `automation.settle` reads by asking
@@ -1705,16 +1705,20 @@ not run), with the head as its `revision` and
 `check` set (`automation_runs.queue_run`, which writes the playbook's record as
 adopted now).
 
-Each step carries the next in its `input` under `then`, and
-`succeeded` queues it once the step succeeds: the worker's report of a passing
+Each step carries the next in its `input` under `then`, naming the workflow
+that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
+follow-on for the step's action once the step ends, however it ended
+(`_end`): the worker's report of a passing
 preview queues the merge once for that preview, as its requester and
 approver (`resource_operations.queue_carried_merge`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
 at the same head; the controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
-(`automation_runs.queue_follow_up`), and an apply that passes, a held one once
+(`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
-(`CONTAINER_CHANGED`), so its health check reads the containers it moved at
+(`CONTAINER_CHANGED`), so its health check says at once what it left the
+containers as, a failed apply's among them. An update's card keeps each
+step's newest attempt, failed or not, until a newer one replaces it.
 once. The merge's `then` is the playbook's id,
 its adopted revision, its machines and the correlation all three share. Each
 step's result says what it queued, or why nothing was. A preview that fails

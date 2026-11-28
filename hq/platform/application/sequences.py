@@ -22,9 +22,11 @@ from .ui import ended
 lazy from .domains import host_specs
 lazy from .plugins import plugin_sequences
 
-# What a step queues once the operation it asked succeeds: handed that
-# operation and what it carries, the record of what it queued.
-type FollowOn = Callable[[Any, dict[str, Any]], dict[str, str]]
+# What a step queues once the operation it asked ends, however it ended:
+# handed that operation and what it carries, the record of what it queued.
+type FollowOn = Callable[[Any, dict[str, Any]], dict[str, Any]]
+# The key of what an operation carries that names the workflow it follows on in.
+SEQUENCE: Final = "sequence"
 # The mover of a step that is the person's to take; every other mover is a
 # provider, by the key HQ admits it under.
 PERSON: Final = "person"
@@ -218,9 +220,9 @@ class SequenceSpec[Subject]:
     about: Callable[[Subject], str]
     subject: Callable[[str], Subject]
     examples: Mapping[str, Example] = field(default_factory=dict)
-    # What a step queues once the operation it asked succeeds, by that
+    # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
-    # ``then``), it answers what it queued (``resource_operations.succeeded``).
+    # ``then``), it answers what it queued (``resource_operations.follow``).
     follow_ons: Mapping[str, FollowOn] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -231,14 +233,20 @@ class SequenceSpec[Subject]:
         steps = (step.of(subject) for step in self.steps)
         return Sequence(self.about(subject), tuple(step for step in steps if step is not None))
 
+    def then(self, **carried: Any) -> dict[str, Any]:
+        """What an operation carries for the step this workflow follows it
+        with (``follow_on``): ``carried``, named as this workflow's."""
 
-def follow_on(action: str) -> FollowOn | None:
-    """The step a declared workflow queues once an operation of ``action`` succeeds."""
+        return {SEQUENCE: self.name, **carried}
 
-    found = [spec.follow_ons[action] for spec in declared() if action in spec.follow_ons]
+
+def follow_on(then: dict[str, Any], action: str) -> FollowOn | None:
+    """The step the workflow ``then`` names (``SequenceSpec.then``) follows an operation of ``action`` with."""
+
+    found = [spec for spec in declared() if spec.name == then.get(SEQUENCE)]
     if len(found) > 1:
-        raise ValueError(f"Two workflows follow a succeeded {action!r}; one declares it.")
-    return found[0] if found else None
+        raise ValueError(f"Two workflows are named {found[0].name!r}; one is.")
+    return found[0].follow_ons.get(action) if found else None
 
 
 def declared() -> tuple[SequenceSpec, ...]:

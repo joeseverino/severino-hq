@@ -6,7 +6,7 @@ The preview and the apply are runs of the adopted playbook that fixes an
 image update and takes the commit to apply as its ``revision``, the preview
 in Ansible's check mode; the merge is the controller's
 (``github.pull_request``'s ``merge``). Each step carries the next in its
-input (``THEN``), queued once it succeeds (``resource_operations.succeeded``). What binds them
+input (``THEN``), queued once it ends (``resource_operations.follow``). What binds them
 and what each may do: docs/Architecture.md, "Approving an app update".
 """
 
@@ -38,7 +38,7 @@ from .ui import counted, ended
 from .work_runs import StatedKind
 lazy from . import cadence
 lazy from .absence import NoneHeld, Unreadable
-lazy from .app_update_flow import again
+lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
@@ -287,17 +287,16 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
             "correlation": correlation,
-            THEN: {
-                "pull_request": pull.key,
-                "head_sha": command.head_sha,
-                "apps": sorted({update.app for update in updates}),
-                THEN: {
-                    "operation": manifest.id,
-                    "revision": manifest.revision,
-                    "hosts": list(hosts),
-                    "correlation": correlation,
+            THEN: SEQUENCE.then(
+                pull_request=pull.key,
+                head_sha=command.head_sha,
+                apps=sorted({update.app for update in updates}),
+                **{
+                    THEN: SEQUENCE.then(
+                        operation=manifest.id, revision=manifest.revision, hosts=list(hosts), correlation=correlation
+                    )
                 },
-            },
+            ),
         },
         reason="",
         consented=consented,
@@ -371,21 +370,21 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
             "correlation": f"{command.repository}@{command.head_sha[:12]}",
-            THEN: {},
+            THEN: SEQUENCE.then(),
         },
         reason="",
         consented=consented,
     )
 
 
-def run_passed(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
-    """What follows a run of the applier that passed: a preview's merge, and
-    after an apply a read of the containers it moved, so its health check
-    reads them now rather than at the next sweep."""
+def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
+    """What follows a run of the applier once it ended: a passed preview's
+    merge, and after an apply, however it ended, a read of the containers it
+    may have moved, so its health check says now what it left them as."""
 
     # Only a preview carries a merge: a run that acted merges nothing.
     if (run.input or {}).get(CHECK) is True:
-        return _merge_previewed(run, then)
+        return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
     return {"read": list(CONTAINER_CHANGED)}
 
@@ -408,8 +407,10 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
 
 
 def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
-    """Queue the run that applies the commit a merge made, now that it landed."""
+    """Queue the run that applies the commit a merge made, once it landed."""
 
+    if merge.state != OperationRequest.State.SUCCEEDED:
+        return {}
     # GitHub's sha is the one value the approval did not fix.
     sha = str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
     if not _COMMIT.fullmatch(sha):
@@ -425,7 +426,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         "parameters": _parameters(manifest, sha),
         "hosts": hosts,
         "correlation": str(then.get("correlation", "")),
-        THEN: {},
+        THEN: SEQUENCE.then(),
     }
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}
 

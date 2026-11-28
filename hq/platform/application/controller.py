@@ -39,7 +39,7 @@ from .inventory import read_as, read_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .record_errors import PolicyError
-from .resource_operations import HANDOFF, REPLACES, SETTLES, THEN, Prepared, enqueue, serialize_operation, succeeded
+from .resource_operations import HANDOFF, REPLACES, SETTLES, THEN, Prepared, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
 lazy from .automation_runs import claimant, held_runs, operation_registry, other_profiles, queue_settling
 lazy from .automation_sources import propose
@@ -681,7 +681,8 @@ def _finish(operation: OperationRequest, report: ControllerReport, result: dict[
 
 def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> None:
     """End ``operation`` in ``state``, said by its one ending row (``work_ended``)
-    under the binding in force, so its record is written past its audit signal."""
+    under the binding in force, so its record is written past its audit signal,
+    then followed by what its workflow queues after it (``follow``)."""
 
     now = timezone.now()
     fields = {"state": state, "result": result, "completed_at": now, "lease_expires_at": None, "claim_attempt": ""}
@@ -696,6 +697,7 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> Non
     failure = Failure(message=message[:400], kind=str((outcome or {}).get("ending") or result.get("reason") or state))
     seconds = (now - operation.claimed_at).total_seconds() if operation.claimed_at else 0
     work_ended(operation, Outcome(message=message, seconds=seconds, ok=ok, facets=() if ok else (failure,)))
+    follow(operation)
 
 
 def _hold_stated(operation: OperationRequest, stated: dict[str, Any]) -> None:
@@ -754,8 +756,6 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
         _end(operation, OperationRequest.State.CANCELLED, result)
     else:
         _finish(operation, report, result)
-        if report.success:
-            succeeded(operation)
         if settles := (operation.input or {}).get(SETTLES):
             _settled(str(settles), report)
     return {"ok": True, "operation": serialize_operation(operation)}
@@ -790,7 +790,7 @@ def _settled(held_id: str, report: ControllerReport) -> None:
     """Settle the held run ``held_id`` from the read that settles it, now
     ended: by the readings that read stated on its machines and whether it
     succeeded, as though its own playbook had stated and ended so, so its
-    outcome and what follows it are any run's (``_finish``, ``succeeded``):
+    outcome and what follows it are any run's (``_finish``, ``follow``):
     a read whose checks fail what it found fails the run. A read that stated none settles
     nothing, unless the run's bound has passed, which ends it as an unknown
     outcome. What woke HQ to ask is never read."""
@@ -846,8 +846,6 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     if report.success:
         _confirm_delivery_targets(resource, report.status)
     _read_back_lifecycle(operation)
-    if report.success:
-        succeeded(operation)
 
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put

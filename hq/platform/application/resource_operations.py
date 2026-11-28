@@ -300,8 +300,8 @@ def _resource_for_operation(key: str) -> ManagedResource:
 # The key of a reconcile's input holding the copy of a declaration an apply by
 # hand may only replace.
 REPLACES = "replaces"
-# The key of an operation's input holding the step HQ queues once it
-# succeeds: HQ's own, never told to the worker that runs it.
+# The key of an operation's input holding the step HQ queues once it ends
+# (``follow``): HQ's own, never told to the worker that runs it.
 THEN = "then"
 # The key of a read's input naming the held run it settles (``automation_runs.queue_settling``):
 # HQ's own too.
@@ -888,19 +888,21 @@ def request_certificate_renewal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def succeeded(operation: OperationRequest) -> None:
-    """Queue the step a declared workflow follows ``operation`` with now that
-    it succeeded (``sequences.SequenceSpec.follow_ons``), and say on it what
-    was queued or why nothing was."""
+def follow(operation: OperationRequest) -> None:
+    """Queue the step the workflow ``operation`` carries follows it with now
+    that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
+    and say on it what was queued or why nothing was."""
 
     then = (operation.input or {}).get(THEN)
-    step = follow_on(operation.action)
-    if not isinstance(then, dict) or step is None:
+    step = follow_on(then, operation.action) if isinstance(then, dict) else None
+    if step is None:
         return
     try:
         with transaction.atomic():
             said = step(operation, then)
     except PolicyError as refused:
         said = {"refused": str(refused)}
+    if not said:
+        return
     operation.result = {**(operation.result or {}), THEN: said}
     OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)
