@@ -118,9 +118,12 @@
         });
       };
       copyInto(value, [...cell.childNodes]);
-      // A copy names no row and draws no id twice.
+      // A copy names no row and draws no id twice; it keeps every other
+      // role its cell and its parts carry (prose, data), so its words and
+      // links are laid out as the cell's are.
       value.querySelectorAll("[id]").forEach((each) => each.removeAttribute("id"));
-      value.querySelectorAll('[data-cell~="name"]').forEach((each) => {
+      if (cell.dataset.cell) value.dataset.cell = cell.dataset.cell;
+      [value, ...value.querySelectorAll("*")].filter((each) => each.matches('[data-cell~="name"]')).forEach((each) => {
         const roles = each.dataset.cell.split(" ").filter((role) => role !== "name");
         if (roles.length) each.dataset.cell = roles.join(" ");
         else delete each.dataset.cell;
