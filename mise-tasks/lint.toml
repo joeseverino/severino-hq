@@ -460,6 +460,36 @@ vars = { writes = "policy/plugin-admission-v1.json" }
 # The writer reads the fix flag itself.
 run = "uv run python -m tools.pipeline.admission_policy"
 
+["lint:drift-secret-words"]
+description = "The automation worker's secret words are the ones HQ declares"
+hide = true
+tags = ["fast", "derived"]
+sources = [
+  "hq/domains/control_plane/secret_words.py",
+  "hq_runner/secret_words.py",
+  "tools/secret_words.py",
+  "tools/__init__.py",
+  "tools/derived.py",
+  "hq/__init__.py",
+  "hq/platform/__init__.py",
+  "hq/platform/core/__init__.py",
+  "hq/platform/core/tests/__init__.py",
+  "hq/platform/core/tests/task.py",
+  "tests/__init__.py",
+  "tests/mise_tasks.py",
+  "pyproject.toml",
+  "uv.lock",
+  "mise.toml",
+  "mise.lock",
+  "mise-tasks/*.toml",
+  "tools/pipeline/toolchain.env",
+]
+outputs = []
+usage = 'flag "--fix" help="Rewrite the file instead of checking: fast runs it first"'
+vars = { writes = "hq_runner/secret_words.py" }
+# The writer reads the fix flag itself.
+run = "uv run python -m tools.secret_words"
+
 ["lint:drift-gitattributes"]
 description = ".gitattributes marks linguist-generated each file a task declares it writes"
 hide = true

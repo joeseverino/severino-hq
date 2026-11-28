@@ -3,14 +3,15 @@
 # tools/gate/remote.py (docs/Development.md, Gates on a second machine).
 #   stage <id>
 #     keeps the archive on its input (files no commit holds) for run <id>.
-#   run <id> <key> <checkout> <tree> <commit> <head> <extension checkout> <commit> <packages> <command...>
+#   run <id> <key> <checkout> <tree> <commit> <head> <extension checkout> <commit> <head> <packages> <command...>
 #     takes the first free worktree of the sending checkout's (<key>-1,
 #     <key>-2, ...), holding it until the run ends, so a run never shares one;
 #     resets it to the commit pushed as refs/gate/<id>, its HEAD then the
 #     sender's <head> with the rest as uncommitted work, so HEAD names the
 #     same commit there as on the sending machine, with what run <id>
-#     staged laid over it and the extension commit's beside it when one is named
-#     (- names none); prints the worktree and $HOME on its first line; runs the
+#     staged laid over it and the extension commit's beside it, its HEAD the
+#     extension's <head> as HEAD is the host's, when one is named (- names
+#     none); prints the worktree and $HOME on its first line; runs the
 #     command there, the extension set composed from the extension commit's
 #     packages, until it ends or the input closes; fails a run that left the
 #     worktree holding a tree other than the one sent; and keeps what the run
@@ -54,7 +55,7 @@ worktree() { # <checkout> <id> <commit> <worktree> [<head>]
     [ "${5:-$3}" = "$3" ] || git -C "$4" reset --quiet --mixed "$5"
     touch "$4"
     # The worktree holds the commit now; a ref left behind would keep every tree ever sent.
-    for ref in "$2" "$2-base" "$2-at" "$2-record"; do
+    for ref in "$2" "$2-base" "$2-at"; do
         git -C "$1" update-ref -d "refs/gate/$ref"
     done
 }
@@ -65,8 +66,10 @@ case "$step" in
         cat >"$gates/staged/$1.tar"
         ;;
     run)
-        id=$1 key=$2 checkout=$3 sent=$4 commit=$5 head=$6 extension_checkout=$7 extension_commit=$8 packages=$9
+        id=$1 key=$2 checkout=$3 sent=$4 commit=$5 head=$6 extension_checkout=$7 extension_commit=$8 extension_head=$9
         shift 9
+        packages=$1
+        shift
         mkdir -p "$gates/back" "$gates/staged" "$checkout/.git/severino"
         find "$gates" -path "$gates/*" -prune -type d ! -name staged ! -name back -mtime +0 -exec rm -rf {} +
         find "$gates/staged" "$gates/back" -type f -mtime +0 -exec rm -f {} +
@@ -81,7 +84,7 @@ case "$step" in
         done
         worktree "$checkout" "$id" "$commit" "$slot" "$head"
         if [ "$extension_checkout" != - ]; then
-            worktree "$extension_checkout" "$id" "$extension_commit" "$slot.ext"
+            worktree "$extension_checkout" "$id" "$extension_commit" "$slot.ext" "$extension_head"
         fi
         cd "$slot"
         # Every dependency group, as a checkout there has them once its
@@ -129,15 +132,16 @@ case "$step" in
             git diff --name-status "$sent" "$left"
             [ "$status" -ne 0 ] || status=1
         fi
-        # What the run wrote, and fast's pass of the tree, while the
-        # worktree is still this run's.
+        # What the run wrote, and fast's pass of the tree and the record
+        # fast:map kept, while the worktree is still this run's.
         severino="$(git rev-parse --path-format=absolute --git-common-dir)/severino"
         rm -rf var/back
-        kept="fast-passes/$sent"
-        if [ -n "$(find "$severino/$kept" -newer var/remote-stamp 2>/dev/null)" ]; then
-            mkdir -p "var/back/${kept%/*}"
-            cp "$severino/$kept" "var/back/$kept"
-        fi
+        for kept in "fast-passes/$sent" test-map.json; do
+            if [ -n "$(find "$severino/$kept" -newer var/remote-stamp 2>/dev/null)" ]; then
+                mkdir -p "$(dirname "var/back/$kept")"
+                cp "$severino/$kept" "var/back/$kept"
+            fi
+        done
         find var/gate var/look var/perf var/back -type f -newer var/remote-stamp >var/remote-written 2>/dev/null || true
         tar -cf "$gates/back/$id.tar" -T var/remote-written || status=$((status ? status : 1))
         exit "$status"

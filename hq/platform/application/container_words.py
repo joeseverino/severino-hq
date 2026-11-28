@@ -11,13 +11,17 @@ from typing import Any
 
 from django.utils.text import capfirst, get_text_list
 
+from .absence import NotRead
 from .card_items import Answer
 from .entity_links import EntityLink, declared_link
 from .images import version
-from .ui import counted
+from .ui import agreed, counted, ended
+lazy from .upgrades import weigh
 
-# Whether a newer version is published, apart from what is known against it.
+# Whether a newer version is published, apart from what is known against it,
+# and whether moving to it is worth doing (``ImageStandingWords.held_back``).
 UPDATE_AVAILABLE = "available"
+UPDATE_HELD = "held"
 UP_TO_DATE = "current"
 UPDATE_UNKNOWN = "unknown"
 
@@ -48,11 +52,11 @@ class ImageStandingWords:
         if self.urgent:
             return f"{len(self.known_vulnerabilities)} serious"
         if self.awaiting_read:
-            return "not read"
+            return NotRead.HEAD
         if not self.checkable:
             return "cannot check"
         if self.unfixed:
-            return f"{len(self.unfixed)} serious" + ("" if self.fix_unread else ", no fix yet")
+            return f"{len(self.known_vulnerabilities)} serious" + ("" if self.fix_unread else f", {self.unfixed_said}")
         return "none serious" if self.findings else "none known"
 
     @property
@@ -62,26 +66,47 @@ class ImageStandingWords:
         if self.advisories:
             return "Its own project says this version is affected."
         if self.urgent:
-            return f"Critical or high. {self.latest} fixes them."
+            them = "them" if len(self.urgent) == len(self.known_vulnerabilities) else f"{len(self.urgent)} of them"
+            return ended(f"Critical or high. {self.latest} fixes {them}")
         if self.awaiting_read:
             return self.unread or "HQ has not read its source's advisories yet."
         if not self.checkable:
             return "The image does not say where its source is, and its publisher provides no package list."
         if self.unfixed and self.fix_unread:
             return f"The packages of {self.latest} are not checked yet."
+        if self.packaged_fix:
+            fixed = len(self.packaged_fix)
+            some = "" if fixed == len(self.unfixed) else f"{fixed} of {len(self.unfixed)} "
+            return capfirst(f"{some}fixed in their packages.")
         if self.unfixed:
-            return "No release fixes them yet."
+            return "No fix is published yet."
         return self.checked_against
+
+    @property
+    def unfixed_said(self) -> str:
+        """Why nothing raises what no release fixes, as a reading says it:
+        no release carries a fix its packages name, or no fix is published."""
+
+        return "no release yet" if self.packaged_fix else "no fix yet"
 
     @property
     def checked_against(self) -> str:
         """What was checked for what is known against it, as a reason says it."""
 
         parts = [
-            *((counted(int(self.checked.get("checked") or 0), "package"),) if self.checked else ()),
+            *((self._packages_checked,) if self.checked else ()),
             *(("its project's advisories",) if self.upstream_read_at is not None else ()),
         ]
         return f"Checked {get_text_list(parts, 'and')}" if parts else ""
+
+    @property
+    def _packages_checked(self) -> str:
+        """How many packages OSV was asked about, of the ones its publisher
+        lists where it asked about fewer, so it agrees with that list."""
+
+        checked = int(self.checked.get("checked") or 0)
+        listed = self.packages
+        return f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
 
     @property
     def vulnerabilities_said(self) -> Answer:
@@ -92,16 +117,38 @@ class ImageStandingWords:
         lower = (f"{len(minor)} of lower severity",) if minor and not self.urgent else ()
         return Answer(
             capfirst(self.vulnerabilities),
-            (*lower, self.vulnerabilities_note, *named(self.known_vulnerabilities or self.unfixed)),
+            (*lower, self.vulnerabilities_note, *named(self.known_vulnerabilities)),
             self.vulnerability_tone,
         )
 
     @property
+    def recommended(self) -> bool:
+        """Whether moving to its newest release is worth doing: it brings no
+        known vulnerability of its own and, where the running version has one
+        to act on, fixes at least one. Everything that offers the move reads this."""
+
+        return bool(self.newer) and not self.held_back
+
+    @property
+    def held_back(self) -> str:
+        """Why its newest release is no move to make, "" where it is one or none is published."""
+
+        if not self.newer:
+            return ""
+        fixes, introduces = weigh(self, self.latest, self.target_advisories, self.target_checked)
+        if introduces:
+            return f"{self.latest} has a known vulnerability of its own"
+        if self.actionable and not fixes:
+            return f"{self.latest} is not known to fix {agreed(len(self.known_vulnerabilities), 'it', 'them')}"
+        return ""
+
+    @property
     def update_state(self) -> str:
-        """Whether a newer version is published, whatever is known against this one."""
+        """Whether a newer version is published and worth moving to, whatever
+        is known against this one."""
 
         if self.newer:
-            return UPDATE_AVAILABLE
+            return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE
         if self.built_here:
             # Its repository's open pull request or a merge its host has not
             # built says it is behind (``app_updates.update_state``), never a registry.
@@ -125,14 +172,17 @@ class ImageStandingWords:
         state = self.update_state
         if state == UPDATE_AVAILABLE and self.repository is not None and not self.newer:
             return f"{self.repository.default_branch or 'its branch'} is ahead"
-        if state == UPDATE_AVAILABLE:
+        if state in (UPDATE_AVAILABLE, UPDATE_HELD):
             return f"{self.latest} available"
         return "up to date" if state == UP_TO_DATE else "unknown"
 
     @property
     def update_note(self) -> str:
-        """Why the update state is unknown, or "" when it is known."""
+        """Why the update state is unknown or its newest release held back,
+        or "" when it is known."""
 
+        if self.held_back:
+            return ended(capfirst(self.held_back))
         if self.update_state != UPDATE_UNKNOWN or self.built_here:
             return ""
         if self.repository is not None:

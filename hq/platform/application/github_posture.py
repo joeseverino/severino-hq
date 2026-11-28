@@ -15,9 +15,11 @@ from typing import Any
 
 lazy from django.conf import settings
 
+from hq.domains.control_plane.secret_words import NAMED
+
 from .derivations import passed
 from .github_estate import Repository, repositories
-from .moments import moment
+from .moments import Span, moment
 from .standards import Check as _Check, Examples, Measurement, Reading, measure
 from .ui import ended
 lazy from .projects import repository_key
@@ -25,7 +27,7 @@ lazy from .projects import repository_key
 BOTH = "both"
 PUBLIC = "public"
 # A deploy key nobody has used in this long is either dead weight or moved.
-KEY_IDLE_DAYS = 90
+KEY_IDLE = timedelta(days=90)
 
 
 def _public(repo: Repository) -> bool:
@@ -75,7 +77,7 @@ def _keys_read_only(_repo: Repository, access: dict[str, Any]) -> bool:
 
 def _idle(key: dict[str, Any]) -> bool:
     seen = moment(key.get("last_used") or key.get("created_at") or "")
-    return seen is not None and passed(seen + timedelta(days=KEY_IDLE_DAYS))
+    return seen is not None and passed(seen + KEY_IDLE)
 
 
 def _keys_in_use(_repo: Repository, access: dict[str, Any]) -> bool:
@@ -87,15 +89,17 @@ def _setting(name: str, *, expected: Any) -> Callable[[Repository], Reading]:
 
 
 # A variable is public configuration, printed unmasked; one named for a
-# credential is a secret kept in the wrong place. A name that says it is public
-# (a site key, a publishable key) is what it says.
-_SECRET_WORDS = frozenset({"TOKEN", "SECRET", "PASSWORD", "PASSPHRASE", "PRIVATE", "CREDENTIAL", "CREDENTIALS", "KEY"})
+# credential is a secret kept in the wrong place. An environment variable's
+# name ending in KEY names one by convention (STRIPE_KEY), which the secret
+# words leave out because a record's member so named is a lookup. A name that
+# says it is public (a site key, a publishable key) is what it says.
 _PUBLIC_WORDS = frozenset({"PUBLIC", "PUBLISHABLE"})
 
 
 def _secret_named(name: str) -> bool:
-    words = set(name.upper().replace("-", "_").split("_"))
-    return name in WIRED_SECRETS or (bool(words & _SECRET_WORDS) and not words & _PUBLIC_WORDS)
+    words = name.upper().replace("-", "_").split("_")
+    named = NAMED.search(name) is not None or words[-1] == "KEY"
+    return name in WIRED_SECRETS or (named and not _PUBLIC_WORDS.intersection(words))
 
 
 def _secrets_in_variables(repo: Repository) -> tuple[str, ...]:
@@ -164,9 +168,9 @@ STANDARD: tuple[Check, ...] = (
         "Every deploy key is in use",
         BOTH,
         _on_access(_keys_in_use),
-        f"A key unused for {KEY_IDLE_DAYS} days is access nothing needs.",
+        f"A key unused for {Span(KEY_IDLE)} is access nothing needs.",
         "Delete the key, or find what stopped using it.",
-        unmet=f"A deploy key has gone unused for {KEY_IDLE_DAYS} days",
+        unmet=f"A deploy key has gone unused for {Span(KEY_IDLE)}",
         breaks=({"access": {"deploy_keys": [{"title": "deploy", "read_only": True, "last_used": "2000-01-01"}]}},),
     ),
     Check(

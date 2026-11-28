@@ -7,7 +7,8 @@
 # turn told it holds the turn, under its own bound, and a run of tests takes
 # the share tools/gate/turn.py weighs it at. Shares run side by side up to
 # the budget, never beside a whole run, and a whole run waiting for the turn
-# starts no new share. Each heavy run,
+# starts no new share; a share of none runs beside a whole run, one at a
+# time. Each heavy run,
 # by a template's shell, a header's lock or a share, ends with one line
 # (tools/lib/measured) whose CPU holds what its descendants spent and
 # whose peak holds each role's processes held at once, a test worker apart from
@@ -376,6 +377,28 @@ said="$(turn_share=1 MISE_TASK_LOCK_TIMEOUT=1s mise -C "${second}" run weighed 2
 [ "${status}" -ne 0 ] || fail "a share ran beside a run that holds the whole turn"
 names_holder "${said}" "a share that gave up waiting"
 [ ! -e "${RAN}" ] || fail "a share's body ran while a run held the whole turn"
+# A share of none runs beside it, once, told it holds no lock of the turn,
+# and ends with its line; a second waits for the first and names it.
+fifo linger
+turn_share=0 STARTS="${work}/starts-none" LINGER="${work}/linger" mise -C "${main}" run weighed >"${work}/beside" 2>&1 &
+sharer=$!
+until [ -s "${RAN}" ]; do
+    kill -0 "${sharer}" 2>/dev/null || fail "a share of none did not run beside a whole run: $(cat "${work}/beside")"
+    sleep 0.1
+done
+[ "$(cat "${RAN}")" = outside ] || fail "a share of none was told it holds the turn, or ran other than once: $(cat "${RAN}")"
+status=0
+said="$(turn_share=0 STARTS="${work}/starts-second" MISE_TASK_LOCK_TIMEOUT=1s mise -C "${second}" run weighed 2>&1)" ||
+    status=$?
+[ "${status}" -ne 0 ] || fail "two shares of none ran at once"
+case "${said}" in
+    *"lock heavy.beside, held by weighed in "*"/main (pid "*) ;;
+    *) fail "a share of none waiting for another does not name it: ${said}" ;;
+esac
+echo go >"${work}/linger"
+wait "${sharer}" || fail "the share of none failed: $(cat "${work}/beside")"
+sharer=""
+one_line "${work}/beside" "a share of none"
 for task in "test tools.dev.tests.test_serve" \
     "lint:source tools.tests.test_source_scans.SourceScanCaseTests" "test hq.platform.core.tests" lint:source; do
     status=0

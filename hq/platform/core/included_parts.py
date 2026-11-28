@@ -28,8 +28,8 @@ CHART = _part(
     *("bar-chart", "chart-axis", "chart-band-*", "chart-category", "chart-cats", "chart-dot", "chart-frame"),
     *("chart-frame-cramped", "chart-frame-dense", "chart-grid", "chart-hit", "chart-labels", "chart-legend"),
     *("chart-line", "chart-mark", "chart-mark-label", "chart-path", "chart-path-frame", "chart-path-marker"),
-    *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "line-chart"),
-    *("series-*", "stacked"),
+    *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "chart-unit"),
+    *("line-chart", "series-*", "stacked"),
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
     public=True,
     rules="""
@@ -39,8 +39,12 @@ CHART = _part(
 
     Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
     optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
+
+    A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
+    tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
     """,
     example=charts.CHART,
+    states=charts.CHART_STATES,
 )
 CADENCE = _part(
     "cadence",
@@ -136,9 +140,14 @@ READING_AGE = _part(
     *("is-stale", "reading-age"),
     public=True,
     rules="""
-    **A reading says how old it is.** Wherever a page shows what was read, its age is this part, over
-    the reading's `Freshness` where the page has one. It says "Last read 3 hours ago", with "out of
-    date" beside it past the line `application.freshness` draws for its kind.
+    **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
+    its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
+    nothing; past the line `application.freshness` draws for its kind it says "Last read 3 days ago"
+    with "out of date" beside it, or with when it was tried where that try failed (`tried`). A kind whose
+    moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
+    (`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
+    a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
+    said only there, on the reading's own row.
     """,
     states=pages.READING_AGE_STATES,
 )
@@ -169,6 +178,14 @@ DOTS = _part(
     "is-filled",
     "figure-dot",
     "figure-dots",
+    rules="""
+    **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
+    whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
+    lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
+    run. The figure or the words beside the run say how many there are, so nothing stands for the
+    rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+    table's cell.
+    """,
     example=records.DOTS,
     states=records.DOTS_STATES,
 )
@@ -454,9 +471,9 @@ PARTS = (
         the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
 
         The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
-        it: the action and the page's controls say what to do. An absence every page shares (nothing
-        read yet) is `absent="no reading yet"`, said in the words `tone.Absent` declares, which the
-        `absent` filter also hands `{% status %}` and refuses any other wording for.
+        it: the action and the page's controls say what to do. An absence that has a reason (nothing
+        read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
+        view hands over, drawn as every absent value is.
         """,
         example=records.EMPTY_STATE,
         states=records.EMPTY_STATE_STATES,

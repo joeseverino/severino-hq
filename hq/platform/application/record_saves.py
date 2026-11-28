@@ -33,6 +33,7 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models import Model
 
+from .absence import Absent
 from .answer_fields import CallMessage
 from .command_fields import Names, names_of
 from .contracts import pascal
@@ -212,7 +213,8 @@ def _reader(hint: Any) -> Callable[[Any], Any]:
 
 
 def _plain(value: Any) -> Any:
-    if isinstance(value, Decimal | UUID):
+    # An answer is JSON, so an absence a view model holds is said in its words.
+    if isinstance(value, Absent | Decimal | UUID):
         return str(value)
     if isinstance(value, date):
         return iso(value)

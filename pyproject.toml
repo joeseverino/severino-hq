@@ -28,7 +28,7 @@ dependencies = [
     # Imported directly: the ASGI application, its static mount and the bridge.
     "starlette==1.10.0",
     # Django's answers compressed as they are sent, in brotli (core.compression).
-    "starlette-compress==2.0.0",
+    "starlette-compress==3.0.0",
     "tblib==3.2.2",
     "uvicorn==0.54.0",
     "whitenoise==6.12.0",
@@ -318,10 +318,10 @@ tools = [
     "deptry==0.25.1",
     "django-stubs==6.1.2",
     # Writes the served font from its source (tools/fonts), and the font tests read it.
-    "fonttools==4.68.0",
+    "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.4.1",
-    "hypothesis==6.170.17",
+    "hypothesis==6.170.23",
     # Holds the layering contracts in [tool.importlinter] (lint:imports); its
     # graph, grimp, counts the imports between the layers (audit:layers).
     "import-linter==2.17",
@@ -344,9 +344,9 @@ runner = [
     # hq_runner/catalog.py reads each sidecar and playbook with it.
     "pyyaml==6.0.4",
 ]
-# Generates the API cases of test:api-properties, the one task that installs it.
+# Generates the API cases of test:api-properties, and of a label of it the test task runs.
 fuzz = [
-    "schemathesis==4.34.1",
+    "schemathesis==4.34.4",
 ]
 
 [tool.ruff]
@@ -368,8 +368,6 @@ extend-include = ["deploy/targets/severino-hq-cpanel-controller"]
 "tools/gate/host.py" = "py312"
 "tools/gate/tree.py" = "py312"
 "tools/gate/verdict.py" = "py312"
-# The deploy host's python3, sent there over SSH by release:report.
-"tools/pipeline/release_readings.py" = "py312"
 # A gate machine's python3, sent there over SSH by the gate's sender (remote-host.sh room).
 "tools/gate/room.py" = "py312"
 "deploy/targets/severino-hq-cpanel-controller" = "py37"
@@ -380,7 +378,7 @@ extend-include = ["deploy/targets/severino-hq-cpanel-controller"]
 # style a person must rewrite by hand stays a written rule, never a gate:
 # that is why FBT, SLF001, ERA, A, ARG and TRY are not selected, and why the
 # selected families leave out the rules listed in ignore.
-select = ["E4", "E7", "E9", "W605", "F", "I", "UP", "B", "SIM", "PTH", "C4", "PERF", "RUF", "FURB", "DJ", "BLE", "TID251", "PLC", "PLE", "PLW", "PLR1714", "DTZ", "ISC004", "PIE", "RET", "S"]
+select = ["E4", "E7", "E9", "W605", "F", "I", "UP", "B", "SIM", "PTH", "C4", "PERF", "RUF", "FURB", "DJ", "BLE", "TID251", "TID255", "PLC", "PLE", "PLW", "PLR1714", "DTZ", "ISC004", "PIE", "RET", "S", "ASYNC", "LOG"]
 ignore = [
     # En dashes, multiplication signs and curly quotes are deliberate typography in user-facing copy.
     "RUF001",
@@ -414,11 +412,16 @@ check-typed-exception = true
 "urllib.request".msg = "urllib carries every header across a redirect, to any origin and to http://; read over HTTP with hq.platform.application.http_read."
 "django.utils.html.format_html".msg = "Build markup with hq.platform.core.held_values.format_html, which holds each value it prints as text."
 "django.utils.html.format_html_join".msg = "Build markup with hq.platform.core.held_values.format_html_join, which holds each value it prints as text."
+"django.template.defaultfilters.filesizeformat".msg = "Say a byte count with hq.platform.application.labels.human_bytes."
 "unittest.mock".msg ="Production code never patches: reach the code through a setting, an argument or a public name it reads. A stand-in only tests and demos use lives in a testing.py or *_testing.py module."
 
 [tool.ruff.lint.per-file-ignores]
 # OperationRequest distinguishes unknown legacy attribution (NULL) from a machine's known empty person key.
 "hq/domains/control_plane/models.py" = ["DJ001"]
+# An entrypoint's imports are lazy so they wait for lazily(), which must run before
+# any of them loads; the application it builds then resolves them at once.
+"hq/config/asgi.py" = ["TID255"]
+"hq/config/wsgi.py" = ["TID255"]
 # Test code and the test-support modules tests and demos stand in with, which
 # the bans on production code leave alone: a test patches, and one fixture
 # stands in for an extension that reads over urllib.

@@ -3,14 +3,11 @@ and the reading of the whole that refuses a document saying a thing twice, or
 a part of it not at all."""
 
 import json
-import logging
 from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
-from django.conf import settings
-
-logger = logging.getLogger("severino.api")
+from hq.platform.application.display_words import refused
 
 
 class OpenAPIError(RuntimeError):
@@ -141,9 +138,7 @@ def said_wrong(said: str) -> None:
     from what an operator holds (a playbook's inputs) has no declaration in HQ
     to fix, so ``said`` is logged."""
 
-    if settings.SEVERINO_STRICT_PRINT:
-        raise OpenAPIError(said)
-    logger.error(said, extra={"event": "api.document.refused"})
+    refused(said, said, OpenAPIError)
 
 
 def said_once(document: dict[str, Any]) -> dict[str, Any]:

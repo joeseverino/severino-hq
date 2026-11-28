@@ -16,21 +16,30 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
 )
-from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.host import (
+    CONTROLLER_UNIT,
+    DRIFT_UNIT,
+    GLANCE_UNIT,
+    RENDER_STATUS_KIND,
+    UNIT_KIND,
+)
+from hq.domains.control_plane.observations.portainer import MEMORY_BASES
+from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import outbound_work
+from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import READY
 from hq.platform.application.freshness import cadence
 from hq.platform.application.images import ImageRef
+from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 
-from . import doors
+from . import doors, rehearsals
 from .names import (
     BUILT,
     CONTAINERS,
@@ -48,6 +57,7 @@ from .names import (
     stamp,
 )
 from .sweep import store
+from .testing import as_production
 
 # The repositories HQ's GitHub App reads, each kept the way the repo checks ask.
 REPOSITORIES = ("hq", "homelab", "photo-library", "media-server", "git-server", "backups", "dotfiles")
@@ -89,6 +99,7 @@ STARTERS = (
     ("severino-hq-controller.timer", "severino-hq-controller.service", timedelta(minutes=4), timedelta(minutes=1)),
     ("severino-hq-controller.path", "severino-hq-controller.service", timedelta(minutes=4), None),
     ("severino-hq-due.timer", "severino-hq-job@due.service", timedelta(minutes=31), timedelta(minutes=29)),
+    ("severino-hq-glance.path", "severino-hq-glance.service", timedelta(minutes=2), None),
     ("severino-hq-script-drift.timer", "severino-hq-script-drift.service", timedelta(hours=7), timedelta(hours=17)),
     ("severino-hq-secrets.timer", "severino-hq-secrets.service", timedelta(minutes=22), timedelta(minutes=38)),
 )
@@ -104,6 +115,8 @@ TITLES = {
     "severino-hq-controller.service": "Severino HQ infrastructure controller",
     "severino-hq-controller.timer": "Run Severino HQ infrastructure controller",
     "severino-hq-due.timer": "Run due Severino HQ work",
+    "severino-hq-glance.path": "Read the Severino HQ dashboard when HQ asks for a refresh",
+    "severino-hq-glance.service": "Severino HQ dashboard glance",
     "severino-hq-job@due.service": "Severino HQ scheduled work: due",
     "severino-hq-script-drift.service": "Check the host matches its Severino HQ release",
     "severino-hq-script-drift.timer": "Daily check for stale root-owned Severino HQ scripts",
@@ -155,17 +168,8 @@ def repositories():
             "pins": [],
         }
         if name == "hq":
-            record["deployments"] = [
-                {
-                    "environment": "production",
-                    "sha": head,
-                    "image": f"ghcr.io/example/hq@{HQ_DIGEST}",
-                    "state": "success",
-                    "created_at": iso(timedelta(days=1)),
-                    "url": "https://github.com/example/hq/deployments/production",
-                    "verified": [{"name": "Verify the image signature", "conclusion": "success"}],
-                }
-            ]
+            # Production's releases, as many as the reading keeps (``rehearsals``).
+            record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
             record["environments"] = [
                 {"name": "production", "reviewers": ["example"], "wait_minutes": 0, "branches": ["main"]}
             ]
@@ -360,11 +364,23 @@ UPDATER = "example-hq[bot]"
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every
-    repository but HQ's: each standing the Controller page lists a reading in."""
+    repository but HQ's: each standing the Controller page lists a reading in.
+    Each image's registry reading past its tolerance too, so the containers
+    page says its Updates are out of date."""
 
     late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
-    store(ALLOWANCE_KIND, reachable=False, observed_at=None, error="GitHub did not answer in time.")
+    images = ProviderInventory.objects.get(kind=IMAGE_KIND)
+    aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
+    images.records = [{**record, "read_at": aged} for record in images.records]
+    images.save(update_fields=["records"])
+    store(
+        ALLOWANCE_KIND,
+        reachable=False,
+        observed_at=None,
+        error="GitHub did not answer in time.",
+        detail="context deadline exceeded",
+    )
     closed = [
         {
             "part": CODE_SCANNING.name,
@@ -647,6 +663,88 @@ def _take_on_units() -> None:
         adopt_discovered(UNIT_KIND, principal=hq)
 
 
+def _deployment(release: rehearsals.Release) -> dict:
+    """A release as GitHub's reading of production's deployments records it."""
+
+    ended = rehearsals.ended(release)
+    running = release is rehearsals.RUNNING
+    run = 4090 - 10 * rehearsals.RELEASES.index(release)
+    return {
+        "environment": "production",
+        "sha": release.sha,
+        "image": f"ghcr.io/example/hq@{HQ_DIGEST if running else digest('hq', release.name)}",
+        "state": "success" if running else "inactive" if release.went_live else "failure",
+        "outcome": release.outcome,
+        "check_failed": release.outcome != "live",
+        "created_at": iso(ended + timedelta(minutes=6)),
+        "ended_at": iso(ended),
+        "url": f"https://github.com/example/hq/actions/runs/{run}",
+        "approved_by": "example",
+        "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
+        "subject": release.subject,
+        **(
+            {
+                "pull_request": {
+                    "number": release.pull,
+                    "title": release.subject,
+                    "url": f"https://github.com/example/hq/pull/{release.pull}",
+                }
+            }
+            if release.pull
+            else {}
+        ),
+    }
+
+
+def releases() -> None:
+    """What HQ read of itself once each release went live: the running one's
+    as a sweep takes it from the readings just stored, every one before it
+    forty minutes after it went live."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
+        # Settled as production would: HQ finds its own container and knows its revision.
+        with as_production():
+            if release_snapshots.settle(repository_read=False) is None:
+                raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
+        for at, release in enumerate(rehearsals.RELEASES[1:], 1):
+            if release.went_live and not release.again:
+                release_snapshots.keep(release.sha, _readings(release, at))
+
+
+def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
+    """What HQ read of itself forty minutes after ``release`` went live."""
+
+    ago = rehearsals.ended(release)
+    read = rehearsals.kept_at(release.sha)
+    return ReleaseReadings(
+        memory=release.memory_mb * 1_048_576,
+        memory_basis=MEMORY_BASES["anon"],
+        cpu_time=int(timedelta(minutes=40).total_seconds() * 1e9 * (0.015 + at % 3 * 0.003)),
+        started_at=timezone.now() - ago,
+        runtime_read_at=read,
+        failed=release.failed,
+        units=(
+            # Read by its own pass, as it always is: its run before ended, and how.
+            UnitRun(unit=CONTROLLER_UNIT, result="success", ended_at=timezone.now() - ago + timedelta(minutes=39)),
+            _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2 + at % 2)),
+            _unit_run(
+                DRIFT_UNIT,
+                "exit-code" if DRIFT_UNIT in release.failed else "success",
+                ago - timedelta(minutes=5),
+                timedelta(seconds=3),
+            ),
+        ),
+        units_read_at=read,
+        pages=rehearsals.pages(release),
+    )
+
+
+def _unit_run(unit: str, result: str, ago: timedelta, took: timedelta) -> UnitRun:
+    started = timezone.now() - ago
+    return UnitRun(unit=unit, result=result, started_at=started, ended_at=started + took)
+
+
 def units(*more: dict):
     """systemd's word on each unit HQ ships and on a service it keeps
     restarting, then on ``more``, and the last credentials render."""
@@ -711,6 +809,10 @@ def units(*more: dict):
         }
         for service, last in started.items()
     )
+    # The controller's own pass reads the units, so it reads as running: its
+    # start is this pass's, its end and result the pass's before.
+    controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
+    controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
     found.extend(more)
     # A service HQ does not ship that systemd has kept restarting for days,
     # read beside HQ's own units because it restarts.

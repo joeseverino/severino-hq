@@ -147,7 +147,7 @@ def said_in_words(view: Any) -> None:
     for field in fields(view):
         value = getattr(view, field.name)
         where = f"{type(view).__name__}.{field.name}"
-        if (field.type is str and not isinstance(value, str)) or (isinstance(value, bool) and field.type is not bool):
+        if not _holds_its_words(field.type, value) or (isinstance(value, bool) and field.type is not bool):
             refused(
                 f"{where} is words; got {value!r}.", f"{where} holds a {type(value).__qualname__} where it holds words"
             )
@@ -158,19 +158,37 @@ def said_in_words(view: Any) -> None:
             in_words(text, where, label=field.name.endswith("label"))
 
 
-def refused(said: str, logged: str, error: type[Exception] = ValueError) -> None:
-    """The one answer to a value built or printed in a shape no page may show.
+def _holds_its_words(declared: Any, value: Any) -> bool:
+    """Whether a field typed ``str``, or ``str`` or another class (``str |
+    Absent``), holds one of them."""
+
+    union = isinstance(declared, UnionType) or get_origin(declared) is Union
+    options = get_args(declared) if union else (declared,)
+    if str not in options:
+        return True
+    return isinstance(value, tuple(option for option in options if isinstance(option, type)))
+
+
+def refused(said: str, logged: str, error: type[Exception] | Exception = ValueError) -> None:
+    """The one answer to a value built or printed in a shape no page may show,
+    and to a part of a page that raised ``error``.
 
     Where a developer sees it (``SEVERINO_STRICT_PRINT``), it raises ``error``
-    with ``said`` where it was built. On a served page, a value HQ did not
-    write (a host's message, a registry's answer, an extension's data) never
-    takes the page down, so it is shown as it is and ``logged`` says where,
-    never what.
+    with ``said`` where it was built, or the error raised with ``said`` noted
+    on it. On a served page, a value HQ did not write (a host's message, a
+    registry's answer, an extension's data) never takes the page down, so it
+    is shown as it is and ``logged`` says where, never what. An error raised
+    is logged with its traceback, which HQ keeps as its request's server error
+    (``server_errors``).
     """
 
-    if settings.SEVERINO_STRICT_PRINT:
+    if not settings.SEVERINO_STRICT_PRINT:
+        logger.error(logged, exc_info=error if isinstance(error, Exception) else None, extra={"event": "print.refused"})
+        return
+    if not isinstance(error, Exception):
         raise error(said)
-    logger.error(logged, extra={"event": "print.refused"})
+    error.add_note(said)
+    raise error
 
 
 def _texts(value: Any) -> Iterator[str]:

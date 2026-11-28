@@ -20,12 +20,12 @@ held request writes nothing and queues nothing by design.
 {% endcomment %}
 {% if awaiting_approval %}
   {% notice tone="warning" title=awaiting_approval|length|counted:"change waiting for your approval,changes waiting for your approval" %}
-    <p>Requested by {% for who in awaiting_approval %}{% with mark=forloop.last|then:".|;" %}{{ who.words|breakable:mark }}{% endwith %}{% if not forloop.last %} {% endif %}{% endfor %} Nothing is written or queued yet.</p>
+    <p>Requested by {% listed awaiting_approval kind="words" mark="." %} Nothing is written or queued yet.</p>
     {% url 'core:audit_list' as audit_url %}{% with_query audit_url awaiting=1 as held_url %}<p>{% button "Review and decide" held_url look="compact primary" %}</p>
   {% endnotice %}
 {% endif %}
 
-{% problems_about as problems %}{% include "partials/_problems.html" %}
+{% problems_about drawn=problems_drawn as problems %}{% include "partials/_problems.html" %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the
@@ -49,7 +49,7 @@ declaration's machinery: the controller's actions are the buttons above, and
         {% fact "Name" value=resource.certificate.certificate_name %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
         {% fact "Expires" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
-        {% fact "Renews" %}{% if resource.expiry %}From {{ resource.expiry.renewal_at|when:"day" }}, {% endif %}{{ resource.certificate.renewal_window_days|counted:"day" }} before it expires{% endfact %}
+        {% fact "Renews" %}{% if resource.expiry %}From {{ resource.expiry.renewal_at|when:"day" }}, {% endif %}{{ resource.certificate.renewal_window_days|span }} before it expires{% endfact %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}
@@ -65,7 +65,7 @@ declaration's machinery: the controller's actions are the buttons above, and
       seven is still a reading, and this is the part it does not cover.
       {% endcomment %}
       {% if resource.status.unreachable_consumers %}
-        {% section "not checked"|absent|capfirst count=resource.status.unreachable_consumers|length fold=True open=True %}
+        {% section "Not checked" counts=resource.status.unreachable_consumers fold=True open=True %}
           {% list kind="prose" %}
             {% for item in resource.status.unreachable_consumers %}
               <li>{% if item.domain %}<strong>{{ item.consumer }}</strong>{% dot %}{{ item.domain }}:{% else %}<strong>{{ item.consumer }}:</strong>{% endif %} {{ item.reason }}</li>
@@ -108,7 +108,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     box over would carry the same two words for two different facts.
     {% endcomment %}
     {% if resource.provider_machine %}
-      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% for link in managing_connections %}{% entity link mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}{% endif %}{% endmuted %}
+      {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% listed managing_connections kind="words" %}{% endif %}{% endmuted %}
     {% endif %}
     {% if resource.origin_machine %}
       {% muted element="p" %}{{ origin_phrase }} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endmuted %}
@@ -116,7 +116,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     {% if service_links %}
       {% muted element="p" %}
         For
-        {% for service in service_links %}{% entity "service"|entity_of:service.hostname mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}
+        {% listed service_links kind="words" of="service" %}
       {% endmuted %}
     {% endif %}
     {% comment %}
@@ -146,14 +146,14 @@ where it is saved and how it relates follow, short cards sharing rows.
           {% fact "Run by" %}<code data-run-by-unit="{{ container.running.unit }}">{{ container.running.unit }}</code>{% detail %}Start, Stop and Restart go through this systemd unit.{% endfact %}
         {% endif %}
         {% if container.serves %}
-          {% fact "Serves" %}{% for hostname in container.serves %}{% entity "service"|entity_of:hostname mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}{% endfact %}
+          {% fact "Serves" %}{% listed container.serves of="service" %}{% endfact %}
         {% endif %}
       {% endfacts %}
     {% endif %}
     {% if readout_rows %}
       {% facts %}
         {% for row_label, desired, observed, links in readout_rows %}
-          {% fact row_label %}{% if links %}{% for link in links %}{% entity link code=True %}{% if not forloop.last %} {% endif %}{% endfor %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
+          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
         {% endfor %}
       {% endfacts %}
     {% endif %}
@@ -186,7 +186,7 @@ certificate, so the relation reads from both ends.
 {% if resource.certificate %}
   {% section "Used by" id="used-by" %}
     {% if resource.used_by %}
-      <p>{{ resource.used_by|length|counted:"service" }}: {% for hostname in resource.used_by %}{% entity "service"|entity_of:hostname mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}</p>
+      <p>{{ resource.used_by|length|counted:"service" }}: {% listed resource.used_by kind="words" of="service" %}</p>
       {% if resource.unused_names %}
         {% facts %}{% fact "Not served" %}{% list kind="codes" %}{% for name in resource.unused_names %}<li><code>{{ name }}</code></li>{% endfor %}{% endlist %}{% endfact %}{% endfacts %}
       {% endif %}

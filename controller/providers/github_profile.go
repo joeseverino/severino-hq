@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -222,7 +223,7 @@ func (r *Registry) githubProfile(ctx context.Context, client *githubapi.ClientWi
 		refuse(ctx, runtime.PartAvatar, "", login, err)
 	}
 	return GitHubProfileRecord{
-		Login: orDefault(user.Login, login), Name: user.Name, Bio: user.Bio, URL: user.HTMLURL,
+		Login: cmp.Or(user.Login, login), Name: user.Name, Bio: user.Bio, URL: user.HTMLURL,
 		Followers: user.Followers, Following: user.Following, PublicRepos: user.PublicRepos,
 		CreatedAt: user.CreatedAt, Company: user.Company, Location: user.Location, Website: user.Blog,
 		Social: user.TwitterUsername, PublicGists: user.PublicGists, Hireable: user.Hireable,
@@ -256,7 +257,7 @@ func (r *Registry) githubWatched(ctx context.Context, client *githubapi.ClientWi
 	}
 	for _, advisory := range advisories {
 		watched.Advisories = append(watched.Advisories, GitHubAdvisory{
-			ID: orDefault(advisory.CveID, advisory.GhsaID), Severity: string(advisory.Severity), Summary: advisory.Summary,
+			ID: cmp.Or(advisory.CveID, advisory.GhsaID), Severity: string(advisory.Severity), Summary: advisory.Summary,
 			URL: advisory.HTMLURL, PublishedAt: advisory.PublishedAt,
 		})
 	}

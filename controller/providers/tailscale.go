@@ -187,7 +187,6 @@ type TailscaleDeviceRecord struct {
 	Addresses         []string       `json:"addresses"`
 	OS                string         `json:"os"`
 	ExitNodeInUse     bool           `json:"exit_node_in_use"`
-	OffersExitNode    bool           `json:"offers_exit_node"`
 	Self              bool           `json:"self"`
 	DirectEndpoint    string         `json:"direct_endpoint"`
 	Endpoints         []string       `json:"endpoints"`
@@ -210,7 +209,6 @@ type TailscaleDeviceRecord struct {
 	BlocksIncoming    bool           `json:"blocks_incoming"`
 	External          bool           `json:"external"`
 	KeyExpiryDisabled *bool          `json:"key_expiry_disabled,omitempty"`
-	ExitNodeApproved  bool           `json:"exit_node_approved"`
 }
 
 type TailscaleDNSRecord struct {
@@ -470,25 +468,33 @@ func tailnetRecord(node tailnetNode) (TailscaleDeviceRecord, bool) {
 	if name == "" {
 		return TailscaleDeviceRecord{}, false
 	}
+	// The daemon names an exit node only as one the tailnet hands out: its
+	// ExitNodeOption is both default routes among the peer's allowed IPs, so
+	// those are routes it advertises and has approved.
+	routes := []string{}
+	if node.ExitNodeOption {
+		routes = slices.Clone(exitRoutes)
+	}
 	return TailscaleDeviceRecord{
-		Name:           name,
-		NodeID:         node.ID,
-		PublicKey:      node.PublicKey,
-		DNSName:        strings.TrimRight(node.DNSName, "."),
-		Online:         node.Online,
-		LastSeen:       stampText(node.LastSeen),
-		KeyExpires:     stampText(node.KeyExpiry),
-		Addresses:      nonNil(node.TailscaleIPs),
-		OS:             node.OS,
-		ExitNodeInUse:  node.ExitNode,
-		OffersExitNode: node.ExitNodeOption,
-		DirectEndpoint: node.CurAddr,
-		Endpoints:      nonNil(node.Addrs),
-		Relay:          node.Relay,
-		LastHandshake:  stampText(node.LastHandshake),
-		Active:         node.Active,
-		RxBytes:        node.RxBytes,
-		TxBytes:        node.TxBytes,
+		Name:             name,
+		NodeID:           node.ID,
+		AdvertisedRoutes: routes,
+		EnabledRoutes:    slices.Clone(routes),
+		PublicKey:        node.PublicKey,
+		DNSName:          strings.TrimRight(node.DNSName, "."),
+		Online:           node.Online,
+		LastSeen:         stampText(node.LastSeen),
+		KeyExpires:       stampText(node.KeyExpiry),
+		Addresses:        nonNil(node.TailscaleIPs),
+		OS:               node.OS,
+		ExitNodeInUse:    node.ExitNode,
+		DirectEndpoint:   node.CurAddr,
+		Endpoints:        nonNil(node.Addrs),
+		Relay:            node.Relay,
+		LastHandshake:    stampText(node.LastHandshake),
+		Active:           node.Active,
+		RxBytes:          node.RxBytes,
+		TxBytes:          node.TxBytes,
 	}, true
 }
 
@@ -523,11 +529,8 @@ func apiDeviceRecord(device tsapi.Device) (TailscaleDeviceRecord, bool) {
 	}, true
 }
 
-func exitRoute(routes []string) bool {
-	return slices.ContainsFunc(routes, func(route string) bool {
-		return route == "0.0.0.0/0" || route == "::/0"
-	})
-}
+// exitRoutes make a device an exit node, in order: both default routes.
+var exitRoutes = []string{"0.0.0.0/0", "::/0"}
 
 func identitiesFrom(devices []tsapi.Device) map[string]tsapi.Device {
 	found := map[string]tsapi.Device{}
@@ -602,8 +605,6 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) 
 		identity, known := identities[device.Name]
 		device.User = identity.User
 		device.Tags = sortedCopy(identity.Tags)
-		device.AdvertisedRoutes = sortedCopy(identity.AdvertisedRoutes)
-		device.EnabledRoutes = sortedCopy(identity.EnabledRoutes)
 		device.LockError = identity.TailnetLockError
 		device.LockKey = lockKey(identity.TailnetLockKey)
 		device.UpdateAvailable = identity.UpdateAvailable
@@ -615,12 +616,13 @@ func (r *Registry) tailscaleDeviceInventory(ctx context.Context) ([]any, error) 
 			disabled := identity.KeyExpiryDisabled
 			device.KeyExpiryDisabled = &disabled
 			device.Authorized = identity.Authorized
-			device.OffersExitNode = exitRoute(identity.AdvertisedRoutes)
-			device.ExitNodeApproved = exitRoute(identity.EnabledRoutes)
+			// The API's routes, unapproved ones among them, stand in for
+			// the daemon's approved exit routes.
+			device.AdvertisedRoutes = sortedCopy(identity.AdvertisedRoutes)
+			device.EnabledRoutes = sortedCopy(identity.EnabledRoutes)
 		} else {
 			// The local daemon lists only devices the tailnet admitted.
 			device.Authorized = true
-			device.ExitNodeApproved = device.OffersExitNode
 		}
 		found = append(found, device)
 	}

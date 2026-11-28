@@ -1,5 +1,14 @@
 """For an extension's pages: the view models and charts the host's shared templates draw."""
 
+from hq.platform.application.absence import (
+    Absent,
+    DoesNotApply,
+    NoneHeld,
+    NotRead,
+    Summed,
+    Unreadable,
+    summed,
+)
 from hq.platform.application.cadence_chart import (
     Cadence,
     CadenceMatrix,
@@ -20,6 +29,7 @@ from hq.platform.application.card_items import (
 from hq.platform.application.drawings import AllocationBar, Share, Trend
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import (
+    Span,
     span,
     when,
     when_day,
@@ -30,7 +40,6 @@ from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.path_chart import PathChart, PathMarker, PathScale, PathSegment
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import (
-    MISSING,
     ActivityCalendar,
     CalendarDay,
     ChartCategory,
@@ -51,7 +60,7 @@ from hq.platform.application.ui import (
 from hq.platform.core.templatetags.status_tags import status_pill
 
 __all__ = [
-    "MISSING",
+    "Absent",
     "ActivityCalendar",
     "AllocationBar",
     "Answer",
@@ -64,11 +73,14 @@ __all__ = [
     "ChartCategory",
     "ChartSeries",
     "Counted",
+    "DoesNotApply",
     "DomainOverview",
     "Insight",
     "Kpi",
     "LinePoint",
     "ListRow",
+    "NoneHeld",
+    "NotRead",
     "PathChart",
     "PathMarker",
     "PathScale",
@@ -78,11 +90,14 @@ __all__ = [
     "RowTitle",
     "SectionPart",
     "Share",
+    "Span",
     "StackedBarChart",
+    "Summed",
     "Timeline",
     "TimelineItem",
     "Tone",
     "Trend",
+    "Unreadable",
     "WeekPlan",
     "agreed",
     "counted",
@@ -93,6 +108,7 @@ __all__ = [
     "span",
     "stacked_bar_chart",
     "status_pill",
+    "summed",
     "when",
     "when_day",
     "when_exact",

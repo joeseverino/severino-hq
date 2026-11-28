@@ -36,7 +36,7 @@ last done to it is read before its parts.
     not what anybody opened this page to look at. Folded rather than dropped,
     because a container HQ can act on and does not show is worse than either.
     {% endcomment %}
-    {% section "Hidden" count=folded_containers|length fold=True %}
+    {% section "Hidden" counts=folded_containers fold=True %}
       {% data_table folded_table %}
     {% endsection %}
   {% endif %}
@@ -102,7 +102,7 @@ last done to it is read before its parts.
     receives it. Showing only what was offered is how a dead subnet route
     reads as a working one.
     {% endcomment %}
-    {% if machine.presence.advertised_routes or machine.presence.offers_exit_node %}
+    {% if machine.presence.advertised_routes %}
       {% fact "Exit node" %}{% if not machine.presence.offers_exit_node %}Not offered{% elif machine.presence.exit_node_approved %}Offered and approved{% else %}<strong>Offered, not approved</strong>{% endif %}{% endfact %}
       {% fact "Routes" %}
         {% list %}{% for route in machine.presence.advertised_routes %}<li><code>{{ route }}</code>{% if route in machine.presence.enabled_routes %} approved{% else %} <strong>not approved</strong>{% endif %}</li>{% empty %}<li>None advertised</li>{% endfor %}{% endlist %}
@@ -116,15 +116,15 @@ last done to it is read before its parts.
         {% endif %}
       {% endfact %}
     {% endif %}
-    {% if machine.presence.tags %}{% fact "Tags" %}{% for tag in machine.presence.tags %}<code>{{ tag }}</code>{% if not forloop.last %} {% endif %}{% endfor %}{% endfact %}{% endif %}
+    {% if machine.presence.tags %}{% fact "Tags" %}{% listed machine.presence.tags kind="codes" %}{% endfact %}{% endif %}
     {% comment %}
-    Who the policy lets in, per port: the answer the policy test gives,
-    shown without having to ask. A policy alias names a machine's address
-    and links to it; tags and users stay as the policy writes them. The
-    label is the port alone, so it fits its column beside the answer.
+    Each port the policy lets someone in at, as its one fact says it
+    (tailnet_ports.Port): what serves it, then who is let in, or that it is
+    bound only to loopback and so reaches nothing. The label is the port
+    alone, so it fits its column beside the answer.
     {% endcomment %}
-    {% for port, who in opening_links %}
-      {% with port_text=port|stringformat:"s" %}{% fact "Port "|add:port_text %}Open to {% include "control_plane/_policy_names.html" with names=who %}{% endfact %}{% endwith %}
+    {% for opening, who in opening_links %}
+      {% with port_text=opening.port|stringformat:"s" %}{% fact "Port "|add:port_text %}{% list kind="dots" %}{% if opening.serves %}<li>{{ opening.serves }}</li>{% endif %}<li>{% if opening.open %}{% include "control_plane/_policy_names.html" with names=who %}{% else %}Loopback only{% endif %}</li>{% endlist %}{% endfact %}{% endwith %}
     {% endfor %}
   {% endfacts %}
 {% aside %}

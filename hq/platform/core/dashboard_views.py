@@ -29,6 +29,7 @@ from hq.platform.application.glance_refresh import DASHBOARD_REFRESH, DASHBOARD_
 from hq.platform.application.moments import moment, stamp_day
 from hq.platform.application.outward_links import link_choices, outward_links
 from hq.platform.application.pages import PageVisit, page_context
+from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
 from hq.platform.application.request_path import request_path
 from hq.platform.application.security import safe_next, web_principal
@@ -37,7 +38,6 @@ from hq.platform.application.url_query import with_query
 from hq.platform.application.visit_refresh import worth_asking
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 
 # A queue of this many or fewer is read on the dashboard itself, each card
 # with its button; a longer one is a count and a link to its page, beneath
@@ -138,10 +138,9 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         highlights = dashboard_highlights(principal)
         glance = glance_context()
         for project in snapshot["active_projects"]:
-            project["last_active_at"] = moment(project["last_active_at"])
+            project["last_push_at"] = moment(project["last_push_at"])
         for collection in (snapshot["draft_content"], snapshot["recent_published"]):
             for item in collection:
-                item["updated_at"] = moment(item["updated_at"], naive="keep")
                 item["published_at"] = stamp_day(item["published_at"])
         # What waits on this person, counted as the header's count endpoint
         # counts it: everything open that needs doing and is not set aside.
@@ -170,7 +169,6 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             ListRow(
                 entity_link(Kind.WRITEUP, item["slug"], label=item["title"]),
                 meta=item["content_type_label"],
-                at=item["updated_at"],
             )
             for item in snapshot["draft_content"]
         ]
@@ -179,7 +177,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
                 entity_link("project", project["slug"], label=project["name"]),
                 detail=project["category_label"],
                 category=project["category"],
-                at=project["last_active_at"],
+                at=project["last_push_at"],
             )
             for project in snapshot["active_projects"]
         ]
@@ -190,7 +188,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
                     item["published_url"] or page_url(Kind.WRITEUP, item["slug"]),
                     external=bool(item["published_url"]),
                 ),
-                at=item["published_at"] or item["updated_at"],
+                at=item["published_at"],
             )
             for item in snapshot["recent_published"]
         ]
@@ -222,7 +220,6 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             published_rows=published_rows,
             project_rows=project_rows,
             active_project_count=snapshot["kpis"]["active_projects"],
-            projects_needing_output=snapshot["kpis"]["projects_needing_output"],
             draft_content_count=snapshot["kpis"]["draft_content"],
             action_queue_count=action_queue_count,
             needs_you=needs_you,

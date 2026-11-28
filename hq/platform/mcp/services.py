@@ -66,7 +66,7 @@ type PageSize = Annotated[
 
 
 @tool("Capability catalog", requires=ANYONE, budget=Budget(15_800))
-def describe_capabilities(name: str = "", resource: str = "") -> CapabilityIndex | CapabilityDetail:
+def describe_capabilities(name: str | None = None, resource: str | None = None) -> CapabilityIndex | CapabilityDetail:
     """The capabilities `execute_capability` runs. With no argument, an
     index without schemas. Narrowed by `name` or `resource`, each capability
     in full with its `input_schema`, whose `#/$defs/<name>` refer to the
@@ -134,7 +134,7 @@ def describe_resources(name: str | None = None) -> ResourceCatalog:
     and `page` where the list pages.
     """
 
-    return describe_application_resources(principal=current_principal(), name=name or "")
+    return describe_application_resources(principal=current_principal(), name=name)
 
 
 @tool("Connection catalog", requires=ANYONE, budget=Budget(16_000))
@@ -147,7 +147,7 @@ def describe_connections(name: str | None = None) -> ConnectionCatalog:
     `capability` that uses it and what it acts on.
     """
 
-    return describe_application_connections(principal=current_principal(), name=name or "")
+    return describe_application_connections(principal=current_principal(), name=name)
 
 
 @tool("Open findings", requires=holding(Capability.READ), arguments=FindingsQuery, budget=Budget(5_000))

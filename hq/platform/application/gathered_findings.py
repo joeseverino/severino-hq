@@ -10,14 +10,14 @@ from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .security import Principal
 lazy from .domains import resources_of
-lazy from .findings import finding_rules
+lazy from .findings import finding_rules, ran
 
 
 def gather_findings(estate: FindingEstate, *, principal: Principal, rule: str = "") -> Gathered:
     """What each rule that reads HQ's records finds, by rule; only ``rule``'s when one is asked."""
 
     return {
-        declared.name: declared.detect(estate)
+        declared.name: ran(declared, estate)
         for declared in finding_rules()
         if declared.gathered and (not rule or declared.name == rule) and _reads_section(principal, declared)
     }

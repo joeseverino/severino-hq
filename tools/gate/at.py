@@ -41,7 +41,7 @@ TEST = ["manage.py", "test", "--noinput", "--parallel", "auto"]
 # The tokens mise run test weighed the run at (`python -m tools.gate.at --weight`) before it chose the machine.
 WEIGHED = "HQ_TEST_WEIGHED"
 # The ref's own dependencies, as `mise run test` installs them here.
-UV_RUN = ["uv", "run", "--group", "browser", "python"]
+UV_RUN = ["uv", "run", "--group", "browser", "--group", "fuzz", "python"]
 # How the test loader reports a label whose module raised on import.
 FAILED_IMPORT = "unittest.loader._FailedTest."
 IMPORT_ERROR = "ImportError: Failed to import test module:"

@@ -14,7 +14,6 @@ from urllib.parse import urlparse
 from django.db import transaction
 from django.db.models import Max, Sum
 from django.utils import timezone
-from django.utils.text import capfirst
 
 from hq.domains.analytics.contracts import (
     BACKFILL_DAYS,
@@ -26,8 +25,11 @@ from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDai
 from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
+from .absence import Unreadable
 from .cadence import sweep_interval
-from .moments import stamp_day
+from .display_words import Code
+from .freshness import freshness
+from .moments import Span, stamp_day
 from .projection import page_of
 lazy from .projection import iso
 
@@ -51,6 +53,10 @@ CONTENT_TRAFFIC_DAYS = 28
 # changes one, and then the page and the graph disagree with nothing to show for
 # it: see ``test_the_page_and_the_graph_share_one_window``.
 HOST_TRAFFIC_DAYS = 7
+
+# Why a content item has no count: it has no address, or its site is not measured.
+NOT_PUBLISHED = Unreadable("not published")
+NOT_MEASURED = Unreadable("its site is not measured")
 
 
 def location_of(url: str) -> tuple[str, str]:
@@ -288,6 +294,14 @@ def coverage_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
     }
 
 
+# The breakdowns whose values are Cloudflare's own identifiers for a country,
+# a device type, a browser or an operating system: shown as it sends them, in
+# code, never worded as a sentence.
+IDENTIFIED = frozenset(
+    (RumDaily.Dimension.COUNTRY, RumDaily.Dimension.DEVICE, RumDaily.Dimension.BROWSER, RumDaily.Dimension.OS)
+)
+
+
 def breakdown(dimension: str, *, days: int = DEFAULT_WINDOW_DAYS, limit: int | None = 50) -> list[dict[str, Any]]:
     """One breakdown over a window, biggest first, every row of it with no ``limit``.
 
@@ -303,7 +317,8 @@ def breakdown(dimension: str, *, days: int = DEFAULT_WINDOW_DAYS, limit: int | N
         .annotate(pageviews=Sum("pageviews"), visits=Sum("visits"))
         .order_by("-pageviews", "value")[:limit]
     )
-    return [dict(row) for row in rows]
+    kind = Code if dimension in IDENTIFIED else str
+    return [{**row, "value": kind(row["value"])} for row in rows]
 
 
 def _traffic_for_locations(
@@ -394,20 +409,33 @@ def measured_path_count(*, days: int = DEFAULT_WINDOW_DAYS) -> int:
 
 
 def attach_traffic(items, *, days: int = CONTENT_TRAFFIC_DAYS):
-    """Give each content list item what its published URL earned, in one query.
+    """Give each content list item what its published URL earned, in two queries.
 
     Sets each item's ``pageviews`` in place, so a page of a list read keeps
-    its rows and their order. It is None where nothing was measured, so a
-    template tells nobody looking from a real zero, nobody visiting.
+    its rows and their order. A page of a measured site nobody visited has
+    zero; one HQ cannot count says why, so nobody looking is never a zero.
     """
 
     items = list(items)
     if not items:
         return items
-    traffic = _traffic_for_locations({location_of(item["published_url"]) for item in items}, days=days)
+    locations = {location_of(item["published_url"]) for item in items}
+    traffic = _traffic_for_locations(locations, days=days)
+    sites = {
+        site.lower()
+        for site in AnalyticsSite.objects.filter(host__in={host for host, _path in locations if host}).values_list(
+            "host", flat=True
+        )
+    }
     for item in items:
-        measured = traffic.get(location_of(item["published_url"]))
-        item["pageviews"] = measured["pageviews"] if measured else None
+        host, path = location_of(item["published_url"])
+        measured = traffic.get((host, path))
+        if not host:
+            item["pageviews"] = NOT_PUBLISHED
+        elif host not in sites:
+            item["pageviews"] = NOT_MEASURED
+        else:
+            item["pageviews"] = measured["pageviews"] if measured else 0
     return items
 
 
@@ -556,7 +584,7 @@ OVERVIEW_DIMENSIONS = (
 )
 
 
-def _with_share(rows: list[dict[str, Any]], dimension: str = "") -> list[dict[str, Any]]:
+def _with_share(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Each row as ``partials/_share_list.html`` draws it: its label, its
     figure and its size relative to the largest.
 
@@ -568,8 +596,8 @@ def _with_share(rows: list[dict[str, Any]], dimension: str = "") -> list[dict[st
     largest = max((row["pageviews"] for row in rows), default=0)
     return [
         {
-            # Cloudflare names a device type in lowercase, beside browsers it names as their makers do.
-            "label": capfirst(row["value"]) if dimension == RumDaily.Dimension.DEVICE else row["value"],
+            "label": row["value"],
+            "code": isinstance(row["value"], Code),
             "figure": f"{row['pageviews']:,}",
             "share": round(row["pageviews"] * 100 / largest, 1) if largest else 0,
         }
@@ -594,7 +622,7 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
             {
                 "label": "Page views",
                 "value": f"{totals['pageviews']:,}",
-                "detail": f"{days}d",
+                "detail": Span(timedelta(days=days)),
                 "is_zero": not totals["pageviews"],
             },
             {
@@ -616,14 +644,15 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
         "windows": [{"days": option, "label": label, "current": option == days} for option, label in WINDOWS],
         "sites": list(AnalyticsSite.objects.all()),
         "latest": latest_reading(),
-        "observed_at": last_observed_at(),
+        # Recorded with each sweep, so judged by the sweep's cadence.
+        "reading": freshness("", last_observed_at()),
         "sweep_seconds": int(sweep_interval().total_seconds()),
         "vitals": vitals_summary(days=days),
         "breakdowns": [
             {
                 "dimension": dimension,
                 "label": RumDaily.Dimension(dimension).label,
-                "rows": _with_share(breakdown(dimension, days=days, limit=limit), dimension),
+                "rows": _with_share(breakdown(dimension, days=days, limit=limit)),
             }
             for dimension in OVERVIEW_DIMENSIONS
         ],

@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from django.utils.text import capfirst, slugify
+from django.utils.text import capfirst, get_text_list, slugify
 
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
@@ -225,7 +225,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         known,
         Cell(
             lines=tuple(
-                Cell(item.running.name, item.url, muted=True, parts=(Cell(f"on {item.machine.name}"),))
+                Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
                 for item in group["containers"]
             )
         ),
@@ -275,7 +275,7 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
             parts=(
                 Cell.of(declared_link(finding["id"], web_url(finding.get("url", "")), kind="dependency")),
                 Cell(finding["package"], readout=True),
-                change(finding["installed"], ", ".join(finding["fixed"])),
+                change(finding["installed"], get_text_list(list(finding["fixed"]), "or")),
             ),
         )
         for finding in standing.urgent[:_URGENT_SHOWN]

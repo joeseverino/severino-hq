@@ -124,6 +124,16 @@ EXAMPLES = (
                 {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
                 raises=(Raised(title=UNPUBLISHED, severity=Tone.ATTENTION),),
             ),
+            # A declaration of the port, for a container the reading no longer lists.
+            on_estate(
+                {"npm.proxy_host": ({**UNPUBLISHED_ROUTE, "forward_scheme": "http", "connection_ref": "example-npm"},)},
+                (
+                    "lab-1-report",
+                    "portainer.container",
+                    {"connection_ref": "example-portainer", "host": "lab-1", "name": "report", "serves_ports": [8099]},
+                ),
+                raises=(Raised(title=UNPUBLISHED, severity=Tone.ATTENTION),),
+            ),
         ),
         quiet=(CONSISTENT,),
     ),

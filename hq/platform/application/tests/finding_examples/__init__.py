@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ...finding_model import LookInto
 from ...finding_steps import ByHand, Do
 from ...tone import Tone
 
@@ -68,6 +69,10 @@ class Raised:
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None
     primary: tuple[str, str] | None = None
+    # The page its title opens, where an example is about what it links.
+    opens: str | None = None
+    # What a playbook that investigates it is run on, where an example is about that.
+    look_into: LookInto | None = None
     # The titles of what follows from it, said beneath it once every rule is derived.
     beneath: tuple[str, ...] = ()
     # The occurrence a notice tells of, as it is written; none for a problem.

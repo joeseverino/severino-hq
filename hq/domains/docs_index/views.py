@@ -15,7 +15,7 @@ from django.views.generic import (
 from hq.platform.application import related
 from hq.platform.application.documentation import SYNC
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, page_context
@@ -121,17 +121,19 @@ class DocsDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_lede(self):
         record = self.record
-        return format_html(
-            "{} {} {} {}",
-            format_html("<code>{}</code>", breakable(record["doc_id"], "·")),
-            breakable(
-                dotted(
-                    DocumentationRecord.DocType(record["doc_type"]).label,
-                    DocumentationRecord.Environment(record["environment"]).label,
-                )
+        return dotted_html(
+            format_html("<code>{}</code>", breakable(record["doc_id"])),
+            format_html(
+                "{} {} {}",
+                breakable(
+                    dotted(
+                        DocumentationRecord.DocType(record["doc_type"]).label,
+                        DocumentationRecord.Environment(record["environment"]).label,
+                    )
+                ),
+                breakable(status_pill(DocStatus(record["status"]))),
+                breakable(status_pill(DocumentationRecord.Sensitivity(record["sensitivity"]).label, chip=True)),
             ),
-            breakable(status_pill(DocStatus(record["status"]))),
-            breakable(status_pill(DocumentationRecord.Sensitivity(record["sensitivity"]).label, chip=True)),
         )
 
     @override

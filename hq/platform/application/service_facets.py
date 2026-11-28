@@ -9,6 +9,7 @@ from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 
+from .absence import NOT_SET_UP, Absent
 from .containers import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
 from .facts import Joined
@@ -67,6 +68,12 @@ class ServiceFacet:
     @property
     def present(self) -> bool:
         return bool(self.claims)
+
+    @property
+    def absent(self) -> Absent | None:
+        """Why the name has none of it, where nothing declares it."""
+
+        return None if self.present else NOT_SET_UP
 
     @property
     def reading_lines(self) -> tuple[ReadingLine, ...]:

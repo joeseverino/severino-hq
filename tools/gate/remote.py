@@ -41,6 +41,8 @@ ROOT = chain.ROOT
 SETTING = "HQ_GATE_REMOTE"
 # The status that has the task run here (EX_TEMPFAIL).
 HERE = 75
+# Set, a run waits for its turn there rather than run here, and runs nowhere when no machine takes it.
+THERE = "HQ_GATE_THERE"
 # Flags whose run acts on this machine (its browser, tracked files, Docker), so it stays here.
 STAYS = {"open", "docs", "linux", "image"}
 # Arguments that name a commit: resolved here, since a branch there is not this one, and sent with the tree.
@@ -60,10 +62,11 @@ LEFT = {
         *("HQ_GATE_RERUN", "HQ_GATE_TREE", "HQ_GATE_VERDICTS", "HQ_LOOK_SHARE", "HQ_LOOK_SHARES", "HQ_MEASURED"),
         *("HQ_MEASURED_PEAK", "HQ_TEST_MARKS", "HQ_TEST_REPORTS", "HQ_TURN_SHARE", "MCP_PROBE_DEFER_BUILD"),
         *("MEMORY_AFTER", "MEMORY_PAGES", "MEMORY_SEED", "MEMORY_SESSION", "MEMORY_TIMED", "PERF_HOST_ALONE_BECAUSE"),
-        *("PERF_PAGES", "PERF_USER", "PYTHONPATH", "SANDBOX_WRITES", "SEVERINO_DATABASE_PATH"),
+        *("PYTHONPATH", "SANDBOX_WRITES", "SEVERINO_DATABASE_PATH"),
         *("SEVERINO_HQ_PLUGINS", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"),
     ),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
+    "it keeps a run off this machine, so only a run here reads it": (THERE,),
     "a run sent there is handed it, and one here reserves its own": (look_runs.RUN,),
     "mise, or mise.toml's env, sets it for the task that reads it": (
         *("HQ_DEV_ACCOUNT", "MISE_CONFIG_ROOT", "MISE_STATE_DIR", "MISE_TASK_LOCKS", "MISE_TASK_LOCK_TIMEOUT"),
@@ -149,12 +152,20 @@ def push(root: Path, remote: str, refspecs: list[str]) -> None:
 
 
 def host_half(host: str, step: str, *args: str) -> list[str]:
-    return [*SSH, host, shlex.join(["sh", "-c", HOST_HALF.read_text(), "remote-host.sh", step, *args])]
+    """The SSH command that runs ``step`` of the host half there, sent without its comment lines: through the
+    connection's master, macOS fails a command a little short of a multiple of 8 KiB (its socket buffer)
+    with "send fds failed", so the script and its arguments stay well under one."""
+
+    script = "".join(
+        line for line in HOST_HALF.read_text().splitlines(keepends=True) if not line.lstrip().startswith("#")
+    )
+    return [*SSH, host, shlex.join(["sh", "-c", script, "remote-host.sh", step, *args])]
 
 
 def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -> None:
     """Keep what the run there wrote: each verdict that names the tree sent, the logs, looks and perf runs, and
-    the pass it recorded, the verdicts and logs naming this checkout where they named the worktree there."""
+    the pass and the record of what each test ran (fast:map's) it kept, the verdicts and logs naming this
+    checkout where they named the worktree there."""
 
     tree = sent.tree
     with tempfile.TemporaryDirectory() as folder:
@@ -175,6 +186,8 @@ def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -
         fast = back / "var/gate/fast.txt"
         if (back / "var/back" / chain.PASSES[1] / tree).is_file() and fast.is_file():
             chain.record_elsewhere(tree, fast.read_text(), host)
+        if (record := back / "var/back" / ran.RECORD[1]).is_file():
+            ran.keep(record)
 
 
 def here(text: bytes, where: str, home: str) -> bytes:
@@ -195,15 +208,15 @@ def as_here(line: bytes, task: str, where: str, home: str) -> bytes:
 class Sent(NamedTuple):
     """A tree sent there: its commit and this checkout's HEAD, which HEAD there names too, the arguments that
     ask for the task again, the run's id there (what it staged and what it keeps for back), and the
-    extension checkout there and commit a composed run composes, with its packages' paths in it, or none,
-    and the files fast's fixes rewrote here first."""
+    extension checkout there, the commit a composed run composes and the extension checkout's HEAD here, with its
+    packages' paths in it, or none, and the files fast's fixes rewrote here first."""
 
     tree: str
     commit: str
     head: str
     argv: list[str]
     id: str
-    extension: tuple[str, str] | None
+    extension: tuple[str, str, str] | None
     packages: str
     fixed: list[str]
 
@@ -251,10 +264,6 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
     refs = {f"refs/gate/{run}": commit}
     for name in sorted(REFS & values.keys()):
         values[name] = refs[f"refs/gate/{run}-{name}"] = commit_of(values[name])
-    # fast's record of what each test ran reads its own tree, which goes as a commit of it.
-    record = ran.recorded() if task == "fast" else None
-    if record:
-        refs[f"refs/gate/{run}-record"] = gate_commit(ROOT, record.tree)
     remote = f"{host}:{checkout}"
     push(ROOT, remote, [f"{sha}:{ref}" for ref, sha in refs.items()])
     # A run that composes composes this machine's extension checkout, sent as the tree is, from its clone beside
@@ -270,9 +279,12 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
         common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", root=top)[0])
         chosen = extension_set.for_tree(ROOT)
         stands = Path(dict(chosen.stood).get(str(top), top))
-        picked = dict(chosen.at).get(str(top)) or gate_commit(stands, working_tree(stands))
-        extension = (str(PurePosixPath(checkout).parent / common.parent.name), picked)
-        push(top, f"{host}:{extension[0]}", [f"{extension[1]}:refs/gate/{run}"])
+        picked = dict(chosen.at).get(str(top))
+        # HEAD there names the commit HEAD names here, so the run there says it checked what this machine has.
+        head = picked or git("rev-parse", "HEAD", root=stands)[0]
+        picked = picked or gate_commit(stands, working_tree(stands))
+        extension = (str(PurePosixPath(checkout).parent / common.parent.name), picked, head)
+        push(top, f"{host}:{extension[0]}", [f"{picked}:refs/gate/{run}"])
     argv = words(json.loads(done(["mise", "tasks", "info", "--json", task]))["usage_spec"]["cmd"], values)
     # A file the run reads that no commit holds (a probe under var/) goes with the tree.
     if extras := chain.answered("check-ignore", "--", *(word for word in argv if (ROOT / word).is_file())):
@@ -284,8 +296,8 @@ def send(task: str, host: str, checkout: str, values: dict[str, str]) -> Sent:
     # fast's chain: the trees passed here, so it selects as it would here.
     if chain.passes().is_dir():
         done(["rsync", "-a", "-e", shlex.join(SSH), str(chain.passes()), f"{remote}/.git/severino/"])
-    if record:
-        done(["rsync", "-a", "--delete", "-e", shlex.join(SSH), str(ran.records()), f"{remote}/.git/severino/"])
+    if task == "fast" and (record := ran.kept()).is_file():
+        done(["rsync", "-a", "-e", shlex.join(SSH), str(record), f"{remote}/.git/severino/"])
     return Sent(tree, commit, git("rev-parse", "HEAD", root=ROOT)[0], argv, run, extension, packages, fixed)
 
 
@@ -300,7 +312,7 @@ def run_there(task: str, host: str, checkout: str, values: dict[str, str], took:
         # Its shots come back into this checkout's runs, so their folder is named here, where every run lands.
         carried[look_runs.RUN] = look_runs.new_run(ROOT / "var" / "look").name
     handed = [f"{name}={value}" for name, value in carried.items()]
-    composed = [*(sent.extension or ("-", "")), sent.packages]
+    composed = [*(sent.extension or ("-", "", "")), sent.packages]
     asked = [sent.id, sender(), checkout, sent.tree, sent.commit, sent.head, *composed, "env", *handed]
     # Its input closing is what stops the run there.
     stream = subprocess.Popen(
@@ -326,9 +338,7 @@ def run_there(task: str, host: str, checkout: str, values: dict[str, str], took:
         status = stream.wait()
     if there is None:
         # No worktree took the tree; the refs it would have taken are removed with nothing else to.
-        push(
-            ROOT, f"{host}:{checkout}", [f":refs/gate/{sent.id}{suffix}" for suffix in ("", "-base", "-at", "-record")]
-        )
+        push(ROOT, f"{host}:{checkout}", [f":refs/gate/{sent.id}{suffix}" for suffix in ("", "-base", "-at")])
         raise RefError(f"{host} made no worktree of tree {sent.tree[:9]}")
     back = subprocess.run(host_half(host, "back", sent.id), capture_output=True, check=False).stdout
     bring_back(back, sent, there, host, task)
@@ -372,10 +382,12 @@ def need(demand: int | None, room: Room) -> int:
     return room.capacity if demand is None else min(demand, room.capacity)
 
 
-def choose(task: str, host: str, demand: int | None, here: Room, there: Room) -> tuple[bool, str]:
+def choose(
+    task: str, host: str, demand: int | None, here: Room, there: Room, *, only_there: bool = False
+) -> tuple[bool, str]:
     """Whether the run goes there, and the line that says why when it does not start there at once: there
     when it has room for the run now, else here when this machine does, else it waits on the machine that
-    lacks the fewest tokens, there on a tie."""
+    lacks the fewest tokens, there on a tie. A run ``only_there`` waits there."""
 
     def said(room: Room) -> str:
         return f"{room.free} of {room.capacity} tokens free"
@@ -383,6 +395,8 @@ def choose(task: str, host: str, demand: int | None, here: Room, there: Room) ->
     takes = "every token" if demand is None else f"{demand} token{'s' * (demand != 1)}"
     if there.free >= need(demand, there):
         return True, ""
+    if only_there:
+        return True, f"[{task}] waits on {host}, where alone it runs: it takes {takes}, and {host} has {said(there)}"
     if here.free >= need(demand, here):
         return False, f"[{task}] runs here: it takes {takes}, and {host} has {said(there)}"
     goes = need(demand, there) - there.free <= need(demand, here) - here.free
@@ -455,18 +469,20 @@ class Claim:
 def main() -> int:
     task = os.environ["MISE_TASK_NAME"]
     host, _, checkout = os.environ[SETTING].partition(":")
+    only_there = bool(os.environ.get(THERE))
+    stays = "" if only_there else ", so this runs here"
     values = dict(Usage.from_environment().values)
     if inside() or any(values.get(name) == "true" for name in STAYS):
         return HERE
     with choosing():
         there = asked(host, checkout)
         if there is None:
-            print(f"[{task}] {host} does not answer, so this runs here", file=sys.stderr, flush=True)
+            print(f"[{task}] {host} does not answer{stays}", file=sys.stderr, flush=True)
             return HERE
         there = there._replace(free=max(there.free - claimed(host, there.holders), 0))
         here = Room(*room.room(ROOT, gate_held=GATE in held_locks())[:2])
         demand = demanded(sys.argv[1] if len(sys.argv) > 1 else ALL, here)
-        goes, why = choose(task, host, demand, here, there)
+        goes, why = choose(task, host, demand, here, there, only_there=only_there)
         if why:
             print(why, file=sys.stderr, flush=True)
         if not goes:
@@ -475,7 +491,7 @@ def main() -> int:
     try:
         return run_there(task, host, checkout, values, claim.took)
     except (RefError, ValueError, OSError) as error:
-        print(f"[{task}] {host} could not take the run, so it runs here: {error}", file=sys.stderr, flush=True)
+        print(f"[{task}] {host} could not take the run{stays}: {error}", file=sys.stderr, flush=True)
         return HERE
     finally:
         claim.close()

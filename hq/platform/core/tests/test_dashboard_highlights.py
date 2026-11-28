@@ -1,7 +1,5 @@
 """The public dashboard composes contributions without knowing their domains."""
 
-from datetime import timedelta
-from functools import partial
 from unittest.mock import Mock, patch
 
 from django.core.exceptions import ImproperlyConfigured
@@ -9,14 +7,12 @@ from django.db import connection
 from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
 from hq.platform.application.card_items import Counted, Kpi
 from hq.platform.application.dashboard import dashboard_highlights
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.domains import Domain, domain_dashboard_cards
 from hq.platform.application.drawings import Dot, Dots, Trend
-from hq.platform.application.freshness import Freshness, ReadCadence
 from hq.platform.application.markup_testing import all_elements, elements, hrefs, links, select, text, with_class
 from hq.platform.application.plugins import NavigationItem, PluginIntegration
 from hq.platform.application.projection import projection_scope
@@ -56,15 +52,6 @@ class DashboardHighlightTests(SimpleTestCase):
         domain.integration.dashboard.assert_called_once()
         self.assertEqual(highlights["highlights"][0]["label"], "Example 1")
         self.assertEqual(highlights["highlights"][0]["cards"], cards)
-
-    def test_a_window_whose_data_is_out_of_date_is_not_said(self):
-        """A dated source is headed by its window ("Latest 4 weeks") only while it is current."""
-
-        ended, cadence = timezone.now() - timedelta(days=60), ReadCadence(timedelta(days=14), timedelta(days=14))
-        overview = partial(DomainOverview, "A summary", "/example/", (Kpi("Work", "9"),), period="Latest 4 weeks")
-        self.assertNotIn("Latest", overview(reading=Freshness("stale", ended, cadence)).window)
-        self.assertEqual(overview(reading=Freshness("current", timezone.now(), cadence)).window, "Latest 4 weeks")
-        self.assertNotIn("Latest", overview(reading=Freshness("never", None, cadence)).window)
 
     def test_cross_domain_card_collisions_are_still_rejected(self):
         domain = contributor(1)
@@ -138,10 +125,16 @@ class FigureDrawingTests(SimpleTestCase):
         self.assertEqual(dots.attrs.get("aria-hidden"), "true")
         self.assertIn("2 offline", text(html))
 
-    def test_a_whole_too_large_to_count_at_a_glance_draws_no_dots(self):
-        for drawing in (Dots.of(40, 90), Dots.of(0, 0)):
-            self.assertEqual(drawing.shown, ())
-            self.assertEqual(with_class(self.render(Kpi("Records", "40", drawing=drawing)), "figure-dot"), [])
+    def test_a_run_longer_than_a_line_draws_six_keeping_the_hollow_and_the_latest(self):
+        # Of a whole, every hollow dot is kept before a filled one, up to six.
+        for filled, whole, hollow in ((7, 10, 3), (2, 90, 6), (90, 90, 0)):
+            shown = with_class(self.render(Kpi("Records", str(filled), drawing=Dots.of(filled, whole))), "figure-dot")
+            self.assertEqual(len(shown), 6)
+            self.assertEqual(sum("is-filled" not in dot.classes for dot in shown), hollow)
+        # Of a history, the latest, in its order.
+        history = Dots(tuple(Dot(filled=True, tip=f"run {index}") for index in range(9)), ordered=True)
+        self.assertEqual([dot.tip for dot in history.shown], [f"run {index}" for index in range(3, 9)])
+        self.assertEqual(with_class(self.render(Kpi("Records", "0", drawing=Dots.of(0, 0))), "figure-dot"), [])
 
     def test_a_part_larger_than_its_whole_is_refused(self):
         for filled, whole in ((6, 5), (-1, 5)):

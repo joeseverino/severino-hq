@@ -25,10 +25,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
-from django.db import connection, transaction
+from django.db import transaction
 from django.http import QueryDict
 from django.test import Client, override_settings
-from django.test.utils import CaptureQueriesContext, setup_databases, teardown_databases
+from django.test.utils import setup_databases, teardown_databases
 from django.urls import URLPattern, reverse
 from jwt.algorithms import RSAAlgorithm
 
@@ -42,6 +42,7 @@ from hq.platform.application.security import host_capabilities
 from hq.platform.application.tokens import KEYS
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import RETRY_KEY_FIELD, new_key
+from hq.platform.core import page_costs
 from hq.platform.core.bench import ZONES, Seeded, seed, unchanged_sweep
 from hq.platform.core.example_estate import automation
 lazy from hq.domains.control_plane.models import SourceProposal
@@ -318,13 +319,13 @@ def _post(client: Client, url: str, action: PostedAction, seeded: Seeded):
     # and rolled back, so the estate every later round sees is the seeded one.
     with transaction.atomic():
         action.prepare(seeded)
-        with CaptureQueriesContext(connection) as captured:
+        with page_costs.sending() as sent:
             started = time.perf_counter()
             response = client.post(url, {**action.data(seeded), RETRY_KEY_FIELD: new_key()}, headers=action.headers)
             size = len(response.getvalue())
             took = (time.perf_counter() - started) * 1000
         transaction.set_rollback(True)
-    return response, took, size, [query["sql"] for query in captured.captured_queries]
+    return response, took, size, sent
 
 
 def _measure_action(
@@ -334,7 +335,7 @@ def _measure_action(
         _post(client, url, action, seeded)
     times = []
     for _ in range(rounds):
-        response, took, size, statements = _post(client, url, action, seeded)
+        response, took, size, sent = _post(client, url, action, seeded)
         times.append(took)
     times.sort()
     return (
@@ -344,11 +345,11 @@ def _measure_action(
             status=response.status_code,
             median_ms=round(statistics.median(times), 2),
             p95_ms=round(times[max(0, round(len(times) * 0.95) - 1)], 2),
-            queries=len(statements),
-            repeated=len(statements) - len(set(statements)),
+            queries=page_costs.queries(sent),
+            repeated=page_costs.repeated(sent),
             kilobytes=round(size / 1024, 1),
         ),
-        statements,
+        sent,
     )
 
 
@@ -439,9 +440,8 @@ def _measure(
         # A streamed body is part of what the page costs.
         size = len(response.getvalue())
         times.append((time.perf_counter() - started) * 1000)
-    with counting() as (ran, _served), CaptureQueriesContext(connection) as captured:
+    with counting() as (ran, _served), page_costs.sending() as sent:
         get().getvalue()
-    statements = [query["sql"] for query in captured.captured_queries]
     times.sort()
     return (
         PageTiming(
@@ -450,12 +450,12 @@ def _measure(
             status=response.status_code,
             median_ms=round(statistics.median(times), 2),
             p95_ms=round(times[max(0, round(len(times) * 0.95) - 1)], 2),
-            queries=len(statements),
-            repeated=len(statements) - len(set(statements)),
+            queries=page_costs.queries(sent),
+            repeated=page_costs.repeated(sent),
             kilobytes=round(size / 1024, 1),
             derived=sum(ran.values()),
         ),
-        statements,
+        sent,
     )
 
 
@@ -567,12 +567,12 @@ class Command(BaseCommand):
                 ]
         return results, left, unexercised
 
-    def _said(self, options, result: PageTiming, statements: list[str]) -> PageTiming:
+    def _said(self, options, result: PageTiming, sent: Counter[str]) -> PageTiming:
         """The result, after printing its queries where they were asked for."""
 
         if options["sql"]:
             self.stdout.write(f"\n-- {result.page}: {result.queries} queries")
-            for statement, times in Counter(statements).most_common():
+            for statement, times in sent.most_common():
                 self.stdout.write(f"{times:4d}x {statement[:400]}")
         return result
 

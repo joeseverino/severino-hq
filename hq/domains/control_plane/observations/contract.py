@@ -8,10 +8,10 @@ from typing import Annotated, Any, Literal, get_args, override
 from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.moments import moment
 from hq.platform.application.reasons import Checked, declared_only
 from hq.platform.core.digests import digest
 lazy from hq.platform.application.json_schemas import json_schema
-lazy from hq.platform.application.moments import moment
 
 from ..permissions import Permission
 lazy from . import OBSERVATIONS
@@ -111,10 +111,13 @@ class ObservationSpec:
     # The parts it is read in, each with the subset of ``requires`` it needs,
     # where one part can be refused while the others read.
     parts: tuple[ReadingPart, ...] = ()
-    # Join keys: the hostnames and addresses a record is about, the
-    # containers it names (``container_key``), and the public keys it names,
-    # each the key of whatever holds its private half.
+    # Join keys: the DNS names and addresses a record is about, the machines
+    # it names by their own names, the containers it names (``container_key``),
+    # and the public keys it names, each the key of whatever holds its private
+    # half. A machine's name and a DNS name are different keys, so a record
+    # about one never joins the other, however alike they are spelled.
     hostnames: Callable[[Mapping[str, Any]], Iterable[str]] = _none
+    machines: Callable[[Mapping[str, Any]], Iterable[str]] = _none
     addresses: Callable[[Mapping[str, Any]], Iterable[str]] = _none
     containers: Callable[[Mapping[str, Any]], Iterable[str]] = _none
     keys: Callable[[Mapping[str, Any]], Iterable[str]] = _none
@@ -153,9 +156,10 @@ class ObservationSpec:
     # when it is this old or somebody asks, and carried by every sweep between.
     # None for a controller's reads on every sweep.
     every: timedelta | None = None
-    # Read when a page that shows it opens and it is older than ``every``,
-    # never on a sweep or a clock.
-    on_open: bool = False
+    # What asks for it, as its row says it after "read" ("when an address is
+    # looked up"): read then, when it is older than ``every``, never on a
+    # sweep or a clock. Blank for a reading taken on one.
+    on_open: str = ""
     # The provider console page for a record, built only from ids the record
     # stores (an account id, a name). Blank when the record lacks them.
     console: Callable[[Mapping[str, Any]], str] = _blank
@@ -224,6 +228,10 @@ class ObservationSpec:
         return self.hostnames is not _none
 
     @property
+    def joins_machines(self) -> bool:
+        return self.machines is not _none
+
+    @property
     def redirects(self) -> bool:
         return self.redirects_to is not _blank
 
@@ -248,7 +256,13 @@ class ObservationSpec:
         """Whether a record can join a subject by any key: one that cannot is
         shown only on the connection that read it."""
 
-        return self.joins_hostnames or self.joins_addresses or self.containers is not _none or self.joins_keys
+        return (
+            self.joins_hostnames
+            or self.joins_machines
+            or self.joins_addresses
+            or self.containers is not _none
+            or self.joins_keys
+        )
 
     def relation_to(self, *, by_address: bool, by_container: bool = False, by_key: bool = False) -> str:
         """The phrase for a record joined by key, container, address or hostname."""

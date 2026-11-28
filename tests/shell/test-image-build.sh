@@ -11,7 +11,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 # Run under lint:shell, this suite is inside that task's turn; a task run by
 # its path outside one goes ahead as it is.
-unset MISE_TASK_LOCKS HQ_MEASURED IMAGE RUNNER_IMAGE
+unset MISE_TASK_LOCKS HQ_MEASURED HQ_TURN_SHARE IMAGE RUNNER_IMAGE
 
 fixture="${work}/checkout"
 mkdir -p "${work}/bin"

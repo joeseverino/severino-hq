@@ -77,6 +77,10 @@ host_requirements=$work/host-requirements.txt
 uv export --project "$hq_root" --locked --no-default-groups --group source-tests --no-emit-project \
     --output-file "$host_requirements" > /dev/null
 
+# An environment of this run's own: a sync makes an environment exactly the
+# package's lock, so in the package's shared .venv one run's sync would strip
+# the host requirements another run is checking against.
+export UV_PROJECT_ENVIRONMENT="$work/dev"
 uv sync --quiet --locked --group dev
 python=$(uv run --no-sync python -c 'import sys; print(sys.executable)')
 uv pip install --quiet --python "$python" --require-hashes -r "$host_requirements"

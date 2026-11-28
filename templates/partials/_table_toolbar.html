@@ -1,3 +1,5 @@
+{% comment %}A list with nothing to search, filter, toggle or sort draws no bar.{% endcomment %}
+{% if table.search_placeholder or table.filters or table.toggles or table.sorts %}
 {% filter_bar search=table.search_placeholder query=table.query filtered=table.active_count clear="?" data_table_toolbar=True %}
   {% choices %}
   {% for filter in table.filters %}
@@ -19,6 +21,7 @@
     </label>
   {% endif %}
 {% endfilter_bar %}
+{% endif %}
 <div class="table-selection" data-table-selection aria-live="polite" hidden>
   <strong><span data-selection-count>0</span> selected</strong>
   {% button "Copy IDs" look="ghost" data_copy_selected=True %}

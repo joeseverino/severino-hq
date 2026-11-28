@@ -18,6 +18,7 @@ from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
+from hq.platform.application.finding_model import CONTAINERS_CARD
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import (
@@ -280,7 +281,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
             "Records",
             RECORD_COLUMNS,
             groups=tuple(
-                Group(group.label, tuple(Row(_record_cells(row)) for row in group.rows), count=len(group.rows))
+                Group(group.label, tuple(Row(_record_cells(row)) for row in group.rows), counted=True)
                 for group in records.groups
             ),
             region={"empty": "No records yet.", "filtered": records.filtered, "clear": reverse("control_plane:list")},
@@ -502,7 +503,11 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Relationships names the service it is for; the head says it only when
         # that section does not.
         relations = {group.phrase for group in self.relationships.groups}
-        context["service_links"] = () if RELATIONS["declared_by"].inverse in relations else record["services"]
+        context["service_links"] = (
+            ()
+            if RELATIONS["declared_by"].inverse in relations
+            else [service["hostname"] for service in record["services"]]
+        )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         context["managing_connections"] = tuple(
@@ -513,12 +518,14 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if self.container is not None:
             context["container"] = self.container
+            # Its sections say what each finding about what it runs says.
+            context["problems_drawn"] = (CONTAINERS_CARD,) if self.container.get("standing") else ()
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.
         held = awaiting_approval(record["key"])
         asked = asked_by(ApprovalRequest, held)
-        context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY) for item in held)
+        context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY).words for item in held)
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
         context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)

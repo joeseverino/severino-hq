@@ -10,20 +10,20 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 
+from hq.domains.assets.models import Asset
 from hq.domains.calendars.models import Entry
+from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import DashboardConfiguration, DashboardMachine, ManagedResource
+from hq.domains.docs_index.models import DocumentationRecord
+from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.domains.receipts.models import Receipt
 from hq.platform.application.documentation import SYNC as DOCUMENTATION_SYNC
 from hq.platform.application.security import JOB_INTERFACE, MCP_INTERFACE
 from hq.platform.core.audit import audited_labels, stamped
-from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount
-lazy from hq.domains.assets.models import Asset
-lazy from hq.domains.content.models import ContentItem
-lazy from hq.domains.docs_index.models import DocumentationRecord
-lazy from hq.domains.expenses.models import Expense
+from hq.platform.core.models import AgentDevice, AgentIdentity, AuditLog, LinkedAccount, ReleaseSnapshot
 
-from . import doors
+from . import doors, rehearsals
 from .agents import AGENT
 from .names import CONTAINERS, MACHINE, days_back, hexed, on
 from .records import RUNBOOKS
@@ -134,6 +134,8 @@ KINDS = (
     (AgentIdentity, None, lambda a: (days_back(AGENT_DAYS, a.client_id),) * 2),
     # Its device, seen at its first call and approved the same day.
     (AgentDevice, None, lambda d: (days_back(AGENT_DAYS, d.identity.client_id),) * 2),
+    # What HQ read of itself, kept by the sweep after each release went live.
+    (ReleaseSnapshot, None, lambda s: (rehearsals.kept_at(s.commit),) * 2),
 )
 
 
@@ -196,6 +198,7 @@ def _date(model, records, made):
                 ("updated_at", changed),
                 ("first_seen", created),
                 ("uploaded_at", created),
+                ("taken_at", created),
             )
             if name in fields
         }

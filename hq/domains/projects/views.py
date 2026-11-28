@@ -3,7 +3,7 @@ from typing import override
 
 from django.urls import reverse, reverse_lazy
 from django.utils.functional import cached_property
-from django.utils.text import Truncator, slugify
+from django.utils.text import Truncator, get_text_list, slugify
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -16,10 +16,14 @@ lazy from django.template.loader import render_to_string
 
 from hq.domains.projects.github import github_repository
 from hq.platform.application import related
+from hq.platform.application.absence import NoneHeld, NotRead
 from hq.platform.application.action_links import capability_action_link
+from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
+from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
 from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
+from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
@@ -39,13 +43,10 @@ from hq.platform.application.ui import counted, severity_tone
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
-lazy from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 lazy from hq.platform.application.connection_setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
-lazy from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
-lazy from hq.platform.application.github_profile import READ_NOW, profile, standing
 lazy from hq.platform.application.linked_accounts import GITHUB, linked_login
 lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
@@ -70,7 +71,6 @@ class ProjectListView(ListPageMixin, TemplateView):
             "Technologies", "technologies_used", css="optional-col", cell=lambda row: _chips(row["technologies"])
         ),
         TableColumn("Repository", kind="status", cell=lambda row: Cell(lines=_repository(row))),
-        TableColumn("Last active", kind="status", cell=lambda row: Cell(moment=row["last_active_at"], muted=True)),
     )
     table_search_placeholder = "Search projects, technology, and notes…"
 
@@ -89,7 +89,6 @@ class ProjectListView(ListPageMixin, TemplateView):
             "state": Project.Status(item["status"]),
             "repository": repository,
             "pushed_at": moment(item["last_push_at"]),
-            "last_active_at": moment(item["last_active_at"]),
             "updates_link": replace(link, url=f"{link.url}#updates"),
         }
 
@@ -137,8 +136,11 @@ def _repository(row) -> tuple[Cell, ...]:
 
     if row["pushed_at"]:
         found = [Cell("Pushed", muted=True, parts=(Cell(moment=row["pushed_at"], muted=True),))]
+    elif row["repository"]:
+        found = [Cell(NoneHeld("pushes"))]
     else:
-        found = [Cell("Not read yet", muted=True)] if row["repository_url"] else []
+        # A repository HQ's GitHub App does not read is read only by a refresh.
+        found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
         found.append(Cell(f"Checks {failed.word.lower()}", tone=failed.tone))
@@ -246,7 +248,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
                 # published names the service, and the service what runs it.
                 "runs_on": where_it_runs(record["public_url"]),
                 "address": _written_as(record["public_url"]),
-                "last_active_at": moment(record["last_active_at"]),
+                "pushed_at": moment(record["last_push_at"]),
                 # The GitHub panel names the repository when it is read.
                 "repository_url": "" if repository is not None else web_url(record["repository_url"]),
                 "repository": _written_as(record["repository_url"]),
@@ -495,8 +497,8 @@ def _access(subject) -> Cell:
 
 
 def _met(posture) -> Cell:
-    tone = "serious" if posture.unmet else "good"
-    mark = StatusMark(posture.met, "of", posture.measured, tone=tone, pill=False)
+    short = get_text_list([result.check.label for result in posture.short], "and")
+    mark = StatusMark(posture.met, "of", posture.measured, tone=posture.tone, pill=False, tip=short)
     return Cell(status=mark, sort=str(posture.met))
 
 

@@ -3,7 +3,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -46,11 +44,18 @@ var githubRead = githubapi.AppPermissions{
 // couple of dozen requests under a token of its own.
 const githubReadConcurrency = 4
 
+// githubProduction is the environment whose deployments are releases, as
+// Deploy records them (.github/workflows/deploy.yml): a record keeps the
+// last githubReleasesKept of it, and the newest deployment of any other.
+const githubProduction = "production"
+
 // Page sizes, each the number of items a record keeps or reads.
 const (
 	githubRunsPage        = 50
 	githubPullsPage       = 30
 	githubDeploymentsPage = 20
+	githubStatusesPage    = 10
+	githubReleasesKept    = 10
 	githubListPage        = 100
 	githubArtifactsKept   = 20
 	githubTagsPage        = 1000
@@ -228,27 +233,6 @@ type GitHubRelease struct {
 	Tag         string `json:"tag"`
 	URL         string `json:"url"`
 	PublishedAt string `json:"published_at"`
-}
-
-type GitHubDeployment struct {
-	Environment string               `json:"environment"`
-	SHA         string               `json:"sha"`
-	CreatedAt   string               `json:"created_at"`
-	State       string               `json:"state"`
-	URL         string               `json:"url"`
-	Verified    []GitHubVerification `json:"verified"`
-	// CheckFailed is whether its status is an outcome deploy/outcomes.json
-	// declares with a check failed, as a release live with one failed is.
-	CheckFailed bool `json:"check_failed"`
-	// Image is the digest-pinned image its payload names, as Deploy records
-	// it: what production was asked to run, which HQ compares with the
-	// digest it runs.
-	Image string `json:"image,omitempty"`
-}
-
-type GitHubVerification struct {
-	Name       string `json:"name"`
-	Conclusion string `json:"conclusion"`
 }
 
 type GitHubArtifact struct {
@@ -515,7 +499,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	}
 	repo := deref(reply.JSON200)
 	g.archived = repo.Archived
-	branch := orDefault(repo.DefaultBranch, "main")
+	branch := cmp.Or(repo.DefaultBranch, "main")
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, branch))
 	if err != nil {
 		return record, runs, pulls, err
@@ -548,8 +532,8 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	if err != nil {
 		return record, runs, pulls, err
 	}
-	githubs := githubOwnSuites(slices.Concat(page.WorkflowRuns, read))
-	if record.Checks, err = g.branchChecks(ctx, commit.Sha, onBranch, githubs); err != nil {
+	aside := githubAsideSuites(slices.Concat(page.WorkflowRuns, read))
+	if record.Checks, err = g.branchChecks(ctx, commit.Sha, onBranch, aside); err != nil {
 		return record, runs, pulls, err
 	}
 	if runs, err = g.workflowRuns(ctx, branch, onBranch, page.WorkflowRuns, workflows.Workflows); err != nil {
@@ -560,7 +544,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	pulls = githubPulls(g.c.ref, g.name, listed)
-	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, githubs, githubWorkflowSuites(slices.Concat(page.WorkflowRuns, read)), layout); err != nil {
+	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, aside, githubWorkflowSuites(slices.Concat(page.WorkflowRuns, read)), layout); err != nil {
 		return record, runs, pulls, err
 	}
 	g.pullStates(ctx, pulls)
@@ -637,7 +621,7 @@ func githubHead(commit githubapi.Commit) GitHubHead {
 		date = commit.Commit.Author.Date
 	}
 	return GitHubHead{
-		SHA: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: orDefault(author, commit.Commit.Author.Name),
+		SHA: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author, commit.Commit.Author.Name),
 		Date: date, URL: commit.HTMLURL,
 	}
 }
@@ -648,7 +632,7 @@ var githubPullRequestEvents = map[string]bool{"pull_request": true, "pull_reques
 
 // branchRuns is the newest run on branch of each active workflow, named as the
 // workflow is now, and the page of the branch's runs it read them from. A run
-// of a pull request or of GitHub's own is not the branch's. Where the page is
+// of a pull request, or one githubAside sets apart, is not the branch's. Where the page is
 // full, a workflow it misses (a weekly schedule behind a busy week) is read
 // alone.
 func (g *githubRepository) branchRuns(ctx context.Context, branch string, workflows []githubapi.Workflow) ([]githubapi.WorkflowRun, []githubapi.WorkflowRun, error) {
@@ -659,7 +643,7 @@ func (g *githubRepository) branchRuns(ctx context.Context, branch string, workfl
 	newest := map[int]githubapi.WorkflowRun{}
 	take := func(runs []githubapi.WorkflowRun) {
 		for _, run := range runs {
-			if _, seen := newest[run.WorkflowID]; !seen && run.Event != "dynamic" && !githubPullRequestEvents[run.Event] {
+			if _, seen := newest[run.WorkflowID]; !seen && !githubAside(run) && !githubPullRequestEvents[run.Event] {
 				newest[run.WorkflowID] = run
 			}
 		}
@@ -729,7 +713,7 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	chosen := slices.Clone(onBranch)
 	seen, branches := map[string]bool{}, map[string]bool{}
 	for _, run := range page {
-		if run.Event == "dynamic" || run.HeadBranch == "" || run.HeadBranch == branch {
+		if githubAside(run) || run.HeadBranch == "" || run.HeadBranch == branch {
 			continue
 		}
 		key := "name:" + run.Name
@@ -776,73 +760,6 @@ func (g *githubRepository) waiting(ctx context.Context, runs []githubapi.Workflo
 		found = append(found, GitHubWaitingRun{GitHubRun: githubRunOf(run), Environments: sortedKeys(environments)})
 	}
 	return found, nil
-}
-
-// deployments is the newest deployment to each environment, with its latest status.
-func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment, error) {
-	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{PerPage: new(githubDeploymentsPage)}))
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{}
-	found := []GitHubDeployment{}
-	for _, deployment := range listed {
-		if seen[deployment.Environment] {
-			continue
-		}
-		seen[deployment.Environment] = true
-		statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(deployment.ID), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(1)}))
-		if err != nil {
-			return nil, err
-		}
-		record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payloadImage(deployment.Payload), Verified: []GitHubVerification{}}
-		if len(statuses) > 0 {
-			record.State, record.URL = string(statuses[0].State), orDefault(statuses[0].LogURL, statuses[0].TargetURL)
-			outcome, declared := host.ReportedOutcome(record.State, statuses[0].Description)
-			record.CheckFailed = declared && outcome.CheckFailed
-		}
-		if record.Verified, err = g.verifications(ctx, record.URL); err != nil {
-			return nil, err
-		}
-		found = append(found, record)
-	}
-	return found, nil
-}
-
-// payloadImage is the image a deployment's payload names, or "" for a payload
-// of another shape: a creator may send any object or a string.
-func payloadImage(payload json.RawMessage) string {
-	var named struct {
-		Image string `json:"image"`
-	}
-	if json.Unmarshal(payload, &named) != nil {
-		return ""
-	}
-	return named.Image
-}
-
-// verifications is what the job that made a deployment verified before it
-// deployed: its steps named for verifying. The deployment's own log link names
-// the job, so nothing here guesses which run deployed.
-func (g *githubRepository) verifications(ctx context.Context, link string) ([]GitHubVerification, error) {
-	_, job, found := strings.Cut(link, "/job/")
-	job, _, _ = strings.Cut(job, "/")
-	job, _, _ = strings.Cut(job, "?")
-	found = found && job != "" && strings.Trim(job, "0123456789") == ""
-	verified := []GitHubVerification{}
-	if !found {
-		return verified, nil
-	}
-	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, job))
-	if err != nil {
-		return nil, err
-	}
-	for _, step := range answer.Steps {
-		if strings.HasPrefix(strings.ToLower(step.Name), "verify") {
-			verified = append(verified, GitHubVerification{Name: step.Name, Conclusion: step.Conclusion})
-		}
-	}
-	return verified, nil
 }
 
 // liveArtifacts is the artifacts that have not expired, soonest to expire first.

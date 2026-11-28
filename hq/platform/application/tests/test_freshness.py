@@ -220,17 +220,26 @@ class CarriedConnectionTests(TestCase):
 class OldestReadingTests(TestCase):
     def setUp(self):
         operator(self.client)
-        now = timezone.now()
-        for ref, age in (("example-fresh", 1), ("example-old", 300)):
-            connection("ssh", ref, observed_at=now - timedelta(minutes=age), reported_at=now - timedelta(minutes=age))
 
-    def test_the_oldest_reading_is_named_and_linked(self):
-        response = self.client.get(reverse("control_plane:connections"))
+    def summary(self, old: timedelta):
+        now = timezone.now()
+        for ref, age in (("example-fresh", timedelta(minutes=1)), ("example-old", old)):
+            connection("ssh", ref, observed_at=now - age, reported_at=now - age)
+        return self.client.get(reverse("control_plane:connections"))
+
+    def test_the_oldest_reading_is_named_and_linked_once_out_of_date(self):
+        response = self.summary(stale_after("ssh") + timedelta(hours=1))
 
         oldest = entity_link("connection", "example-old").label
         self.assertIn(f"Oldest reading {oldest}", text(response))
         self.assertTrue(any(name == oldest and href.startswith("#") for name, href in links(response)))
-        self.assertTrue(select(response, "data-reading-age", "read"))
+        self.assertTrue(select(response, "data-reading-age", "stale"))
+
+    def test_a_current_oldest_reading_goes_unsaid(self):
+        response = self.summary(timedelta(minutes=5))
+
+        oldest = entity_link("connection", "example-old").label
+        self.assertFalse(any(name == oldest and href.startswith("#") for name, href in links(response)))
 
 
 class OneStaleLineTests(TestCase):
@@ -271,21 +280,36 @@ class ReadingAgeTests(TestCase):
 
         return render_to_string("partials/_reading_age.html", context)
 
-    def test_a_current_reading_gives_its_age(self):
-        html = self.render(reading=freshness(SWEPT, timezone.now() - timedelta(minutes=5)))
+    def test_a_current_reading_says_nothing(self):
+        self.assertEqual(self.render(reading=freshness(SWEPT, timezone.now() - timedelta(minutes=5))).strip(), "")
+
+    def test_a_heartbeat_says_its_moment_while_current(self):
+        from ..freshness import CONTROLLER
+
+        html = self.render(reading=freshness(CONTROLLER, timezone.now()))
 
         self.assertTrue(select(html, "data-reading-age", CURRENT))
         self.assertTrue(elements(html, "time"))
 
-    def test_an_out_of_date_reading_says_so_beside_its_age_with_how_often_it_is_read(self):
+    def test_an_out_of_date_reading_says_so_beside_its_age_and_never_its_cadence(self):
         reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
 
         html = self.render(reading=reading)
 
         self.assertIn(f'data-reading-age="{STALE}"', html)
-        self.assertIn(reading.label.lower(), html)
-        self.assertIn("read every", text(html))
-        self.assertNotIn("read every", text(self.render(reading=freshness(SWEPT, timezone.now()))))
+        self.assertTrue(elements(html, "time"))
+        self.assertIn(reading.label.lower(), text(html))
+        self.assertNotIn("every", text(html))
+
+    def test_a_failed_try_is_said_in_place_of_out_of_date(self):
+        from ..freshness import age_of
+
+        reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
+
+        age = age_of(reading, tried=timezone.now())
+
+        self.assertTrue(age.stale)
+        self.assertTrue(age.note.startswith("tried "))
 
     def test_a_cadence_of_one_unit_says_the_unit_alone(self):
         from ..freshness import Freshness, ReadCadence

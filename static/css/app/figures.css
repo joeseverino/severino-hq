@@ -213,8 +213,11 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 .chart-hit { stroke: transparent; stroke-width: 22; cursor: default; }
 .chart-hit:hover { stroke: color-mix(in srgb, var(--ink) 7%, transparent); }
 .chart-mark { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
-/* Its foot a step above the plot's top edge, where `mark_row` places it, so the top gridline never runs through it; the strip above the plot is narrower than the text, which hangs into the frame's padding. */
-.chart-labels .chart-mark-label { font-size: var(--text-3xs); font-weight: 600; text-anchor: middle; dominant-baseline: text-after-edge; transform: translateY(calc(-1 * var(--space-2))); }
+/* Its foot a step above the plot's top edge, where `top_row` places it, so the top gridline never runs through it; the strip above the plot is narrower than the text, which hangs into the frame's padding. */
+.chart-labels :is(.chart-mark-label, .chart-unit) { dominant-baseline: text-after-edge; transform: translateY(calc(-1 * var(--space-2))); }
+.chart-labels .chart-mark-label { font-size: var(--text-3xs); font-weight: 600; text-anchor: middle; }
+/* The axis's unit starts where the plot does, clear of the figures right-aligned in the gutter. */
+.chart-labels .chart-unit { text-anchor: start; }
 .control-label { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }
 .relation-source { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--text-sm); }
 /* The edges from where one node stands (partials/_relation_list.html), under
@@ -367,10 +370,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* A value drawn as well as said: the drawing beside it where there is room, under it where not (surfaces.css, the drawing's). */
 .facts-band .fact-figure { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: var(--space-4) var(--space-6); }
 .facts-band .fact-figure > .fact-shown { min-width: 0; }
-/* A drawing beside a value never sets its cell's width: it has none of its own (`contain`), and takes what the cell's words leave, its dots wrapping there. */
-.facts-band .fact-figure > .figure-dots { flex: 1 1 0; contain: inline-size; }
-/* Dots set in rows (past four, surfaces.css) cannot wrap, so they keep their own width, which fits the narrowest cell, and take the line under the value where that is all the room left. */
-.facts-band .fact-figure > .figure-dots:has(> :nth-child(5)) { flex: none; contain: none; }
 .facts-band .fact:is(.tone-good, .tone-attention, .tone-serious) :is(.band-icon .icon, .fact-value, .fact-value a:not(.figure-dot)) { color: var(--tone-ink); }
 /* A linked fact, in a band or a line, tints under the pointer and the focus on its value, the tint reaching into the gap as a shadow, so nothing moves. */
 :is(.facts-band, .facts-inline) > .fact:has(> .fact-value a:is(:hover, :focus-visible)) { border-radius: var(--radius-sm); background: var(--surface-2); outline: var(--space-3) solid var(--surface-2); }
@@ -385,6 +384,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures (`is-large`, `is-lead`) stand closer than other facts, so a phone's band holds three in a row. Each sets its value to its cell, between the band's value size and a headline's, so a long amount in a narrow cell is smaller rather than past its edge. */
 .facts-band:is(.is-large, .is-lead) { --band-floor: 6rem; --band-column-gap: var(--space-6); }
+/* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). */
+.facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
 /* The value is the container its words are sized by, never the fact, which
    stands on its band's rows (above) and so may not contain its own layout. */
 .facts-band:is(.is-large, .is-lead) .fact-value { container: figure / inline-size; }
@@ -413,8 +414,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* Each link and button in the foot is a flex item a line tall, so a line the target size (`--target-min`) is each one's box. */
 .fact-panel-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3) var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line-2); font-size: var(--text-xs); line-height: var(--target-min); }
 .fact-panel-foot > span { display: flex; gap: var(--space-5); margin-left: auto; }
-/* An identifier in a value moves to the next line whole where it fits there, as everywhere (base.css). One that opens what holds it runs inline, its hyphenated parts too, a chip on each line it wraps to: WebKit sets a wrapped inline block on its last line's baseline, which would part the value's first line from its label's. */
-:is(.facts-band, .facts-list) .fact-value :is(:is(code, kbd, samp, .token):first-child, :is(code, .token):first-child .whole):is(:not(td *), [popover] *, dialog *) { display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* An identifier in a value moves to the next line whole where it fits there, as everywhere (base.css). One that opens what holds it (a name with no words before it, `data-sole`, or holding the word before it, `data-led`) runs inline, its hyphenated parts too, a chip on each line it wraps to: WebKit sets a wrapped inline block on its last line's baseline, which would part the value's first line from its label's. */
+:is(.facts-band, .facts-list) .fact-value :is(:is(code, kbd, samp, .token:is([data-sole], [data-led])):first-child, :is(code, .token:is([data-sole], [data-led])):first-child .whole):is(:not(td *), [popover] *, dialog *) { display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* Chromium fits a line without the padding a cloned chip draws again at the line's end, so the value keeps that padding's width (code's own, base.css) free at its end, and a chip's wrapped line stays inside its column in any face. */
 :is(.facts-band, .facts-list) .fact-value:has(code):is(:not(td *), [popover] *, dialog *) { padding-inline-end: var(--space-2); }
 /* A value holding a pill's link or a panel's button sets its lines a target tall (`--target-min`), so the area it is hit through (page.css) stays in its own line, clear of a link on the line above; the button is then as tall as its lines, never a control's height spilling onto the fact under it. */
@@ -435,16 +436,27 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* A line of facts (`{% facts layout="inline" %}`): a card's summary, each fact one phrase, its value bold then its words ("3 rules"), then a dot and its detail, a fixed gap apart, wrapping fact by fact. Under the card's head it takes a rule above. A fact with an address is a link whole, every line of which is a target tall. */
 .facts-inline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-10); margin: 0; color: var(--muted); font-size: var(--text-sm); line-height: var(--target-min); }
 .facts-inline:not(:first-child) { padding-block-start: var(--space-6); border-block-start: 1px solid var(--line-2); }
-/* A fact too long for its line wraps part by part, its detail under its words rather than a column beside them. */
-.facts-inline > .fact { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .3em; min-width: 0; }
+/* A fact too long for its line wraps part by part, its detail under its words
+   rather than a column beside them. The dot before its detail stands in the
+   gap the words leave after them, so where the detail opens a line the dot
+   lies outside the fact and is clipped, as a run's dot is (page.css). */
+.facts-inline > .fact {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .3em; min-width: 0;
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- clips the dot before a detail that opens a line, never a part */
+  overflow-x: clip;
+}
 .facts-inline dt { display: contents; }
 .facts-inline .band-icon { order: 0; align-self: center; width: auto; height: auto; background: none; font-size: var(--text-md); }
 .facts-inline .fact-value { order: 1; margin: 0; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 .facts-inline .fact-value a { color: inherit; text-decoration: none; }
 .facts-inline .fact-label { order: 2; min-width: 0; }
-/* The dot ends the words, so a detail that wraps opens its line with its own words, never a dot. */
-.facts-inline .fact:has(> .fact-detail) .fact-label::after { content: "\00a0·" / ""; color: var(--muted-2); }
+.facts-inline .fact:has(> .fact-detail) .fact-label { margin-inline-end: calc(var(--dot-gap) - .3em); }
 .facts-inline .fact-detail { order: 3; margin: 0; }
+.facts-inline .fact-detail::before {
+  content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-start: calc(-1 * var(--dot-gap));
+  text-align: center; color: var(--muted-2);
+}
+.facts-inline .fact-detail > .dot-list { display: inline-flex; vertical-align: top; }
 .facts-inline .fact:has(.fact-value a:is(:hover, :focus-visible)) :is(.fact-value, .fact-label) { color: var(--ink); }
 
 .page-name > h1 { margin: 0; max-width: 100%; }

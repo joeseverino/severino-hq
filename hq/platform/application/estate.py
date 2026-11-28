@@ -122,9 +122,11 @@ class Estate:
     certificates: tuple[Expiry, ...] = ()
 
     @property
-    def offline(self) -> tuple[Any, ...]:
-        # A personal device that is off reads as away, never offline.
-        return tuple(item for item in self.machines if item.state is MachineState.OFFLINE)
+    def down(self) -> tuple[Any, ...]:
+        # The machines whose state needs a reader: a personal device that is
+        # off is away, and one HQ does not watch is not monitored, which
+        # neither is.
+        return tuple(item for item in self.machines if item.state.tone is Tone.SERIOUS)
 
     @property
     def empty(self) -> bool:
@@ -151,7 +153,7 @@ def _estate() -> Estate:
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
-        certificates=_certificates(domains, hostnames),
+        certificates=certificates(domains, hostnames),
     )
 
 
@@ -193,11 +195,15 @@ def _registrations(domains: tuple[str, ...]) -> tuple[Expiry, ...]:
     return tuple(sorted(found, key=lambda item: item.expires))
 
 
-def _certificates(domains: tuple[str, ...], hostnames: set[str]) -> tuple[Expiry, ...]:
-    """Edge certificates read under the domains, and certificates HQ manages."""
+def certificates(
+    domains: tuple[str, ...], hostnames: set[str] | frozenset[str] = frozenset(), *, keys: set[str] | None = None
+) -> tuple[Expiry, ...]:
+    """Edge certificates read under the domains, one per name it serves, and
+    the certificates HQ manages (those declared as ``keys``, when named),
+    soonest to expire first: every page that counts certificates counts these."""
 
-    found = [*_edge_certificates(domains, hostnames), *managed_certificates()]
-    return tuple(sorted(found, key=lambda item: item.expires))
+    managed = [item for item in managed_certificates() if keys is None or item.resource_key in keys]
+    return tuple(sorted([*_edge_certificates(domains, hostnames), *managed], key=lambda item: item.expires))
 
 
 def _edge_certificates(domains: tuple[str, ...], hostnames: set[str]) -> list[Expiry]:
@@ -264,8 +270,13 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
             "id": "hq.estate.machines",
             "label": Counted(len(estate.machines), "Machine"),
             "url": reverse("control_plane:machines"),
-            "detail": in_states(machine.state for machine in estate.machines),
-            **({"status": Tone.ATTENTION} if estate.offline else {}),
+            # Only the states that need a reader, so a card whose machines
+            # are all where they should be says nothing under its count.
+            **(
+                {"detail": in_states(machine.state for machine in estate.down), "status": Tone.ATTENTION}
+                if estate.down
+                else {}
+            ),
         },
         {
             "id": "hq.estate.services",
@@ -380,8 +391,6 @@ def overview(*, principal: Principal):
     # carries the rest. For a date that runs out, the note is what and when.
     labels = {"hq.estate.registration": "Renewal", "hq.estate.certificate": "Certificate"}
     notes = {}
-    if len(checked) < len(estate.services):
-        notes["hq.estate.services"] = f"{len(checked)} health-checked"
     for card_id, expiries in (
         ("hq.estate.registration", estate.registrations),
         ("hq.estate.certificate", estate.operator_certificates),

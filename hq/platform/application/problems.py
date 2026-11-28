@@ -46,14 +46,25 @@ def _subject_url(finding: Any) -> str:
     return finding.subject_link.url if finding.subject_link else ""
 
 
-def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]:
-    """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first.
+def problems_about(url: str, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
+    """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first,
+    but those the page's own ``drawn`` cards hold (``FindingRule.card``).
 
     ``url`` is the page as ``entity_link`` addresses it, so a caller passes the
     link it already shows for the thing.
     """
 
-    return tuple(readable_by(principal, list(_by_subject().get(url, ())))) if url else ()
+    found = readable_by(principal, list(_by_subject().get(url, ()))) if url else ()
+    return tuple(item for item in found if not _in_card(item, frozenset(drawn)))
+
+
+def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:
+    """Whether a card among ``cards`` draws the queue's ``item``: one its rule
+    declares, and never an urgent one, which a page draws above everything
+    with its subject's own state."""
+
+    rule = rule_for(rule_of(item["key"]))
+    return rule is not None and rule.card in cards and item.get("status") != Tone.SERIOUS
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,12 +78,9 @@ class About:
     keys: Iterable[str] = ()
     under: Iterable[str] = ()
     # The things among its subject's many the part is about, such as a
-    # container on its machine and the image it runs: an item about another
-    # of them is not its.
+    # container on its machine: an item about another of them is not its.
     parts: Iterable[str] = ()
-    # The cards of the page it stands for (``FindingRule.card``): it holds
-    # only an item whose rule declares one of them, and never an urgent one,
-    # which a page draws above everything with its subject's own state.
+    # The cards of the page it stands for: it holds only an item they draw (``_in_card``).
     cards: Iterable[str] = ()
 
 
@@ -104,10 +112,8 @@ class _Part:
         finding = entry["finding"]
         if self.parts and finding.part and finding.part not in self.parts:
             return False
-        if self.cards:
-            rule = rule_for(rule_of(item["key"]))
-            if rule is None or rule.card not in self.cards or item.get("status") == Tone.SERIOUS:
-                return False
+        if self.cards and not _in_card(item, self.cards):
+            return False
         link = str(item["url"] or "")
         return (
             (item["subject"] or {}).get("url") in self.pages

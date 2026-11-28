@@ -8,12 +8,12 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
+from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.capabilities import Ran, command_spec
 from hq.platform.application.command_targets import capability_target_options
 from hq.platform.application.markup_testing import elements, links, select, text, texts, with_class, within
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.writers import drawn_key
-from hq.platform.application.ui import MISSING
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.models import AuditLog, IdempotencyRecord
 from hq.platform.core.testing import SignedInTestCase, declare
@@ -366,11 +366,12 @@ class CommandResultProjectionTests(SignedInTestCase):
     def test_the_projection_is_pure_and_keeps_column_order(self):
         from hq.platform.core.command_views import _result_projection
 
+        missing = DoesNotApply().words
         facts, table = _result_projection({"ok": True, "count": 2, "note": None, "rows": [{"b": 1, "a": 2}, {"c": 3}]})
 
-        self.assertEqual(facts, (("count", "2"), ("note", MISSING)))
+        self.assertEqual(facts, (("count", "2"), ("note", missing)))
         self.assertEqual(table.columns, ("b", "a", "c"))
-        self.assertEqual(cells(table), (("1", "2", MISSING), (MISSING, MISSING, "3")))
+        self.assertEqual(cells(table), (("1", "2", missing), (missing, missing, "3")))
 
     def test_the_table_is_the_first_list_of_flat_records(self):
         """An empty list, an empty or nested record and plain values are no table."""

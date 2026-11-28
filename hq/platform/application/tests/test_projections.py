@@ -21,12 +21,12 @@ from hq.platform.core.testing import declare
 
 from ..cadence_chart import Cadence, CadenceMatrix, CadenceRow, CadenceWeek
 from ..card_items import Timeline, TimelineItem
+from ..chart_numbers import fitted_range
 from ..dashboard import operating_snapshot
 from ..money import money
 from ..projection import projection_scope, read_once
 from ..resource_context import get_managed_resource
 from ..ui import (
-    MISSING,
     PLOT_HEIGHT,
     PLOT_LEFT,
     PLOT_WIDTH,
@@ -164,13 +164,12 @@ class LineChartTests(TestCase):
     )
 
     def test_the_axis_is_fitted_to_the_data_not_to_zero(self):
-        chart = line_chart("Resting", "", self.SERIES, unit="bpm")
-        floor = float(chart.ticks[0].label.replace(",", ""))
         # A zero-based axis draws 51, 52 and 54 as three identical heights and
         # the chart then says nothing happened. That is the whole reason this
         # primitive exists beside the bar chart.
-        self.assertGreater(floor, 45.0)
-        self.assertLess(floor, 52.0)
+        axis = fitted_range([52.0, 54.0, 51.0], None, None)
+        self.assertGreater(axis.low, 45.0)
+        self.assertLess(axis.low, 51.0)
 
     def test_dates_are_placed_by_the_calendar_not_by_index(self):
         chart = line_chart("Resting", "", self.SERIES, unit="bpm")
@@ -181,81 +180,43 @@ class LineChartTests(TestCase):
         # be equal, which would restate the calendar.
         self.assertLess(middle - first, last - middle)
 
-    def test_a_narrow_range_keeps_the_ticks_distinguishable(self):
-        # Pace across a run: 10.6 to 11.8 min/mi. Rounded to whole numbers the
-        # three ticks read 11, 11, 12, which looks like a bug and carries no
-        # information about the axis it labels.
-        chart = line_chart(
-            "Pace",
-            "",
-            (
-                (
-                    "Pace",
-                    (
-                        (date(2026, 1, 1), 10.6),
-                        (date(2026, 1, 2), 11.2),
-                        (date(2026, 1, 3), 11.8),
-                    ),
-                    1,
-                ),
-            ),
-            unit="min/mi",
-        )
-        labels = [tick.label for tick in chart.ticks]
-        self.assertEqual(len(set(labels)), len(labels))
-        self.assertTrue(all("." in label for label in labels), labels)
+    def test_ticks_count_in_round_steps_and_say_the_unit(self):
+        # Pace across a run, steps across a month, a balance and a share: each
+        # axis counts in a round step, every tick a distinct figure with its
+        # unit's sign, and the axis says its unit's words once.
+        for values, unit, sign, words in (
+            ((10.6, 11.2, 11.8), "min/mi", "", "min/mi"),
+            ((2000.0, 18000.0), "steps", "", "steps"),
+            ((42100.0, 44800.0, 47300.0), "$", "$", ""),
+            ((30.0, 80.0), "% of time", "%", "of time"),
+        ):
+            with self.subTest(unit=unit):
+                points = tuple((date(2026, 1, 1) + timedelta(days=at), value) for at, value in enumerate(values))
+                chart = line_chart("Example", "", (("Example", points, 1),), unit=unit)
+                labels = [tick.label for tick in chart.ticks]
+                axis = fitted_range(list(values), None, None)
+                self.assertIn(axis.step / 10 ** math.floor(math.log10(axis.step)), (1, 2, 5))
+                self.assertTrue(all(value / axis.step == round(value / axis.step) for value in axis.values))
+                self.assertEqual(len(set(labels)), len(labels))
+                self.assertTrue(all(sign in label for label in labels), labels)
+                self.assertEqual(chart.axis_unit, words)
 
-    def test_a_wide_range_still_drops_the_decimals(self):
-        chart = line_chart(
-            "Steps",
-            "",
-            (
-                (
-                    "Steps",
-                    ((date(2026, 1, 1), 2000.0), (date(2026, 1, 2), 18000.0)),
-                    1,
-                ),
-            ),
-            unit="steps",
-        )
-        self.assertTrue(any("k" in tick.label for tick in chart.ticks))
+    def test_each_day_is_stamped_once(self):
+        # Readings timed within one day still stamp the axis with that day alone.
+        from datetime import UTC, datetime
+
+        points = ((datetime(2026, 10, 21, 8, tzinfo=UTC), 52.0), (datetime(2026, 10, 21, 20, tzinfo=UTC), 54.0))
+        labels = [item.label for item in line_chart("Example", "", (("Example", points, 1),), unit="bpm").categories]
+        self.assertEqual(len(set(labels)), len(labels))
 
     def test_the_axis_does_not_pad_below_a_natural_floor(self):
         # Walking asymmetry is a share of steps. Padding 0.1 down by 8% of the
         # range draws an axis reaching below zero, which is a region no reading
         # can occupy.
-        chart = line_chart(
-            "Asymmetry",
-            "",
-            (
-                (
-                    "Asymmetry",
-                    (
-                        (date(2026, 1, 1), 0.1),
-                        (date(2026, 1, 2), 1.4),
-                        (date(2026, 1, 3), 3.0),
-                    ),
-                    1,
-                ),
-            ),
-            unit="%",
-        )
-        self.assertEqual(float(chart.ticks[0].label), 0.0)
+        self.assertEqual(fitted_range([0.1, 1.4, 3.0], None, None).low, 0.0)
 
     def test_a_series_that_does_go_negative_still_gets_its_room(self):
-        chart = line_chart(
-            "Drift",
-            "",
-            (
-                (
-                    "Drift",
-                    ((date(2026, 1, 1), -4.0), (date(2026, 1, 2), 6.0)),
-                    1,
-                ),
-            ),
-            unit="",
-        )
-        self.assertLess(float(chart.ticks[0].label), -4.0)
+        self.assertLess(fitted_range([-4.0, 6.0], None, None).low, -4.0)
 
     def test_a_flat_series_is_still_drawn_inside_the_plot(self):
         chart = line_chart(
@@ -329,7 +290,7 @@ class LineChartTests(TestCase):
         chart = line_chart("Resting", "", self.SERIES, unit="bpm")
         rendered = render_to_string("partials/_chart.html", {"chart": chart})
         self.assertIn(
-            "Jan 1, 2026\xa0· Resting heart rate: 52 bpm",
+            "Jan\xa01,\xa02026\xa0· Resting heart rate: 52 bpm",
             [mark.attrs["data-tip"] for mark in select(rendered, "data-tip")],
         )
         # No browser tooltip of its own: the chart's data table titles its cells.
@@ -357,7 +318,7 @@ class LineChartTests(TestCase):
             (("Adherence", ((date(2026, 1, 1), 40.0), (date(2026, 1, 2), 100.0)), 1),),
             unit="%",
         )
-        self.assertEqual(float(chart.ticks[-1].label), 100.0)
+        self.assertEqual(fitted_range([40.0, 100.0], None, None).high, 100.0)
         self.assertAlmostEqual(min(point.y for point in chart.series[0].points), chart.plot_top)
 
     def test_the_plot_rectangle_is_shared_with_the_bar_chart(self):
@@ -476,7 +437,7 @@ class CadenceTests(TestCase):
     def test_a_row_with_no_data_at_all_has_no_total(self):
         row = CadenceRow("Legs", tuple(CadenceWeek(str(n), hit=False, no_data=True) for n in range(3)))
 
-        self.assertEqual(row.tally, MISSING)
+        self.assertEqual(row.tally, "No weeks with data")
 
     def test_a_period_cannot_have_no_data_and_a_hit(self):
         with self.assertRaises(ValueError):
@@ -666,10 +627,8 @@ class DashboardProjectionTests(TestCase):
         items = {item["source_id"]: item for item in snapshot["priority"]}
         self.assertEqual(items["hq.contacts"]["count"], 2)
         self.assertTrue(items["hq.contacts"]["url"])
-        # Projects raise no queue entry: what a project has not produced yet is
-        # a reading, and it rides on the projects card instead.
+        # What a project has not produced yet is no queue entry.
         self.assertNotIn("hq.projects", items)
-        self.assertEqual(snapshot["kpis"]["projects_needing_output"], 1)
         # Items, not the numbers they carry.
         self.assertEqual(snapshot["priority_count"], len(snapshot["priority"]))
 
@@ -730,6 +689,20 @@ class ProjectionScopeTests(TestCase):
             self.assertEqual(read_once("example", loader), "first")
         with projection_scope():
             self.assertEqual(read_once("example", loader), "second")
+
+    def test_a_read_outside_a_projection_shares_what_it_is_built_from_and_the_next_reads_fresh(self):
+        loads = []
+
+        def part():
+            loads.append("part")
+
+        def whole():
+            read_once("example.part", part)
+            read_once("example.part", part)
+
+        read_once("example.whole", whole)
+        read_once("example.whole", whole)
+        self.assertEqual(loads, ["part", "part"])
 
 
 class OperationProjectionTests(TestCase):

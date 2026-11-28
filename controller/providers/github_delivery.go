@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -141,7 +142,7 @@ func (e extensionDelivery) stage() (state, words string) {
 	if run == nil {
 		return stageStarting, "No deploy has started"
 	}
-	which := orDefault(run.Name, "Compose") + " run " + strconv.Itoa(run.ID)
+	which := cmp.Or(run.Name, "Compose") + " run " + strconv.Itoa(run.ID)
 	switch {
 	case run.Status == "waiting":
 		return stageWaiting, which + " is waiting for approval"
@@ -357,7 +358,7 @@ type githubCheckReport struct {
 func checkReport(extension extensionDelivery, spec GitHubDeliverySpec, image string) githubCheckReport {
 	if !extension.behind() {
 		return githubCheckReport{Status: "completed", Conclusion: "success", Title: "Live in production",
-			Summary: "Production runs `" + short(extension.running, 12) + "` in `" + orDefault(image, githubComposedImage) + "`."}
+			Summary: "Production runs `" + short(extension.running, 12) + "` in `" + cmp.Or(image, githubComposedImage) + "`."}
 	}
 	run := extension.run
 	if run == nil {
@@ -450,7 +451,7 @@ func (r *Registry) announce(ctx context.Context, c githubConnection, extension e
 			return nil
 		}
 	}
-	body := githubapi.IssuesCreateCommentJSONRequestBody{Body: marker + "\nLive in production: `" + short(extension.running, 12) + "` in `" + orDefault(image, githubComposedImage) + "`."}
+	body := githubapi.IssuesCreateCommentJSONRequestBody{Body: marker + "\nLive in production: `" + short(extension.running, 12) + "` in `" + cmp.Or(image, githubComposedImage) + "`."}
 	_, err = r.githubAs(ctx, c, scope, githubPullsWrite).IssuesCreateCommentWithResponse(ctx, owner, repo, number, body)
 	return err
 }

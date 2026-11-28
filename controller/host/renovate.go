@@ -72,7 +72,11 @@ type Renovator struct {
 	Now        func() time.Time
 }
 
-// DependencyRun is the outcome root gives the next controller pass.
+// DependencyRunV1 is the version of DependencyRun root writes.
+const DependencyRunV1 = 1
+
+// DependencyRun is the outcome root gives the next controller pass, and the
+// one shape that pass reads it in (providers/github_dependency_run.go).
 type DependencyRun struct {
 	Version    int        `json:"version"`
 	StartedAt  time.Time  `json:"started_at"`
@@ -162,7 +166,7 @@ func (r *Renovator) Run(ctx context.Context) error {
 	}
 	defer log.Close()
 
-	outcome := DependencyRun{Version: handoffV1, StartedAt: r.Now().UTC(), Runs: []OwnerRun{}}
+	outcome := DependencyRun{Version: DependencyRunV1, StartedAt: r.Now().UTC(), Runs: []OwnerRun{}}
 	for i, run := range handoff.Runs {
 		outcome.Runs = append(outcome.Runs, r.runOwner(ctx, work, strconv.Itoa(i), image, log, run))
 	}

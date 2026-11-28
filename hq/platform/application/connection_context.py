@@ -39,6 +39,7 @@ from .credential_sight import ProviderSight, Sight, Standing, fed_kinds, read_th
 from .derived_reads import serialize_check, serialize_measurement, serialize_path, tally
 from .entity_links import EntityLink, entity_link
 from .facts import records_for_connection
+from .freshness import Freshness, freshness
 from .json_schemas import as_written
 from .moments import moment
 from .path_model import ServicePath
@@ -48,8 +49,7 @@ from .problems import problem_counts
 from .projection import iso, page_of, projection_scope, read_once
 from .read_requests import forced_reads
 from .record_errors import RecordNotFound
-from .request_connection import connection as request_connection
-from .request_path import joined
+from .request_path import request_path
 from .security import Principal
 from .standards import Measurement
 from .tone import Tone
@@ -57,7 +57,7 @@ from .workflow_contracts import ActionLink
 lazy from . import domains
 lazy from .connection_records import (
     ConnectionStandingRecord,
-    CredentialSightPart,
+    CredentialRow,
     LastActivityPart,
     ReadPart,
     SeenPart,
@@ -225,8 +225,8 @@ def _newest(sight: Sight, instance: ConnectionInstance) -> dict[str, Any]:
     return {"newest": newest, "newest_at": at}
 
 
-def _sight(sight: ProviderSight) -> CredentialSightPart:
-    return record_saves.row(sight, CredentialSightPart, tally=tally(sight))
+def _sight(sight: ProviderSight) -> CredentialRow:
+    return record_saves.row(sight, CredentialRow, tally=tally(sight))
 
 
 def _read(read: Read) -> ReadPart:
@@ -256,7 +256,7 @@ class ConnectionsContext:
     # The same for each provider already connected: a second account of one is
     # still a connection to add, so the page always offers a way to add one.
     again: tuple[ProviderSetup, ...]
-    unlabeled: tuple[ConnectionView, ...]
+    unlabeled: tuple[str, ...]
     oldest: ConnectionInstance | None
     # The estate alone, the same for every caller.
     estate_posture: ConnectionSecurityPosture
@@ -272,10 +272,10 @@ class ConnectionsContext:
     answers_request: bool
 
     @property
-    def to_connect(self) -> int:
+    def to_connect(self) -> tuple[ProviderSetup | ConnectionGroup, ...]:
         """Everything not yet connected: each service, and each family set up on its own."""
 
-        return len(self.setups) + len(self.unconfigured)
+        return (*self.setups, *self.unconfigured)
 
     @property
     def guide(self) -> str:
@@ -298,6 +298,12 @@ class ConnectionsContext:
         """What the page calls ``oldest``, as its row names it."""
 
         return entity_link("connection", self.oldest.label).label if self.oldest else ""
+
+    @property
+    def oldest_reading(self) -> Freshness | None:
+        """How current ``oldest`` is, by its provider's cadence."""
+
+        return freshness(self.oldest.kind, self.oldest.observed_at) if self.oldest else None
 
     @property
     def attention_count(self) -> int:
@@ -366,7 +372,7 @@ class ConnectionsContext:
                 }
                 for provider in self.unconnected_providers
             ],
-            "unclassified": [view.instance.label for view in self.unlabeled],
+            "unclassified": list(self.unlabeled),
             "posture": {
                 "state": estate.state,
                 "summary": estate.summary,
@@ -498,7 +504,9 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
         inputs = estate_inputs(groups)
         standard = posture(inputs)
         estate = connection_security_posture(inputs, standard)
-        found = request_connection(request) if request is not None else None
+        # The request as its own page reads it, so both pages show one path.
+        asked = request_path(request) if request is not None else None
+        found = asked.connection if asked is not None else None
         walked = hq_path()
         return ConnectionsContext(
             groups=groups,
@@ -512,7 +520,7 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             unconnected_providers=unconnected,
             setups=available,
             again=tuple(setup for setup in every if setup.provider in connected),
-            unlabeled=tuple(view for view in controller if view.instance.kind == "unclassified"),
+            unlabeled=tuple(view.instance.label for view in controller if view.instance.kind == "unclassified"),
             # The oldest, named, because the page's honesty depends on the
             # staler half: the newest would describe every row as current.
             oldest=min(
@@ -524,7 +532,7 @@ def connections_context(*, principal: Principal, request: Any = None) -> Connect
             standard=standard,
             posture=(connection_security_posture(inputs, standard, connection=found) if found is not None else estate),
             hq_path=walked,
-            caller_path=(joined(walked, request, found) if walked is not None and request is not None else None),
+            caller_path=asked.path if asked is not None and walked is not None else None,
             read_all=read_now_link(principal, every_connection=True),
             reading_everything_since=everything,
             answers_request=request is not None,

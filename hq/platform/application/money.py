@@ -11,7 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import overload
 
 from .figured import Figure
-lazy from .ui import MISSING
+lazy from .absence import DoesNotApply
 
 CENTS = Decimal("0.01")
 
@@ -79,7 +79,7 @@ def signed_number[N: (Decimal, float, int)](value: N | None, figure: Callable[[N
     """
 
     if value is None:
-        return MISSING
+        return DoesNotApply().words
     written = figure(abs(value))
     return Figure(signed(written, negative=value < 0 and written != figure(value - value), plus=plus), value)
 

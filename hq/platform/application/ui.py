@@ -6,28 +6,31 @@ from collections.abc import Sized
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import pairwise
 from numbers import Number
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
+
+# A day with its year, in the layout moments declares and config.formats hands
+# Django: ui stays below moments, which reaches the workflow engine.
+from django.utils.formats import date_format
 
 from .card_items import Kpi, TimelineItem
 from .chart_numbers import (
-    _format_chart_value,
-    _format_fitted_value,
+    Axis,
     _format_reading,
     _format_table_value,
-    _nice_ceiling,
     _table_heading,
+    axis_words,
     fitted_range,
+    round_axis,
 )
-from .display_words import display
+from .display_words import display, refused
 from .drawings import LegendKey
-from .figured import Figure
+from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
 from .tone import Tone
-
-if TYPE_CHECKING:
-    from .freshness import Freshness
+lazy from .absence import DoesNotApply
 
 # An advisory's severity as the tone it is drawn in, wherever one is listed:
 # critical and high serious, medium attention, the rest neutral. A weather
@@ -78,14 +81,8 @@ def _one_of(name: str, value: str, allowed: frozenset[str], *, or_empty: bool = 
     raise ValueError(f"{name} must be one of {', '.join(sorted(allowed))}{empty}; got {value!r}.")
 
 
-# What a value that is not there looks like, everywhere: in a template through
-# the built-in `or_empty` filter or `{% present %}` tag, in a view model
-# through this constant.
-MISSING = "–"
-
-
 def no_value(value: object) -> bool:
-    """Whether ``value`` is not there and is drawn as ``MISSING``: None, the
+    """Whether ``value`` is not there and is drawn as a value that does not apply: None, the
     empty string or an empty collection. Zero and False are values, and show."""
 
     if value is None or value == "":
@@ -123,7 +120,7 @@ def measured(value: Decimal | float | str | None, unit: str, places: int | None 
     """
 
     if no_value(value):
-        return MISSING
+        return DoesNotApply().words
     joint = "" if unit in ("%", "°", "") else " "
     number = _figure(value)
     if number is None:
@@ -170,6 +167,9 @@ def counted_forms(one: str, many: str | None = None) -> tuple[str, str]:
     """
     if not one.strip():
         raise ValueError("A count needs the words it counts.")
+    # A length of time is a ``Span``, said in the one unit its length holds.
+    if one.split(maxsplit=1)[0] in UNITS:
+        refused(f"{one!r} counts a unit of time: say the length as a Span.", "A length of time is said as a Span.")
     if many is None:
         # Only one word is pluralized by a rule; a phrase has a verb or a
         # qualifier, which the caller pluralizes.
@@ -361,15 +361,24 @@ class Chart:
     # Which marks partials/_chart.html draws: bars stacked from zero, or lines.
     stacked: ClassVar[bool] = False
 
+    # Whether the last axis label ends at its point (figures.css), as a
+    # line's does, rather than centering on it.
+    ends_last: ClassVar[bool] = False
+
     @property
     def _labels_px(self) -> float:
-        """What the axis labels want side by side, measured rather than
-        counted: the sum of what each label's text costs and the gaps."""
+        """The plot width the axis labels want to stand clear of each other,
+        measured rather than counted: for each neighboring pair, what half of
+        each label's text and the gap between them cost, over the share of the
+        plot between their points, the last label whole where it ends there."""
 
-        if not self.categories:
-            return 0.0
-        text = sum(len(item.label) for item in self.categories) * LABEL_CHAR_PX
-        return text + (len(self.categories) - 1) * LABEL_GAP_PX
+        last = len(self.categories) - 2
+        wanted = 0.0
+        for index, (left, right) in enumerate(pairwise(self.categories)):
+            ends = self.ends_last and index == last
+            text = (len(left.label) / 2 + len(right.label) * (1 if ends else 0.5)) * LABEL_CHAR_PX
+            wanted = max(wanted, (text + LABEL_GAP_PX) * PLOT_WIDTH / max(right.x - left.x, 1.0))
+        return wanted
 
     @property
     def dense(self) -> bool:
@@ -426,6 +435,16 @@ class Chart:
     @property
     def axis_y(self) -> tuple:
         return tuple(PlacedLabel(item.y / self.height * 100, item.label) for item in self.ticks)
+
+    @property
+    def axis_unit(self) -> str:
+        return axis_words(self.unit)
+
+    @property
+    def top_row(self) -> float:
+        """Where the axis's unit and a line's mark labels stand: on the plot's
+        top edge, which they clear upward (figures.css)."""
+        return self.plot_top / self.height * 100
 
 
 @display(kw_only=True)
@@ -490,16 +509,12 @@ class LineChart(Chart):
 
     series: tuple[LineSeries, ...]
     marks: tuple[LineMark, ...]
+    ends_last: ClassVar[bool] = True
 
     @property
     def axis_marks(self) -> tuple[PlacedLabel, ...]:
         """Each mark's label over its rule, as a share of the drawing."""
         return tuple(PlacedLabel(mark.x / self.width * 100, mark.label) for mark in self.marks)
-
-    @property
-    def mark_row(self) -> float:
-        """Where the mark labels stand: on the plot's top edge, which they clear upward (figures.css)."""
-        return self.plot_top / self.height * 100
 
 
 # How much room a date label needs beside its neighbor. "Aug 14" is about
@@ -522,13 +537,20 @@ def line_chart(
     trend: bool = False,
     minimum: float | None = None,
     maximum: float | None = None,
+    in_order: bool = False,
 ) -> LineChart:
     """Dated readings as lines, on an axis fitted to what they actually are.
 
     Each series is `(label, ((date, value), ...), slot)`. Dates rather than
     positions: readings are not evenly spaced, and plotting against index
-    silently restates a month's gap as one step.
+    silently restates a month's gap as one step. `in_order` places each
+    reading one step after the one before, labeled by its date, for events
+    whose sequence is the question (releases, two on one day among them);
+    their readings are dated by instant, each its own.
     """
+    if in_order and trend:
+        # A line fitted against steps would claim a rate per event, not per day.
+        raise ValueError("A chart in order draws no trend.")
     cleaned = tuple((label, tuple(sorted(points)), slot) for label, points, slot in series if points)
     _check_line_slots([slot for _, _, slot in cleaned])
     every = [value for _, points, _ in cleaned for _, value in points]
@@ -548,15 +570,17 @@ def line_chart(
     # Fitted to the data's own range, so the variation is the drawing. A fitted
     # axis exaggerates small movements, which is why the range is printed on
     # the axis and the numbers stay in the table underneath.
-    plot = DatePlot(min(days), max(days), *fitted_range(every, minimum, maximum))
+    plot = DatePlot(
+        min(days), max(days), fitted_range(every, minimum, maximum), order=tuple(sorted(set(days))) if in_order else ()
+    )
     return LineChart(
         title=title,
         description=description,
         unit=unit,
         series=tuple(_placed_line(item, plot, unit=unit, trend=trend) for item in cleaned),
-        ticks=plot.ticks(),
+        ticks=plot.axis.ticks(unit, plot.y),
         categories=plot.categories(),
-        marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.first_day <= day <= plot.last_day),
+        marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.holds(day)),
         rows=_dated_rows(cleaned),
         empty=False,
     )
@@ -576,39 +600,40 @@ def _check_line_slots(slots: list[int]) -> None:
 
 @dataclass(frozen=True)
 class DatePlot:
-    """Where a dated reading lands in the plot: days across, the fitted range up."""
+    """Where a dated reading lands in the plot: days across, or with ``order``
+    its place among those readings, and the fitted range up."""
 
     first_day: date
     last_day: date
-    low: float
-    high: float
+    axis: Axis
+    order: tuple[date, ...] = ()
 
     @property
     def span(self) -> int:
-        return max(1, (self.last_day - self.first_day).days)
+        return max(1, len(self.order) - 1 if self.order else (self.last_day - self.first_day).days)
 
     def x(self, day: date) -> float:
-        return PLOT_LEFT + PLOT_WIDTH * ((day - self.first_day).days / self.span)
+        across = self.order.index(day) if self.order else (day - self.first_day).days
+        return PLOT_LEFT + PLOT_WIDTH * (across / self.span)
+
+    def holds(self, day: date) -> bool:
+        return day in self.order if self.order else self.first_day <= day <= self.last_day
 
     def y(self, value: float) -> float:
-        return PLOT_TOP + PLOT_HEIGHT * (1 - (value - self.low) / (self.high - self.low))
-
-    def ticks(self) -> tuple[ChartTick, ...]:
-        """The bottom, middle and top of the fitted range, labeled at its precision."""
-        low, high = self.low, self.high
-        return tuple(
-            ChartTick(self.y(value), _format_fitted_value(value, high - low)) for value in (low, (low + high) / 2, high)
-        )
+        return PLOT_TOP + PLOT_HEIGHT * (1 - (value - self.axis.low) / (self.axis.high - self.axis.low))
 
     def stamps(self) -> list[date]:
         """The days the axis labels: six at most, always ending on the last day."""
         # Six labels at most: a date every few pixels is a smear, not an axis.
-        step = timedelta(days=max(1, (self.span + 1) // 5))
-        stamps = []
-        cursor = self.first_day
-        while cursor <= self.last_day:
-            stamps.append(cursor)
-            cursor += step
+        every = max(1, (self.span + 1) // 5)
+        if self.order:
+            stamps = list(self.order[::every])
+        else:
+            stamps = []
+            cursor = self.first_day
+            while cursor <= self.last_day:
+                stamps.append(cursor)
+                cursor += timedelta(days=every)
         if stamps[-1] == self.last_day:
             return stamps
         # The last day is always labeled (it is the one an eye goes to) but
@@ -628,7 +653,9 @@ class DatePlot:
         # where it covers more. "Sep 15" across six years of history reads as a
         # single year, which hides the thing the chart is for.
         stamp = "%b %Y" if (self.last_day - self.first_day).days > 400 else "%b %-d"
-        return tuple(ChartCategory(self.x(day), f"{day:{stamp}}") for day in self.stamps())
+        # Readings timed within one day stamp it twice; the later stamp stands.
+        labeled = {f"{day:{stamp}}": day for day in self.stamps()}
+        return tuple(ChartCategory(self.x(day), label) for label, day in labeled.items())
 
 
 def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool) -> LineSeries:
@@ -639,8 +666,8 @@ def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool)
             x=plot.x(day),
             y=plot.y(value),
             value=value,
-            label=f"{day:%b %-d, %Y}",
-            tooltip=dotted(f"{day:%b %-d, %Y}", f"{label}: {_format_reading(value, unit)}"),
+            label=date_format(day),
+            tooltip=dotted(date_format(day), f"{label}: {_format_reading(value, unit)}"),
         )
         for day, value in points
     )
@@ -662,7 +689,7 @@ def _dated_rows(series: tuple[DatedSeries, ...]) -> tuple[ChartRow, ...]:
             dated.setdefault(day, {})[label] = value
     return tuple(
         ChartRow(
-            f"{day:%b %-d, %Y}",
+            date_format(day),
             tuple(dated[day].get(label, 0.0) for label, _, _ in series),
         )
         for day in sorted(dated)
@@ -854,20 +881,6 @@ class DomainOverview:
     # The window every KPI shares, such as "Latest 4 weeks". Said once beside
     # the domain's name rather than repeated in each label.
     period: str = ""
-    # How current the data every figure is drawn from is, judged by its kind's
-    # cadence (``hq_sdk.reads.freshness``), for a domain whose data arrives
-    # dated (an export) rather than read today.
-    reading: Freshness | None = None
-
-    @property
-    def window(self) -> str:
-        """What the head says beside the domain's name: its window while its
-        data is current, else how old that data is, so a window whose data
-        ended long ago is never called the latest."""
-
-        if self.reading is None or not self.reading.due:
-            return self.period
-        return self.reading.said
 
 
 def stacked_bar_chart(
@@ -881,15 +894,16 @@ def stacked_bar_chart(
 ) -> StackedBarChart:
     """Project raw series into one accessible, dependency-free SVG contract.
 
-    ``maximum`` fixes the axis top instead of deriving a round ceiling from the
-    data, for scales that are known rather than observed.
+    ``maximum`` is the axis top in place of the data's largest total, for
+    scales that are known rather than observed; either rounds out to a step.
     """
     _check_stacked_series(labels, series)
     totals = tuple(sum(item.values[index] for item in series) for index in range(len(labels)))
     # A caller that knows the scale says so. Shares of a whole always run to
     # 100, and letting the axis round up to 150 leaves a third of the plot
     # permanently empty and makes a full bar look like a partial one.
-    scale_max = maximum or _nice_ceiling(max(totals, default=0.0))
+    axis = round_axis(0.0, maximum or max(totals, default=0.0))
+    scale_max = axis.high
     column = PLOT_WIDTH / max(len(labels), 1)
     bar_width = min(34.0, column * 0.62)
     lefts = tuple(PLOT_LEFT + index * column + (column - bar_width) / 2 for index in range(len(labels)))
@@ -906,13 +920,7 @@ def stacked_bar_chart(
             unit=unit,
         )
     )
-    ticks = tuple(
-        ChartTick(
-            PLOT_TOP + PLOT_HEIGHT - (value / scale_max) * PLOT_HEIGHT,
-            _format_chart_value(value),
-        )
-        for value in (0.0, scale_max / 2, scale_max)
-    )
+    ticks = axis.ticks(unit, lambda value: PLOT_TOP + PLOT_HEIGHT - (value / scale_max) * PLOT_HEIGHT)
     rows = tuple(
         ChartRow(label, tuple(float(item.values[index]) for item in series)) for index, label in enumerate(labels)
     )

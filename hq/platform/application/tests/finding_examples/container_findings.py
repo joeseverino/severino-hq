@@ -6,6 +6,7 @@ from django.utils import timezone
 from hq.platform.core.testing import declare
 
 from ...exposure import OPEN, PRIVATE
+from ...finding_model import LookInto
 from ...finding_steps import Do
 from ...machines import Machine
 from ...tone import Tone
@@ -90,6 +91,7 @@ def held(why: str, primary=("Open containers", LISTED), **said) -> Example:
 BOX, EDGE = "example-box", "example-edge"
 APPROVE, APPLY, OPEN_PR = "app_update.approve", "app_update.apply", "app_update.open"
 KUMA = "kuma has an update, 1 to 2"
+APP = "app has an update, v1.2.0 to v1.3.0"
 # What the pull request and the default branch pin: one release past what runs.
 MOVED = "app has an update, v1.2.0 to v1.2.1"
 REPOSITORY = {"compose": ["compose/app/compose.yaml"], "updater": UPDATER}
@@ -106,7 +108,7 @@ def applied_on(*hosts: str) -> ExitStack:
         mock.patch("hq.platform.application.app_update_approval.applier", return_value=applies(hosts=hosts))
     )
     machines = (Machine(BOX), Machine(EDGE))
-    stack.enter_context(mock.patch("hq.platform.application.automation_runs.machine_catalog", return_value=machines))
+    stack.enter_context(mock.patch("hq.platform.application.playbook_reach.machine_catalog", return_value=machines))
     return stack
 
 
@@ -237,7 +239,7 @@ STATES = (
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
-        raises=(Raised(title=MOVED, presses=(APPLY,)),),
+        raises=(Raised(title=MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
     ),
     # Renovate holds its branch, or has not seen the release: one press has it open the pull request.
     # Where HQ can't match the repository's files to what runs, it says so.
@@ -268,30 +270,13 @@ EXAMPLES = (
     Examples(
         "container-image-advisory",
         fires=(
-            # As urgent as what reaches it: where HQ does not know what reaches it, as if anyone may.
-            # A watched one leads with the move its plan recommends, on its page, and says how to make it.
-            box(
-                advisories=[HIGH],
-                declared={"app": {}},
-                raises=(
-                    Raised(
-                        title=ADVISED,
-                        severity=Tone.SERIOUS,
-                        primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
-                        steps=(SET_APP,),
-                    ),
-                ),
-            ),
-            box(advisories=[HIGH], reach=OPEN, raises=(Raised(title=ADVISED, severity=Tone.SERIOUS),)),
-            box(advisories=[HIGH], reach=PRIVATE, raises=(ADVISED,)),
-            box(advisories=[HIGH], reach=UNROUTED, raises=(Raised(title=ADVISED, severity=Tone.NEUTRAL),)),
-            # Many advisories are one thing to do.
-            box(
-                advisories=[HIGH, {**HIGH, "id": "GHSA-high-2"}, {**HIGH, "id": "GHSA-high-3"}],
-                reach=OPEN,
-                raises=(Raised(title="ghcr.io/example/app:v1.2.0 has 3 known vulnerabilities", severity=Tone.SERIOUS),),
-            ),
+            # Only where no move fixes it; many advisories are one finding.
             held("no release fixes it yet", advisories=[HIGH], app_tags=("v1.2.0",)),
+            box(
+                advisories=[HIGH, {**HIGH, "id": "GHSA-high-2"}],
+                app_tags=("v1.2.0",),
+                raises=("ghcr.io/example/app:v1.2.0 has 2 known vulnerabilities, and no release fixes them yet",),
+            ),
             held("v1.3.0 is not known to fix it", advisories=[UNFIXED]),
             # Whatever it fixes, a release that brings its own is no move to make.
             held(
@@ -301,8 +286,8 @@ EXAMPLES = (
                 declared={"app": {}},
             ),
         ),
-        # A version no release fixes is said only where the internet may reach it.
-        quiet=(box(), box(advisories=[UNFIXED], reach=PRIVATE)),
+        # A version no release fixes is said only where the internet may reach it; one a move fixes, as its update.
+        quiet=(box(), box(advisories=[UNFIXED], reach=PRIVATE), box(advisories=[HIGH], reach=OPEN)),
     ),
     Examples(
         "container-image-update",
@@ -310,10 +295,38 @@ EXAMPLES = (
             # No repository holds them: a person moves each by hand, and a major move says so where the card leads.
             box(
                 raises=(
-                    Raised(title="app has an update, v1.2.0 to v1.3.0", steps=(SET_APP,)),
+                    Raised(title=APP, steps=(SET_APP,)),
                     Raised(title=KUMA, primary=("Upgrade to 2 (major)", LISTED)),
                 )
             ),
+            # The vulnerability a move fixes is a fact of the move, which is as urgent as what reaches it,
+            # where HQ does not know what reaches it as if anyone may, and never less than a move.
+            # A watched one leads with the move on its page, and says how to make it; its title opens
+            # its page, and an unwatched one's its machine's.
+            box(
+                advisories=[HIGH],
+                declared={"app": {}},
+                raises=(
+                    Raised(
+                        title=APP,
+                        severity=Tone.SERIOUS,
+                        opens="/infrastructure/example-box-app/",
+                        primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
+                        steps=(SET_APP,),
+                        evidence=(
+                            ("Container", "app"),
+                            ("Machine", BOX),
+                            ("Fixes", "1 known vulnerability"),
+                            ("Worst severity", "High"),
+                            ("Exposure", "Reach not checked."),
+                        ),
+                    ),
+                    Raised(title=KUMA, opens="/infrastructure/machines/example-box/"),
+                ),
+            ),
+            box(advisories=[HIGH], reach=OPEN, raises=(Raised(title=APP, severity=Tone.SERIOUS), KUMA)),
+            box(advisories=[HIGH], reach=PRIVATE, raises=(APP, KUMA)),
+            box(advisories=[HIGH], reach=UNROUTED, raises=(APP, KUMA)),
             # A newer release that brings a vulnerability is no update to make.
             box(advisories=[BROUGHT], raises=(KUMA,)),
             *STATES,
@@ -368,7 +381,9 @@ EXAMPLES = (
                 raises=(
                     Raised(title="kuma on example-box: holds the Docker socket", presses=(ADOPT,)),
                     Raised(
-                        title="web on example-box: holds the Docker socket", presses=("infrastructure.resource.update",)
+                        title="web on example-box: holds the Docker socket",
+                        presses=("infrastructure.resource.update",),
+                        opens="/infrastructure/example-box-web/",
                     ),
                 ),
             ),

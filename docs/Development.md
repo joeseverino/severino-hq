@@ -352,10 +352,11 @@ it is the merge base with the branch HEAD lands on, then `origin/main`,
 `tools/gate/landing.py`, which the composed set reads too. A branch with an
 upstream is a pull request's head, so it lands as itself, as CI reads it.
 One without, as a worktree's branch is, lands on its own name where that is
-among the branches asked about, else on the nearest of them (fewest commits
-of its own off it, then fewest it lacks), the one a worktree was made from; a
-tie or a detached tree lands nowhere. Here the branches asked about are those
-tracking a remote one. The line that counts the selection names the base and
+among the branches asked about, else on the nearest of them that tracks a
+remote one (fewest commits of its own off it, then fewest it lacks), the one
+a worktree was made from: a branch with no upstream is another worktree's own
+work, never landed on however near. A tie or a detached tree lands nowhere.
+Here the branches asked about are those tracking a remote one. The line that counts the selection names the base and
 why it is the one. `--list` prints the selection.
 
 Before anything judges the tree, each selected quick gate whose tool fixes
@@ -381,25 +382,30 @@ The tests it selects are:
 - the test modules that ran a function body the change reaches, as the
   record of what each test ran says. `mise run fast:map` makes it: the suite
   fast runs, under coverage.py's C tracer, each class's lines kept under its
-  module's name (a dynamic context), in coverage's own database, kept under
-  the common git directory for every worktree and named by the tree it
-  measured (`tools/gate/ran.py`). It takes about three minutes; run it after
-  a landing, or when fast's line says many files changed since its tree. A
+  module's name (a dynamic context), read into the function bodies each test
+  module ran, each by its module, its name and a fingerprint of its body as
+  it ran, kept under the common git directory for every worktree
+  (`tools/gate/ran.py`). Run it when fast's line says the record
+  describes few of the test modules. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
   constant, an import) that refer to a definition it edits as its module
   loads, all the way through those definitions. A method's signature is part
-  of its body; a method added to a class reaches the bodies of its other
+  of its body, and so is a lambda's body, which runs only when it is called; a
+  method added to a class reaches the bodies of its other
   methods; a type a function's signature names reaches the function only
   when a decorator of this tree takes it, since only something that reads
   the signature sees it. A body reaches no further
   than the tests that ran it, since a test that runs what calls it runs it
   too, except to what calls it as a module loads (`COUNTS = (unread(),)`)
-  and, for a body a cache keeps (`functools.cache`) or one the record says
-  ran as the suite started, before any test (a registry's assembly), to all
-  that refers to it. The edit is read from the changed modules' text at the base and at the
-  record's tree, so what a test runs that its record predates is a change
-  too, and a comment or the module's docstring changes nothing. A change
+  and, for a body a cache keeps (`functools.cache`), to all that refers to
+  it. One the record says ran as the suite started, before any test (a
+  registry's assembly), also reaches what ran it then and may keep its
+  answer: the bodies that ran then and call it or read a statement that
+  holds it (`COUNTS = (unread,)`), up to a statement that calls one as its
+  module loads or a cache, which reach all that refers to them. The edit is
+  read from the changed modules' text at the base, and a comment or the
+  module's docstring changes nothing. A change
   with no Python module, migration or task definition starts from the files
   its readers name and the routes they render, so it skips the coverage record. The
   references are read from the source: a name an import binds, an attribute
@@ -408,15 +414,20 @@ The tests it selects are:
   A module used as a value (`mock.patch.object(inbox, ...)`) refers to every
   name in it. This is pytest-testmon's model. A body in a module the record
   does not hold (a test, a helper under `tests`, a module new since), and a
-  test module the record does not hold or that holds a test tagged `source`
-  (which reads files, and which the record's run leaves out), take the reach
-  read from the source
-  alone, a body reaching every definition that refers to it, as every body
-  does when there is no record;
+  test module the record does not describe, take the reach read from the
+  source alone, a body reaching every definition that refers to it, as every
+  body does when there is no record. The record does not describe a test
+  module it does not hold, one that holds a test tagged `source` (which reads
+  files, and which the record's run leaves out), or one that ran a body whose
+  fingerprint differs now, or that is gone, which may run something else
+  now. fast's line counts those it still describes;
 - the test modules that load a changed module, where a name cannot carry
   the change: a statement that binds nothing
-  changed or was reached, a decorator of this tree takes a reached
-  definition (it may register it), nothing else refers to a reached
+  changed or was reached (one that only checks the module as it loads,
+  `if bad := ...: raise` or an `assert`, reaches the one test module
+  fewest imports away that loads it, which shows its failure), a decorator of this tree takes a reached
+  definition (it may register it; one its definition declares a dataclass
+  transform, PEP 681, does not), nothing else refers to a reached
   definition (Django, a registry or a string reaches it), a module was
   deleted, a migration changed its app's models, or a task definition
   changed. These walk the imports a module runs as it loads (at its top
@@ -513,12 +524,15 @@ catalog, CI's Browser job, as is any look of a Python-only change.
 
 A change to what the extensions' contract check reads (a template under
 `templates/partials/`, the template contract and its tag libraries, plugin
-validation, the file rules, `hq_sdk`, the check itself and the pins) selects
-`fast:extensions`, which runs in the heavy turn beside the tests: the check
-(`plugin:check`) of each extension package this checkout composes, as
-`tools/lib/extension-set.sh` picks the set, side by side, each line
-naming its package and how long it took. Where none is composed it says so
-and passes.
+validation, the file rules, `hq_sdk`, the check itself and the pins) or to
+the example extension under `examples/extension` selects `fast:extensions`,
+which runs in the heavy turn beside the tests: the check (`plugin:check`) of
+the example extension, as CI's Test job runs it (`test:plugin-check`), and of
+each extension package this checkout composes, as
+`tools/lib/extension-set.sh` picks the set, side by side, each line naming
+its package and how long it took. A line before them names the commit of
+each extension repository it checks, which fast's verdict line names too
+when the run fails.
 
 The generated API cases (`test:api-properties`) stay CI's Test job and
 `mise run check`'s: every change Django loads reaches every operation, and
@@ -722,7 +736,8 @@ other package is asked the plugin API its manifest requires, beside the
 - no commit does: no extension is composed, and the step runs the host alone.
 
 The step's first line says which: the `src` each package is imported from, the
-commit picked and why, or why none is composed.
+commit of each repository composed (HEAD, and whether its files hold
+uncommitted changes) and why, or why none is composed.
 
 `mise run test --composed` runs the suite as the image does: in a copy of only
 the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
@@ -844,7 +859,17 @@ token for each such gate, and every token beside a gate that takes the lock.
 `dev:look` declares its share (`turn_share`): a browser's two tokens for each
 process it splits its pages among, one for each twenty pages up to what the
 machine holds, or perf's when `--base` or `--perf` runs perf after it and it
-draws more. perf takes what it draws: two for this tree's server and the
+draws more. A look that is one process however many tokens it holds (fewer
+than two processes' pages, `look_shares.alone`) with no perf after it takes
+none: it starts at once on the machine it was typed on, beside whatever holds
+the turn, and never goes to a second machine, since its seconds of work are
+shorter than the trip. `all`, a family or a sweep of forty pages or more, a
+`catalog:` name and `--deep`, whose pages are counted only as they run, take
+their share as before. A share of none (`turn_share=0`) holds no lock of the
+turn and takes `heavy.beside` instead, which one run holds at a time, so what
+it adds beside a run of every token is one look's browser, about 1.2 GB at
+most, inside the room an 8 GB Mac keeps beside its four tokens (a token for
+each 2 GB) for the dev server and a browser. perf takes what it draws: two for this tree's server and the
 Chromium that reads it, one more for a base's server beside it, and every
 token with `--image`, whose Docker VM holds memory of its own; its page bytes
 and query counts do not move with load, and its times fail nothing. A task
@@ -931,8 +956,8 @@ made no progress ([Policy, fonts and stalls](#policy-fonts-and-stalls)). A measu
 ### Gates on a second machine
 
 A second machine you reach over SSH can take the gates a person types:
-`fast`, `test` (the composed suite and `--at` included), `dev:look`,
-`browser` and `perf`. One setting in the repository's git config, which every
+`fast`, `fast:map`, `test` (the composed suite and `--at` included),
+`dev:look`, `browser` and `perf`. One setting in the repository's git config, which every
 worktree shares however it was made, turns it on:
 
 ```sh
@@ -968,8 +993,11 @@ A run kept here or left waiting says why, with each machine's free tokens:
 
 A machine that does not answer within five seconds leaves the run here, after
 one line saying so; so does a run inside a turn here, one whose flag acts on
-this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), and one
-typed with `HQ_GATE_REMOTE=` before it. A task the release check runs that
+this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one
+typed with `HQ_GATE_REMOTE=` before it, and a look that takes no share, which
+runs here without a line. One with `HQ_GATE_THERE=1` runs only
+there, waiting for its turn there, and where no machine takes it nothing
+runs. A task the release check runs that
 reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
 never asks.
 
@@ -996,7 +1024,9 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    run left that git tracks or does not ignore removed, and the pushed refs
    are deleted. Its HEAD is then this checkout's HEAD, with the rest of the
    tree as uncommitted work, so a step that reads HEAD (a look's
-   `catalog:<sheet>`) reads the change it would read here. A new one holds the files `.worktreeinclude` names as that
+   `catalog:<sheet>`) reads the change it would read here. The extension
+   tree sent beside it is laid out the same way, so a step there names the
+   extension commit it would name here. A new one holds the files `.worktreeinclude` names as that
    checkout has them. A file under `var/` that an argument names (a `--eval`
    probe) is staged before the run and laid in. A worktree untouched for a
    day is removed as the next run starts.
@@ -1017,7 +1047,8 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    (`look_runs.RUN`), since runs sent at once shoot in worktrees of their own
    there and land in this checkout's one `var/look/`.
    A pass fast recorded there is recorded here only then, its file naming the
-   machine it ran on.
+   machine it ran on, and so is the record of what each test ran that
+   `fast:map` kept there.
 
 One SSH connection carries every step (`ControlMaster`), with no agent or
 display forwarded. The machine needs mise, `flock` (util-linux), a `python3`
@@ -1281,7 +1312,7 @@ the record pages it names ([Plugins](Plugins.md#demo-data)). A bare word is the
 one page of the estate whose path it ends (`contacts`), and the run's lines name that
 page as `estate/<path>`; a word that ends several paths or none is refused with
 the nearest. An unknown page, rule, probe or seed is refused in seconds, before the look
-waits for the heavy turn; a record's page, named by its route or a template,
+takes its turn; a record's page, named by its route or a template,
 is checked once the run has built the estate. Either refusal exits 64 and
 ends on the command that runs the look again with each refused name swapped
 for its nearest, the flags as given. Without `--composed`, a
@@ -1502,7 +1533,7 @@ and `<run>.table` has every page.
 Memory is what the server allocated: a scratch server's footprint on macOS
 and its proportional set size with its swapped share on Linux, the readings
 the heavy gates' peak memory takes, or an image's cgroup `anon`, the same
-reading `release:report` takes of production. A container's
+reading a release's page shows of production. A container's
 `memory.current`, `docker stats` and a process's RSS add clean pages of the
 files it mapped or read (the shared libraries, the database), charged to
 whichever container read them first. The title names the machine measured,

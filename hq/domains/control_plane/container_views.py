@@ -13,7 +13,8 @@ from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.app_updates import UpdateKind, managed_by, update_state
 lazy from hq.platform.application.container_findings import needs_you
-lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of, tally
+lazy from hq.platform.application.container_tally import tally
+lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.resource_capabilities import offered_changes
 lazy from hq.platform.application.upgrades import plan_for
@@ -96,7 +97,12 @@ class ContainerListView(PageMixin, TemplateView):
                 groups.setdefault(
                     item.standing.label, {"standing": item.standing, "containers": [], "plan": plan_for(item)}
                 )["containers"].append(item)
-        read = [item.standing.read_at for item in found if item.standing.read_at]
+        # The images' reading is as old as its oldest image's.
+        oldest = min(
+            (item.standing for item in found if item.standing.read_at),
+            key=lambda standing: standing.read_at,
+            default=None,
+        )
         needs = [group for group in groups.values() if needs_you(group["standing"], group["containers"])]
         # An image is listed to update when its plan recommends the move
         # (``Plan.recommended``). A vulnerable one with no such move is listed
@@ -128,7 +134,7 @@ class ContainerListView(PageMixin, TemplateView):
             need_sections=need_sections,
             machines=len({item.machine.name for item in found}),
             tally=tally(found),
-            read_at=min(read) if read else None,
+            reading=oldest.reading if oldest is not None else None,
         )
         return context
 

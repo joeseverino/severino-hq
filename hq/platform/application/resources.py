@@ -293,13 +293,13 @@ class ResourceCatalog(TypedDict):
     resources: Annotated[list[ResourceDescription], Describe("Each resource asked for: every one, or the one named.")]
 
 
-def describe_resources(*, principal: Principal | None = None, name: str = "") -> ResourceCatalog:
+def describe_resources(*, principal: Principal | None = None, name: str | None = None) -> ResourceCatalog:
     """Every resource HQ serves and its operations, each list by the fields it
     narrows by; or, given ``name``, that one resource with its list's whole
     query schema. Given ``principal``, each entry says whether it is
     ``permitted``, by the rule its read refuses by."""
 
-    if name:
+    if name is not None:
         return {
             "schema_version": RESOURCES_SCHEMA_VERSION,
             "resources": [_described(_resource(name), principal, whole=True)],

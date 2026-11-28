@@ -90,7 +90,7 @@ def profile(login: str) -> dict[str, Any] | None:
     # The page lists the newest stars, so the newest leads whatever order a reading held.
     watched.sort(key=lambda repo: repo["starred"] or datetime.min.replace(tzinfo=UTC), reverse=True)
     since = moment(value["created_at"]) if value.get("created_at") else None
-    return {**value, "watched": watched, "since": since, "observed_at": snapshot.observed_at}
+    return {**value, "watched": watched, "since": since, "reading": freshness(KIND, snapshot.observed_at)}
 
 
 def profiles() -> tuple[str, ...]:

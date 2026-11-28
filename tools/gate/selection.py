@@ -10,13 +10,13 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from pathlib import Path
 from typing import NamedTuple
 
 import grimp
 
-from hq.platform.core.tests.task import RefError, changed_paths, names
+from hq.platform.core.tests.task import RefError, names
 from tests.mise_tasks import run_files
 from tools.gate import chain, ran
 from tools.gate.names import Edit, at_base, changes, module_name, name_reach, outlines
@@ -243,10 +243,9 @@ def reached(
     A test depends on what it runs, pytest-testmon's model: an edited function body reaches the tests the
     record says ran it (tools/gate/ran.py), and a definition edited as its module loads (a constant, a
     class's body, a signature) reaches the bodies and the definitions that refer to it, read from the
-    source (tools/gate/names.py ``name_reach``). The record is read against what changed since its own
-    tree as well as since ``base``, so what a test runs that its record predates is a change too. A test
-    module the record does not hold, or the whole selection when there is no record, takes the reach read
-    from the source alone. What a name cannot carry (a deleted module, a migration, a task definition, a
+    source (tools/gate/names.py ``name_reach``). A test module the record does not describe (one it does not
+    hold, or one that ran a body changed since), or the whole selection when there is no record, takes the
+    reach read from the source alone. What a name cannot carry (a deleted module, a migration, a task definition, a
     statement reached only as its module loads) reaches every module that loads it (``importing``).
     """
 
@@ -257,27 +256,41 @@ def reached(
         return {}, started
     every = outlines(files)
     record = ran.recorded()
-    since = changed_paths(record.tree, chain.ROOT)[0] if record else []
-    print(f"[fast] {ran.said(record, len(since))}")
-    edited = [path for path in {*changed, *since} if path.endswith(".py") and module_name(Path(path)) in every]
-    was, held = at_base(base, edited), at_base(record.tree, edited) if record else {}
-    seeded: dict[str, Edit] = {}
-    for path in edited:
-        now = (chain.ROOT / path).read_text(encoding="utf-8")
-        edit = changes(was.get(path), now)
-        seeded[module_name(Path(path))] = edit.joined(changes(held.get(path), now)) if record else edit
     tests = {module_name(path) for path in files if is_test(path)}
-    found = name_reach(seeded, every, urls | tests, record.started(held) if record else None)
+    exempt = urls | tests
+    reverse = with_gone(importers(files), deleted, files)
+    seeded = edits(changed, every, at_base(base, python(changed, every)))
+    found = name_reach(seeded, every, exempt, record.started if record else None)
     names = found.names
-    if record:
-        # A source test reads the repository's files, which the record's run leaves out and no record of the
-        # lines run would see.
+    if record is None:
+        print(f"[fast] {ran.said(None)}")
+    else:
+        # A test the record does not describe takes the reach read from the source: one it does not hold, one
+        # that ran a body changed since, which may run something else now, and a source test, which reads the
+        # repository's files that the record's run leaves out.
         sourced = {module_name(p) for p in files if is_test(p) and '@tag("source"' in (chain.ROOT / p).read_text()}
-        static = name_reach(seeded, every, urls | tests).names.keys() & (tests - (record.tests - sourced))
-        names = names | {test: set() for test in record.ran(found.ran, held) | static}
+        described = record.tests - sourced - record.changed(every)
+        print(f"[fast] {ran.said(record, len(described & tests), len(tests))}")
+        static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
+        names = names | {test: set() for test in record.ran(found.ran) | static}
     start = (started - seeded.keys()) | found.dynamic
-    loading = importing(start, with_gone(importers(files), deleted, files), files) if start else set()
-    return names, loading
+    names |= {test: set() for module in found.checked for test in nearest_loader(module, tests, files)}
+    return names, importing(start, reverse, files)
+
+
+def python(paths: Iterable[str], every: Container[str]) -> list[str]:
+    """Those of ``paths`` that are modules of this tree."""
+
+    return sorted(path for path in paths if path.endswith(".py") and module_name(Path(path)) in every)
+
+
+def edits(paths: list[str], every: Container[str], was: dict[str, str]) -> dict[str, Edit]:
+    """What changed in each module of ``paths`` since the text ``was`` holds for it (none: it is new)."""
+
+    return {
+        module_name(Path(path)): changes(was.get(path), (chain.ROOT / path).read_text(encoding="utf-8"))
+        for path in python(paths, every)
+    }
 
 
 def requested(index: dict[tuple[tuple[str, ...], bool], set[str]], every: tuple[Route, ...]) -> dict[Route, set[str]]:
@@ -658,11 +671,27 @@ def import_reach(start: set[str], reverse: dict[str, set[str]], hops: int | None
     return reached
 
 
+def nearest_loader(module: str, tests: set[str], files: list[Path]) -> set[str]:
+    """The test module fewest imports from ``module`` of those that load it as they load, first by name:
+    any one shows the failure of a check the module makes as it loads."""
+
+    graph = loaded(files)
+    reached = frontier = {module}
+    while frontier:
+        if near := sorted(frontier & tests):
+            return {near[0]}
+        frontier = {i for m in frontier for i in graph.get(m, ())} - reached
+        reached |= frontier
+    return set()
+
+
 def importing(start: set[str], reverse: dict[str, set[str]], files: list[Path]) -> set[str]:
     """``start`` and the modules that import it: through any import ``REACH`` out, and through the imports
     that run as a module loads (``loaded``) all the way. A deleted module is in no graph of the tree, so the
     walk all the way starts from the modules that still spell an import of it (``with_gone``)."""
 
+    if not start:
+        return set()
     graph = loaded(files)
     gone = {importer for module in start - graph.keys() for importer in reverse.get(module, ())}
     return import_reach(start, reverse) | import_reach(start | gone, graph, None)

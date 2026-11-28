@@ -44,8 +44,10 @@ class RunThereTests(SimpleTestCase):
 
 
 class HostHalfTests(SimpleTestCase):
-    def test_head_there_is_the_senders_with_the_rest_of_the_tree_uncommitted(self):
-        """So a step that reads the change from HEAD (a look's catalog:<sheet>) reads the one it reads here."""
+    def run_there(self, command: str) -> tuple[subprocess.CompletedProcess, dict[str, str], str, str]:
+        """The host half's run of ``command`` on a fixture checkout's tree, a change of one file and one new
+        file on its HEAD, with the same repository sent beside it as the extension checkout: what it printed,
+        its environment, and the tree and HEAD sent."""
 
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         checkout = work / "checkout"
@@ -72,16 +74,45 @@ class HostHalfTests(SimpleTestCase):
             "HOME": str(work),
             "XDG_CACHE_HOME": str(work / "cache"),
         }
-        asked = ["example-run", "example-key", str(checkout), tree, commit, head, "-", "", ""]
-        reads = "git rev-parse HEAD; git status --porcelain"
+        asked = ["example-run", "example-key", str(checkout), tree, commit, head, str(checkout), commit, head, ""]
         done = subprocess.run(
-            ["sh", "-c", remote.HOST_HALF.read_text(), "remote-host.sh", "run", *asked, "sh", "-c", reads],
+            # The line ssh hands the shell there, as the host half is sent.
+            shlex.split(remote.host_half("example-host", "run", *asked, "sh", "-c", command)[-1]),
             env=environment,
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        _, there, *status = done.stdout.splitlines()
-        self.assertEqual(there, head)
-        self.assertEqual(sorted(status), [" M sheet.css", "?? added.css"])
+        return done, environment, tree, head
+
+    def test_head_there_is_the_senders_with_the_rest_of_the_tree_uncommitted(self):
+        """So a step that reads the change from HEAD (a look's catalog:<sheet>) reads the one it reads here,
+        and the extension checkout sent beside it (here the same repository) names the commit it names here."""
+
+        reads = 'for here in . "$PWD.ext"; do git -C "$here" rev-parse HEAD; git -C "$here" status --porcelain; done'
+        done, _, _, head = self.run_there(reads)
+        _, *said = done.stdout.splitlines()
+        for there in (said[:3], said[3:]):
+            self.assertEqual(there[0], head)
+            self.assertEqual(sorted(there[1:]), [" M sheet.css", "?? added.css"])
+
+    def test_the_record_a_run_there_kept_is_kept_here(self):
+        """fast:map renews fast's record there, so the record every worktree here selects by is the new one."""
+
+        keeps = 'map="$(git rev-parse --git-common-dir)/severino"; mkdir -p "$map"; : >"$map/test-map.json"'
+        done, environment, tree, _ = self.run_there(keeps)
+        back = subprocess.run(
+            shlex.split(remote.host_half("example-host", "back", "example-run")[-1]),
+            env=environment,
+            capture_output=True,
+            check=True,
+        ).stdout
+        sent = remote.Sent(tree, "commit", "head", [], "example-run", None, "", [])
+        there = remote.Where(done.stdout.splitlines()[0].split()[0], environment["HOME"])
+        with (
+            mock.patch.object(remote.ran, "keep") as keep,
+            mock.patch.object(remote, "ROOT", Path(environment["HOME"])),
+        ):
+            remote.bring_back(back, sent, there, "example-host", "fast:map")
+        self.assertEqual([call.args[0].name for call in keep.call_args_list], ["test-map.json"])

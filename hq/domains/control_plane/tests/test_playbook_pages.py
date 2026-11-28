@@ -10,6 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from hq.domains.control_plane.models import AdoptedCatalog, ApprovalRequest, OperationRequest, SourceProposal
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import select, with_class
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -78,9 +79,11 @@ class PlaybooksPageTests(TestCase):
         return SourceProposal.objects.order_by("-pk").first()
 
     def test_the_page_reads_the_adopted_catalog_once_within_its_query_budget(self):
-        self.page()
-        with CaptureQueriesContext(connection) as queries:
+        # Held still, so a minute turning between the two asks expires nothing.
+        with frozen():
             self.page()
+            with CaptureQueriesContext(connection) as queries:
+                self.page()
 
         # The catalog's digest alone is how the request catches up (``served``).
         whole = [query for query in queries if f'"{AdoptedCatalog._meta.db_table}"."procedures"' in query["sql"]]

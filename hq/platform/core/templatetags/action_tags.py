@@ -22,6 +22,7 @@ from hq.platform.application.tone import Tone
 from hq.platform.core.held_values import format_html, format_html_join
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
+from hq.platform.core.template_parts import Example, Part, answers, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask
@@ -34,7 +35,6 @@ lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
 lazy from hq.platform.core import live as live_reads, queue_table as queue_tables
-lazy from hq.platform.core.template_parts import Example, Part, answers, slotted
 lazy from hq.platform.core.templatetags.value_tags import (
     OUTSIDE_LINK,
     _request,

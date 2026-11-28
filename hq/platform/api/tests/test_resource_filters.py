@@ -18,7 +18,7 @@ class TheApiAgreesTests(TestCase):
     client_class = ContractClient
 
     def test_a_name_no_resource_has_is_one_refusal_on_both_doors(self):
-        names = (OUTSIDE, "project", "cloudflare.dns_record", "adguard.client")
+        names = ("", OUTSIDE, "project", "cloudflare.dns_record", "adguard.client")
         with _serving():
             token = f"Bearer {_token(scope='read')}"
             api = [

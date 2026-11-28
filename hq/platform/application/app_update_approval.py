@@ -31,11 +31,13 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .record_fields import RecordId
+from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
 from .work_runs import StatedKind
 lazy from . import cadence
+lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, update_state
 lazy from .approval_review import ChangePreview
@@ -47,7 +49,6 @@ lazy from .automation_runs import (
     operation_registry,
     queue_follow_up,
     queue_run,
-    reached,
     run_in_way,
 )
 lazy from .cadence import controller_standing
@@ -62,7 +63,7 @@ lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, 
 lazy from .labels import dotted
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
-lazy from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
+lazy from .playbook_reach import reached
 
 _COMMIT = re.compile(COMMIT)
 _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
@@ -578,10 +579,14 @@ def _result(result: str, *, changed: bool = True) -> tuple[str, Tone]:
 
 
 def _released(record: Mapping[str, Any]) -> tuple[str, Tone]:
-    """What the applier did with one app and its tone; unread for a record not of its shape."""
+    """What the applier did with one app and its tone, or why a record not of its shape says nothing."""
 
     release = _read(AppRelease, record)
-    return _result(release.result, changed=release.changed) if release else ("Unread", Tone.NEUTRAL)
+    return (
+        _result(release.result, changed=release.changed)
+        if release
+        else (Unreadable("not an app release").words, Tone.NEUTRAL)
+    )
 
 
 def _pulled(record: Mapping[str, Any]) -> str:
@@ -615,12 +620,14 @@ def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
 
     receipt = _read(PullReceipt, record)
     if receipt is None:
-        return "Unread", Tone.NEUTRAL
+        return Unreadable("not a pull receipt").words, Tone.NEUTRAL
     if receipt.ok:
         return "Applied", Tone.GOOD
     if receipt.last_attempt == receipt.revision:
         return "Not every app released", Tone.SERIOUS
-    return (f"Last attempted {receipt.last_attempt[:12]}" if receipt.last_attempt else "Never pulled"), Tone.NEUTRAL
+    return (
+        f"Last attempted {receipt.last_attempt[:12]}" if receipt.last_attempt else NoneHeld("pulls").words
+    ), Tone.NEUTRAL
 
 
 RECEIPT_KIND = StatedKind(

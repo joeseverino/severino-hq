@@ -7,8 +7,9 @@ from typing import Any
 
 from django.utils.text import capfirst
 
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.entity_links import EntityLink, entity_link, kind_label
-from hq.platform.application.freshness import reading_age
+from hq.platform.application.freshness import never_read, reading_age
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
@@ -88,7 +89,7 @@ def _facet(service: Any, facet: Any) -> Cell:
             note = (
                 certificate.issuer
                 or (certificate.name if not facet.claims else "")
-                or ("not read" if certificate.unread else "")
+                or (never_read(CERTIFICATE_KIND) if certificate.unread else "")
             )
             lines.append(
                 Cell(
@@ -283,7 +284,11 @@ def _read_from(part: Any) -> Cell:
     if source is not None and source.declared:
         return Cell("In HQ, not read", muted=True)
     if source:
-        age = (Cell(piece=reading_age(source.freshness), muted=True, dot=True),) if source.observed_at else ()
+        age = (
+            (Cell(piece=reading_age(source.freshness), muted=True, dot=True),)
+            if source.freshness and source.freshness.said
+            else ()
+        )
         if source.connection:
             through = Cell("through", muted=True, parts=(Cell.of(entity_link("connection", source.connection)),))
             return Cell(source.label, parts=age, lines=(through,))

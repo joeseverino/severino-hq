@@ -15,6 +15,7 @@ from django.utils.html import conditional_escape
 from django.utils.safestring import SafeData, mark_safe
 lazy from django.conf import settings
 
+from hq.platform.application.absence import Absent, DoesNotApply
 from hq.platform.application.describe import Describe
 from hq.platform.application.doors import interface_label as _interface_label
 from hq.platform.application.entity_links import (
@@ -26,10 +27,10 @@ from hq.platform.application.entity_links import (
     record_link,
     web_url as _web_url,
 )
-from hq.platform.application.labels import DOT_MARKUP, human_bytes
+from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
-    duration,
+    Span,
     moment,
     span as said,
     stamp_day,
@@ -38,7 +39,6 @@ from hq.platform.application.moments import (
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
 from hq.platform.application.ui import (
-    MISSING,
     agreed as _agreed,
     counted as _counted,
     counted_forms,
@@ -51,7 +51,7 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
-from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held, mark_text
+from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import references, request_identity, security
 lazy from hq.platform.application.derivations import this_year
@@ -135,10 +135,18 @@ def counted_phrases(phrases) -> tuple[str, str]:
     return counted_forms(one.strip(), many.strip() or None)
 
 
+def absence(value: Absent):
+    """An absent value as every page draws one: its words muted, its kind
+    named for a probe (``absence.Absent``). The one drawing of absence, which
+    ``empty_value``, ``or_empty`` and a table's cell all reach."""
+    said = dotted_html(breakable(value.head), breakable(value.detail) if value.detail else "")
+    return format_html('<span class="empty-value" data-absent="{}">{}</span>', value.kind, said)
+
+
 def empty_value():
     """The mark for a value that is not there, where there is no value to test:
-    its one markup, which ``or_empty`` and ``entity`` draw too."""
-    return format_html('<span class="empty-value" title="None">{}</span>', MISSING)
+    a value that does not apply (``absence``)."""
+    return absence(DoesNotApply())
 
 
 def dot():
@@ -153,7 +161,7 @@ def dot():
 def arrow():
     """The arrow that ends a link onward, after its last word, held to it by
     a no-break space and never read: the link's words say where it goes."""
-    return mark_safe('&nbsp;<span aria-hidden="true">&rarr;</span>')
+    return mark_safe('<span aria-hidden="true">&nbsp;&rarr;</span>')
 
 
 @register.filter(name="bytes")
@@ -194,6 +202,8 @@ def or_empty(value):
     passes as it is; anything else is what ``breakable`` makes of it. Markup
     around the value is ``{% present %}``'s.
     """
+    if isinstance(value, Absent):
+        return absence(value)
     if no_value(value):
         return empty_value()
     if not isinstance(value, bool) and isinstance(value, Number):
@@ -205,8 +215,11 @@ def present(content: Callable[[], str], value: Annotated[Any, Describe("The valu
     """``{% present repo.release %}{% entity repo.release.link %}{% endpresent %}``:
     what the tag encloses, drawn only when ``value`` is there, and otherwise
     the mark ``or_empty`` draws, for a value shown in markup (a ``<code>``, a
-    link, a status, an include) that the filter cannot hold."""
+    link, a status, an include) that the filter cannot hold. An absence is
+    drawn with its reason."""
 
+    if isinstance(value, Absent):
+        return absence(value)
     return empty_value() if no_value(value) else content()
 
 
@@ -300,11 +313,11 @@ def last_read(value):
 
 
 @answers(register)
-def reading_age_of(reading=None, at=None, unread=""):
-    """``{% reading_age_of reading at unread as age %}``: a reading's age in
-    the one wording every page uses (``freshness.age_of``)."""
+def reading_age_of(reading=None, at=None, unread=None, tried=None):
+    """``{% reading_age_of reading at unread tried as age %}``: a reading's
+    age in the one wording every page uses (``freshness.age_of``)."""
 
-    return age_of(reading or None, at=at or None, unread=unread or "")
+    return age_of(reading or None, at=at or None, unread=unread or None, tried=tried or None)
 
 
 @register.filter
@@ -333,32 +346,23 @@ def signed_in(request):
     when = when or getattr(request_identity.signed_in(request), "last_login", None)
     if when is None:
         return ""
-    hours = int((timezone.now() - when).total_seconds() // 3600)
-    if hours < 1:
+    age = timezone.now() - when
+    if age < timedelta(hours=1):
         return "Signed in within the hour"
-    if hours < 48:
-        return held(f"Signed in {_counted(hours, 'hour', 'hours')} ago")
-    return held(f"Signed in {_counted(hours // 24, 'day', 'days')} ago")
+    return held(f"Signed in {Span(age)} ago")
 
 
 @register.filter
-def span(days):
-    """``{{ days_left|span }}``: a count of days as a length of time, from its one owner."""
+@reading
+def span(count, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = "days"):
+    """``{{ days_left|span }}``, ``{{ run.seconds|span:"seconds" }}``: a count
+    of a unit as a length of time, the one way a page says one (``moments.Span``);
+    days below nothing are that long overdue."""
 
     try:
-        return said(int(days))
+        return said(int(count)) if unit == "days" else Span(timedelta(**{unit: float(count)}))
     except TypeError, ValueError:
-        return MISSING
-
-
-@register.filter
-def seconds(value):
-    """``{{ job.duration_seconds|seconds }}``: a count of seconds as a run time, from its one owner."""
-
-    try:
-        return held(duration(timedelta(seconds=float(value)), short=True))
-    except TypeError, ValueError:
-        return or_empty(None)
+        return empty_value()
 
 
 @register.filter
@@ -424,7 +428,7 @@ def entity(
     ],
     code: Annotated[bool, Describe("Its name drawn as code.")] = False,
     label: Annotated[Any, Describe("The words it is named by, in place of its own.")] = "",
-    mark: Annotated[Any, Describe("The punctuation after the name, held to it, or a list's `forloop`.")] = "",
+    mark: Annotated[Any, Describe("The punctuation after the name, held to it.")] = "",
     lead: Annotated[Any, Describe('Words said quietly before the name ("at", "by"), held to it.')] = "",
 ):
     """One entity name, as the link builder answered for it.
@@ -432,8 +436,8 @@ def entity(
     ``link`` is an ``application.entity_links.EntityLink``, or a record's mapping of one. Every mention of an
     entity on a page renders here, marked ``data-entity``. An external link
     opens in a new tab without a way back to this page. A link to the page it
-    is on renders as plain text. ``mark`` is the punctuation after the name
-    (or a list's ``forloop``), held to it as ``breakable`` holds it. ``lead``
+    is on renders as plain text. ``mark`` is the punctuation after the name,
+    held to it as ``breakable`` holds it. ``lead``
     is the muted words before it, which a line never leaves at its end alone.
     """
     named = _named(context, link, code=code, label=label, mark=mark)
@@ -448,7 +452,7 @@ def _named(context, link, *, code, label, mark):
     if isinstance(link, Mapping):
         link = EntityLink(**link)
     if link is None:
-        return empty_value() + conditional_escape(mark_text(mark))
+        return empty_value() + conditional_escape(mark)
     # A count of nothing is still a name to show.
     if label is not None and label != "":
         link = replace(link, label=str(label))
@@ -700,14 +704,15 @@ def named_links(text):
 
 
 @answers(register, takes_context=True)
-def problems_about(context, url=""):
+def problems_about(context, url="", drawn=()):
     """The open problems about the thing at ``url``, by default the page this
-    is drawn on, for ``partials/_problems.html``. One read of a stored answer,
-    made only by a page that asks."""
+    is drawn on, but those its own ``drawn`` cards hold, for
+    ``partials/_problems.html``. One read of a stored answer, made only by a
+    page that asks."""
     request = context.get("request")
     if request is None:
         return ()
-    return _problems_about(url or request.path, _viewer(context))
+    return _problems_about(url or request.path, _viewer(context), drawn or ())
 
 
 @register.filter

@@ -13,6 +13,7 @@ from hq.domains.control_plane.names import is_hostname
 from hq.platform.core.network import split_host_port
 
 from . import tailnet
+from .absence import NotRead
 from .labels import dotted, human_bytes
 from .reach import network_of, on_link_networks
 from .request_channel import Channel, encryption, forwarding_of
@@ -20,7 +21,7 @@ from .request_identity import Identity, identity_of
 from .request_standard import RequestFacts, ServingDeviceResolution, measure_request
 from .standards import CheckResult, Measurement, Standing
 from .tone import Tone
-from .ui import MISSING, counted
+from .ui import counted
 lazy from . import connections
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_machine, hq_service, own_addresses, served_at
@@ -203,14 +204,14 @@ class Connection:
         return dotted(*parts)
 
     @property
-    def tally(self) -> str:
-        """The summary with the checks named and counted, for the panel, where
-        the path beside it counts steps ("6 of 7 steps confirmed") and a bare
-        "3 failed" reads as three of those."""
+    def request_line(self) -> str:
+        """The panel's line for this request: the summary with the checks named
+        and counted, since the path beside it counts steps ("6 of 7 steps
+        confirmed") and a bare "3 failed" reads as three of those; then its
+        path and its transport."""
 
-        if self.holds:
-            return self.summary
-        return f"{counted(len(self.checks.results), 'check')}, {self.summary}"
+        tally = self.summary if self.holds else f"{counted(len(self.checks.results), 'check')}, {self.summary}"
+        return dotted(tally.lower(), self.path_label, self.transport)
 
     @property
     def transport(self) -> str:
@@ -305,12 +306,12 @@ class Connection:
         a link idle since then says nothing about now."""
 
         if self.presence is None:
-            return MISSING
+            return NotRead("Tailscale").words
         if self.tailnet_current or not moment(self.presence.last_handshake):
             return self.presence.handshake
         age = when(self.presence.last_handshake, now=self.tailnet_observed_at)
         if age == "just now":
-            return "At the read"
+            return "at the read"
         return f"{age.removesuffix(' ago')} before the read"
 
     @property

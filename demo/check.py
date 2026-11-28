@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 from demo.examples import examples, own
 from demo.serve import serving
 from hq.platform.core.source import REPOSITORY, in_repository
+from hq.platform.core.tests.browser.in_flight import InFlight
 from hq.platform.core.tests.browser.uncaught import Uncaught
 from hq.platform.core.tests.browser.widths import PHONE_SCREEN, WIDTHS
 
@@ -504,16 +505,30 @@ class DemoSiteTests(unittest.TestCase):
             at = [""]
             uncaught = Uncaught(page, lambda: at[0])
             page.on("console", lambda message: message.type == "error" and errors.append(f"{at[0]}: {message.text}"))
-            page.on("request", lambda request: made.setdefault(request, at[0]))
-            # A request cut off is one this page asked for and threw away, not one the next visit
-            # cut: the page demo-theme.js leaves for an address's saved copy asks for none.
-            page.on("requestfailed", lambda r: made[r] == at[0] and errors.append(f"{at[0]}: {r.url} {r.failure}"))
+            # A request cut off is one the document shown once a visit settles asked for and
+            # threw away. One whose document a navigation replaced (the next visit, or the saved
+            # copy demo-theme.js leaves an address's page for) was cut with it, which no reader
+            # sees: each document is numbered by the request that asks for it, and each visit
+            # waits out what its page asked for before the next one starts.
+            documents, cut = [0], []
+
+            def asked(request):
+                if request.is_navigation_request() and request.frame == page.main_frame:
+                    documents[0] += 1
+                made.setdefault(request, documents[0])
+
+            page.on("request", asked)
+            page.on("requestfailed", lambda r: cut.append((made[r], f"{at[0]}: {r.url} {r.failure}")))
+            waiting = InFlight(page)
             # Every address with a query is opened through the one saved-copy
             # lookup in demo-theme.js, so one of them stands for all.
             queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
             for path in dict.fromkeys([*_VISITED, *_sample(), queried]):
                 at[0] = path
-                page.goto(self.origin + path, wait_until="networkidle")
+                page.goto(self.origin + path, wait_until="load")
+                waiting.settle(path)
+                errors += [line for document, line in cut if document == documents[0]]
+                cut.clear()
                 if path not in _VISITED:
                     continue
                 with self.subTest(path=path):

@@ -1,5 +1,6 @@
 """Human labels for stable machine names: capabilities, providers, kinds."""
 
+import re
 from typing import TYPE_CHECKING, cast
 
 lazy from django.utils.html import conditional_escape
@@ -119,10 +120,11 @@ def human_bytes(value: int | float) -> Sentence:
 
 # The dot between two parts of one line, held to the part before it by a
 # no-break space so no line starts with it or holds it alone. {% dot %} draws
-# it as DOT_MARKUP, which hides the mark from a reader; so does `breakable`,
-# drawing text that holds it.
+# it as DOT_MARKUP, which hides the mark and that space from a reader, who
+# hears the parts one space apart; so does `breakable`, drawing text that
+# holds it.
 DOT = "\u00a0· "
-DOT_MARKUP = '&nbsp;<span aria-hidden="true">·</span> '
+DOT_MARKUP = '<span aria-hidden="true">&nbsp;·</span> '
 
 
 def _drawn(part: object) -> bool:
@@ -139,4 +141,24 @@ def dotted_html(*parts: object) -> SafeString:
     """``dotted`` for markup: each part escaped unless it is markup already,
     joined by ``{% dot %}``'s mark."""
 
-    return mark_safe(DOT_MARKUP.join(conditional_escape(part) for part in parts if _drawn(part)))  # noqa: S308 - each part escaped here
+    drawn = [conditional_escape(part) for part in parts if _drawn(part)]
+    return mark_safe("".join([*map(dot_after, drawn[:-1]), *drawn[-1:]]))  # noqa: S308 - each part escaped here
+
+
+# The tags a drawn part closes on, its link and bold among them: the box the
+# dot after it is drawn in. A box is a place a line may break even before a
+# no-break space (WebKit, as CSS Text says), so a dot written after it could
+# open the next line.
+_CLOSING = re.compile(r"(?:</(?:span|a|strong)>)*$")
+
+
+def dot_after(drawn: str, css: str = "") -> SafeString:
+    """Drawn markup with ``{% dot %}``'s dot inside its last box, then the
+    space a line breaks at. ``css`` is the class the part after the dot shows
+    by, so the dot hides with it."""
+
+    mark = DOT_MARKUP.rstrip()
+    if css:
+        mark = f'<span class="{css}">{mark}</span>'
+    at = len(_CLOSING.sub("", drawn))
+    return mark_safe(f"{drawn[:at]}{mark}{drawn[at:]} ")  # noqa: S308 - markup already drawn, and HQ's own literal

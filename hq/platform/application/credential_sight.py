@@ -9,8 +9,11 @@ two connections of one provider never show each other's readings.
 from dataclasses import dataclass
 from datetime import datetime
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
 from hq.domains.control_plane.models import ProviderInventory, attempted_at
+from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
     PERMISSION_REFUSAL,
@@ -42,6 +45,14 @@ class SightState(TonedChoices):
 READABLE, PARTIAL, REFUSED, UNREADABLE, NOT_CONNECTED, NEVER_SWEPT = SightState
 
 
+def asked_when(kind: str) -> str:
+    """What asks for a kind read only when asked ("Read when an address is
+    looked up"), or "" for one read on a sweep or a clock."""
+
+    spec = OBSERVATIONS.get(kind)
+    return capfirst(f"read {spec.on_open}") if spec is not None and spec.on_open else ""
+
+
 @dataclass(frozen=True, slots=True)
 class Sight:
     """One reading or resource kind, and whether the credential can read it."""
@@ -67,6 +78,11 @@ class Sight:
 
     @property
     def state_label(self) -> str:
+        """Its state in words; a kind read only when asked that nobody has
+        asked for says what asks for it, since it is owed nothing yet."""
+
+        if self.state == NEVER_SWEPT and (asked := asked_when(self.kind)):
+            return asked
         return SightState(self.state).label
 
     @property

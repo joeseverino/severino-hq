@@ -9,6 +9,7 @@ import math
 from typing import ClassVar, Literal
 
 from .display_words import display
+from .labels import dotted
 from .tone import Tone
 lazy from .ui import measured
 
@@ -25,6 +26,12 @@ class LegendKey:
     tone: Tone | Literal[""] = ""
     share: str = ""
     url: str = ""
+
+    @property
+    def said(self) -> str:
+        """Its name and its share, one line."""
+
+        return dotted(self.label, self.share)
 
 
 @display
@@ -55,8 +62,8 @@ class Dots:
     ordered: bool = False
 
     kind: ClassVar[str] = "dots"
-    # More dots than this is a texture, not a count.
-    LIMIT: ClassVar[int] = 12
+    # As many as hold one line; the figure beside them says the whole.
+    LIMIT: ClassVar[int] = 6
 
     @classmethod
     def of(cls, filled: int, whole: int) -> Dots:
@@ -68,13 +75,13 @@ class Dots:
 
     @property
     def shown(self) -> tuple[Dot, ...]:
-        """The dots as drawn: filled first unless ``ordered``; none when there are too many to count."""
+        """The dots as drawn, ``LIMIT`` at most: a history's latest; of a whole, the hollow ones
+        first, so none that needs a reader is left out, then drawn with the filled leading."""
 
-        if not 0 < len(self.dots) <= self.LIMIT:
-            return ()
         if self.ordered:
-            return self.dots
-        return tuple(sorted(self.dots, key=lambda dot: not dot.filled))
+            return self.dots[-self.LIMIT :]
+        chosen = sorted(self.dots, key=lambda dot: dot.filled)[: self.LIMIT]
+        return tuple(sorted(chosen, key=lambda dot: not dot.filled))
 
     @property
     def links(self) -> bool:

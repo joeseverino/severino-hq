@@ -12,6 +12,7 @@ from django.utils import timezone
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.core.testing import SignedInTestCase
 
+from ..absence import NotRead
 from ..attention import raised
 from ..finding_steps import ByHand, Do
 from ..findings import finding_key
@@ -77,7 +78,7 @@ class PostureViewTests(SignedInTestCase):
     def test_nothing_read_says_so(self):
         response = self.client.get(reverse("posture"))
 
-        self.assertContains(response, "No reading yet")
+        self.assertContains(response, NotRead.HEAD)
         self.assertContains(response, "Connect GitHub App")
 
 

@@ -48,7 +48,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         title=lambda record: str(record.get("key", "")),
         relation="Load and memory of",
         every=GLANCE_EVERY,
-        on_open=True,
+        on_open="when the dashboard opens",
     ),
     ObservationSpec(
         WEATHER_KIND,
@@ -58,6 +58,6 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         title=lambda record: str(record.get("city") or record.get("point", "")),
         relation="Forecast for",
         every=GLANCE_EVERY,
-        on_open=True,
+        on_open="when the dashboard opens",
     ),
 )

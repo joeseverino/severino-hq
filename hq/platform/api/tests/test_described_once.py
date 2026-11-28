@@ -56,7 +56,7 @@ class SaidOnceTests(SimpleTestCase):
         twice = _document({"A": {"properties": {"default": _NOTES}}})
         held = Components()
         held.add("A", _NOTES)
-        with self.settings(SEVERINO_STRICT_PRINT=False), self.assertLogs("severino.api", "ERROR") as logged:
+        with self.settings(SEVERINO_STRICT_PRINT=False), self.assertLogs("severino.print", "ERROR") as logged:
             self.assertIs(said_once(twice), twice)
             # Two parts claiming one name: the first is kept.
             held.add("A", {**_NOTES, "description": "Something else."})

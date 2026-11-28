@@ -13,7 +13,7 @@ import shlex
 import sys
 from importlib import import_module
 from pathlib import Path
-lazy from urllib.parse import urlsplit
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.csp import CSP

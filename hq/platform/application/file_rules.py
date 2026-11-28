@@ -24,7 +24,7 @@ lazy import django
 lazy from django.apps import apps
 lazy from django.utils.text import Truncator
 
-lazy from hq.platform.core.interface_text import TEMPLATE_COMMENT
+from hq.platform.core.interface_text import TEMPLATE_COMMENT
 
 Finds = Callable[[str], Iterable[tuple[int, str]]]
 

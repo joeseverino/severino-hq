@@ -9,16 +9,18 @@
 # with the rest of its environment. Inside a task that holds the lock, or a
 # share, MISE_TASK_LOCKS names it, and the body goes ahead under
 # tools/lib/measured, which ends the run with the line on what its process
-# tree spent. A task that sets no `turn_bound` and holds no turn was run by its
-# path, outside mise, and goes ahead as it is.
+# tree spent; so it does in a share of no tokens, which runs beside the turn
+# holding none of it and says so by HQ_TURN_SHARE alone. A task that sets no
+# `turn_bound` and holds no turn was run by its path, outside mise, and goes
+# ahead as it is.
 #
 # What a run of tests weighs is decided in one place, tools/gate/turn.py: a
 # task that runs manage.py test on what it was given sets `test_arguments` to
 # those arguments first, shell-quoted as mise hands them over. One whose run
 # does not depend on its tests sets `turn_share` to its tokens instead, or to
 # `all` for a run that needs every token (a Docker VM).
-case ",${MISE_TASK_LOCKS:-}," in
-    *,heavy,*)
+case ",${MISE_TASK_LOCKS:-},${HQ_TURN_SHARE:+share}" in
+    *,heavy,* | *,share)
         [ -n "${HQ_MEASURED:-}" ] || exec ./tools/lib/measured "$0" "$@"
         ;;
     *)

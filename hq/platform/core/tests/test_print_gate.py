@@ -11,8 +11,8 @@ from django.template import Context, Engine, Template
 from django.template.base import Origin
 from django.test import SimpleTestCase, override_settings
 
+from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.printable import Unprintable
-from hq.platform.application.ui import MISSING
 
 
 class Plain(Enum):
@@ -95,7 +95,7 @@ class PrintGateTests(SimpleTestCase):
             rendered = printed('<b title="{{ value }}">{{ value }}</b>', value=Credential())
 
         self.assertNotIn(repr(Credential()), rendered)
-        self.assertIn(MISSING, rendered)
+        self.assertIn(DoesNotApply().words, rendered)
         self.assertIn("example/page.html:1", logged.output[0])
         self.assertIn(Credential.__qualname__, logged.output[0])
         self.assertNotIn(repr(Credential()), "".join(logged.output))

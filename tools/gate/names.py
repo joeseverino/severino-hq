@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import copy
 import functools
+import hashlib
 import re
 import subprocess
 from collections import Counter
@@ -25,12 +26,13 @@ def module_name(path: Path) -> str:
 
 class Unit(NamedTuple):
     """A function's body (a method's by its class's name, ``Page.get``), which runs only when it is called:
-    the names of this tree it refers to, and whether a decorator keeps what it answers (a cache), so a test
-    that never runs it again may still read what it once answered."""
+    the names of this tree it refers to, whether a decorator keeps what it answers (a cache), so a test
+    that never runs it again may still read what it once answered, and its ``fingerprint``."""
 
     name: str
     refs: frozenset[tuple[str, str | None]]
     cached: bool
+    fingerprint: str
 
 
 class Statement(NamedTuple):
@@ -38,7 +40,9 @@ class Statement(NamedTuple):
     its module loads (a module and a name in it, or None for the module itself as a value), those it calls
     then (a call, a decorator), those only its function's signature names as types (``hints``), which
     Python evaluates only when something asks for them, its functions' bodies, whether a decorator of this
-    tree takes what it defines, and whether it is an import, which only binds."""
+    tree takes what it defines, whether it is an import, which only binds, and whether it calls anything as
+    its module loads, of this tree or not (``tuple(count() for count in COUNTS)``), and whether all it does
+    is raise when what it asks of the module is wrong (``checks``)."""
 
     binds: frozenset[str]
     refs: frozenset[tuple[str, str | None]]
@@ -47,6 +51,8 @@ class Statement(NamedTuple):
     units: tuple[Unit, ...]
     decorated: bool
     imports: bool
+    calling: bool
+    checks: bool
 
 
 def outlines(files: list[Path]) -> dict[str, tuple[Statement, ...]]:
@@ -58,10 +64,18 @@ def outlines(files: list[Path]) -> dict[str, tuple[Statement, ...]]:
 @functools.cache
 def _outlines(root: Path, files: tuple[Path, ...]) -> dict[str, tuple[Statement, ...]]:
     modules = frozenset(module_name(p) for p in files)
-    return {
-        module_name(path): outline(ast.parse((root / path).read_text(encoding="utf-8")), path, modules)
-        for path in files
-    }
+    texts = {path: (root / path).read_text(encoding="utf-8") for path in files}
+    # A decorator its definition declares a dataclass transform (PEP 681) makes a dataclass of what it takes,
+    # which its names reach as they reach one ``dataclass`` makes.
+    transforms = frozenset(
+        (module_name(path), node.name)
+        for path, text in texts.items()
+        if "dataclass_transform" in text
+        for node in ast.parse(text).body
+        if isinstance(node, ast.FunctionDef)
+        and any("dataclass_transform" in dotted_words(d) for d in node.decorator_list)
+    )
+    return {module_name(p): outline(ast.parse(text), p, modules, transforms) for p, text in texts.items()}
 
 
 def body(tree: ast.Module) -> list[ast.stmt]:
@@ -70,7 +84,9 @@ def body(tree: ast.Module) -> list[ast.stmt]:
     return tree.body[1:] if docstring(tree.body) else tree.body
 
 
-def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Statement, ...]:
+def outline(
+    tree: ast.Module, path: Path, modules: frozenset[str], transforms: frozenset[tuple[str, str]] = frozenset()
+) -> tuple[Statement, ...]:
     """A module's top-level statements, as ``Statement`` reads each. A module under a tests directory also
     refers to the dotted names its strings spell (a mock target)."""
 
@@ -79,7 +95,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
     statements = body(tree)
     top = {name: target for node in statements for name, target in bindings([node], here, modules).items()}
     defined = {name for node in statements for name in binds(node)} - top.keys()
-    # A name an import binds from outside this tree (``dataclass``): no decorator of this tree.
+    # A name an import binds from outside this tree (``dataclass``), and one of ``transforms``, keep nothing they take.
     outside = {
         (module, name) for node in statements if isinstance(node, ast.Import | ast.ImportFrom) for name in binds(node)
     }
@@ -93,7 +109,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
         if imports:
             refs.found |= {target for target in bindings([node], here, modules).values() if target[1]}
         decorated = isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and any(
-            refs.of(decorator) - outside for decorator in node.decorator_list
+            refs.of(decorator) - outside - transforms for decorator in node.decorator_list
         )
         units = []
         for name, function in functions([node]):
@@ -102,7 +118,7 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
                 if each is not None:
                     ran.visit(each)
             cached = any(MEMOS & set(dotted_words(d)) for d in function.decorator_list)
-            units.append(Unit(name, frozenset(ran.found), cached))
+            units.append(Unit(name, frozenset(ran.found), cached, fingerprint(name, function)))
         calls = frozenset(refs.calls)
         hints = frozenset(refs.hints) - refs.found - calls
         found.append(
@@ -114,9 +130,20 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
                 tuple(units),
                 decorated,
                 imports,
+                refs.calling,
+                checks(node),
             )
         )
     return tuple(found)
+
+
+def checks(node: ast.stmt) -> bool:
+    """Whether a top-level statement only checks its module as it loads (``if bad := ...: raise``, an
+    ``assert``): it binds nothing and changes nothing, so any one module that loads it shows its failure."""
+
+    if isinstance(node, ast.Assert):
+        return True
+    return isinstance(node, ast.If) and not node.orelse and all(isinstance(each, ast.Raise) for each in node.body)
 
 
 def binds(node: ast.stmt) -> frozenset[str]:
@@ -235,9 +262,11 @@ class Loading(Refs):
         self.calls: set[tuple[str, str | None]] = set()
         self.hints: set[tuple[str, str | None]] = set()
         self.classes = 0
+        self.calling = False
 
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         for decorator in node.decorator_list:
+            self.calling = True
             self.calls |= self.of(decorator)
         if self.classes:
             # A method's signature is read only as it is called (``Unit``).
@@ -256,14 +285,23 @@ class Loading(Refs):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         for decorator in node.decorator_list:
+            self.calling = True
             self.calls |= self.of(decorator)
         self.classes += 1
         self.generic_visit(node)
         self.classes -= 1
 
     def visit_Call(self, node: ast.Call) -> None:
+        self.calling = True
         self.calls |= self.of(node.func)
         self.generic_visit(node)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        # Its defaults run as the module loads; its body only when it is called, so what the body calls is
+        # read then (``load=lambda row: validate(row)``), never called as the module loads.
+        for default in [*node.args.defaults, *filter(None, node.args.kw_defaults)]:
+            self.visit(default)
+        self.found |= self.of(node.body)
 
 
 # The decorators that keep what a function answers, so a test may read it without running the function.
@@ -307,35 +345,40 @@ def functions(statements: list[ast.stmt], prefix: str = "") -> list[tuple[str, a
     return found
 
 
+def fingerprint(name: str, function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """A digest of a function body (``functions`` names it) as Python runs it, comments and layout left out."""
+
+    # A method's signature is its body's: Python reads neither as its class loads.
+    parts = [*function.body, function.args, function.returns] if "." in name else function.body
+    shape = " ".join(ast.dump(part) for part in parts if part is not None)
+    return hashlib.blake2b(shape.encode(), digest_size=8).hexdigest()
+
+
 class Edit(NamedTuple):
     """What changed in a module between two texts: the top-level names whose statements differ as the
-    module loads them (a function's body left out), whether a statement that binds none does, and the
-    function bodies that differ (``Unit``). Comments and the module's docstring are no part of any."""
+    module loads them (a function's body left out), whether a statement that binds none does, whether a
+    check of the module as it loads does (``checks``), and the function bodies that differ (``Unit``). Comments and the module's docstring are no part of any."""
 
     names: frozenset[str]
     bare: bool
+    checked: bool
     units: frozenset[str]
-
-    def joined(self, other: Edit) -> Edit:
-        return Edit(self.names | other.names, self.bare or other.bare, self.units | other.units)
 
 
 def changes(was: str | None, now: str) -> Edit:
-    def shapes(text: str | None) -> tuple[dict[str, list[str]], Counter[str], dict[str, list[str]]]:
+    def shapes(text: str | None) -> tuple[dict[str, list[str]], Counter[tuple[bool, str]], dict[str, list[str]]]:
         named: dict[str, list[str]] = {}
-        bare: Counter[str] = Counter()
+        bare: Counter[tuple[bool, str]] = Counter()
         units: dict[str, list[str]] = {}
         for node in body(ast.parse(text)) if text is not None else []:
             for name, function in functions([node]):
-                # A method's signature is its body's: Python reads neither as its class loads.
-                parts = [*function.body, function.args, function.returns] if "." in name else function.body
-                units.setdefault(name, []).append(" ".join(ast.dump(part) for part in parts if part is not None))
+                units.setdefault(name, []).append(fingerprint(name, function))
             shape = ast.dump(ast.Module(loaded(copy.deepcopy([node])), []))
             for name in binds(node) or [""]:
                 if name:
                     named.setdefault(name, []).append(shape)
                 else:
-                    bare[shape] += 1
+                    bare[checks(node), shape] += 1
         return named, bare, units
 
     (named_was, bare_was, units_was), (named_now, bare_now, units_now) = shapes(was), shapes(now)
@@ -350,7 +393,8 @@ def changes(was: str | None, now: str) -> Edit:
             units |= others
             if not others:
                 names.add(method.partition(".")[0])
-    return Edit(frozenset(names), bare_was != bare_now, frozenset(units))
+    differs = {key[0] for key in bare_was.keys() | bare_now.keys() if bare_was[key] != bare_now[key]}
+    return Edit(frozenset(names), False in differs, True in differs, frozenset(units))
 
 
 def loaded(statements: list[ast.stmt], in_class: bool = False) -> list[ast.stmt]:
@@ -384,17 +428,24 @@ def loaded(statements: list[ast.stmt], in_class: bool = False) -> list[ast.stmt]
 class Reach(NamedTuple):
     """What a change reaches through the names modules refer to: each module one of whose statements it
     reaches as the module loads, with the names those bind; the modules whose reached statement is reached
-    only as the module loads (``dynamic``); and the function bodies it reaches in the modules a record of
+    only as the module loads (``dynamic``); those whose reached statement is only a check of the module as it
+    loads (``checked``), which any one module that loads it shows; and the function bodies it reaches in the modules a record of
     what each test ran holds (``ran``), by module, which reach the tests that ran them."""
 
     names: dict[str, set[str]]
     dynamic: set[str]
+    checked: set[str]
     ran: dict[str, set[str]]
 
 
 # How a statement refers to a name: as its module loads, by calling it then, or from a function's body
 # (the index of its ``Unit``).
 LOADS, CALLS, HINTS = -2, -1, -3
+
+
+# What changed about a name a reached statement binds: its value, or only a body of the statement that binds
+# it, which ran either live in the tests that ran it or as the suite started, when what it answered may be kept.
+VALUE, BODY, STARTED = "value", "body", "started"
 
 
 def name_reach(
@@ -408,11 +459,14 @@ def name_reach(
 
     A function body in a ``recorded`` module (one a record of what each test ran holds, with the bodies
     that ran as the suite started) is answered by that record: the tests that ran it ran what it calls, so
-    the walk goes on from it only to what calls it as a module loads. Elsewhere, and for a body whose answer
-    a cache keeps or that ran as the suite started, a reached body reaches its statement. A reached statement is reached only as its module loads when it binds nothing, a decorator of
-    this tree takes it (which may register it) or nothing else refers to what it binds; ``exempt`` modules
-    (a test, a URL module, which the runner and the routes reach) never are, and their bodies reach their
-    statements."""
+    the walk goes on from it only to what calls it as a module loads. One that ran as the suite started
+    also goes on to what ran it then, which may keep what it answered: the bodies that ran then and call
+    it or read a statement that holds it (``COUNTS = (unread,)``), up to what keeps their answer, a statement
+    that calls one as its module loads or a cache. Elsewhere, and for a body whose answer a cache keeps, a
+    reached body reaches its statement. A reached statement is reached only as its module loads when it
+    binds nothing, a decorator of this tree takes it (which may register it) or nothing else refers to what
+    it binds; ``exempt`` modules (a test, a URL module, which the runner and the routes reach) never are,
+    and their bodies reach their statements."""
 
     recorded = recorded or {}
     users: dict[tuple[str, str | None], set[tuple[str, int, int]]] = {}
@@ -427,10 +481,10 @@ def name_reach(
     names: dict[str, set[str]] = {}
     ran: dict[str, set[str]] = {}
     dynamic = {module for module, edit in seeds.items() if edit.bare} - exempt
-    # A name, and whether its value changed or only a body of the statement that binds it.
-    queue: list[tuple[str, str, bool]] = []
+    checked = {module for module, edit in seeds.items() if edit.checked} - exempt
+    queue: list[tuple[str, str, str]] = []
     done: set[tuple[str, int]] = set()
-    called: set[tuple[str, int]] = set()
+    walked: dict[str, set[tuple[str, int]]] = {BODY: set(), STARTED: set()}
 
     def touch(module: str, i: int) -> None:
         if (module, i) in done:
@@ -445,25 +499,33 @@ def name_reach(
             and not statement.imports
             and (not statement.binds or statement.decorated or not others)
         ):
-            dynamic.add(module)
+            (checked if statement.checks else dynamic).add(module)
         names.setdefault(module, set())
-        queue.extend((module, name, True) for name in statement.binds - names[module])
+        queue.extend((module, name, VALUE) for name in statement.binds - names[module])
         names[module] |= statement.binds
 
-    def hit(module: str, i: int, j: int) -> None:
+    def answered(module: str, i: int, j: int) -> str | None:
+        """How the record answers for a body: BODY or STARTED, or None when it does not."""
+
         unit = every[module][i].units[j]
-        if module in exempt or module not in recorded or unit.cached or unit.name in recorded[module]:
+        if module in exempt or module not in recorded or unit.cached:
+            return None
+        return STARTED if unit.name in recorded[module] else BODY
+
+    def hit(module: str, i: int, j: int) -> None:
+        kind = answered(module, i, j)
+        if kind is None:
             touch(module, i)
             return
-        ran.setdefault(module, set()).add(unit.name)
-        bodies(module, i)
+        ran.setdefault(module, set()).add(every[module][i].units[j].name)
+        walk(module, i, kind)
 
-    def bodies(module: str, i: int) -> None:
-        """Go on from a statement only a body of which changed: to what calls it as a module loads."""
+    def walk(module: str, i: int, kind: str) -> None:
+        """Go on from a statement only a body of which changed, as ``kind`` says it ran."""
 
-        if (module, i) not in called:
-            called.add((module, i))
-            queue.extend((module, name, False) for name in every[module][i].binds)
+        if (module, i) not in walked[kind]:
+            walked[kind].add((module, i))
+            queue.extend((module, name, kind) for name in every[module][i].binds)
 
     for module, edit in seeds.items():
         for i, statement in enumerate(every.get(module, ())):
@@ -476,28 +538,43 @@ def name_reach(
         gone = edit.units - {unit.name for statement in every.get(module, ()) for unit in statement.units}
         if gone and module in recorded and module not in exempt:
             ran.setdefault(module, set()).update(gone)
-    valued: set[tuple[str, bool]] = set()
+    valued: set[tuple[str, str]] = set()
     while queue:
-        module, name, value = queue.pop()
+        module, name, kind = queue.pop()
         found = set(users.get((module, name), ()))
-        if (module, value) not in valued:
-            valued.add((module, value))
+        if (module, kind) not in valued:
+            valued.add((module, kind))
             found |= users.get((module, None), set())
         for user, i, part in found:
+            statement = every[user][i]
             if part >= 0:
-                if value:
+                if kind == VALUE:
                     hit(user, i, part)
-            elif every[user][i].imports and not value:
+                elif kind == STARTED:
+                    # A body that ran then and called it: on to what keeps its answer.
+                    how = answered(user, i, part)
+                    if how is None and statement.units[part].cached:
+                        touch(user, i)
+                    elif how == STARTED:
+                        walk(user, i, STARTED)
+            elif statement.imports and kind != VALUE:
                 # An import that binds it again: what calls it there, as its module loads.
-                bodies(user, i)
+                walk(user, i, kind)
             elif part == HINTS:
                 # A function whose signature names a changed type answers as it did, called; only what
                 # reads its signature sees the change, as a registry that takes it may (a decorator).
-                if value and every[user][i].decorated:
+                if kind == VALUE and statement.decorated:
                     touch(user, i)
-            elif value or part == CALLS:
+            elif kind == VALUE or part == CALLS:
                 touch(user, i)
-    return Reach(names, dynamic, ran)
+            elif kind == STARTED:
+                # A statement that holds it: one that calls as it loads may call it then, and what reads
+                # one that only holds it may.
+                if statement.calling:
+                    touch(user, i)
+                else:
+                    walk(user, i, STARTED)
+    return Reach(names, dynamic, checked - dynamic, ran)
 
 
 def at_base(base: str, paths: list[str]) -> dict[str, str]:

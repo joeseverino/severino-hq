@@ -96,10 +96,14 @@ A capability and the button that runs it say the same words.
 *Gate:* `lint:prose`, over the paths `tools/lint/vale/.vale.ini` gives Plain.
 
 **A sentence says what is true, in a few plain words.** A value HQ does not
-have is left out, and its row with it: never "Not known yet", never an
-explanation of why. A part that is not there yet is said in `tone.Absent`'s
-words ("not set up", "not checked", "not managed", "no reading yet"), which a
-template takes through the `absent` filter. A detail is one short sentence the reader needs in order to
+have and has no reason to give is left out, and its row with it: never "Not
+known yet". One HQ knows the reason for is an `absence.Absent`, one of four
+kinds, each carrying its reason: never read (by what, and how often), cannot be
+read (why), none exist (of what), or does not apply. A value slot is typed
+`T | Absent`, and the one drawing (`value_tags.absence`) says it, so no page
+words an absence itself. A zero is a value, and a total over values some of
+which are absent says how many it counts (`absence.summed`). A detail is one
+short sentence the reader needs in order to
 act, or nothing, and deleting a line is the first fix; past about twenty words
 it is carrying a second thought. No sentence argues with itself, hedges,
 explains HQ's machinery, or narrates the page, as "Open one to see" or "Each
@@ -281,7 +285,8 @@ state says it in ink, as `.figure` with its tone class
 An address, a path or a command breaks only where `|breakable` lets it (after
 a dot or a slash, before a port); in a table's cell it breaks elsewhere only
 where its column lacks room for it. A length of time
-keeps each count with its unit.
+is said in the one unit it holds whole (`moments.Span`, `{{ n|span }}`),
+its count kept with that unit, and a time of day always with its minutes.
 
 A template prints a value bare (`{{ host }}`, `Runs on {{ host }}.`): the
 template engine holds every value printed as text as it compiles the template,
@@ -290,8 +295,8 @@ and leaves a value in an attribute, a comment, a `<script>`, a `<title>` or a
 `<time>` as Django prints it. Markup built in Python holds each value it prints
 as text the same way, through HQ's `format_html`. `|breakable` passes a plain
 word and markup as they are, so it is safe on any value; a template writes it
-only for a list's commas (`|breakable:forloop`), a mark held in a variable, or
-`{% dot %}`'s dot (`|breakable:"·"`).
+only for a mark held in a variable.
+A list's commas are `{% listed %}`'s.
 
 A seam is an empty `.seam` whose generated text is a zero-width space, never a
 `<wbr>`: Chromium breaks at a `<wbr>` even under `white-space: nowrap`, and
@@ -397,7 +402,7 @@ in Python. A measured zero is 0; the missing mark is for no value. The value tag
 refused as any template of the host or an extension loads.
 
 A bare figure counting what a heading heads (`.count`) stands in that
-heading after its words (`{% section "Readings" count=n %}`), and the same
+heading after its words (`{% section "Readings" counts=readings %}`), and the same
 in a summary, a group row and a tab. Never in parentheses, and never alone
 at the far end of a `.section-head`, cut off from the words it counts; what
 stands there is the section's aside, a line about it in the same quiet voice,

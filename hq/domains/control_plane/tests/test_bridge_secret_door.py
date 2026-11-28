@@ -34,7 +34,8 @@ EXAMPLES: dict[str, Any] = {
                 "task": "Restart",
                 "outcome": "changed",
                 "message": "Restarted.",
-                "warnings": "",
+                "warnings": [],
+                "data": "",
             }
         ]
     },
@@ -112,6 +113,7 @@ SECRETS = {
     "a private key": "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIBexample",
     "an OpenSSH private key": "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nb3BlbnNzaA",
     **{f"a GitHub {prefix} token": prefix + "Ex4mple" * 6 for prefix in ("ghp_", "gho_", "ghs_", "ghu_", "ghr_")},
+    "a stateless GitHub token": "ghs_" + "123456_eyJhbGciOiJSUzI1NiJ9" + ".eyJpc3MiOiIxMjM0NTYifQ" + ".c2lnbmF0dXJl",
     "a fine-grained GitHub token": "github_" + "pat_11EXAMPLE0" + "a" * 60,
     "a Tailscale key": "tskey-" + "api-kEXAMPLE1CNTRL-" + "e" * 30,
     "a Cloudflare token": "cfut_" + "E" * 40 + "0a1b2c3d",

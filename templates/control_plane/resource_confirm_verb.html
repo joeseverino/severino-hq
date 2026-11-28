@@ -23,7 +23,7 @@ the command that starts it again on its machine.
   {% else %}
   <p>To start it again, start the container on {{ host }} itself.</p>
   {% endif %}
-{% title %}{% if channel.machines %}HQ reaches {% for machine in channel.machines %}{{ machine|breakable:forloop }}{% if not forloop.last %} {% endif %}{% endfor %} through this container{% else %}HQ reads through this container{% endif %}
+{% title %}{% if channel.machines %}HQ reaches {% listed channel.machines kind="words" %} through this container{% else %}HQ reads through this container{% endif %}
 {% endnotice %}
 {% endfor %}
 {% endblock %}

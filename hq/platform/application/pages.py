@@ -22,6 +22,7 @@ from django.urls import NoReverseMatch, Resolver404, get_resolver, get_script_pr
 from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from .absence import Absent
 from .asks import Ask
 from .fragments import FragmentMixin
 from .tone import Tone
@@ -31,6 +32,7 @@ lazy from .action_links import command_url
 lazy from .capabilities import command_spec
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
+lazy from .freshness import never_read
 lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
@@ -399,6 +401,12 @@ class Page:
         return (remedy(self.reads) if self.reads else None) or self.lead
 
     @property
+    def unread(self) -> Absent | None:
+        """Why the page shows nothing yet: what reads the first thing it shows, and how often."""
+
+        return never_read(self.reads[0]) if self.reads else None
+
+    @property
     def lead(self) -> PageAction | None:
         """The page's own way to add what it lists: its primary link."""
 
@@ -646,6 +654,12 @@ def page_capabilities(view: Callable[..., Any]) -> tuple[str, ...]:
 HEADER_PAGES = frozenset({"search", "action_items", "connection"})
 
 
+def listed_routes() -> tuple[str, ...]:
+    """The route of each page a reader finds by the navigation, in its order, or by the header."""
+
+    return tuple(dict.fromkeys((*(item.route for item in domain_navigation()), *sorted(HEADER_PAGES))))
+
+
 def unreached_pages() -> tuple[str, ...]:
     """Each page a reader could not find: one HQ frames, opened at an address
     that names no record, which neither the navigation nor the header lists
@@ -656,7 +670,7 @@ def unreached_pages() -> tuple[str, ...]:
     is asked of the composed routes, extensions' included, as HQ starts.
     """
 
-    listed = {item.route for item in domain_navigation()} | HEADER_PAGES
+    listed = set(listed_routes())
     return tuple(
         found.name or found.path
         for found in routed()

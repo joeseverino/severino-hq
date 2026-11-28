@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -149,7 +150,7 @@ func (b *githubBudget) note(header http.Header, err error, now time.Time) {
 	if header == nil {
 		return
 	}
-	resource := strings.ToLower(orDefault(header.Get("X-RateLimit-Resource"), githubCore))
+	resource := strings.ToLower(cmp.Or(header.Get("X-RateLimit-Resource"), githubCore))
 	if resource != githubCore || httpStatus(err) == http.StatusNotModified {
 		return
 	}

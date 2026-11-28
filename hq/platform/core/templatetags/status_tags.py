@@ -14,9 +14,9 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.application.describe import Describe
 from hq.platform.application.labels import sentence
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import Absent, Tone, Toned, tone_of
+from hq.platform.application.tone import Tone, Toned, tone_of
 from hq.platform.core.held_values import format_html
-from hq.platform.core.template_literals import Reads, reading
+from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.value_tags import breakable
@@ -129,24 +129,6 @@ def status_pill(
     attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", value) for name, value in data.items()]
     element = "a" if href else "span"
     return format_html("<{}{}>{}</{}>", element, html_attributes(dict(attributes)), label, element)
-
-
-def _absence(words: object) -> Absent:
-    try:
-        return Absent(words)
-    except ValueError:
-        raise ValueError(
-            f"An absence is said as one of {', '.join(repr(str(member)) for member in Absent)}; got {words!r}."
-        ) from None
-
-
-@register.filter
-@reading
-def absent(words: Annotated[Absent, Reads(_absence)]) -> Absent:
-    """``{% status "not set up"|absent %}``: what is not there yet, in its one
-    wording (``tone.Absent``); words of any other wording are refused."""
-
-    return words
 
 
 @register.filter

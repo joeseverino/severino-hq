@@ -84,9 +84,11 @@ COLUMN = '<div class="content">{}</div>'
 # such part would scroll to on load, so the gallery draws none.
 AUTOFOCUS = re.compile(r"(<[a-zA-Z][^<>]*?)\s+autofocus(?:=(?:\"[^\"]*\"|'[^']*'|[^\s>]*))?(?=[\s/>])")
 # A link of a part to an address of HQ's, as a tag draws it. An example's
-# addresses are made up, so in the gallery each such link points at the
-# example's own region on the page, which every HQ has.
+# addresses are made up, so in the gallery each such link points at one
+# fragment no element of the page holds, which keeps the reader where they
+# are and costs a new entry nothing (a shadow root's ids are never looked up).
 OWN_LINK = re.compile(r'(<a\b[^<>]*?\shref=")/(?!/)[^"]*(")')
+NOWHERE = "#example"
 # A start tag, and where its form would send a press. An example shows a
 # part and never acts, and the page's scripts, which would answer a press,
 # never reach a shadow root, so in the gallery each form loses its address
@@ -114,7 +116,7 @@ def gallery_body() -> str:
     another or the page around it, and the page's scripts, which read the
     document, never act on one. Focus does cross a shadow root, so no part
     keeps its autofocus (``AUTOFOCUS``), a link does leave the page, so
-    each of HQ's addresses points at the entry's region (``OWN_LINK``), and
+    each of HQ's addresses points nowhere on it (``OWN_LINK``), and
     a form would send a press, so none does (``SENDS``)."""
 
     drawn: list[str] = []
@@ -128,7 +130,7 @@ def gallery_body() -> str:
             families.append(family)
             anchor = f"design-{family}"
         heading = render_to_string(NAME, {"heading": escape(name)})
-        markup = TAG.sub(_inert, OWN_LINK.sub(rf"\g<1>#{escape(anchor)}\g<2>", alone(entry, name)))
+        markup = TAG.sub(_inert, OWN_LINK.sub(rf"\g<1>{NOWHERE}\g<2>", alone(entry, name)))
         part = COLUMN.format(AUTOFOCUS.sub(r"\1", markup))
         drawn.append(
             f'<div id="{escape(anchor)}" role="region" aria-label="{escape(name)}">'

@@ -174,6 +174,8 @@
   --space-20: 40px;
   --space-24: 48px;
   --space-40: 80px;
+  /* The gap a run's dot stands in, between two of its parts. */
+  --dot-gap: calc(2 * var(--space-3) + .4em);
 
   /* Type scale. These are the steps; a size that is not one of them is drift,
      and the guard says so. */

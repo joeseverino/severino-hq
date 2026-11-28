@@ -29,14 +29,14 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 
-from .container_state import ContainerCount, ContainerState, HealthCheck, uptime_of
-from .container_words import UP_TO_DATE, UPDATE_AVAILABLE, ImageStandingWords
-from .display_words import as_members, display
+from .container_state import ContainerState, HealthCheck, uptime_of
+from .container_words import UP_TO_DATE, ImageStandingWords
+from .display_words import as_members
 from .figured import Figure
 from .github_public import github_repository
 from .image_findings import SERIOUS, ImageFindings, ranked
 from .images import ImageRef, affected, compare, newer, version
-from .moments import duration, moment
+from .moments import Span, moment
 from .projection import projection_scope, read_once
 from .tone import Tone
 from .ui import counted
@@ -46,7 +46,7 @@ lazy from .attestations import github_source, module_repository
 lazy from .container_hardening import hardening_of
 lazy from .container_standard import posture_of, runtime_path
 lazy from .container_usage import usage_of
-lazy from .entity_links import container_link, entity_link
+lazy from .entity_links import EntityLink, container_link, entity_link
 lazy from .facts import inventory_records
 lazy from .freshness import Freshness, freshness
 lazy from .github_estate import build_of, repositories
@@ -94,7 +94,7 @@ def up_for(status: str, started_at: object, *, running: bool) -> str:
         return uptime_of(status)
     up = timezone.now() - started
     # Under a minute, a length of time reads "0 minutes".
-    return Figure("Just started" if up < timedelta(minutes=1) else f"Up {duration(up, depth=1)}", up.total_seconds())
+    return Figure("Just started" if up < timedelta(minutes=1) else f"Up {Span(up)}", up.total_seconds())
 
 
 def started_at(machine: str, container: str) -> str:
@@ -377,7 +377,7 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def state(self) -> str:
-        if self.known_vulnerabilities:
+        if self.actionable:
             return VULNERABLE
         if self.newer:
             return BEHIND
@@ -417,19 +417,18 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         checked, since its project's advisories alone miss what its image adds,
         and neutral while what is serious has no fix to move to."""
 
-        if self.serious:
-            return Tone.SERIOUS
         if self.state == VULNERABLE:
-            return Tone.ATTENTION
+            return Tone.SERIOUS if self.serious else Tone.ATTENTION
         if self.unfixed:
             return Tone.NEUTRAL
         return Tone.GOOD if self.checked else ""
 
     @property
     def update_tone(self) -> str:
-        """Whether a newer version is out as a tone: none while that is unknown."""
+        """Whether a newer version worth moving to is out as a tone: none
+        while that is unknown or the newest is held back."""
 
-        if self.newer:
+        if self.recommended:
             return Tone.ATTENTION
         return Tone.GOOD if self.update_state == UP_TO_DATE else ""
 
@@ -524,7 +523,7 @@ class Container:
         return _mounts_from_volumes().get((self.machine.name, self.running.name))
 
     @property
-    def shared_mounts(self) -> dict[str, tuple[Container, ...]]:
+    def shared_mounts(self) -> dict[str, tuple[EntityLink, ...]]:
         """The other containers on its machine that mount each of its sources."""
 
         mounts = self.mounts or ()
@@ -536,7 +535,7 @@ class Container:
             return {}
         others = {item.running.name: item for item in containers() if item.machine.name == self.machine.name}
         return {
-            source: tuple(others[name] for name in sorted(names) if name != self.running.name and name in others)
+            source: tuple(others[name].link for name in sorted(names) if name != self.running.name and name in others)
             for source, names in users.items()
         }
 
@@ -598,93 +597,10 @@ def _containers() -> list[Container]:
     )
 
 
-@display
-class Tally:
-    """What a set of containers comes to, as a band counts it."""
-
-    count: ContainerCount
-    # Containers with a known vulnerability, and the images they run.
-    vulnerable: int
-    vulnerable_images: int
-    # Counted per container and apart from vulnerabilities, so with the
-    # unknown they add up to the containers a registry holds (``pulled``):
-    # a build on its host has no registry's version and no pin.
-    update_available: int
-    up_to_date: int
-    pinned: int
-    pulled: int
-    # Checked against its source's advisories or its packages against OSV.
-    checkable: int
-
-    @property
-    def update_unknown(self) -> int:
-        return self.pulled - self.update_available - self.up_to_date
-
-    @property
-    def unchecked(self) -> int:
-        return self.count.total - self.checkable
-
-    @property
-    def vulnerable_tone(self) -> str:
-        return Tone.SERIOUS if self.vulnerable else Tone.GOOD
-
-    @property
-    def updates_tone(self) -> str:
-        """Updates as a tone: none until every one is known up to date."""
-
-        if self.update_available:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.up_to_date == self.pulled else ""
-
-    @property
-    def pinned_tone(self) -> str:
-        return Tone.GOOD if self.pinned == self.pulled else ""
-
-    @property
-    def tone(self) -> str:
-        """All of it in one tone, as a machine's band says it."""
-
-        if self.vulnerable or self.count.stopped:
-            return Tone.SERIOUS
-        return Tone.ATTENTION if self.update_available else Tone.GOOD
-
-
-def tally(found: list[Container]) -> Tally:
-    """What ``found`` comes to."""
-
-    vulnerable = [item.standing for item in found if item.standing.state == VULNERABLE]
-    updates = [item.standing.update_state for item in found]
-    return Tally(
-        count=ContainerCount.of(item.running.state for item in found),
-        vulnerable=len(vulnerable),
-        vulnerable_images=len({standing.label for standing in vulnerable}),
-        update_available=updates.count(UPDATE_AVAILABLE),
-        up_to_date=updates.count(UP_TO_DATE),
-        pinned=sum(1 for item in found if item.standing.pinned),
-        pulled=sum(1 for item in found if not item.standing.built_here),
-        checkable=sum(1 for item in found if item.standing.checkable),
-    )
-
-
 def standings_on(machine: str) -> dict[str, ImageStanding]:
     """Each container on one machine's standing, by container name."""
 
     return {item.running.name: item.standing for item in containers() if item.machine.name == machine}
-
-
-def on_machine(machine: Any) -> dict[str, Any]:
-    """One machine's containers as its page counts them: each one's standing
-    and how many are behind, vulnerable or stopped."""
-
-    here = [item for item in containers() if item.machine.name == machine.name]
-    standings = {item.running.name: item.standing for item in here}
-    return {
-        "shown_containers": machine.on_show,
-        "folded_containers": machine.folded,
-        "standings": standings,
-        "uptimes": {item.running.name: item.uptime for item in here},
-        "container_counts": tally(here),
-    }
 
 
 def standing_of(reference: str, host: str = "", container: str = "") -> ImageStanding:

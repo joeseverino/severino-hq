@@ -1167,7 +1167,7 @@ def refuse_early() -> None:
     the estate drawn resolves, which the run checks (``_pages``). Not
     composed, a name only an extension's page can be is refused too, with
     the flag that loads them. What it prints last is the share of the heavy
-    turn the look takes (``look_shares``)."""
+    turn the look takes (``look_shares``), 0 for one beside it."""
 
     said, pages = [], []
     try:
@@ -1184,9 +1184,17 @@ def refuse_early() -> None:
     if said:
         refuse("\n".join(said))
     # The share of the heavy turn the task takes, on the last line: the look's, or perf's when perf
-    # follows in the same share and draws more.
+    # follows in the same share and draws more; none for a look one process draws whatever it holds and
+    # nothing follows, which runs beside the turn. A record's page is one page, and a catalog: name or
+    # --deep finds a count of pages only as it runs, so it takes its share.
+    names = _asked().repeated("pages")
+    measured = _measured_after()
+    sweeps = _asked().switch("deep") or any(name.startswith(task.CATALOG) for name in names)
+    if not measured and not sweeps and look_shares.alone(len(pages) + len(task.naming_records(names))):
+        print(0, flush=True)
+        return
     look = look_shares.tokens(_processes(len(pages), look_shares.capacity()))
-    print(max(look, _measured_after()), flush=True)
+    print(max(look, measured), flush=True)
 
 
 def _measured_after() -> int:

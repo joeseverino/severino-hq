@@ -10,9 +10,11 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
 
+from ..absence import NotRead
+from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import dotted
 from ..projection import iso, read_once
-from ..tables import Cell, DataTable, Group, Row, TableColumn
+from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Tone
 from ..ui import counted
 from .band import Tile
@@ -23,10 +25,10 @@ lazy from ..credential_sight import (
     NOT_CONNECTED,
     READABLE,
     Standing,
+    asked_when,
     sight as sight_of,
 )
 lazy from ..facts import stored_snapshots
-lazy from ..freshness import LAST_READ, OUT_OF_DATE
 lazy from ..inbound_events import covers
 lazy from ..routes import reverse
 
@@ -65,19 +67,21 @@ class HqSight:
 
     @property
     def never(self) -> int:
-        """Listed kinds no sweep has read yet, each a "Never read" row of the table."""
+        """Listed kinds nothing has read yet, asked for or not."""
 
         return sum(row.sight.state == NEVER_SWEPT for row in self.rows)
 
     @property
-    def owed(self) -> int:
-        """Of those never read, the ones owed a reading: one read when a person
-        opens it is owed nothing until someone does."""
+    def absent(self) -> NotRead | None:
+        """Why the table says nothing, where no sweep has read any of its kinds."""
 
-        return sum(
-            row.sight.state == NEVER_SWEPT and not ((spec := OBSERVATIONS.get(row.sight.kind)) and spec.on_open)
-            for row in self.rows
-        )
+        return unswept() if self.never == len(self.rows) else None
+
+    @property
+    def owed(self) -> int:
+        """Of those never read, the ones owed a reading, each a "Never read" row."""
+
+        return sum(_owed(row) for row in self.rows)
 
     @property
     def failing(self) -> int:
@@ -93,7 +97,7 @@ class HqSight:
             dotted(
                 f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
                 f"{self.failing} could not be read" if self.failing else "",
-                f"{self.never} never read" if self.never else "",
+                f"{self.owed} never read" if self.owed else "",
             )
             or "All current"
         )
@@ -110,7 +114,7 @@ class HqSight:
             "Readings by connection",
             _SEES_COLUMNS,
             groups=tuple(
-                Group(provider, tuple(row for standing in rows for row in _rows(standing)), count=len(rows))
+                Group(provider, tuple(row for standing in rows for row in _rows(standing)), counted=True)
                 for provider, rows in self.groups
             ),
         )
@@ -151,27 +155,39 @@ def _reading(row: Standing) -> Cell:
 
 def _age(row: Standing) -> Cell:
     """When it was last read, the moment alone since its column's header and
-    its state say the rest, with its own clock beneath where it is read
-    slower than every sweep, and when it was tried where that try failed."""
+    its state say the rest, with when it was tried beside it where that try
+    failed (``freshness.age_of``). Its own clock, where it is read slower than
+    every sweep or only when asked, which a state never read already says,
+    is on its open line."""
 
     seen = row.sight
-    clock = (
-        (Cell(capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}"), muted=True),)
+    asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
+    clock = asked or (
+        capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}")
         if swept(seen.kind) and not every_sweep(seen.kind)
-        else ()
+        else ""
     )
-    tried = (
-        (Cell("Tried", muted=True, parts=(Cell(moment=seen.tried_at, muted=True),)),)
-        if row.failed and seen.tried_at
-        else ()
+    tried = age_of(row.age, tried=seen.tried_at).note if row.failed and seen.tried_at else ""
+    return Cell(
+        moment=seen.observed_at,
+        parts=(Cell(tried, muted=True, dot=True),) if tried else (),
+        below=(Below("", (Cell(clock, muted=True),)),) if clock else (),
     )
-    return Cell(moment=seen.observed_at, lines=clock + tried)
 
 
 def _state(row: Standing) -> Cell:
-    """Its state, in bold unless it reads as it should."""
+    """Its state, in bold unless it reads as it should, as one nobody has
+    asked for does."""
 
-    return Cell(row.label, name=row.state != READABLE)
+    unasked = row.state == NEVER_SWEPT and not _owed(row)
+    return Cell(row.label, name=row.state != READABLE and not unasked)
+
+
+def _owed(row: Standing) -> bool:
+    """Whether a kind never read is owed a reading: one read when asked is
+    owed nothing until someone asks."""
+
+    return row.sight.state == NEVER_SWEPT and not asked_when(row.sight.kind)
 
 
 _SEES_COLUMNS = (
@@ -233,7 +249,7 @@ def sight_json(seen: HqSight) -> dict[str, Any]:
         "read": seen.read,
         "out_of_date": seen.stale,
         "could_not_read": seen.failing,
-        "never_read": seen.never,
+        "never_read": seen.owed,
         "not_connected": list(seen.unconnected),
         "readings": [
             {

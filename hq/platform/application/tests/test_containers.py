@@ -13,7 +13,8 @@ from hq_sdk.testing import plain
 
 from ..attention import infrastructure
 from ..container_findings import ADVISORY, UPDATE
-from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, Tally, containers, tally
+from ..container_tally import Tally, tally
+from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
 from ..derivation_testing import uncached
 from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
 from ..finding_steps import ByHand, Do, Why
@@ -162,28 +163,6 @@ class StandingTests(TestCase):
 
         self.assertEqual(self.standings()["web"].state, UNKNOWN)
 
-    def test_an_advisory_and_an_update_are_each_one_item_about_their_image(self):
-        estate(advisories=[HIGH])
-
-        with exposed(OPEN):
-            (advisory,) = queued(ADVISORY)
-            (update,) = queued(UPDATE)
-
-        self.assertEqual(
-            (advisory.part, advisory.subject_link.label, advisory.severity),
-            ("ghcr.io/example/app:v1.2.0", "example-box", "serious"),
-        )
-        self.assertEqual(named(advisory, "Container"), ["app"])
-        self.assertIn(("Fixed in", "1.2.1"), advisory.evidence)
-        # The body is the images. What to do is a step, which hands the image
-        # to set as its value.
-        self.assertEqual(update.part, "example/kuma:1")
-        self.assertEqual(named(update, "Container"), ["kuma"])
-        # A card says how old its reading is, and leads with the containers' page.
-        self.assertIsNotNone(update.observed_at)
-        self.assertEqual(update.primary.url, reverse("control_plane:containers"))
-        self.assertEqual([step.value for step in update.steps], ["image: docker.io/example/kuma:2"])
-
     def test_an_update_names_the_command_when_its_compose_project_was_read(self):
         estate()
         inventory(
@@ -209,7 +188,7 @@ class StandingTests(TestCase):
             ],
         )
 
-        (item,) = [item for item in queued(UPDATE) if item.part == "example/kuma:1"]
+        (item,) = [item for item in queued(UPDATE) if item.part == "kuma"]
 
         self.assertEqual(
             item.steps,
@@ -369,6 +348,16 @@ class ToneTests(TestCase):
             ("serious", "attention", "", "serious"),
         )
 
+    def test_a_tally_counts_the_containers_its_update_findings_name(self):
+        # One a release fixes, and one whose next release brings its own.
+        brought = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
+        for advisories in ([HIGH], [brought]):
+            with self.subTest(advisories[0]["id"]):
+                estate(advisories=advisories)
+                with uncached(), exposed(OPEN):
+                    named_by_updates = sum(len(named(item, "Container")) for item in queued(UPDATE))
+                    self.assertEqual(tally(containers()).update_available, named_by_updates)
+
     def test_a_tally_is_good_only_when_every_container_is(self):
         from ..container_state import ContainerCount
 
@@ -376,7 +365,9 @@ class ToneTests(TestCase):
             count=ContainerCount(running=2, total=2),
             vulnerable=0,
             vulnerable_images=0,
+            vulnerable_tone="good",
             update_available=0,
+            update_held=0,
             up_to_date=2,
             pinned=2,
             pulled=2,
@@ -512,6 +503,8 @@ class PageTests(SignedInTestCase):
         self.assertContains(listing, reverse("control_plane:detail", args=["example-box-kuma"]))
         self.assertIn("Update 2", text(detail))
         self.assertIn("Cannot check", text(detail))
+        # Its update links here, where its Upgrade section says it, once.
+        self.assertNotIn("kuma has an update", text(detail))
 
     def test_a_machine_shows_each_container_standing_as_the_containers_page_does(self):
         estate(advisories=[HIGH])
@@ -529,7 +522,7 @@ class PageTests(SignedInTestCase):
         from ..problems import grouped, problems_by_part
 
         url = "/machines/example-box/"
-        record = {"url": url, "containers": [{"name": "kuma"}], "presence": {}}
+        record = {"url": url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
         keys = {
             "restart": "hq.infrastructure:finding:reboot-pending:machine:example-box",
             "key": "hq.infrastructure:finding:tailnet-key-expiring:machine:example-box",
@@ -561,15 +554,16 @@ class PageTests(SignedInTestCase):
         )
 
     def test_a_machine_draws_a_containers_update_under_its_containers(self):
+        """Even where the update links the container's own page."""
+
         estate()
+        container("kuma")
 
         with uncached():
             response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
         drawn = {part: [item["key"] for item in items] for part, items in response.context["problems_in"].items()}
-        (update,) = [
-            key for keys in drawn.values() for key in keys if key.endswith(":example/kuma:1") and "update" in key
-        ]
+        (update,) = [key for keys in drawn.values() for key in keys if key.endswith(":kuma") and "update" in key]
         self.assertIn(update, drawn["containers"])
 
     def test_a_container_running_an_image_by_id_stays_listed_and_says_why(self):

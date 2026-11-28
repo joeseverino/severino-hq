@@ -97,6 +97,8 @@ class Pick:
     at: tuple[tuple[str, str], ...] = ()
     # Each repository composed from another worktree of it, as that stands: its root and that worktree.
     stood: tuple[tuple[str, str], ...] = ()
+    # Each repository composed and the commit it is composed at, as `standing` names them.
+    commits: tuple[str, ...] = ()
 
     @property
     def named(self) -> dict[str, str]:
@@ -113,6 +115,22 @@ class Pick:
             "PYTHONPATH": ":".join(self.sources),
             "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0",
         }
+
+
+def repository(checkout: Path) -> str:
+    """The name of the repository ``checkout`` is a checkout of, the same from any worktree or clone of it."""
+
+    common = (git(checkout, "rev-parse", "--path-format=absolute", "--git-common-dir") or "").strip()
+    return Path(common).parent.name if common else checkout.name
+
+
+def standing(checkout: Path) -> str:
+    """``checkout``'s repository and the commit HEAD names there, with the work past it where its files hold
+    any: what a composing step says it composed, the same on the second machine as where the run was sent from."""
+
+    head = (git(checkout, "rev-parse", "HEAD") or "").strip()
+    past = " with uncommitted changes" if git(checkout, "status", "--porcelain") else ""
+    return f"{repository(checkout)} at {head[:12]}{past}"
 
 
 def _required_at(top: Path, commit: str, manifest: str) -> int | None:
@@ -260,6 +278,8 @@ class _Coordinated:
 
     moved: dict[str, str]
     said: str
+    # The repository and the commit composed, as `standing` names them.
+    commit: str
     at: tuple[str, str] | None = None
     stood: tuple[str, str] | None = None
 
@@ -282,14 +302,16 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
         return None
     branch = lands.branch
     relative = [package.root.relative_to(top).as_posix() for package in mine]
-    named = f"branch {branch} of {Path(common).parent.name if common else top.name}"
+    named = f"branch {branch} of {repository(top)}"
     if (tree := known[branch]) is None:
         commit = (git(top, "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}") or "").strip()
         base = snapshot(top, commit, relative)
+        composed = f"{repository(top)} at {commit[:12]}"
         whence = f"{named} at {commit[:12]}"
     else:
         base = tree
-        whence = f"{named} as it stands in {tree}"
+        composed = standing(tree)
+        whence = f"{named} as it stands in {tree} ({composed})"
     required = {_required_in(base / path) for path in relative}
     other = sorted(str(each) for each in required if each != api)
     refused = f" (it requires API {', '.join(other)}, which this host refuses)" if other else ""
@@ -299,6 +321,7 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
             for package, path in zip(mine, relative, strict=True)
         },
         f"{whence}, the branch named as the one HQ lands on, as CI composes it{refused}",
+        composed,
         (str(top), commit) if tree is None else None,
         (str(top), str(tree)) if tree is not None and tree != top else None,
     )
@@ -340,6 +363,7 @@ def pick(
     origins = []
     at = []
     stood = []
+    commits: dict[Path, str] = {}
     apart: dict[Path, list[_Package]] = {}
     for top in dict.fromkeys(package.top for package in packages.values()):
         mine = [package for package in packages.values() if package.top == top]
@@ -348,14 +372,18 @@ def pick(
             origins.append(coordinated.said)
             at.extend([coordinated.at] if coordinated.at else [])
             stood.extend([coordinated.stood] if coordinated.stood else [])
+            commits[top] = coordinated.commit
         elif behind := [package for package in mine if package.required != api or not as_they_stand]:
             apart[top] = behind
+        else:
+            commits[top] = standing(top)
     if not apart and not origins:
         return Pick(
             sources,
             plugins,
-            f"Extensions composed from: {', '.join(sources)} (HQ_LOCAL_PYTHONPATH; one on the command line"
-            " composes another tree)",
+            f"Extensions composed from: {', '.join(sources)}, {'; '.join(commits.values())} (HQ_LOCAL_PYTHONPATH;"
+            " one on the command line composes another tree)",
+            commits=tuple(commits.values()),
         )
     for top, behind in apart.items():
         mine = [package for package in packages.values() if package.top == top]
@@ -375,7 +403,8 @@ def pick(
         unpacked = snapshot(top, commit, relative)
         for package, path in zip(mine, relative, strict=True):
             moved[package.source] = str(unpacked / path / Path(package.source).name)
-        origins.append(f"{top.name} at {commit[:12]}, its newest commit at API {api}{made}{stands}")
+        commits[top] = f"{repository(top)} at {commit[:12]}"
+        origins.append(f"{commits[top]}, its newest commit at API {api}{made}{stands}")
         at.append((str(top), commit))
     said = f"Extensions composed for HQ at {where}, which supports plugin API {api}, from {'; '.join(origins)}"
     chosen = tuple(moved.get(source, source) for source in sources)
@@ -385,6 +414,7 @@ def pick(
         f"{said}: {', '.join(chosen)}",
         tuple(at),
         tuple(stood),
+        tuple(commits.values()),
     )
 
 
@@ -397,7 +427,14 @@ def for_tree(tree: Path, environ: Mapping[str, str] = os.environ) -> Pick:
     plugins, sources = _named(environ)
     sent = environ.get("HQ_GATE_SENT")
     if plugins and sources and sent and working_tree(tree) == sent:
-        return Pick(sources, plugins, f"Extensions composed from: {', '.join(sources)}, as picked where sent from")
+        tops = dict.fromkeys(package.top for source in sources if (package := _package(source)))
+        commits = tuple(standing(top) for top in tops)
+        return Pick(
+            sources,
+            plugins,
+            f"Extensions composed from {'; '.join(commits)}, as picked where sent from",
+            commits=commits,
+        )
     return pick(
         lambda: int(plugin_api_version(tree)), str(tree), before=moved_past(tree, "HEAD"), host=tree, environ=environ
     )
@@ -420,11 +457,11 @@ def at_commit(commit: str, environ: Mapping[str, str] = os.environ) -> Pick:
 
 
 def shell() -> None:
-    """For tools/lib/extension-set.sh: the pick for the tree in argv[1] as three lines, its sources, its
-    plugins and what it says."""
+    """For tools/lib/extension-set.sh: the pick for the tree in argv[1] as four lines, its sources, its
+    plugins, what it says and the commit of each repository it composes."""
 
     picked = for_tree(Path(sys.argv[1]).resolve())
-    print(":".join(picked.sources), ",".join(picked.plugins), picked.said, sep="\n")
+    print(":".join(picked.sources), ",".join(picked.plugins), picked.said, "; ".join(picked.commits), sep="\n")
 
 
 def main() -> int:

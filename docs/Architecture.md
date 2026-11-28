@@ -120,7 +120,8 @@ bounded interval and keeps no page-lifetime polling loop.
 An SSH-capable connection yields whole-host readings. A Portainer fallback is
 labeled as container and Docker scope, not machine utilization.
 
-Machine and weather readings show their observation time at every width. A
+Machine and weather readings show their observation time in their panel; the
+glance itself says nothing of it while it is current. A
 glance is read only when the dashboard opens, so its age is no fault: it is
 marked out of date only when an ask went unanswered for a minute
 (`freshness.ANSWER_WITHIN`) or its last reading failed. That is presentation
@@ -204,6 +205,12 @@ findings (`perimeter_findings`, `controller_findings`, `docker_estate`,
 `hq/platform/application/finding_model.py`. `hq.platform.application.findings.RULES`
 is derived from the closed `RULE_MODULES` tuple; that module keeps only the
 pipeline: estate, derivation, suppression, resolution, serialization.
+
+Every detector runs through `findings.ran`, so a rule that raises costs only
+its own findings. Where a developer sees it (`SEVERINO_STRICT_PRINT`), the
+error raises; served, it is logged with its traceback, which Errors keeps as
+the request's server error (`display_words.refused`), and one finding of
+`check-could-not-run` stands in the rule's place, under Errors.
 
 A host section puts an item on "Needs you" only as a finding of a rule that
 names it (`FindingRule.domain`, as `record_findings` and `repository_findings`
@@ -295,8 +302,9 @@ records: 4,000 expenses, 3,000 receipts, 300 assets, 6,000 audit rows, and a
 swept estate of about 270 managed resources. Then it requests every route that
 answers a GET as a signed-in operator, through the whole middleware stack.
 
-It reports median and p95 time, the query count, how many queries repeat one
-already made in the request, and the response size.
+It reports median and p95 time, the query count, how many queries repeat a
+statement already sent in the request whatever its values (as `page_costs`
+counts them), and the response size.
 
 ```bash
 DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_pages
@@ -641,7 +649,14 @@ and a list falls back to primary-key order.
 
 `search_index.SearchDocument` is a derived projection. On SQLite an FTS5
 external-content table indexes it with Unicode tokenization and 2-, 3- and
-4-character prefix indexes. Triggers keep the FTS structure atomic with
+4-character prefix indexes. A row holds a record's title, its identifiers
+(`SearchDefinition.identifiers`: a slug, a path, an account's digits) and its
+words (`SearchDefinition.fields`) as three columns. A query matches any of
+them, and a hit's snippet is cut from its words alone, so an identifier is
+found and never shown as the passage that matched. A migration of
+`search_index` draws every row again from its record once every app has
+migrated (`search_index.apps.reproject`), since a migration's own models know
+only the schema of their moment. Triggers keep the FTS structure atomic with
 projection writes, and domain-model signals keep the projection atomic with the
 record, so a rollback removes all three changes. The backend is replaceable
 without changing table views, query parameters, CLI output or models.
@@ -1356,7 +1371,10 @@ hold. Short-lived NPM tokens stay in memory. Before an action reads a payload,
 the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
-(`hq/domains/control_plane/secret_shapes.py`). It strikes rather than refuses
+(`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
+are declared once, in `secret_words.py` beside it, which the automation
+worker's strike and the repository posture read too; the worker's image
+carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 
@@ -1535,10 +1553,13 @@ connection, one of HQ's own jobs) the machine its detector names. The link
 names the finding. Opening the form reads that finding again for the current
 reader and selects the machine. Where the finding names one of each, HQ fills
 the declared inputs that accept its exact value: `service_unit`, a systemd
-service by its full name, and `mount`, a filesystem by where it is mounted
+service by its full name, `mount`, a filesystem by where it is mounted, and
+`revision`, the merge commit an image update waits to be applied at
 (`finding_model.LookInto`). A finding that names several leaves the field for
-the reader to fill. The form still validates every input and a run still goes
-through the canonical capability.
+the reader to fill. A playbook with an optional input the finding does not
+fill is not offered, since left to its default it reads what it picks (the
+host's newest pull) rather than what the finding is about. The form still
+validates every input and a run still goes through the canonical capability.
 
 ### Checking a repository of playbooks
 
@@ -1748,11 +1769,11 @@ app released with `changed` false reads as unchanged.
 
 Before it is pressed, Approve says what applying it interrupts while its
 containers restart, on the press and in a held request's preview
-(`app_update_approval.interrupted`): each name a container is the origin of,
-and each name whose record a connection inside it holds, by the record's facet
-(a DNS server resolves its rewrites, a proxy routes its hosts). Both come from
-`machines.served_by`, which places each connection's endpoint once
-(`machines.connections_inside`).
+(`app_update_approval.interrupted`): each name whose path lands on the
+container (`service_list.served_from`), and each name whose record a
+connection inside it holds, by the record's facet (a DNS server resolves its
+rewrites, a proxy routes its hosts). Both come from `machines.served_by`, which
+places each connection's endpoint once (`machines.connections_inside`).
 
 An image built on its host is classified once, where its standing is decided
 (`containers._built_here`): the machine's copy holds no registry digest, and
@@ -1874,7 +1895,9 @@ another one names (`controller/connections/document.go`). A host no such login
 reaches is refused before anything runs. HQ refuses it earlier, when the run is
 asked for. Each scan reports every machine and profile the worker has a login
 for, never an address, user or key, and a run is held to the newest scan's
-(`automation_runs.reached`). The refusal lists each missing pair in
+(`playbook_reach.reached`). Every page and read that offers a run or names
+where one runs asks the same answer (`playbook_reach.reachable`), so nothing
+is offered that the run would refuse. The refusal lists each missing pair in
 `details.missing`, and says that a login added since the last scan is seen
 after the next one. That list is the worker's word, so a worker that lies can
 only make the early refusal wrong. The worker's own check at the claim still

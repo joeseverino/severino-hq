@@ -347,7 +347,7 @@ class ConnectionPageTests(SentinelMixin, TestCase):
 
         response = self.client.get(reverse("control_plane:connections"))
 
-        unlabeled = [view.instance.label for view in response.context["connections"].unlabeled]
+        unlabeled = list(response.context["connections"].unlabeled)
         self.assertEqual(unlabeled, ["a-portainer"])
         self.assertContains(response, "a-portainer")
 

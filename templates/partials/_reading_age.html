@@ -1,12 +1,13 @@
 {% comment %}
-A reading and its age, in the one wording every page uses.
+A reading's age, in the one wording every page uses.
 
   {% include "partials/_reading_age.html" with reading=repo.reading only %}
   {% include "partials/_reading_age.html" with at=standing.read_at only %}
   {% include "partials/_reading_age.html" with unread=release.signed_unread only %}
 
-`reading` is an `application.freshness.Freshness`, `at` the moment alone
-where the page knows when it was read and not how often it should be, and
-`unread` why there is none. `freshness.age_of` words them, for this drawing
-and a table's cell alike.
-{% endcomment %}{% reading_age_of reading at unread as age %}<span class="reading-age{% if age.stale %} is-stale tone-attention{% endif %}" data-reading-age="{{ age.state }}">{% if age.at %}{{ age.at|last_read }}{% if age.note %}{% dot %}{{ age.note }}{% endif %}{% elif age.note %}{{ age.note }}{% else %}{% status "no reading yet"|absent pill=False %}{% endif %}</span>
+`reading` is an `application.freshness.Freshness`, which says nothing while
+it is current unless its kind is a heartbeat, with `tried` the moment a try
+that failed was made; `at` the moment alone where a page states when it was
+read, and `unread` why there is none (an `absence.Absent`).
+`freshness.age_of` words them, for this drawing and a table's cell alike.
+{% endcomment %}{% reading_age_of reading at unread tried as age %}{% if age.words %}<span class="reading-age{% if age.stale %} is-stale tone-attention{% endif %}" data-reading-age="{{ age.state }}">{% if age.at %}{{ age.at|last_read }}{% if age.note %}{% dot %}{{ age.note }}{% endif %}{% elif age.absent %}{{ age.absent|or_empty }}{% endif %}</span>{% endif %}

@@ -10,6 +10,7 @@ from dataclasses import field
 from datetime import date
 from typing import Literal, Protocol
 
+from .absence import Absent
 from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
 from .non_empty import RequiredText, holds_something
@@ -51,7 +52,8 @@ class Kpi:
     """
 
     label: str | Counted
-    value: str = ""
+    # What it holds, or why it holds nothing (``absence.Absent``).
+    value: str | Absent = ""
     detail: str = ""
     url: str = ""
     is_zero: bool = False

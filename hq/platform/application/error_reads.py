@@ -5,10 +5,12 @@ A traceback can carry configuration and data, so the read is the audit log's
 an agent granted only READ hold.
 """
 
+from collections.abc import Callable, Mapping
 from typing import Annotated, Any, TypedDict
 
 from hq.platform.core.models import ServerError
 
+from . import releases
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
 from .doors import Attribution
@@ -39,6 +41,10 @@ class ServerErrorItem(TypedDict):
     ]
     exception: Annotated[str, Describe("The exception raised, by its module and class.")]
     message: Annotated[str, Describe("What the exception said; empty when it said nothing.")]
+    release: Annotated[
+        releases.ReleaseLink | None,
+        Describe("The release production ran when it failed; null where GitHub keeps none."),
+    ]
 
 
 class ServerErrorRecord(ServerErrorItem):
@@ -47,7 +53,7 @@ class ServerErrorRecord(ServerErrorItem):
     traceback: Annotated[str, Describe("The traceback, as the log line carries it; it holds no frame's values.")]
 
 
-def _item(error: ServerError) -> dict[str, Any]:
+def _item(error: ServerError, live_at: Callable[[Any], Mapping[str, Any] | None]) -> dict[str, Any]:
     who = Attribution(error.user.get_username() if error.user else error.actor, error.interface, through=error.actor)
     return {
         "request_id": error.request_id,
@@ -58,13 +64,22 @@ def _item(error: ServerError) -> dict[str, Any]:
         "by": who.asker if who else "",
         "exception": error.exception,
         "message": error.message,
+        "release": releases.link(found) if (found := live_at(error.occurred_at)) is not None else None,
     }
 
 
 def list_errors(*, limit: int = 50) -> dict[str, Any]:
     """The errors kept, newest first."""
 
-    return page_of(guarded(ServerError.objects.select_related("user")), limit, each=_item)
+    live_at = releases.timeline().live_at
+    return page_of(guarded(ServerError.objects.select_related("user")), limit, each=lambda error: _item(error, live_at))
+
+
+def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[dict[str, Any]]:
+    """The errors kept from while ``release`` was live, newest first."""
+
+    live_at = releases.timeline().live_at
+    return [_item(error, live_at) for error in releases.errors_while_live(release).select_related("user")[:limit]]
 
 
 def get_error(request_id: str) -> dict[str, Any]:
@@ -73,7 +88,7 @@ def get_error(request_id: str) -> dict[str, Any]:
     error = ServerError.objects.select_related("user").filter(request_id=request_id).first()
     if error is None:
         raise RecordNotFound("No error is kept for that request id.")
-    return {**_item(error), "traceback": error.traceback}
+    return {**_item(error, releases.timeline().live_at), "traceback": error.traceback}
 
 
 def resources() -> tuple[ResourceSpec, ...]:
@@ -95,11 +110,11 @@ def resources() -> tuple[ResourceSpec, ...]:
             search=SearchDefinition.of(
                 ServerError,
                 "request_id",
-                ("request_id", "exception", "message", "path"),
+                ("message",),
+                identifiers=("request_id", "path"),
                 title_field="exception",
                 badge_field="method",
                 timestamp_field="occurred_at",
-                snippet_field="message",
             ),
             web_route="errors:list",
         ),

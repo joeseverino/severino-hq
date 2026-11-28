@@ -13,6 +13,7 @@ from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.views import View
 
+from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import capability_spec
 from hq.platform.application.command_forms import command_form_class, own_fields
@@ -34,7 +35,6 @@ from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
-from hq.platform.application.ui import MISSING
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.finding_runs import finding_run, run_again
@@ -50,7 +50,7 @@ _SCALAR = (str, int, float, bool, type(None))
 
 
 def _cell(value) -> str:
-    return MISSING if value is None else value_words(value)
+    return DoesNotApply().words if value is None else value_words(value)
 
 
 def _result_projection(payload: dict) -> tuple[tuple[tuple[str, str], ...], ServiceSection | None]:

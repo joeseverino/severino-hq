@@ -380,8 +380,8 @@ class JoinTests(TestCase):
         self.assertEqual(service.attach_traffic(_items(self.writeup))[0]["pageviews"], 412)
         self.assertEqual(service.item_traffic(self.writeup.published_url)["pageviews"], 412)
 
-    def test_each_item_gets_its_own_path_and_the_unmeasured_read_as_unknown(self):
-        """A path nobody measured is no figure, which a template tells from a real zero."""
+    def test_each_item_gets_its_own_path_and_a_path_nobody_visited_counts_zero(self):
+        """The site is measured whole, so a path with no visits is a real zero."""
 
         unread = ContentItem.objects.create(
             title="Unread",
@@ -396,7 +396,7 @@ class JoinTests(TestCase):
         )
 
         items = service.attach_traffic(_items(self.writeup, self.page, unread))
-        self.assertEqual([item["pageviews"] for item in items], [412, 96, None])
+        self.assertEqual([item["pageviews"] for item in items], [412, 96, 0])
         self.assertFalse(service.item_traffic(unread.published_url)["measured"])
 
     def test_a_trailing_slash_is_not_tidied_away(self):
@@ -528,10 +528,17 @@ class ContentSectionTrafficTests(TestCase):
     def test_unmeasured_is_absent_rather_than_zero(self):
         """Nobody visited and nobody looked are different claims."""
 
-        attached = {item["slug"]: item["pageviews"] for item in service.attach_traffic(_items(self.read, self.unread))}
+        elsewhere = ContentItem.objects.create(
+            title="Elsewhere",
+            slug="elsewhere",
+            content_type=ContentItem.Type.PORTFOLIO_PAGE,
+            status=ContentItem.Status.PUBLISHED,
+            published_url="https://unmeasured.example.test/elsewhere/",
+        )
+        items = service.attach_traffic(_items(self.read, self.unread, elsewhere))
+        attached = {item["slug"]: item["pageviews"] for item in items}
 
-        self.assertEqual(attached["read"], 412)
-        self.assertIsNone(attached["unread"])
+        self.assertEqual(attached, {"read": 412, "unread": 0, "elsewhere": service.NOT_MEASURED})
 
     def test_each_section_lists_its_own_half_with_what_each_earned(self):
         page = ContentItem.objects.create(

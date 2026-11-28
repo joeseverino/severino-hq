@@ -13,12 +13,12 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 
+from .absence import NOT_CHECKED
 from .facts import Subject, readings
-from .labels import sentence
 from .path_model import Route
 from .projection import read_once
 from .reach import LOCAL_NETWORK, PUBLIC, UNKNOWN as UNKNOWN_REACH, Reach, narrowed, network_of, reach_of
-from .tone import Absent, Tone, TonedChoices
+from .tone import Tone, TonedChoices
 lazy from . import paths
 lazy from .paths import path_to, routed_names
 
@@ -35,7 +35,7 @@ class Level(TonedChoices):
     """
 
     OPEN = "open", Tone.NEUTRAL, "Open to the internet"
-    UNKNOWN = "unknown", Tone.ATTENTION, f"Reach {Absent.NOT_CHECKED}"
+    UNKNOWN = "unknown", Tone.ATTENTION, f"Reach {NOT_CHECKED.why}"
     GATED = "gated", Tone.NEUTRAL, "Open to the internet, behind a login"
     PRIVATE = "private", Tone.NEUTRAL, "Private"
     UNROUTED = "unrouted", Tone.NEUTRAL, "Not reachable"
@@ -46,7 +46,7 @@ OPEN, UNKNOWN, GATED, PRIVATE, UNROUTED = LEVELS = tuple(Level)
 SHORT = {
     OPEN: "Internet",
     GATED: "Internet, behind a login",
-    UNKNOWN: sentence(Absent.NOT_CHECKED),
+    UNKNOWN: NOT_CHECKED.head,
     UNROUTED: "Not reachable",
 }
 # What a serious problem becomes at each exposure. Unknown keeps it serious.

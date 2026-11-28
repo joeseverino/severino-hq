@@ -6,9 +6,11 @@ lazy from datetime import UTC, date, datetime, timedelta
 
 lazy from django.templatetags.static import static
 
-from hq.platform.core.part_examples import DRAWN_AT, NARROW, runs, table
+from hq.platform.application.action_links import read_link
+from hq.platform.application.tone import Tone
+from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.action_links import read_link
+lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
@@ -19,16 +21,15 @@ lazy from hq.platform.application.credential_sight import Sight
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Share
+lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_model import Finding, opens
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
-lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
+lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, Piece, TableColumn
-lazy from hq.platform.application.tone import Tone
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
 lazy from hq.platform.core import included_parts
 
@@ -39,13 +40,13 @@ def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent
     return lambda _first, _last: (entry,)
 
 
-def _month_gone_by(month=date(2026, 1, 1)):
-    """``month`` seen from a day in it: each kind of entry on the days gone by,
+def _month_gone_by():
+    """A month seen from a day in it: each kind of entry on the days gone by,
     a bar running on past today, each in a series color whose fill sits
-    closest to the ink a day gone by is set in. Each entry draws a month of
-    its own, whose days no other's grid holds, so its days' ids are its own
-    on the gallery's page."""
+    closest to the ink a day gone by is set in. Every state draws the same
+    month, since each part's ids are its own in its tree."""
 
+    month = date(2026, 1, 1)
     today = month.replace(day=21)
     entries = {
         7: CalendarEvent(
@@ -54,6 +55,8 @@ def _month_gone_by(month=date(2026, 1, 1)):
         1: CalendarEvent("example-timed", "Example timed line", datetime(month.year, month.month, 14, 15, tzinfo=UTC)),
         6: CalendarEvent("example-all-day", "Example all-day line", month.replace(day=15)),
         8: CalendarEvent("example-mark", "Example mark", month.replace(day=13), mark=True),
+        # A source's record with no title of its own.
+        3: CalendarEvent("example-untitled", "", month.replace(day=16)),
     }
     sources = tuple(
         ("Example", CalendarSource(f"example.series-{slot}", f"Example {slot}", _holding(entry), slot=slot))
@@ -157,7 +160,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "readable",
             "state_label": "Readable",
             "tone": "",
-            "refused_parts": (),
+            "refused": "",
         },
         {
             "kind": "example.hosts",
@@ -169,7 +172,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "stale",
             "state_label": "Out of date",
             "tone": "attention",
-            "refused_parts": ("Example addresses not read",),
+            "refused": "Example addresses not read",
         },
         {
             "kind": "example.zones",
@@ -181,7 +184,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "refused",
             "state_label": "Refused",
             "tone": "serious",
-            "refused_parts": (),
+            "refused": "",
         },
     )
 
@@ -301,7 +304,7 @@ RECORD_LIST_STATES = {
     # place with its chips, one with a line long enough to wrap and more
     # chips than fit beside it, and one with no page of its own.
     "places": Example(
-        '{% section "Example places" count=3 %}'
+        '{% section "Example places" counts=rows %}'
         '{% include "partials/_record_list.html" with whole_rows=True %}{% endsection %}',
         lambda: {
             "rows": [
@@ -319,7 +322,7 @@ RECORD_LIST_STATES = {
     # match inside a word, a snippet long enough to be cut at its second
     # line, and record text that is not HQ's words.
     "snippets": Example(
-        '{% section "Example results" count=3 %}{% include "partials/_record_list.html" %}{% endsection %}',
+        '{% section "Example results" counts=rows %}{% include "partials/_record_list.html" %}{% endsection %}',
         lambda: {
             "rows": [
                 ListRow(
@@ -381,6 +384,24 @@ ALLOCATION = Example(context=ALLOCATION_STATES["legend"].given)
 EMPTY_STATE = Example(context={"message": "No example hosts yet."})
 
 
+def absences():
+    """A table with a value beside each kind of absence, each saying why it is
+    not there (``data_table``'s "absent" state)."""
+
+    return table(
+        "Example readings",
+        ("Example host", "Example version", "Example networks", "Example project"),
+        (
+            "example-host-01",
+            Cell(NotRead("the example controller", missed(timedelta(minutes=5), 2))),
+            Cell(NoneHeld("networks")),
+            Cell(DoesNotApply()),
+        ),
+        ("example-host-02", Cell(NotRead("Example")), "example-net", "example-project"),
+        ("example-host-03", Cell(NOT_SET_UP), "example-net", Cell(DoesNotApply())),
+    )
+
+
 EMPTY_STATE_STATES = {
     # An absence said where a value would stand, beside a value that is
     # there, in a list of facts and in a table's cell.
@@ -390,8 +411,11 @@ EMPTY_STATE_STATES = {
         '{% fact "Example image" value="example-1.2.3" %}'
         "{% endfacts %}{% endsection %}"
     ),
-    # An absence every page says in one wording.
-    "absent": Example('{% include "partials/_empty_state.html" with absent="no reading yet" %}'),
+    # An absence that says why: what reads it, and how often.
+    "absent": Example(
+        '{% include "partials/_empty_state.html" with absent=absent %}',
+        lambda: {"absent": NotRead("the example controller", missed(timedelta(minutes=5), 2))},
+    ),
 }
 
 
@@ -445,7 +469,7 @@ MONTH_GRID_STATES = {
         '{% include "partials/_month_grid.html" with compact=True %}{% endsection %}'
         '{% section "Example projects" %}{% include "partials/_record_list.html" %}{% endsection %}{% endlayout %}',
         lambda: {
-            "calendar": _month_gone_by(date(2026, 5, 1)),
+            "calendar": _month_gone_by(),
             "rows": [
                 ListRow(
                     RowTitle(f"Example project {number}", f"/example/project-{number}/"),
@@ -463,7 +487,7 @@ MONTH_GRID_STATES = {
         '{% layout kind="split" %}{% section "Example month 3" %}{% include "partials/_month_grid.html" %}'
         '{% endsection %}{% layout aside=True %}{% section "Example identity 6" %}' + NARROW + "{% endsection %}"
         '{% section "Example link 6" %}' + NARROW + "{% endsection %}{% endlayout %}{% endlayout %}",
-        lambda: {"calendar": _month_gone_by(date(2026, 9, 1))},
+        lambda: {"calendar": _month_gone_by()},
     ),
     # A month beside a taller companion: its weeks share the room its card
     # is stretched to, so the month ends with the row.
@@ -472,7 +496,7 @@ MONTH_GRID_STATES = {
         '{% endsection %}{% section "Example records" %}{% facts %}'
         + "".join(f'{{% fact "Example fact {n}" value="example-{n:02}" %}}' for n in range(1, 25))
         + "{% endfacts %}{% endsection %}{% endlayout %}",
-        lambda: {"calendar": _month_gone_by(date(2026, 10, 1))},
+        lambda: {"calendar": _month_gone_by()},
     ),
 }
 
@@ -567,9 +591,21 @@ DOCUMENT_PICTURE_STATES = {
 
 
 DOTS = Example(context=lambda: {"dots": runs()})
+_DOTS_DRAWN = '{% include "partials/_dots.html" with dots=dots only %}'
 
 
 DOTS_STATES = {
+    # A whole of ten, three hollow: one line of six, the hollow ones among them.
+    "whole-past-six": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
+    # A history of nine: its latest six.
+    "history-past-six": Example(
+        _DOTS_DRAWN,
+        lambda: {
+            "dots": Dots(
+                tuple(Dot(filled=index != 8, tip=f"Example run {index}") for index in range(1, 10)), ordered=True
+            )
+        },
+    ),
     # A history in a table's cell.
     "in-a-row": Example(
         '{% section "Example work" %}{% data_table table %}{% endsection %}',
@@ -930,7 +966,7 @@ WORK_QUEUE_STATES = {
     # Under a section's heading, the queue's one Refresh at its end, beside
     # what the heading says, where no row draws its own.
     "refresh": Example(
-        '{% section "Example" count=2 %}{% include "partials/_work_queue.html" %}'
+        '{% section "Example" counts=items %}{% include "partials/_work_queue.html" %}'
         '{% aside %}{% include "partials/_work_queue.html#refresh" %}{% endsection %}',
         lambda: {
             "items": _problems("Example certificate expires soon", "Example backup is late"),

@@ -14,6 +14,7 @@ from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import SignedInTestCase, connection, declare, operator
 from hq_sdk.testing import plain
 
+from ..absence import NotRead
 from ..capabilities import execute_capability
 from ..finding_model import Finding, FindingEstate
 from ..findings import RULES
@@ -363,7 +364,7 @@ class CleanPageTests(SignedInTestCase):
     def test_nothing_read_is_not_no_problems(self):
         response = self.page(None)
 
-        self.assertContains(response, "No reading yet")
+        self.assertContains(response, NotRead.HEAD)
         self.assertNotContains(response, "found no problems")
 
     def test_no_problems_says_what_was_checked_and_when(self):

@@ -16,10 +16,10 @@ import socket
 import sys
 from typing import Any, override
 
-lazy import uvicorn
+import uvicorn
 lazy from uvicorn.config import STARTUP_FAILURE
 
-lazy from hq.platform.core import unix_server
+from hq.platform.core import unix_server
 
 # Where HQ's image serves, and what HQ knows of its own listener.
 LISTENS_AT = ("127.0.0.1", 8000)

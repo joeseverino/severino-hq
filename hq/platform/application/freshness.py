@@ -17,18 +17,18 @@ from datetime import datetime, timedelta
 from functools import cache
 
 lazy from django.core.exceptions import ImproperlyConfigured
-lazy from django.utils.text import capfirst
 
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
-lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads
+lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, operator_label
 lazy from hq.platform.core.included_parts import READING_AGE
 
+from .absence import Absent, NotRead
 from .derivations import reached
 from .labels import dotted
-from .moments import duration, when
+from .moments import Span, when
 from .process_caches import kept
 lazy from . import plugins
-lazy from .cadence import slowest_sweep_interval, ssh_probe_interval
+lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
 lazy from .tables import Piece
 
 CURRENT = "current"
@@ -50,9 +50,11 @@ def last_read(at: datetime | str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Age:
-    """A reading and its age as every page says it: the moment it was taken,
-    then what follows it (out of date and how often its kind is read, or why
-    there is none). ``partials/_reading_age.html`` draws it."""
+    """What a reading says of its age, ``partials/_reading_age.html`` its
+    drawing: the moment it was taken where that moment is the fact, and the
+    one thing a reader must act on (out of date, or a try that failed), or
+    why there is none. A value read on time says nothing of when it was
+    read, so with none of these HQ draws nothing."""
 
     # What the drawing names its state by: a ``Freshness`` state, or "read"
     # for a moment alone.
@@ -60,28 +62,41 @@ class Age:
     at: datetime | None = None
     note: str = ""
     stale: bool = False
+    absent: Absent | None = None
 
     @property
     def words(self) -> str:
-        return dotted(last_read(self.at) if self.at else "", self.note) or "No reading yet"
+        return self.absent.words if self.absent else dotted(last_read(self.at) if self.at else "", self.note)
 
 
-def age_of(reading: Freshness | None = None, *, at: datetime | None = None, unread: str = "") -> Age:
-    """The one wording of a reading's age: over its ``Freshness`` where the
-    page has one, else ``at``, the moment alone, else ``unread``, why there is
+def age_of(
+    reading: Freshness | None = None,
+    *,
+    at: datetime | None = None,
+    unread: Absent | None = None,
+    tried: datetime | None = None,
+) -> Age:
+    """The one wording of a reading's age. Over its ``Freshness``: nothing
+    while it is current, unless its kind is a heartbeat, whose moment is the
+    fact; else the moment with why it needs a look, out of date or ``tried``,
+    when a try that failed was made. ``at`` is the moment alone, stated where
+    the reading's own page says when it was read; ``unread`` why there is
     none."""
 
     if reading is not None:
+        failed = f"tried {when(tried)}" if tried else ""
         if reading.observed_at is None:
-            return Age(reading.state, note=reading.label)
-        stale = reading.stale
-        return Age(reading.state, reading.observed_at, f"{reading.label.lower()}; {reading.cadence}" * stale, stale)
+            return Age(reading.state, note=failed, absent=reading.absent)
+        note = failed or OUT_OF_DATE.lower() * reading.stale
+        if not note and not reading.read.heartbeat:
+            return Age(reading.state)
+        return Age(reading.state, reading.observed_at, note, bool(note))
     if at is not None:
         return Age("read", at)
-    return Age(NEVER, note=capfirst(unread))
+    return Age(NEVER, absent=unread)
 
 
-def reading_age(reading: Freshness | None = None, *, at: datetime | None = None, unread: str = "") -> Piece:
+def reading_age(reading: Freshness | None = None, *, at: datetime | None = None, unread: Absent | None = None) -> Piece:
     """A reading's age as a table's cell draws it (``age_of``)."""
 
     age = age_of(reading, at=at, unread=unread)
@@ -93,6 +108,7 @@ SSH_PROBE = "connection.ssh_probe"
 PAGE_VISIT = "page.visit"
 FIRST_SEEN = "attention.first-seen"
 AVATAR = "auth.avatar"
+CONTROLLER = "controller.heartbeat"
 
 # What a page about one thing is assembled from is re-read when that page is
 # opened and older than this. A provider API call, not a trip to a machine, so
@@ -122,10 +138,20 @@ class ReadCadence:
     # Read only when a page opens, so ``stale_after`` counts from an
     # unanswered ask, never from the reading.
     on_open: bool = False
+    # Its moment is the fact (a liveness heartbeat), so a page says it even
+    # while current, where any other reading on time says nothing.
+    heartbeat: bool = False
 
     def __post_init__(self) -> None:
         if self.every <= timedelta(0) or self.stale_after <= timedelta(0):
             raise ValueError("A read cadence's every and stale_after are positive.")
+
+    @property
+    def said(self) -> str:
+        """How often it is read, in words: "every 5 minutes", "every hour"."""
+
+        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
+        return f"every {Span(self.every).removeprefix('1\xa0')}"
 
 
 def missed(every: timedelta, runs: int) -> ReadCadence:
@@ -154,6 +180,9 @@ _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     # A session is renewed every few minutes and each renewal is a sign-in, so
     # a picture is asked for again only once it is a day old.
     AVATAR: lambda: missed(timedelta(days=1), 2),
+    # The controller's arrival, whose moment is what its fact says: silent
+    # past the longest a healthy controller goes between arrivals.
+    CONTROLLER: lambda: ReadCadence(CONTROLLER_SILENT_AFTER, CONTROLLER_SILENT_AFTER, heartbeat=True),
 }
 
 
@@ -248,6 +277,8 @@ class Freshness:
     read: ReadCadence
     # An ask for a reading taken on open went unanswered, so asking again is due.
     unanswered: bool = False
+    # What reads its kind, which a reading never taken names.
+    by: str = "HQ"
 
     @property
     def every(self) -> timedelta:
@@ -273,6 +304,12 @@ class Freshness:
         return last_read(self.observed_at) if self.observed_at else self.label
 
     @property
+    def absent(self) -> NotRead | None:
+        """Why there is no reading: none was taken yet, by what and how often."""
+
+        return NotRead(self.by, self.read) if self.observed_at is None else None
+
+    @property
     def said(self) -> str:
         """Its age in the one wording every page uses (``age_of``)."""
 
@@ -282,17 +319,32 @@ class Freshness:
     def cadence(self) -> str:
         """How often its kind is read, in words: what an out-of-date age ends with."""
 
-        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
-        return f"read every {duration(self.every).removeprefix('1\xa0')}"
+        return f"read {self.read.said}"
 
     @property
     def label(self) -> str:
-        return {
-            CURRENT: "Current",
-            DUE: "Current",
-            STALE: OUT_OF_DATE,
-            NEVER: "No reading yet",
-        }[self.state]
+        if self.absent is not None:
+            return self.absent.head
+        return {CURRENT: "Current", DUE: "Current", STALE: OUT_OF_DATE}[self.state]
+
+
+def reader(kind: str) -> str:
+    """What reads ``kind``: the connection its provider reads through, else HQ."""
+
+    spec = OBSERVATIONS.get(kind)
+    return operator_label((spec.provider if spec is not None else kind) or "") or "HQ"
+
+
+def never_read(kind: str) -> NotRead:
+    """Why ``kind`` holds no reading: none was taken yet, by what and how often."""
+
+    return NotRead(reader(kind), cadence(kind))
+
+
+def unswept() -> NotRead:
+    """What waits on the controller's sweep before anything of it is read."""
+
+    return NotRead("the controller", cadence())
 
 
 def freshness(
@@ -313,14 +365,14 @@ def freshness(
     found = cadence(kind)
     unanswered = found.on_open and asked_at is not None and reached(asked_at + found.stale_after, now=now)
     if observed_at is None:
-        return Freshness(NEVER, None, found, unanswered)
+        return Freshness(NEVER, None, found, unanswered, reader(kind))
     if (failed or unanswered) if found.on_open else reached(observed_at + found.stale_after, now=now):
         state = STALE
     elif reached(observed_at + found.every, now=now):
         state = DUE
     else:
         state = CURRENT
-    return Freshness(state, observed_at, found, unanswered)
+    return Freshness(state, observed_at, found, unanswered, reader(kind))
 
 
 # How far behind its own kind's newest reading a record may fall before the

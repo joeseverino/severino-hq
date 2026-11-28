@@ -15,11 +15,14 @@
 # names what it composed and why. A heavy task runs its body again
 # once it has the turn, with this run's environment, so the line is said once
 # per run, on stderr, where a task whose output a program reads keeps it out.
+# `extensions_at` then names each repository composed and its commit.
 # HQ_LOCAL_* stay as named, so a step this one starts picks for its own tree.
 compose_extensions() {
     picked="$(PYTHONPATH='' uv run --quiet python -c 'from tools.dev.extension_set import shell; shell()' "${1:-.}")" || return 1
     PYTHONPATH="$(printf '%s\n' "${picked}" | sed -n 1p)"
     SEVERINO_HQ_PLUGINS="$(printf '%s\n' "${picked}" | sed -n 2p)"
+    # shellcheck disable=SC2034 # read by the task that sources this
+    extensions_at="$(printf '%s\n' "${picked}" | sed -n 4p)"
     picked="$(printf '%s\n' "${picked}" | sed -n 3p)"
     SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION=0
     export SEVERINO_HQ_PLUGINS PYTHONPATH SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION

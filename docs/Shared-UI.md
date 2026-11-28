@@ -36,7 +36,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
-| `partials/_reading_age.html` | nothing | `at`, `reading`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
+| `partials/_reading_age.html` | nothing | `at`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
 | `partials/_record_list.html` | `rows` | `empty`, `label`, `whole_rows` | A compact list of records, from `hq_sdk.ui.ListRow`. |
 | `partials/_row_field.html` | `field` | nothing | One field of a form whose fields stand one to a row of a table, in its row. |
 | `partials/_share_list.html` | `rows` | nothing | Ranked shares, each a bar against the largest. |
@@ -61,6 +61,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
 | `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status "High" tone="serious" %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
 | `{% outside_link %}` | nothing | A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); a name is `{% entity url\|outside label=name %}`. | `{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}` |
@@ -68,7 +69,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% reference %}` | nothing | The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see. | `{% reference expense "paid_from" as account %}{% entity account %}` |
 | `{% referenced_by %}` | nothing | Everything that names a thing, for that thing's page, a card per kind of reference. | `{% referenced_by "machine" machine.name %}` |
 | `{% row_editor %}` | nothing | The way into a row's editor, and the editor itself under the row where the page's address opens it. | `{% row_editor form row.pk label="Edit" action=row.edit_url verb="Save" %}` |
-| `{% section %}` | `lead`, `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" count=n %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
+| `{% section %}` | `lead`, `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
 | `{% status %}` | nothing | One short state, drawn in its tone and said in sentence case, the one way a page draws a state. | `{% status "Blocked" tone="attention" %}` |
 | `{% with_query %}` | nothing | An address with a query added to its own, each value encoded: written where it stands, or kept with `as` for the part that links it. | `{% with_query "/example/" kind="host" as hosts_url %}{% button "Hosts" hosts_url %}` |
 | `{% words %}` | nothing | What a button for a command says, from its declaration, for prose that names the one to press. | `Press {% words "agent.access.set" %}.` |
@@ -118,7 +119,7 @@ and those that hold across parts in [Design](Design.md).
 | `entity` | `code` | `False` |  | Its name drawn as code. |
 | `entity` | `label` |  |  | The words it is named by, in place of its own. |
 | `entity` | `lead` |  |  | Words said quietly before the name ("at", "by"), held to it. |
-| `entity` | `mark` |  |  | The punctuation after the name, held to it, or a list's `forloop`. |
+| `entity` | `mark` |  |  | The punctuation after the name, held to it. |
 | `fact` | `label`, first and unnamed | required |  | Its label. |
 | `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
 | `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
@@ -164,6 +165,13 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `muted` | `False` | `False`, `True` | A `dots` run said quietly. |
 | `list` | `numbered` | `False` | `False`, `True` | `prose` items read in order, each numbered. |
 | `list` | `data_*` | | | Each a `data-` attribute. |
+| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name. |
+| `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
+| `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
+| `listed` | `last` | `"and"` | `and`, `or` | The word before a sentence's last name. |
+| `listed` | `mark` |  |  | The sentence's mark after its last name, held to it. |
+| `listed` | `muted` | `False` |  | A `dots` run said quietly. |
+| `listed` | `of` |  |  | What each name is, so each links to its page (`entity_of`). |
 | `muted` | `css` |  |  | The classes of where it stands (`narrow-more`, `row-more`, `cell-part`). |
 | `muted` | `element` | `"span"` | `span`, `p`, `div` | A line among other words, a paragraph or a block. |
 | `muted` | `hidden` |  |  | Drawn hidden, for a line a script shows. |
@@ -196,7 +204,7 @@ and those that hold across parts in [Design](Design.md).
 | `row_editor` | `verb` | required |  | Its button's words. |
 | `row_editor` | `**initial` |  |  | The row's values, each by its field's name. |
 | `section` | `heading`, first and unnamed |  |  | Plain words; with none, the moment it names is the heading. |
-| `section` | `count` | `None` |  | How many things it holds, beside the heading. |
+| `section` | `counts` | `None` |  | What it holds, whose number stands beside the heading. |
 | `section` | `css` |  |  | The classes of where it stands. |
 | `section` | `edge` |  | `serious`, `attention`, `neutral`, `good` | Its frame's starting edge in a status tone, while it stands out from those beside it. |
 | `section` | `figure` | `False` |  | Drawn as a figure, its head the caption. |
@@ -208,6 +216,7 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `moment` | `None` |  | A moment the heading names, drawn after its words. |
 | `section` | `more_label` |  |  | The label of the aside's link to the whole of what it shows part of. |
 | `section` | `more_url` |  |  | Where that link leads, drawn only when there is somewhere to go. |
+| `section` | `noun` |  |  | What it counts, where the number alone would not say (3 images). |
 | `section` | `open` | `False` |  | A folded section drawn open. |
 | `section` | `remedy_label` |  |  | The label of the link the empty line offers. |
 | `section` | `remedy_url` |  |  | Where the empty line's link leads. |
@@ -231,7 +240,7 @@ and those that hold across parts in [Design](Design.md).
 | `words` | `capability`, first and unnamed | required |  | The command, by name. |
 | `words` | `variant` |  |  | Which of its words, where it has more than one. |
 
-Host filters: `|breakable[:arg]`, `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
+Host filters: `|breakable[:arg]`, `|counted:arg`, `|measured:arg`, `|money`, `|money_whole`, `|or_empty`, `|outside`, `|queue_entries`, `|readout`, `|record[:arg]`, `|span[:arg]`, `|web_url`, `|when[:arg]`, `|when_text[:arg]`. Django's own tags and filters, and `{% load %}` of `static` or the extension's own libraries.
 
 Classes: `actions-col`, `allocation`, `cell-part`, `cell-whole`, `compact`, `count`, `danger`, `date-col`, `eyebrow`, `form`, `ghost`, `glyph`, `help`, `inline`, `key-col`, `keyboard-only`, `narrow-more`, `narrow-only`, `nowrap`, `one-line`, `optional-col`, `page-lede`, `primary`, `prose`, `row-actions`, `row-below`, `row-empty`, `row-gutter`, `row-main`, `row-meta`, `row-more`, `save-bar`, `section-foot`, `subtle-link`, `swatch`, `swatch-key`, `table-scroll`, `tone-attention`, `tone-good`, `tone-neutral`, `tone-serious`, `visually-hidden`, `whole`, `wide-only`.
 
@@ -249,7 +258,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 | `filter-bar` | A search field or select drawn by hand, where the filter bar and select parts draw it. | `{% filter_bar search="..." %}``{% choices %}``{% select ... %}``{% endfilter_bar %}` |
 | `button` | A button drawn by hand, where the button tag draws every control that looks like one. | `{% button %}`, which takes a popover, a dialog command and each data_* hook |
 | `chip` | A chip, a badge, a count or an age drawn by hand, where the status part or a value filter draws it. | `{% status word chip=True %}`, a count by {{ n\|counted:"thing" }}, an age by {{ at\|ago }} |
-| `count` | A count or a line beside a heading drawn by hand, where the section part draws its voice. | `{% section "Words" count=n %}`, or the words alone in its `{% aside %}` |
+| `count` | A count or a line beside a heading drawn by hand, where the section part draws its voice. | `{% section "Words" counts=rows %}`, or the words alone in its `{% aside %}` |
 | `filter-choice` | A choice of several drawn as boxes by hand, where the toggle set part draws it. | `{% include "partials/_toggle_set.html" %}`, or `{% select %}` for one choice |
 | `form-control` | A form, a field or a label drawn by hand, where the form, field and filter bar parts draw it. | `{% include "partials/_form.html" %}` of a Django form, or `{% filter_bar %}` for what a list keeps |
 | `list` | A list or a band of facts drawn by hand, where the list or the facts part draws it. | `{% list kind="down\|dots\|prose\|chips\|codes\|labeled" %}``<li>`...`</li>``{% endlist %}`, or `{% facts %}` |
@@ -266,7 +275,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 | `typed-mark` | A dot or an arrow typed as text, which a reader hears and a line may strand. | `{% dot %}` between two parts, a .dot-list for a run of parts, `{% arrow %}` after a link |
 | `figure-in-chip` | A figure inside a chip, which is a word. | the figure in a band of facts, a numeric column or a sentence |
 | `counted-fold` | A list folded at a count, which hides parts its line has room for. | a Cell(fit=True) of the parts, which shows as many as the line holds |
-| `cut-count` | A count cut off from the words it counts. | `{% section "Words" count=n %}`, or {{ n\|counted:"thing" }} |
+| `cut-count` | A count cut off from the words it counts. | `{% section "Words" counts=rows %}`, or {{ n\|counted:"thing" }} |
 | `since` | A "since" written before a moment, which reads "since 3 days ago" beside an age. | {{ at\|when:"since" }}, which says its own "since" |
 | `plural` | A word chosen by a count of one, which the count's own filter agrees. | {{ n\|counted:"one,many" }}, or {{ n\|agreed:"one,many" }} for the words alone |
 | `code-block` | A code block a keyboard cannot reach, though it scrolls in its own box. | `<pre tabindex="0">` |
@@ -275,7 +284,8 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 | `open-comment` | A comment left open on its line, which Django prints on the page. | {# #} closed on its line, or `{% comment %}` for a longer note |
 | `page-title` | A page title that is empty, or names the site, which the layout appends after it. | `{% block title %}` naming the page alone |
 | `dollar-amount` | A dollar sign before a value, which writes a negative amount as "$-5.00". | {{ amount\|money }} |
-| `stranded-mark` | A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone. | the mark straight after the value ({{ host }}.), or through its hold: \|breakable:forloop for a list's commas, `{% entity link mark="," %}`; a run of code chips takes no commas |
+| `stranded-mark` | A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone. | the mark straight after the value ({{ host }}.), or through its hold: `{% entity link mark="," %}` |
+| `hand-join` | A run of items joined by hand, each page choosing what stands between them. | `{% listed items kind="words" %}` for names in a sentence, kind="dots" or "codes" for a run, or `{% list %}` with an `<li>` for each item it draws |
 | `command-url` | A command's address built by hand, which encodes its target as the form does not read it. | the link command_url builds (action_links) |
 
 ## Each part's rules
@@ -675,6 +685,9 @@ filter emptied it, with the way back. A table whose rows open an editor (`Cell(e
 region of the page's own (`data-fragment`, its id from its label), so an editor opens, saves and
 closes in place.
 
+What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
+`note`, said once beneath its rows and never repeated in each row's open line.
+
 ### django/forms/field.html (host only)
 
 A field is the view's Django form field, drawn by this template, so its label, help, errors and
@@ -744,13 +757,11 @@ drawn beside its value or under its detail:
 
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. Past six,
-  dots stand in even rows at most four wide. Where the column has no room for them beside the
-  value they take the line under it, so a figure's dots never reach the figure beside it (the
-  survey's `into a neighbor`). Past a dozen, dots are a texture and are not drawn. A history is
-  `Dots(..., ordered=True)`, drawn in its own order, oldest first, as the HQ page draws a piece of
-  scheduled work's recent runs, each linking to its job. `partials/_dots.html` draws either,
-  wherever it stands.
+  itself when pointed at and links there, beside the figure's own link on its value. They hold
+  one line, as the `dots` part's rules say. Where the column has no room for them beside the value
+  they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
+  piece of scheduled work's recent runs.
 - `Trend`, recent readings oldest first, drawn as a line where the card has room, each reading
   saying what it is when pointed at.
 - `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
@@ -967,6 +978,16 @@ A row of places to go (the dashboard's links, a saved copy's own pages) is `{% l
 HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
 arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
 
+### listed
+
+A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
+a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
+them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
+"a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
+name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
+`|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
 ### live_region (host only)
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
@@ -1092,6 +1113,9 @@ calendar's kinds and its missed mark, a whole's parts with each figure, share an
 Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
 optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
 
+A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
+tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
+
 ### partials/_connection_peering.html (host only)
 
 **A connection is its two ends and the link between them.** It draws You, the link and HQ side by
@@ -1100,6 +1124,15 @@ its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a f
 network the link rides over, with a lookup of the address a link across the internet comes from.
 The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
 own box.
+
+### partials/_dots.html (host only)
+
+**A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
+whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
+lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
+run. The figure or the words beside the run say how many there are, so nothing stands for the
+rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+table's cell.
 
 ### partials/_empty_state.html
 
@@ -1111,9 +1144,9 @@ sense over data wait for the data. An absence where a value would stand (a fact,
 the same part with `inline=True`: its words, quiet, in the line that holds them, with no frame.
 
 The message is the fact alone, one sentence ("No playbooks adopted yet."), with no how-to after
-it: the action and the page's controls say what to do. An absence every page shares (nothing
-read yet) is `absent="no reading yet"`, said in the words `tone.Absent` declares, which the
-`absent` filter also hands `{% status %}` and refuses any other wording for.
+it: the action and the page's controls say what to do. An absence that has a reason (nothing
+read yet, by what and how often; cannot be read, and why) is `absent=`, an `absence.Absent` the
+view hands over, drawn as every absent value is.
 
 ### partials/_error_page.html (host only)
 
@@ -1300,9 +1333,14 @@ tone of its part's problems.
 
 ### partials/_reading_age.html
 
-**A reading says how old it is.** Wherever a page shows what was read, its age is this part, over
-the reading's `Freshness` where the page has one. It says "Last read 3 hours ago", with "out of
-date" beside it past the line `application.freshness` draws for its kind.
+**A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
+its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
+nothing; past the line `application.freshness` draws for its kind it says "Last read 3 days ago"
+with "out of date" beside it, or with when it was tried where that try failed (`tried`). A kind whose
+moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
+(`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
+a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
+said only there, on the reading's own row.
 
 ### partials/_record_list.html
 
@@ -1419,7 +1457,7 @@ and a heading named for assistive technology alone have nothing to order, and
 server's order it holds and a change table does with a change. `tables.js` sorts the rows on
 the page: ascending, descending, then as they came. A cell whose value is not its words carries
 it as `data-sort` (`Cell.sort_value`): a moment its instant, an amount its sum, words a figure's
-function wrote (`Figure`: `money`, `measured`, `counted`, `duration`, `span`, `when`) their
+function wrote (`Figure`: `money`, `measured`, `counted`, `Span`, `span`, `when`) their
 number, and `Cell(sort=)` any other. Every other cell sorts by the words it shows, compared as
 written, never parsed for a number or a date. Sections keep their own rows.
 *Gate:* `test_any_table_sorts_by_a_heading`.
@@ -1625,7 +1663,7 @@ for them.
 
 ### section
 
-`{% section "Agents" count=n lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
+`{% section "Agents" counts=agents lede="..." %}body{% aside %}a line, a link, a control{% empty %}No
 agent has connected yet.{% foot %}How to read the body.{% endsection %}` is a titled part of a
 page: a `<section>` labeled by its heading. Its head stands on the page: the heading with its count
 standing in it, the lede under it and the aside beside it. Its body follows in the frame. After
@@ -1641,6 +1679,10 @@ their own padding. Prose, facts and the empty line sit in the frame's padding. W
 draws its empty part as the empty state's line, followed by the link that fills it when
 `remedy_label` and `remedy_url` name one (`{% section "Receipts" remedy_label="Upload one"
 remedy_url=url %}{% empty %}No receipts.{% endsection %}`), and with neither it draws nothing.
+
+Its count is of what it holds: `counts` takes the rows themselves (a list, a table's `things`), never
+their number, so the heading cannot say more or fewer than the body shows. `noun` words the count
+where the number alone would not say what it counts (`counts=groups noun="image"`, "3 images").
 
 `more_label` and `more_url` end the aside with the quiet link to the whole of what the section
 shows part of ("View Estate", "All runs"), after a dot when the aside says something too, never a

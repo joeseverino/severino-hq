@@ -1,9 +1,10 @@
 """The releases production has run, as GitHub's deployments record them.
 
 ``previous COMMIT`` prints the commit production ran before COMMIT, or nothing
-when no other release was live: the Deploy workflow's compare link, and the
-base `mise run release:report` measures against. Stdlib only: the job that
-runs it sets up no toolchain.
+when no other release was live: the Deploy workflow's compare link.
+``running`` prints the commit production runs now, and fails while none is
+live or what runs is unknown: the one the Deploy Worker workflow deploys the
+Worker from. Stdlib only: the jobs that run it set up no toolchain.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
+
+from hq.platform.application import release_timeline
 
 # The record the Deploy workflow writes of each release (.github/workflows/deploy.yml).
 DEPLOYMENTS = "repos/{owner}/{repo}/deployments?environment=production&per_page=100"
@@ -70,44 +73,70 @@ class Releases:
 
 
 def releases(release: str, deployments: list[dict[str, Any]], statuses: Statuses) -> Releases:
-    """The release production ran before ``release``: the newest deployment marked live before
-    ``release``'s own, or, for a release never deployed, the newest marked live. A deployment's
+    """The release production ran before ``release``, and what it runs now, through HQ's
+    one reading of which release was live when (``release_timeline``). A deployment's
     statuses keep its "success" after a newer release marks it inactive."""
 
-    running = None
-    deployed = False
-    check_failed = False
-    unknown_since = None
-    for deployment in sorted(deployments, key=lambda each: each["created_at"], reverse=True):
-        kept = statuses(deployment["id"])
-        live = next((status for status in kept if status["state"] == "success"), None)
-        if live is None:
-            ended = outcome(kept[0]) if kept else None
-            if running is None and unknown_since is None and ended and ended["production"] == "unknown":
-                unknown_since = deployment["sha"]
-            continue
-        running = running or (None if unknown_since else deployment["sha"])
-        if deployment["sha"] == release:
-            # Its newest run to go live says how it stands.
-            check_failed = check_failed if deployed else bool((outcome(live) or {}).get("check_failed"))
-            deployed = True
-            continue
-        return Releases(deployment["sha"], deployed, running, check_failed, unknown_since)
-    return Releases(None, deployed, running, check_failed, unknown_since)
+    newest = sorted(deployments, key=lambda each: each["created_at"], reverse=True)
+    kept = {deployment["id"]: statuses(deployment["id"]) for deployment in newest}
+    line = [release_timeline.Deployed(deployment["sha"], _production(kept[deployment["id"]])) for deployment in newest]
+    # Its newest run to go live says how it stands.
+    live = next(
+        (
+            status
+            for deployment in newest
+            if deployment["sha"] == release
+            for status in kept[deployment["id"]]
+            if status["state"] == "success"
+        ),
+        None,
+    )
+    previous, running, unknown = (
+        release_timeline.before(line, release),
+        release_timeline.running(line),
+        release_timeline.unknown_since(line),
+    )
+    return Releases(
+        previous.sha if previous else None,
+        live is not None,
+        running.sha if running else None,
+        bool((outcome(live) or {}).get("check_failed")) if live is not None else False,
+        unknown.sha if unknown else None,
+    )
+
+
+def _production(kept: list[dict[str, Any]]) -> str:
+    """What production ran after a deployment, by its statuses: its release once one said
+    success, else what its newest status's declared outcome says."""
+
+    if any(status["state"] == "success" for status in kept):
+        return release_timeline.RELEASE
+    ended = outcome(kept[0]) if kept else None
+    return ended["production"] if ended else ""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m tools.pipeline.production")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("previous", help="the commit production ran before COMMIT").add_argument("commit")
+    commands.add_parser("running", help="the commit production runs now")
     args = parser.parse_args(argv)
     try:
-        found = releases(args.commit, gh(DEPLOYMENTS), statuses)
+        found = releases(getattr(args, "commit", ""), gh(DEPLOYMENTS), statuses)
     except (OSError, ValueError, subprocess.TimeoutExpired) as failed:
         print(f"GitHub's deployments were not read: {failed}", file=sys.stderr)
         return 1
-    if found.previous:
-        print(found.previous)
+    if args.command == "previous":
+        if found.previous:
+            print(found.previous)
+        return 0
+    if found.unknown_since:
+        print(f"What production runs is unknown since the deploy of {found.unknown_since}.", file=sys.stderr)
+        return 1
+    if found.running is None:
+        print("No release of HQ is live.", file=sys.stderr)
+        return 1
+    print(found.running)
     return 0
 
 

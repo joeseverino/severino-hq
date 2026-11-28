@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -117,7 +118,7 @@ func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartN
 	count := func(name runtime.ReadingPartName, severities []string) {
 		counts := map[string]int{}
 		for _, severity := range severities {
-			counts[strings.ToLower(orDefault(severity, "unknown"))]++
+			counts[strings.ToLower(cmp.Or(severity, "unknown"))]++
 		}
 		found[name] = counts
 	}
@@ -126,7 +127,7 @@ func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartN
 	}); ok {
 		severities := []string{}
 		for _, alert := range alerts {
-			severities = append(severities, orDefault(string(alert.Rule.SecuritySeverityLevel), string(alert.Rule.Severity)))
+			severities = append(severities, cmp.Or(string(alert.Rule.SecuritySeverityLevel), string(alert.Rule.Severity)))
 		}
 		count(runtime.PartCodeScanning, severities)
 	}
@@ -160,7 +161,7 @@ func dependabotAlert(alert githubapi.DependabotAlert) GitHubDependabotAlert {
 	}
 	found := GitHubDependabotAlert{
 		Number: alert.Number, Package: pkg.Name, Ecosystem: pkg.Ecosystem, ManifestPath: alert.Dependency.ManifestPath,
-		Severity: strings.ToLower(orDefault(string(alert.SecurityAdvisory.Severity), "unknown")), URL: alert.HTMLURL,
+		Severity: strings.ToLower(cmp.Or(string(alert.SecurityAdvisory.Severity), "unknown")), URL: alert.HTMLURL,
 	}
 	if patched := alert.SecurityVulnerability.FirstPatchedVersion.Identifier; patched != "" {
 		found.FirstPatchedVersion = &patched
@@ -229,7 +230,7 @@ func githubEnvironments(environments []githubapi.Environment) ([]GitHubEnvironme
 				for _, entry := range required.Reviewers {
 					user, _ := entry.Reviewer.AsSimpleUser()
 					team, _ := entry.Reviewer.AsTeam()
-					if name := orDefault(user.Login, team.Name); name != "" {
+					if name := cmp.Or(user.Login, team.Name); name != "" {
 						reviewers[name] = true
 					}
 				}

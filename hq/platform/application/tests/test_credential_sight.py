@@ -506,6 +506,20 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual({row.folded for row in folded}, {head.folds})
         self.assertEqual([row.cells[0].text for row in folded], list(sight.part_reasons))
 
+    def test_a_reading_nobody_has_asked_for_says_what_asks_and_is_owed_nothing(self):
+        from ..credential_sight import Sight, Standing
+        from ..hq_context.sight_part import HqSight
+
+        asked, owed = (
+            Sight(kind=kind, label=kind, source="reading", state=NEVER_SWEPT)
+            for kind in ("dns.reverse", "host.perimeter")
+        )
+        seen = HqSight(groups=(("Example", (Standing.of(asked), Standing.of(owed))),))
+
+        self.assertEqual(asked.state_label, "Read when an address is looked up")
+        self.assertEqual(owed.state_label, "Never read")
+        self.assertEqual(seen.said, "1 never read")
+
     def test_a_bare_status_is_said_as_what_it_means_to_the_connection_that_read(self):
         from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
         from hq.domains.control_plane.observations import ReadingPart

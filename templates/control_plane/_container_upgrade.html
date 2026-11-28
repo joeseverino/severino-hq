@@ -37,6 +37,6 @@ its update moves.
     {% endif %}
   {% endfacts %}
   {% endsection %}
-{% aside %}{% if plan %}{% muted %}{{ plan.change_label|breakable:"·" }}{{ plan.risk }} risk{% endmuted %}{% endif %}
+{% aside %}{% if plan %}{% muted %}{{ plan.change_label }}{% dot %}{{ plan.risk }} risk{% endmuted %}{% endif %}
 {% endsection %}
 {% endif %}

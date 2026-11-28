@@ -12,6 +12,7 @@ from django.utils.text import capfirst
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
+from hq.platform.application.labels import DOT
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import tone_of
 from hq.platform.core.part_examples import facts
@@ -70,6 +71,10 @@ class FactTakes(Part):
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
+        plain = isinstance(detail, str) and not hasattr(detail, "__html__")
+        if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
+            # Its parts a run, so where it wraps no line starts or ends with a dot.
+            return {**given, "detail": "", "lines": (Line(parts=tuple(detail.split(DOT))),)}
         return given
 
 
@@ -80,6 +85,7 @@ class Line(NamedTuple):
     text: str = ""
     code: bool = False
     links: tuple = ()
+    parts: tuple = ()
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
@@ -242,13 +248,11 @@ FACT = FactTakes(
 
     - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
       count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-      itself when pointed at and links there, beside the figure's own link on its value. Past six,
-      dots stand in even rows at most four wide. Where the column has no room for them beside the
-      value they take the line under it, so a figure's dots never reach the figure beside it (the
-      survey's `into a neighbor`). Past a dozen, dots are a texture and are not drawn. A history is
-      `Dots(..., ordered=True)`, drawn in its own order, oldest first, as the HQ page draws a piece of
-      scheduled work's recent runs, each linking to its job. `partials/_dots.html` draws either,
-      wherever it stands.
+      itself when pointed at and links there, beside the figure's own link on its value. They hold
+      one line, as the `dots` part's rules say. Where the column has no room for them beside the value
+      they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+      survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
+      piece of scheduled work's recent runs.
     - `Trend`, recent readings oldest first, drawn as a line where the card has room, each reading
       saying what it is when pointed at.
     - `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its

@@ -35,7 +35,7 @@ from hq.platform.application.tailnet_context import TailnetContext, tailnet_cont
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
-lazy from hq.platform.application.containers import on_machine
+lazy from hq.platform.application.container_tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import grouped, problems_by_part
@@ -76,7 +76,6 @@ class MachineListView(RecordListMixin, TemplateView):
         "running",
         "containers_visible",
         "hostnames",
-        "runs_hq",
         "presence.online",
         "presence.last_seen",
     )
@@ -119,10 +118,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             if item["containers_visible"]
             else Cell("Not visible", muted=True, title="No connection reads containers.")
         )
-    serves = (
-        *((Cell(HQ_LABEL),) if item["runs_hq"] else ()),
-        *(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"]),
-    )
+    serves = tuple(Cell.of(entity_link("service", hostname)) for hostname in item["hostnames"])
     presence = item.get("presence") or {}
     since = moment(presence.get("last_seen")) if presence and not presence.get("online") else None
     return (

@@ -3,11 +3,12 @@
 lazy from datetime import date
 
 from hq.platform.core import held_values
-from hq.platform.core.part_examples import runs
+from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Dots, Share, Trend
+lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.labels import dotted
 lazy from hq.platform.application.pages import Page, PageVisit
@@ -73,9 +74,9 @@ _GLANCE_TWO = (
 _GLANCE_EMPTY = (
     '<div data-example-region>{% facts layout="band" label="Example glance" %}'
     '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
-    '{% status "not set up"|absent dot=True ink="context" %}{% endfact %}'
+    "{{ not_set_up|or_empty }}{% endfact %}"
     '{% fact "Example host" icon="server" id="example-empty" data_fragment_part="example-empty" %}{% empty_value %}'
-    '{% detail %}<small>{% status "no reading yet"|absent pill=False %}</small>'
+    "{% detail %}<small>{{ never|or_empty }}</small>"
     "{% heading %}<strong>Example host</strong>{% panel %}<p>An example host has not been read yet.</p>{% endfact %}"
     '{% fact "Example weather" icon="cloud" id="example-long" data_fragment_part="example-long" %}71°'
     '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy with an example chance of showers later</li>'
@@ -126,7 +127,7 @@ FACTS_STATES = {
         'cut="registry.example.net/example-builds/example-app-server" %}<code>1.2.3</code>{% detail %}'
         '<small>{% muted tip="sha256:0123abcd" %}Pinned by digest{% endmuted %}{% dot %}built an example week ago</small>'
         '{% endfact %}{% fact "Example update" icon="deploy" %}Up to date{% detail %}<small>No newer version.</small>'
-        "<small>Last read an example hour ago</small>{% endfact %}"
+        "{% endfact %}"
         '{% fact "Example state" icon="activity" %}Up{% detail %}<small>Passing</small>{% endfact %}'
         '{% fact "Example risk" icon="shield" %}None known{% detail %}<small>Read an example hour ago</small>'
         "{% endfact %}{% endfacts %}{% endcard %}"
@@ -288,18 +289,18 @@ FACTS_STATES = {
     # standing alone and in a section's frame.
     "band-figures": Example(
         '{% card element="div" %}{% facts layout="band" size="large" label="Example estate" %}'
-        '{% fact "Example hosts online" icon="server" value="3 of 5" detail="2 example hosts offline" drawing=hosts %}'
+        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
         '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
         '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
         '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
         "{% endfacts %}{% endcard %}"
         '{% section "Example estate" %}{% facts layout="band" size="large" %}'
-        '{% fact "Example hosts online" icon="server" value="3 of 5" detail="2 example hosts offline" drawing=hosts %}'
+        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
         '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
         '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
         '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
         "{% endfacts %}{% endsection %}",
-        lambda: {"hosts": Dots.of(3, 5), "runs": runs(), "expiry": dotted("example-com", "Dec 11")},
+        lambda: {"hosts": hosts(), "runs": runs(), "expiry": dotted("example-com", "Dec 11")},
     ),
     # A range beside its unit, and a phrase, in a cell held narrow, as the
     # three under a lead hold it on a phone: each wraps, its lines clear of each other.
@@ -493,6 +494,8 @@ FACTS_STATES = {
             "page_visit": PageVisit("page", "dashboard"),
             "page_facts": dotted("An example fact", "another example fact"),
             "page_aside": _Drawn(_GLANCE_EMPTY),
+            "not_set_up": NOT_SET_UP,
+            "never": NotRead("Example"),
         },
         heads_the_page=True,
     ),

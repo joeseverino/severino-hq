@@ -1,5 +1,6 @@
 {% extends "page.html" %}
 {% block page %}
+{% include "partials/_problems.html" %}
 {% comment %}
 Ordered the way mail flows rather than the way the records are stored. These
 say where the domain stands and nothing else: the records themselves live in
@@ -47,7 +48,7 @@ not designed. Adding or removing one is a record, through the domain's own
             {% if record.resource_key %}
               {% with edit=record.edit %}{% if edit %}<a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}
             {% else %}
-              {% status "not managed"|absent tone="attention" %}
+              {% status "Not managed" tone="attention" %}
             {% endif %}
           </li>
         {% endfor %}
