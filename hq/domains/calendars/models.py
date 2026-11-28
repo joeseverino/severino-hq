@@ -10,10 +10,10 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
-from django.urls import reverse
 
 from hq.platform.application.lists import split_list
 from hq.platform.application.references import ReferenceField
+from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 from hq.platform.core.models import TimestampedModel
 from hq.platform.core.rules import Rule, has_text

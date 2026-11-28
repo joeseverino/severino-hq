@@ -1,8 +1,8 @@
 """Questions asked in many places, each answered by one primitive or one definition.
 
 The per-module ones are ast-grep rules: hostname-spelled-by-normalized-hostname,
-command-linked-by-command-url, zone-membership-asked-by-in-zone,
-entity-page-linked-by-entity-link and routes-reversed-through-their-owner.
+command-linked-by-command-url, zone-membership-asked-by-in-zone and
+entity-page-linked-by-entity-link. Ruff's banned-api holds the imports.
 """
 
 import re

@@ -2,7 +2,7 @@
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
-from django.urls import URLPattern, include, path
+from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
 from mozilla_django_oidc.views import OIDCLogoutView
 
 # Development only (config/devtools.py): the image has no toolbar, so the name

@@ -5,10 +5,11 @@ import logging
 from django.http import HttpResponseForbidden, HttpResponseServerError
 from django.template import loader
 from django.template.context_processors import csp
-from django.urls import resolve, reverse
+from django.urls import resolve
 
 from hq.platform.application.pages import principal_opens
 from hq.platform.application.request_identity import signed_in
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 
 from .context_processors import site

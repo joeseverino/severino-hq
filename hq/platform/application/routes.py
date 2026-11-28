@@ -12,7 +12,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from django.urls import URLPattern, URLResolver, get_resolver, get_script_prefix, get_urlconf, reverse as _reverse
+from django.urls import (
+    URLPattern,
+    URLResolver,
+    get_resolver,
+    get_script_prefix,
+    get_urlconf,
+    reverse as _reverse,  # noqa: TID251 - the one caller of Django's
+)
 
 from .projection import read_once
 
@@ -55,8 +62,8 @@ def reverse(viewname, urlconf=None, args=None, kwargs=None, current_app=None) ->
             tuple(sorted((kwargs or {}).items())),
         )
     except TypeError:
-        # Something unhashable was passed (a view callable, a list argument):
-        # asked of Django directly, as before.
+        # Something unhashable was passed (a view callable, a list argument),
+        # which Django answers directly.
         return _reverse(viewname, urlconf=urlconf, args=args, kwargs=kwargs, current_app=current_app)
 
 

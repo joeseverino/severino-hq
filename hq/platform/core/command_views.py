@@ -10,7 +10,6 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.http import Http404
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
-from django.urls import reverse
 from django.views import View
 
 from hq.platform.application.absence import DoesNotApply
@@ -35,6 +34,7 @@ from hq.platform.application.pages import RouteNamed, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resource_operations import OperationAsked
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
 from hq.platform.application.tables import TableColumn

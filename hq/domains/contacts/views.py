@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
@@ -30,6 +30,7 @@ from hq.platform.application.labels import dotted
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
 from hq.platform.application.references import Kind
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, safe_next
 from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
 from hq.platform.application.ui import counted

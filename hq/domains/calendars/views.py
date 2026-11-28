@@ -5,7 +5,7 @@ from typing import ClassVar, override
 from uuid import UUID
 
 from django.http import HttpResponseRedirect
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DeleteView, TemplateView, UpdateView
@@ -24,6 +24,7 @@ from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, safe_next, web_principal
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage

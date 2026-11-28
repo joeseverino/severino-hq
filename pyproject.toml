@@ -414,6 +414,9 @@ check-typed-exception = true
 "django.utils.html.format_html_join".msg = "Build markup with hq.platform.core.held_values.format_html_join, which holds each value it prints as text."
 "django.template.defaultfilters.filesizeformat".msg = "Say a byte count with hq.platform.application.labels.human_bytes."
 "unittest.mock".msg ="Production code never patches: reach the code through a setting, an argument or a public name it reads. A stand-in only tests and demos use lives in a testing.py or *_testing.py module."
+"django.contrib.admin".msg = "HQ mounts no admin, whose forms would write around the capability runner's authorization and audit: write through a capability."
+"django.urls.include".msg = "Only hq/config/urls.py mounts a URL configuration: declare the mount (a domain's Mount, a manifest's url_prefix and urlconf) and it builds the path()."
+"django.urls.reverse".msg = "Resolve a route with hq.platform.application.routes.reverse, Django's remembered for the life of the process."
 
 [tool.ruff.lint.per-file-ignores]
 # OperationRequest distinguishes unknown legacy attribution (NULL) from a machine's known empty person key.

@@ -14,7 +14,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, TypeAliasType, get_args, get_type_hints
 
-from django.urls import URLPattern, reverse
+from django.urls import URLPattern
 
 from hq.platform.application.automation_runs import RunCommand
 from hq.platform.application.capabilities import capability_registry, command_spec, describe_capabilities
@@ -38,6 +38,7 @@ from hq.platform.application.process_caches import kept
 from hq.platform.application.refusal_codes import LATER_CODES, Code
 from hq.platform.application.resource_operations import RunAsked
 from hq.platform.application.resources import describe_resources, mask_paths, masked_kind, resource_registry
+from hq.platform.application.routes import reverse
 from hq.platform.application.run_reads import RUNS
 from hq.platform.application.security import API_INTERFACE, Principal
 lazy from hq.platform.application.routes import routed

@@ -6,7 +6,6 @@ from typing import Any, override
 
 from django.db.models import Count
 from django.http import HttpResponse, HttpResponseBadRequest
-from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
@@ -21,6 +20,7 @@ from hq.platform.application.money import money
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.projection import years_of
 from hq.platform.application.reports import exported
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, TableColumn
 from hq.platform.application.ui import counted

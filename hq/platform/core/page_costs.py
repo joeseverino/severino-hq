@@ -21,11 +21,11 @@ lazy from django.conf import settings
 lazy from django.contrib.auth import get_user_model
 lazy from django.db import connection
 lazy from django.test import Client
-lazy from django.urls import reverse
 
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.request_identity import signed_in
 lazy from hq.platform.application.roles import Role
+lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core import redirects
 lazy from hq.platform.core.dev_sign_in import new_session
 

@@ -4,7 +4,7 @@ from functools import cached_property
 from typing import override
 
 from django.core.exceptions import ValidationError
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views.generic import DetailView, TemplateView
 
 from hq.platform.application import approval_review, approvals, history
@@ -16,6 +16,7 @@ from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import day_span, projection_scope
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
 from hq.platform.application.url_query import with_query

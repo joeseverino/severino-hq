@@ -1,7 +1,7 @@
 from dataclasses import replace
 from typing import override
 
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils.functional import cached_property
 from django.utils.text import Truncator, get_text_list, slugify
 from django.views.generic import (
@@ -37,6 +37,7 @@ from hq.platform.application.projects import (
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
 from hq.platform.application.tone import Severity

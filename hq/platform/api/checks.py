@@ -3,8 +3,9 @@ from typing import Any
 
 from django.apps import AppConfig
 from django.core.checks import CheckMessage, Error, Tags, register
-from django.urls import NoReverseMatch, reverse
+from django.urls import NoReverseMatch
 
+from hq.platform.application.routes import reverse
 lazy from hq.platform.application.integrations import IntegrationGraphError, held_graph
 
 

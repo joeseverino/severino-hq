@@ -5,13 +5,14 @@ from functools import cached_property
 from typing import override
 
 from django.http import Http404
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin, RouteNamed
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone

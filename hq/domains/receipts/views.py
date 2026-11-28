@@ -12,7 +12,7 @@ from typing import override
 from django.db.models import Count
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views.generic import (
     CreateView,
     DeleteView,
@@ -37,6 +37,7 @@ from hq.platform.application.receipts import (
     served_type,
     stored_file,
 )
+from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted

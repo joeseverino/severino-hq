@@ -14,9 +14,9 @@ lazy from django.conf import settings
 lazy from django.core.management import call_command
 lazy from django.db import connection
 lazy from django.db.migrations.recorder import MigrationRecorder
-lazy from django.urls import reverse
 
 lazy from hq.config.asgi import application
+lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core.dev_sign_in import mint, scratch_account
 lazy from hq.platform.core.health_views import shipped_migrations
 lazy from hq.platform.core.outside_requests import connections_of_its_own

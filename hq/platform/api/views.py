@@ -15,7 +15,7 @@ from typing import Annotated, Any, Concatenate, TypedDict, Union, cast, get_args
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
-from django.urls import URLPattern, reverse
+from django.urls import URLPattern
 from django.views.decorators.csrf import csrf_exempt
 from pydantic import (
     BaseModel,
@@ -75,6 +75,7 @@ from hq.platform.application.resources import (
     list_resource as list_application_resource,
     resource_registry,
 )
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import API_INTERFACE, Capability, Principal, web_principal
 from hq.platform.application.tokens import is_configured
 from hq.platform.application.topology import TopologyQuery, topology as application_topology

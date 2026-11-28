@@ -11,9 +11,8 @@ from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 from uuid import uuid7
 
-from django.urls import reverse
-
 from hq.domains.control_plane.bridge_actions import CONTROLLER
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import CONTROLLER_INTERFACE, MCP_INTERFACE, MCP_OPERATION
 from hq.platform.core import bindings
 from hq.platform.core.attribution import bound
