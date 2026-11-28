@@ -25,6 +25,7 @@ from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
+from .tables import StatusMark
 lazy from .finding_model import CONTAINERS_CARD, TAILNET_CARD
 lazy from .locate import host_of
 lazy from .machine_records import MachineRecord
@@ -136,7 +137,8 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        return Cell(worst["label"].removeprefix(link.label).strip(), link.url, tone=worst["status"], link=link)
+        said = StatusMark(worst["label"].removeprefix(link.label).strip(), tone=worst["status"], pill=False)
+        return replace(Cell.of(link), parts=(Cell(status=said),), role="prose")
 
     def traffic(hostname: str) -> Cell:
         reading = measured.get(normalized_hostname(hostname))

@@ -97,7 +97,8 @@ class NamesTests(TestCase):
         with mock.patch("hq.platform.application.machine_context.problems_about", side_effect=about):
             row = row_for(a_machine("site.test"), "site.test")
 
-        self.assertEqual((row[2].text, row[2].tone), ("does not answer", "serious"))
+        said = row[2].parts[0].status
+        self.assertEqual((said.words, said.options["tone"], said.pill), ("does not answer", "serious", False))
         self.assertEqual(row[2].link.label, "10.9.9.9")
         self.assertIn("site-dns", row[2].url)
 
