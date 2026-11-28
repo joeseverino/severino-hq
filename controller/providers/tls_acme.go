@@ -44,9 +44,10 @@ import (
 // the ACME state directory; the DNS token is used for the challenge records
 // and never written down.
 
-// acmeOrderTimeout bounds one issuance, from signing in to the saved lineage:
-// an authorization the authority never decides must not hold the pass.
-const acmeOrderTimeout = 10 * time.Minute
+// acmeExchangeTimeout bounds one issuance's talk with the certificate
+// authority, from signing in to the saved lineage, apart from the propagation
+// wait: an authorization the authority never decides must not hold the pass.
+const acmeExchangeTimeout = 10 * time.Minute
 
 // acmeChallengeCleanup bounds removing the challenge records once the order
 // has ended, which happens even when the order's own context was cancelled.
@@ -234,10 +235,16 @@ func (c *cloudflareChallenges) CleanUp(ctx context.Context, _, token, _ string) 
 	return nil
 }
 
+// deadline bounds the whole order: the exchange's own budget on top of the
+// propagation wait, so no delay propagationDelay accepts is cut short.
+func (c *cloudflareChallenges) deadline() time.Duration {
+	return c.delay + acmeExchangeTimeout
+}
+
 // Timeout is lego's pause before it checks propagation, none here: the
 // wait is the one wait gives.
 func (c *cloudflareChallenges) Timeout() (time.Duration, time.Duration) {
-	return acmeOrderTimeout, 0
+	return c.deadline(), 0
 }
 
 // wait stands in for lego's propagation check. Every record is placed before

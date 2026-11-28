@@ -324,9 +324,9 @@ func (r *Registry) issueCertificate(ctx context.Context, spec TLSCertificateSpec
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, acmeOrderTimeout)
-	defer cancel()
 	challenges := r.challenges(delay)
+	ctx, cancel := context.WithTimeout(ctx, challenges.deadline())
+	defer cancel()
 	result, err := r.orderCertificate(ctx, acme, challenges, domains)
 	if err == nil {
 		err = saveIssued(lineage, result, domains)

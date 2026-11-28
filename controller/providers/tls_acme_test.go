@@ -140,16 +140,17 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 }
 
 // The records get the configured wait once, however many names the order
-// proves; the authority's own polling adds seconds, never a second wait.
+// proves, and the longest wait the setting accepts still ends in a
+// certificate; the authority's own polling adds seconds, never a second wait.
 func TestIssuanceWaitsOnceForPropagation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newIssuance(t)
-		f.r.Env.ACMEPropagationSeconds = "300"
+		f.r.Env.ACMEPropagationSeconds = "3600"
 		start := time.Now()
 		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
 			t.Fatal(err)
 		}
-		if waited := time.Since(start); waited < 300*time.Second || waited >= 600*time.Second {
+		if waited := time.Since(start); waited < time.Hour || waited >= 2*time.Hour {
 			t.Fatalf("propagation wait: %v", waited)
 		}
 	})
