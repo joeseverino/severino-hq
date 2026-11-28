@@ -206,6 +206,28 @@ class ContainerVisibilityTests(TestCase):
         self.assertContains(self.client.get(reverse("control_plane:machines")), "Not visible")
 
 
+class EstateCardTests(TestCase):
+    def machines_card(self):
+        from ..estate import cards
+
+        with host_only():
+            return next(card for card in cards(principal=cli_principal()) if card["id"] == "hq.estate.machines")
+
+    def test_the_machines_line_names_only_the_machines_that_need_a_reader(self):
+        server = {"tags": ["tag:server"]}
+        devices(device("example-01", **server), device("example-laptop", online=False))
+        quiet = self.machines_card()
+        self.assertNotIn("detail", quiet)
+        self.assertNotIn("status", quiet)
+
+        devices(
+            device("example-01", **server),
+            device("example-02", online=False, **server),
+            device("example-laptop", online=False),
+        )
+        self.assertEqual(self.machines_card()["detail"], "1 offline")
+
+
 class EstateQueryBudgetTests(TestCase):
     def estate_of(self, size):
         devices(*(device(f"example-host-{index}", addresses=[f"100.64.0.{index + 1}"]) for index in range(size)))
@@ -226,8 +248,7 @@ class EstateQueryBudgetTests(TestCase):
             with host_only():
                 return operating_snapshot(principal=cli_principal())
 
-        def online(snapshot):
-            detail = next(card["detail"] for card in snapshot["cards"] if card["id"] == "hq.estate.machines")
-            return int(detail.partition(" online")[0].rpartition(" ")[2])
+        def machines(snapshot):
+            return int(next(card["value"] for card in snapshot["cards"] if card["id"] == "hq.estate.machines"))
 
-        assert_cost_does_not_grow(self, sizes=(1, 6), arrange=arrange, draw=draw, rows=online)
+        assert_cost_does_not_grow(self, sizes=(1, 6), arrange=arrange, draw=draw, rows=machines)
