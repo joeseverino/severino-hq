@@ -98,6 +98,8 @@
    The row starts at the heading: a folded section's toggle mark is an item
    of it too, and the aside reaches the row's end by growing. */
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
+/* A closed fold's head heads nothing, so nothing is spaced below it. */
+.section-fold:not([open]) > .section-head { margin-bottom: 0; }
 /* A heading after a form, a table or a list in the same container starts a
    section of its own, so it stands as far from what is above it as stacked
    sections do. Kept at the class's weight, so a container that spaces its
@@ -469,7 +471,7 @@
      into its row as every member of a flow does. */
   container-type: inline-size; column-gap: var(--space-16);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a list's pairs in columns every row shares */
-  grid-template-columns: repeat(auto-fit, minmax(min(6rem, 25%), max-content) minmax(min(14rem, 60%), auto));
+  grid-template-columns: repeat(auto-fit, minmax(min(6rem, 25%), max-content) minmax(min(14rem, 50%), auto));
   & > .fact { grid-column: span 2; column-gap: var(--space-6); }
 }
 /* A fact's value and detail take every value column its row spans. */

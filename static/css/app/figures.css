@@ -210,7 +210,8 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 .chart-mark { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
 /* Its foot a step above the plot's top edge, where `top_row` places it, so the top gridline never runs through it; the strip above the plot is narrower than the text, which hangs into the frame's padding. */
 .chart-labels :is(.chart-mark-label, .chart-unit) { dominant-baseline: text-after-edge; transform: translateY(calc(-1 * var(--space-2))); }
-.chart-labels .chart-mark-label { font-size: var(--text-3xs); font-weight: 600; text-anchor: middle; }
+/* Its anchor is the label's own (`PlacedLabel.anchor`), so one at an edge is drawn whole. */
+.chart-labels .chart-mark-label { font-size: var(--text-3xs); font-weight: 600; }
 /* The axis's unit starts where the plot does, clear of the figures right-aligned in the gutter. */
 .chart-labels .chart-unit { text-anchor: start; }
 .control-label { color: var(--muted); font-size: var(--text-xs); font-weight: 500; }

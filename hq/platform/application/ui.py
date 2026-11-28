@@ -296,6 +296,8 @@ class PlacedLabel:
 
     at: float
     label: str
+    # The end of it at ``at``, its end or start at an edge so it is drawn whole.
+    anchor: str = "middle"
 
 
 @display
@@ -493,14 +495,31 @@ class LineChart(Chart):
 
     @property
     def axis_marks(self) -> tuple[PlacedLabel, ...]:
-        """Each mark's label over its rule, as a share of the drawing."""
-        return tuple(PlacedLabel(mark.x / self.width * 100, mark.label) for mark in self.marks)
+        """Each mark's label over its rule, as a share of the drawing, read
+        inward at an edge; marks whose labels would print over one another on
+        a phone-wide drawing share one, over the rightmost."""
+
+        placed: list[PlacedLabel] = []
+        for mark in sorted(self.marks, key=lambda mark: mark.x):
+            at = mark.x / self.width * 100
+            anchor = "end" if at >= 100 else "start" if at <= 0 else "middle"
+            if placed:
+                last = placed[-1]
+                ahead = len(last.label) * {"start": 1, "middle": 0.5, "end": 0}[last.anchor]
+                behind = len(mark.label) * {"start": 0, "middle": 0.5, "end": 1}[anchor]
+                if at - last.at < (ahead + behind + 1) * MARK_CHAR:
+                    placed[-1] = PlacedLabel(at, f"{last.label}, {mark.label}", anchor)
+                    continue
+            placed.append(PlacedLabel(at, mark.label, anchor))
+        return tuple(placed)
 
 
 # How much room a date label needs beside its neighbor. "Aug 14" is about
 # forty pixels at the axis size, and two of them closer than this print over
 # one another rather than beside each other.
 LABEL_GAP = 52.0
+# The share of a phone-wide drawing one character of a mark's label takes.
+MARK_CHAR = 2.2
 
 
 type DatedPoints = tuple[tuple[date, float], ...]

@@ -55,7 +55,7 @@ one frame draws both. `data_open` draws its data's fold open.
         <svg class="chart-labels" aria-hidden="true">
           {% for tick in chart.axis_y %}<text class="chart-axis chart-tick" x="{{ chart.gutter }}%" y="{{ tick.at }}%">{{ tick.label }}</text>{% endfor %}
           {% if chart.axis_unit %}<text class="chart-axis chart-unit" x="{{ chart.gutter }}%" y="{{ chart.top_row }}%">{{ chart.axis_unit }}</text>{% endif %}
-          {% if not chart.stacked %}{% for mark in chart.axis_marks %}<text class="chart-axis chart-mark-label" x="{{ mark.at }}%" y="{{ chart.top_row }}%">{{ mark.label }}</text>{% endfor %}{% endif %}
+          {% if not chart.stacked %}{% for mark in chart.axis_marks %}<text class="chart-axis chart-mark-label" x="{{ mark.at }}%" y="{{ chart.top_row }}%" text-anchor="{{ mark.anchor }}">{{ mark.label }}</text>{% endfor %}{% endif %}
           <g class="chart-cats">{% for category in chart.axis_x %}<text class="chart-axis chart-category" x="{{ category.at }}%" y="100%">{{ category.label }}</text>{% endfor %}</g>
         </svg>
       </div>
