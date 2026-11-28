@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
+from .secret_words import NAMED, NAMES, PRIVATE_KEY
+
 # The bridge contract's RunEvent bounds, and its report's.
 HOST_LIMIT = 253
 TASK_LIMIT = 200
@@ -45,13 +47,7 @@ ARGUMENT_CHECK = "ansible.builtin.validate_argument_spec"
 # Shapes a secret has whoever wrote it: a private key, from its header to its
 # footer or the end of a text cut short, and a value given under a name that
 # says it is one (``password=...``, ``"token": "..."``).
-# The names, not a secret: S105 reads any string assigned to such a name as one.
-_SECRET_NAMES = r"(?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|credential)"  # noqa: S105
-_SHAPES = re.compile(
-    r"(?:-----BEGIN [A-Z0-9 ]*)?PRIVATE KEY(?: BLOCK)?-----(?s:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)"
-    rf"|(?i:(?P<name>\b\w*{_SECRET_NAMES}\w*['\"]?\s*[:=]\s*['\"]?))[^\s'\",}}]+"
-)
-_NAMED = re.compile(_SECRET_NAMES, re.IGNORECASE)
+_SHAPES = re.compile(rf"{PRIVATE_KEY}|(?i:(?P<name>\b\w*(?:{NAMES})\w*['\"]?\s*[:=]\s*['\"]?))[^\s'\",}}]+")
 # A learned value shorter than this is not struck: a short word would strike
 # ordinary text.
 _SHORTEST_SECRET = 6
@@ -92,7 +88,7 @@ def learned(parameters: Mapping[str, Any]) -> frozenset[str]:
             found.add(node)
         elif isinstance(node, Mapping):
             for key, child in node.items():
-                walk(child, named=named or bool(_NAMED.search(str(key))))
+                walk(child, named=named or NAMED.search(str(key)) is not None)
         elif isinstance(node, list):
             for child in node:
                 walk(child, named=named)

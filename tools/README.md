@@ -27,7 +27,8 @@ its base's extensions (`sdk_breaking.py`), `lint:file-lines`, which holds each
 source file to the line ceiling (`file_lines.py`), `lint:lazy-imports`, which
 holds each `lazy from` import to a name its module defines (`lazy_imports.py`), `lint:source-scans`, which
 refuses a command form that breaks something in any tracked text file
-(`source_scans.py`), and the check-or-write every
+(`source_scans.py`), `lint:drift-secret-words`, which writes the automation
+worker's copy of HQ's secret words (`secret_words.py`), and the check-or-write every
 derived file's writer outside Django runs as its `lint:drift-*` gate
 (`derived.py`).
 

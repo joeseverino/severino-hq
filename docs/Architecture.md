@@ -1370,7 +1370,10 @@ hold. Short-lived NPM tokens stay in memory. Before an action reads a payload,
 the bridge strikes every secret in it to `[redacted]` and logs where. A secret
 is a string shaped like a credential the controller handles, or the value of a
 member named as one where the contract leaves the shape open
-(`hq/domains/control_plane/secret_shapes.py`). It strikes rather than refuses
+(`hq/domains/control_plane/secret_shapes.py`). The names that mark a secret
+are declared once, in `secret_words.py` beside it, which the automation
+worker's strike and the repository posture read too; the worker's image
+carries a copy that `lint:drift-secret-words` holds to it. It strikes rather than refuses
 because an outsider writes some of those strings, such as a contact form's
 message. A query holding one is refused, since only the controller writes it.
 

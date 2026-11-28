@@ -15,6 +15,8 @@ from typing import Any
 
 lazy from django.conf import settings
 
+from hq.domains.control_plane.secret_words import NAMED
+
 from .derivations import passed
 from .github_estate import Repository, repositories
 from .moments import Span, moment
@@ -87,15 +89,17 @@ def _setting(name: str, *, expected: Any) -> Callable[[Repository], Reading]:
 
 
 # A variable is public configuration, printed unmasked; one named for a
-# credential is a secret kept in the wrong place. A name that says it is public
-# (a site key, a publishable key) is what it says.
-_SECRET_WORDS = frozenset({"TOKEN", "SECRET", "PASSWORD", "PASSPHRASE", "PRIVATE", "CREDENTIAL", "CREDENTIALS", "KEY"})
+# credential is a secret kept in the wrong place. An environment variable's
+# name ending in KEY names one by convention (STRIPE_KEY), which the secret
+# words leave out because a record's member so named is a lookup. A name that
+# says it is public (a site key, a publishable key) is what it says.
 _PUBLIC_WORDS = frozenset({"PUBLIC", "PUBLISHABLE"})
 
 
 def _secret_named(name: str) -> bool:
-    words = set(name.upper().replace("-", "_").split("_"))
-    return name in WIRED_SECRETS or (bool(words & _SECRET_WORDS) and not words & _PUBLIC_WORDS)
+    words = name.upper().replace("-", "_").split("_")
+    named = NAMED.search(name) is not None or words[-1] == "KEY"
+    return name in WIRED_SECRETS or (named and not _PUBLIC_WORDS.intersection(words))
 
 
 def _secrets_in_variables(repo: Repository) -> tuple[str, ...]:

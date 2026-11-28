@@ -10,7 +10,7 @@ from unittest import skipUnless
 from django.conf import settings
 from django.test import SimpleTestCase, tag
 
-from hq.domains.control_plane.bridge_contract import contract
+from hq.domains.control_plane.bridge_contract import contract, declared_names
 from hq.domains.control_plane.secret_shapes import struck
 
 try:
@@ -81,6 +81,20 @@ class ContractTests(SimpleTestCase):
             with self.subTest(where=where):
                 self.assertNotIn("pattern", node)
                 self.assertNotIn("minLength", node)
+
+
+class NamedMemberTests(SimpleTestCase):
+    # A record a reader sweeps and what a playbook states may carry members
+    # the contract never names, which reach storage as they pass the door.
+    def test_a_member_named_for_a_secret_is_struck_and_one_named_for_a_lookup_is_kept(self):
+        declared = declared_names()
+        secrets = ("passphrase", "db_passwd", "api_key", "apiKey", "x-api-key", "ssh_private_key", "authtoken")
+        for name in secrets:
+            with self.subTest(name=name):
+                self.assertEqual(struck({name: "example-value"}, declared)[0], {name: "[redacted]"})
+        for name in ("sort_key", "public_key", "private_ip"):
+            with self.subTest(name=name):
+                self.assertEqual(struck({name: "example-value"}, declared), ({name: "example-value"}, []))
 
 
 @tag("source")
