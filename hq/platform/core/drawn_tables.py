@@ -11,6 +11,7 @@ from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 from django.utils.text import slugify
 
+from hq.platform.application.absence import Absent
 from hq.platform.application.asks import IDLE
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
@@ -22,6 +23,7 @@ from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
 from hq.platform.core.templatetags.status_tags import status
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
 from hq.platform.core.templatetags.value_tags import (
+    absence,
     cell_line,
     empty_value,
     entity,
@@ -391,7 +393,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         names=int(cell.name),
         record=cell.name and bool(cell.url or cell.link),
         chip=any(
-            part.readout and not part.link and len(part.text) > SHORT and reads_as_code(part.text)
+            part.readout and not part.link and len(str(part.text)) > SHORT and reads_as_code(str(part.text))
             for part in (cell, *cell.parts, *cell.lines)
         ),
         row_header=cell.header,
@@ -424,7 +426,7 @@ def _length(cell: Cell, *, after: bool = False) -> int:
     elif cell.amount is not None:
         words = str(money(cell.amount))
     else:
-        words = (cell.link.label if cell.link else cell.text or cell.quoted) + cell.after
+        words = (cell.link.label if cell.link else str(cell.text) or cell.quoted) + cell.after
     shown = 0 if SAYS_NOTHING.fullmatch(words) else len(" ".join(words.split()))
     return shown + (_DOT if cell.dot else int(after))
 
@@ -579,7 +581,7 @@ def _leads(value: Cell) -> bool:
     """Whether a value is one plain word, which leads what follows it."""
 
     plain = not (value.url or value.link or value.status or value.tone or value.piece or value.name)
-    return plain and value.text.isalpha() and value.moment is None and value.amount is None
+    return plain and str(value.text).isalpha() and value.moment is None and value.amount is None
 
 
 def _value(
@@ -647,6 +649,8 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
     a link, a cut line, a moment, an amount, text, or the empty value's mark."""
 
     context = drawing.context
+    if isinstance(value.text, Absent):
+        return absence(value.text)
     if value.status is not None:
         return breakable(value.status)
     if value.piece is not None:

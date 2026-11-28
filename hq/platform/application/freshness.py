@@ -127,6 +127,13 @@ class ReadCadence:
         if self.every <= timedelta(0) or self.stale_after <= timedelta(0):
             raise ValueError("A read cadence's every and stale_after are positive.")
 
+    @property
+    def said(self) -> str:
+        """How often it is read, in words: "every 5 minutes", "every hour"."""
+
+        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
+        return f"every {Span(self.every).removeprefix('1\xa0')}"
+
 
 def missed(every: timedelta, runs: int) -> ReadCadence:
     """The cadence of a reading taken ``every`` so often, stale once ``runs``
@@ -282,8 +289,7 @@ class Freshness:
     def cadence(self) -> str:
         """How often its kind is read, in words: what an out-of-date age ends with."""
 
-        # One of a unit is said as the unit alone; the count and its unit hold on a non-breaking space.
-        return f"read every {Span(self.every).removeprefix('1\xa0')}"
+        return f"read {self.read.said}"
 
     @property
     def label(self) -> str:

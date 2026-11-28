@@ -30,6 +30,7 @@ lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.core.models import AgentIdentity
+lazy from hq.platform.core.part_examples.records import absences
 
 # The fields of an example record, as a change sets them and as two records hold them.
 _CHANGED_AFTER = {
@@ -899,6 +900,8 @@ def _identifiers() -> DataTable:
 
 
 DATA_TABLE_STATES = {
+    # Every kind of absence, each saying why, beside cells that hold values.
+    "absent": Example("{% data_table table %}", context=lambda: {"table": absences()}),
     "kinds": Example("{% data_table table %}", context=lambda: {"table": _every_kind()}),
     "queue": Example("{% data_table table %}", context=lambda: {"table": _queue_kind()}),
     # Hosts in a column as narrow as the words beside it leave it, a dotted

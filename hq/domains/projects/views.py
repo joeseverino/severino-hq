@@ -16,6 +16,7 @@ lazy from django.template.loader import render_to_string
 
 from hq.domains.projects.github import github_repository
 from hq.platform.application import related
+from hq.platform.application.absence import NoneHeld, NotRead
 from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.documentation import related_documents
@@ -135,8 +136,11 @@ def _repository(row) -> tuple[Cell, ...]:
 
     if row["pushed_at"]:
         found = [Cell("Pushed", muted=True, parts=(Cell(moment=row["pushed_at"], muted=True),))]
+    elif row["repository"]:
+        found = [Cell(NoneHeld("pushes"))]
     else:
-        found = [Cell("Not read yet", muted=True)] if row["repository_url"] else []
+        # A repository HQ's GitHub App does not read is read only by a refresh.
+        found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
         found.append(Cell(f"Checks {failed.word.lower()}", tone=failed.tone))

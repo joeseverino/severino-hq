@@ -8,6 +8,7 @@ lazy from django.templatetags.static import static
 
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, runs, table
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application.absence import DoesNotApply, NoneHeld, NotRead, Unreadable
 lazy from hq.platform.application.action_links import read_link
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
 lazy from hq.platform.application.asks import Ask
@@ -23,7 +24,7 @@ lazy from hq.platform.application.drawings import AllocationBar, Share
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_model import Finding, opens
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
-lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
+lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.relationships import Relationships
@@ -381,6 +382,24 @@ ALLOCATION = Example(context=ALLOCATION_STATES["legend"].given)
 
 
 EMPTY_STATE = Example(context={"message": "No example hosts yet."})
+
+
+def absences():
+    """A table with a value beside each kind of absence, each saying why it is
+    not there (``data_table``'s "absent" state)."""
+
+    return table(
+        "Example readings",
+        ("Example host", "Example version", "Example networks", "Example project"),
+        (
+            "example-host-01",
+            Cell(NotRead("the example controller", missed(timedelta(minutes=5), 2))),
+            Cell(NoneHeld("networks")),
+            Cell(DoesNotApply()),
+        ),
+        ("example-host-02", Cell(NotRead("Example")), "example-net", "example-project"),
+        ("example-host-03", Cell(Unreadable("not set up")), "example-net", Cell(DoesNotApply())),
+    )
 
 
 EMPTY_STATE_STATES = {

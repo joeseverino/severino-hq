@@ -15,6 +15,7 @@ from django.utils.html import conditional_escape
 from django.utils.safestring import SafeData, mark_safe
 lazy from django.conf import settings
 
+from hq.platform.application.absence import Absent, DoesNotApply
 from hq.platform.application.describe import Describe
 from hq.platform.application.doors import interface_label as _interface_label
 from hq.platform.application.entity_links import (
@@ -26,7 +27,7 @@ from hq.platform.application.entity_links import (
     record_link,
     web_url as _web_url,
 )
-from hq.platform.application.labels import DOT_MARKUP, human_bytes
+from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
@@ -38,7 +39,6 @@ from hq.platform.application.moments import (
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
 from hq.platform.application.ui import (
-    MISSING,
     agreed as _agreed,
     counted as _counted,
     counted_forms,
@@ -135,10 +135,18 @@ def counted_phrases(phrases) -> tuple[str, str]:
     return counted_forms(one.strip(), many.strip() or None)
 
 
+def absence(value: Absent):
+    """An absent value as every page draws one: its words muted, its kind
+    named for a probe (``absence.Absent``). The one drawing of absence, which
+    ``empty_value``, ``or_empty`` and a table's cell all reach."""
+    said = dotted_html(breakable(value.head), breakable(value.detail) if value.detail else "")
+    return format_html('<span class="empty-value" data-absent="{}">{}</span>', value.kind, said)
+
+
 def empty_value():
     """The mark for a value that is not there, where there is no value to test:
-    its one markup, which ``or_empty`` and ``entity`` draw too."""
-    return format_html('<span class="empty-value" title="None">{}</span>', MISSING)
+    a value that does not apply (``absence``)."""
+    return absence(DoesNotApply())
 
 
 def dot():
@@ -194,6 +202,8 @@ def or_empty(value):
     passes as it is; anything else is what ``breakable`` makes of it. Markup
     around the value is ``{% present %}``'s.
     """
+    if isinstance(value, Absent):
+        return absence(value)
     if no_value(value):
         return empty_value()
     if not isinstance(value, bool) and isinstance(value, Number):
@@ -349,7 +359,7 @@ def span(count, unit: Literal["seconds", "minutes", "hours", "days", "weeks"] = 
     try:
         return said(int(count)) if unit == "days" else Span(timedelta(**{unit: float(count)}))
     except TypeError, ValueError:
-        return MISSING
+        return empty_value()
 
 
 @register.filter

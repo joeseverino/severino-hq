@@ -242,7 +242,8 @@ class ProjectListTests(SignedInTestCase):
             rows[cells[headings.index("Name")]] = dict(zip(headings, cells, strict=True))
         # A repository column says only what the repository says.
         self.assertEqual(rows["Example"]["Repository"], MISSING)
-        self.assertEqual(rows["Example Tool tool"]["Repository"], "Not read yet")
+        # One no reading holds says what reads it, and when.
+        self.assertEqual(rows["Example Tool tool"]["Repository"], "Not read yet · read by GitHub when asked")
 
 
 class PostureProjectTests(TestCase):

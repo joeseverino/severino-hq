@@ -147,7 +147,7 @@ def said_in_words(view: Any) -> None:
     for field in fields(view):
         value = getattr(view, field.name)
         where = f"{type(view).__name__}.{field.name}"
-        if (field.type is str and not isinstance(value, str)) or (isinstance(value, bool) and field.type is not bool):
+        if not _holds_its_words(field.type, value) or (isinstance(value, bool) and field.type is not bool):
             refused(
                 f"{where} is words; got {value!r}.", f"{where} holds a {type(value).__qualname__} where it holds words"
             )
@@ -156,6 +156,17 @@ def said_in_words(view: Any) -> None:
             continue
         for text in _texts(value):
             in_words(text, where, label=field.name.endswith("label"))
+
+
+def _holds_its_words(declared: Any, value: Any) -> bool:
+    """Whether a field typed ``str``, or ``str`` or another class (``str |
+    Absent``), holds one of them."""
+
+    union = isinstance(declared, UnionType) or get_origin(declared) is Union
+    options = get_args(declared) if union else (declared,)
+    if str not in options:
+        return True
+    return isinstance(value, tuple(option for option in options if isinstance(option, type)))
 
 
 def refused(said: str, logged: str, error: type[Exception] = ValueError) -> None:

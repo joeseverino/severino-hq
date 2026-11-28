@@ -17,6 +17,7 @@ from hq.platform.core.table_layout import SAYS_NOTHING, TRACKS
 lazy from hq.platform.core.included_parts import METER
 lazy from hq.platform.core.templatetags import status_tags
 
+from .absence import Absent, DoesNotApply
 from .describe import Describe
 from .display_words import QUOTED, display, quoted_when
 from .figured import Figure
@@ -172,8 +173,9 @@ class Cell:
     a cell (its emptiness, its length, whether it names the row or holds a
     control) is known from this before it is drawn."""
 
-    # A record's own text when the cell is a ``readout``, shown as it arrived.
-    text: str = field(default="", metadata=quoted_when("readout"))
+    # A record's own text when the cell is a ``readout``, shown as it arrived;
+    # or why there is none (``absence``).
+    text: str | Absent = field(default="", metadata=quoted_when("readout"))
     url: str = ""
     # Leaves HQ. Rendered so the operator knows before clicking, and so the
     # linked page cannot reach back through window.opener.
@@ -310,6 +312,8 @@ class Cell:
     def says_nothing(self) -> bool:
         """Whether it shows nothing: no value, nothing after it, nothing beneath."""
 
+        if isinstance(self.text, Absent):
+            return isinstance(self.text, DoesNotApply)
         return (
             not (self.url or self.link or self.quoted or not SAYS_NOTHING.fullmatch(self.text))
             and self.moment is None
@@ -334,7 +338,7 @@ class Cell:
             return str(epoch(self.moment))
         if self.amount is not None:
             return str(self.amount)
-        words = self.text or self.quoted or (self.status.words if self.status else "")
+        words = str(self.text) or self.quoted or (self.status.words if self.status else "")
         words = words or (self.piece.words if self.piece else "")
         if isinstance(words, Figure):
             return str(words.figure)

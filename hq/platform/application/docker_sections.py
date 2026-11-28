@@ -17,27 +17,28 @@ from hq.domains.control_plane.observations.portainer import (
     image_title,
 )
 
+from .absence import UNREPORTED, Absent, DoesNotApply, NoneHeld
 from .docker_estate import IMAGE_BEHIND, image_names, image_verdicts, kept_names
 from .entity_links import entity_link
 from .facts import readings
 from .labels import human_bytes
 from .moments import moment, when_day
 from .service_context import Cell, ServiceSection
-from .ui import MISSING, counted
+from .ui import counted
 
 
 def _records(machine, kind: str) -> tuple[Mapping[str, Any], ...]:
     return tuple(joined.record for joined in readings().about(machine.subject, kinds=(kind,)))
 
 
-def _text(value: Any) -> Cell:
+def _text(value: Any, absent: Absent = UNREPORTED) -> Cell:
     text = str(value or "")
-    return Cell(text) if text else Cell(MISSING, muted=True)
+    return Cell(text or absent)
 
 
-def _names(values: Iterable[str]) -> Cell:
+def _names(values: Iterable[str], of: str) -> Cell:
     names = [str(value) for value in values or () if value]
-    return Cell(", ".join(names)) if names else Cell("none", muted=True)
+    return Cell(", ".join(names) or NoneHeld(of))
 
 
 def _environments(machine) -> ServiceSection | None:
@@ -58,7 +59,7 @@ def _environments(machine) -> ServiceSection | None:
                 _text(record.get("docker_version")),
                 Cell.of(entity_link("connection", str(record.get("connection_ref", ""))))
                 if record.get("connection_ref")
-                else Cell(MISSING, muted=True),
+                else Cell(UNREPORTED),
             )
             for record in records
         ),
@@ -96,8 +97,8 @@ def _networks(machine) -> ServiceSection | None:
             (
                 Cell(str(record.get("name", ""))),
                 _text(record.get("driver")),
-                _names(record.get("subnets")),
-                _names(record.get("containers")),
+                _names(record.get("subnets"), "subnets"),
+                _names(record.get("containers"), "containers"),
             )
             for record in records
         ),
@@ -136,7 +137,7 @@ def _data(machine) -> ServiceSection | None:
                 # A host path is its own place on the machine, already in the first cell.
                 Cell(str(record.get("source") or "")) if record.get("type") == "volume" else Cell(""),
                 _users(record),
-                _text(record.get("stack")),
+                _text(record.get("stack"), DoesNotApply()),
             )
             for record in records
         ),
@@ -210,7 +211,7 @@ def _projects(machine) -> ServiceSection | None:
                 _text(record.get("working_dir")),
                 Cell(counted(len(record.get("containers") or ()), "container"))
                 if record.get("containers")
-                else Cell("none running", muted=True),
+                else Cell(NoneHeld("containers running")),
             )
             for record in records
         ),
