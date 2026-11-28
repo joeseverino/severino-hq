@@ -690,6 +690,20 @@ class ProjectionScopeTests(TestCase):
         with projection_scope():
             self.assertEqual(read_once("example", loader), "second")
 
+    def test_a_read_outside_a_projection_shares_what_it_is_built_from_and_the_next_reads_fresh(self):
+        loads = []
+
+        def part():
+            loads.append("part")
+
+        def whole():
+            read_once("example.part", part)
+            read_once("example.part", part)
+
+        read_once("example.whole", whole)
+        read_once("example.whole", whole)
+        self.assertEqual(loads, ["part", "part"])
+
 
 class OperationProjectionTests(TestCase):
     def test_failed_operation_separates_guidance_and_affected_evidence(self):

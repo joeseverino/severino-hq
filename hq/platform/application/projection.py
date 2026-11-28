@@ -109,11 +109,15 @@ def seeded() -> dict[str, Any]:
 
 
 def read_once[T](key: str, loader: Callable[[], T]) -> T:
-    """Load once inside ``projection_scope``; behave normally outside one."""
+    """Load once inside ``projection_scope``. Outside one, the load is a scope
+    of its own, as a capability's run is: the reads it is assembled from are
+    shared while it runs and forgotten when it returns, so a read asked outside
+    a request costs what it costs inside one."""
 
     scope = _READ_SCOPE.get()
     if scope is None:
-        return loader()
+        with _READ_SCOPE.set({_SEED: {}, _WRITES: database.writes()}):
+            return loader()
     count = database.writes() if _WRITES in scope else None
     if count != scope.get(_WRITES):
         # A write since the last read: what was read may have changed, so it
