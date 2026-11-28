@@ -25,7 +25,7 @@ held request writes nothing and queues nothing by design.
   {% endnotice %}
 {% endif %}
 
-{% problems_about as problems %}{% include "partials/_problems.html" %}
+{% problems_about drawn=problems_drawn as problems %}{% include "partials/_problems.html" %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the

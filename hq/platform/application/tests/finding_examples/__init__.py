@@ -68,6 +68,8 @@ class Raised:
     evidence: tuple[tuple[str, str], ...] | None = None
     steps: tuple[ByHand | Do, ...] | None = None
     primary: tuple[str, str] | None = None
+    # The page its title opens, where an example is about what it links.
+    opens: str | None = None
     # The titles of what follows from it, said beneath it once every rule is derived.
     beneath: tuple[str, ...] = ()
     # The occurrence a notice tells of, as it is written; none for a problem.

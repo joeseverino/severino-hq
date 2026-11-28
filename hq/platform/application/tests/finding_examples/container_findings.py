@@ -300,7 +300,8 @@ EXAMPLES = (
             ),
             # The vulnerability a move fixes is a fact of the move, which is as urgent as what reaches it,
             # where HQ does not know what reaches it as if anyone may, and never less than a move.
-            # A watched one leads with the move on its page, and says how to make it.
+            # A watched one leads with the move on its page, and says how to make it; its title opens
+            # its page, and an unwatched one's its machine's.
             box(
                 advisories=[HIGH],
                 declared={"app": {}},
@@ -308,6 +309,7 @@ EXAMPLES = (
                     Raised(
                         title=APP,
                         severity=Tone.SERIOUS,
+                        opens="/infrastructure/example-box-app/",
                         primary=("Upgrade to v1.3.0 (fixes 1)", PLANNED),
                         steps=(SET_APP,),
                         evidence=(
@@ -318,7 +320,7 @@ EXAMPLES = (
                             ("Exposure", "Reach not checked."),
                         ),
                     ),
-                    KUMA,
+                    Raised(title=KUMA, opens="/infrastructure/machines/example-box/"),
                 ),
             ),
             box(advisories=[HIGH], reach=OPEN, raises=(Raised(title=APP, severity=Tone.SERIOUS), KUMA)),
@@ -378,7 +380,9 @@ EXAMPLES = (
                 raises=(
                     Raised(title="kuma on example-box: holds the Docker socket", presses=(ADOPT,)),
                     Raised(
-                        title="web on example-box: holds the Docker socket", presses=("infrastructure.resource.update",)
+                        title="web on example-box: holds the Docker socket",
+                        presses=("infrastructure.resource.update",),
+                        opens="/infrastructure/example-box-web/",
                     ),
                 ),
             ),

@@ -459,12 +459,16 @@ def offered(
     return (*pressed.values(), *rest)
 
 
-def _resolved(finding: Finding, principal: Principal, subject: TopologyNode | None) -> Finding:
+def _resolved(
+    finding: Finding, principal: Principal, subject: TopologyNode | None, part: TopologyNode | None = None
+) -> Finding:
     """What derivation adds to a detector's finding: its fixes as the steps
     this principal is shown, its reason, the read that checks it again and
-    the pages about its subject."""
+    the pages about its subject; its link, to its ``part`` where its subject
+    runs that as a node of its own (a watched container on its machine)."""
 
     adopted, diagnostics = _playbooks(finding, subject, principal)
+    about = part or subject
     subject_reads = tuple(
         action
         for action in (subject.actions if subject else ())
@@ -480,7 +484,7 @@ def _resolved(finding: Finding, principal: Principal, subject: TopologyNode | No
         investigations=investigations,
         steps=_steps(finding, adopted, principal, subject),
         no_help_reason=_no_help_reason(finding),
-        subject_link=read_link("subject", subject.label, subject.url) if subject and subject.url else None,
+        subject_link=read_link("subject", about.label, about.url) if about and about.url else None,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
         # Where no one reading dates it, its subject's last read does.
@@ -590,6 +594,12 @@ def derive_findings(
     # the whole kind when it speaks for one.
     subsumed = Subsumed(RULES, raised)
     by_id = {node.id: node for node in topology.nodes}
+    # What a subject runs, by the name a finding names it by as its part.
+    runs = {
+        (edge.source, part.label): part
+        for edge in topology.edges
+        if edge.kind == "runs" and (part := by_id.get(edge.target)) is not None
+    }
     findings = []
     for declared in RULES:
         for finding in raised[declared.name]:
@@ -599,7 +609,7 @@ def derive_findings(
             node = by_id.get(finding.subject)
             if wanted is None and subsumed.silences(finding, declared, node):
                 continue
-            findings.append(_resolved(finding, principal, node))
+            findings.append(_resolved(finding, principal, node, runs.get((finding.subject, finding.part))))
 
     return tuple(sorted(beneath_causes(findings), key=lambda f: (f.severity.rank, f.rule, f.subject)))
 

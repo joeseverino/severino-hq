@@ -142,6 +142,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
         else None,
         told if raised is None or raised.steps is not None else None,
         (finding.primary.label, finding.primary.url) if finding.primary and raised and raised.primary else None,
+        finding.subject_link.url if finding.subject_link and raised and raised.opens else None,
         finding.notice.written if finding.notice else None,
     )
 
@@ -157,6 +158,7 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
         raised.evidence,
         raised.steps,
         raised.primary,
+        raised.opens,
         raised.notice,
     )
 

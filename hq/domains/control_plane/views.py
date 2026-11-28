@@ -18,6 +18,7 @@ from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
+from hq.platform.application.finding_model import CONTAINERS_CARD
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import (
@@ -517,6 +518,8 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if self.container is not None:
             context["container"] = self.container
+            # Its sections say what each finding about what it runs says.
+            context["problems_drawn"] = (CONTAINERS_CARD,) if self.container.get("standing") else ()
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.

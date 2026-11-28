@@ -147,7 +147,8 @@ class Finding:
     read_capabilities: tuple[str, ...] = ()
     # The one thing on its subject it is about, where the subject holds many:
     # a container's name on its machine. A page about one of them alone tells
-    # its own problems from its neighbors' by it.
+    # its own problems from its neighbors' by it. Where its subject runs it as
+    # a node of its own (``runs``), that node's page is the one it links.
     part: str = ""
     # What to read again so its check runs on fresh data, set by derivation
     # where its reader may ask for it; the queue's Refresh asks it.

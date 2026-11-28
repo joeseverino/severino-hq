@@ -704,14 +704,15 @@ def named_links(text):
 
 
 @answers(register, takes_context=True)
-def problems_about(context, url=""):
+def problems_about(context, url="", drawn=()):
     """The open problems about the thing at ``url``, by default the page this
-    is drawn on, for ``partials/_problems.html``. One read of a stored answer,
-    made only by a page that asks."""
+    is drawn on, but those its own ``drawn`` cards hold, for
+    ``partials/_problems.html``. One read of a stored answer, made only by a
+    page that asks."""
     request = context.get("request")
     if request is None:
         return ()
-    return _problems_about(url or request.path, _viewer(context))
+    return _problems_about(url or request.path, _viewer(context), drawn or ())
 
 
 @register.filter

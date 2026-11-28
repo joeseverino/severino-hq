@@ -150,10 +150,9 @@ def _problems(
 
 
 def _parts(container: Any) -> tuple[str, ...]:
-    """What an item about HQ's own container may be about: the container, or
-    the image it runs, which a finding about the image names."""
+    """What an item about HQ's own container may be about: the container."""
 
-    return (container.running.name, container.standing.label) if container is not None else ()
+    return (container.running.name,) if container is not None else ()
 
 
 def status(problems: Iterable[Mapping[str, Any]]) -> tuple[Tone, str]:

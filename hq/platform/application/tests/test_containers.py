@@ -188,7 +188,7 @@ class StandingTests(TestCase):
             ],
         )
 
-        (item,) = [item for item in queued(UPDATE) if item.part == "example/kuma:1"]
+        (item,) = [item for item in queued(UPDATE) if item.part == "kuma"]
 
         self.assertEqual(
             item.steps,
@@ -503,6 +503,8 @@ class PageTests(SignedInTestCase):
         self.assertContains(listing, reverse("control_plane:detail", args=["example-box-kuma"]))
         self.assertIn("Update 2", text(detail))
         self.assertIn("Cannot check", text(detail))
+        # Its update links here, where its Upgrade section says it, once.
+        self.assertNotIn("kuma has an update", text(detail))
 
     def test_a_machine_shows_each_container_standing_as_the_containers_page_does(self):
         estate(advisories=[HIGH])
@@ -520,7 +522,7 @@ class PageTests(SignedInTestCase):
         from ..problems import grouped, problems_by_part
 
         url = "/machines/example-box/"
-        record = {"url": url, "containers": [{"name": "kuma"}], "presence": {}}
+        record = {"url": url, "containers": [{"name": "kuma", "watcher": ""}], "presence": {}}
         keys = {
             "restart": "hq.infrastructure:finding:reboot-pending:machine:example-box",
             "key": "hq.infrastructure:finding:tailnet-key-expiring:machine:example-box",
@@ -552,15 +554,16 @@ class PageTests(SignedInTestCase):
         )
 
     def test_a_machine_draws_a_containers_update_under_its_containers(self):
+        """Even where the update links the container's own page."""
+
         estate()
+        container("kuma")
 
         with uncached():
             response = self.client.get(reverse("control_plane:machine", args=["example-box"]))
 
         drawn = {part: [item["key"] for item in items] for part, items in response.context["problems_in"].items()}
-        (update,) = [
-            key for keys in drawn.values() for key in keys if key.endswith(":example/kuma:1") and "update" in key
-        ]
+        (update,) = [key for keys in drawn.values() for key in keys if key.endswith(":kuma") and "update" in key]
         self.assertIn(update, drawn["containers"])
 
     def test_a_container_running_an_image_by_id_stays_listed_and_says_why(self):

@@ -185,7 +185,8 @@ def _lead(running: list[Container]) -> Container:
 def _found(running: list[Container], subject: str, **said: Any) -> Finding:
     """A finding about one image on one machine: each container that runs it,
     what the card leads with and the steps it gives, and the containers page,
-    which helps whatever the card leads with."""
+    which helps whatever the card leads with. It is about the container whose
+    page plans the image's upgrade."""
 
     primary = said.pop("primary", None)
     containers = _containers()
@@ -195,7 +196,7 @@ def _found(running: list[Container], subject: str, **said: Any) -> Finding:
     )
     return Finding(
         subject=subject,
-        part=running[0].standing.label,
+        part=_lead(running).running.name,
         evidence=(
             *(("Container", item.link) for item in running),
             ("Machine", entity_link("machine", running[0].machine.name)),

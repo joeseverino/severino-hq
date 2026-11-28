@@ -253,9 +253,13 @@ def machine_links(record: MachineRecord) -> dict[str, object]:
 def problem_parts(record: MachineRecord) -> dict[str, About]:
     """Where a machine's page draws its problems (``problems_by_part``): under
     each card the page draws that a rule declares, and the rest above the page
-    with the machine's own state (``page``)."""
+    with the machine's own state (``page``). What it runs is on it, so an
+    item about a container that has a page of its own is on it too."""
 
-    url = (record["url"],)
+    url = (
+        record["url"],
+        *(entity_link("resource", item["watcher"]).url for item in record["containers"] if item["watcher"]),
+    )
     drawn = {CONTAINERS_CARD: bool(record["containers"]), TAILNET_CARD: record["presence"] is not None}
     cards = {card: About(urls=url, cards=(card,)) for card, shown in drawn.items() if shown}
     return {**cards, "page": About(urls=url)}
