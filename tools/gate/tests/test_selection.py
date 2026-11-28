@@ -141,6 +141,18 @@ class NameReachTests(SimpleTestCase):
                 found = named_reach(NAMED, {"example/limits.py": edit.replace("LIMIT = 4", "LIMIT = 5")})
                 self.assertEqual(found.dynamic, {"example.limits"})
 
+    def test_a_check_the_module_makes_as_it_loads_reaches_it_as_a_check_alone(self):
+        """Any one module that loads it shows the check's failure, so it reaches none of the rest."""
+
+        checked = (
+            NAMED["example/limits.py"] + "\nif bad := [n for n in (LIMIT,) if n < 0]:\n    raise ValueError(bad)\n"
+        )
+        tree = NAMED | {"example/limits.py": checked}
+        for edit in (checked.replace("LIMIT = 4", "LIMIT = 5"), checked.replace("n < 0", "n < 1")):
+            with self.subTest(edit=edit):
+                found = named_reach(tree, {"example/limits.py": edit})
+                self.assertEqual((found.dynamic, found.checked), (set(), {"example.limits"}))
+
 
 class RecordedReachTests(SimpleTestCase):
     """A body the record holds reaches the tests that ran it, and through no definition that refers to it."""

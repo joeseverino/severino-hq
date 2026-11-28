@@ -384,9 +384,12 @@ The tests it selects are:
   fast runs, under coverage.py's C tracer, each class's lines kept under its
   module's name (a dynamic context), in coverage's own database, kept under
   the common git directory for every worktree and named by the tree it
-  measured (`tools/gate/ran.py`). It takes about three minutes; run it after
-  a landing, or when fast's line says the record describes few of the test
-  modules. A
+  measured (`tools/gate/ran.py`). Each landing renews it: the main
+  checkout's `git:post-commit`, which a fast-forward runs too, starts
+  `fast:renew` in the background, which runs it on the second machine alone
+  and logs to `var/gate/fast-map.log`; one landing while a renewal runs is
+  skipped (mise's lock `test-map`, asked with no wait). Run it by hand when
+  fast's line says the record describes few of the test modules. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
   constant, an import) that refer to a definition it edits as its module
@@ -423,7 +426,9 @@ The tests it selects are:
   now. fast's line counts those it still describes;
 - the test modules that load a changed module, where a name cannot carry
   the change: a statement that binds nothing
-  changed or was reached, a decorator of this tree takes a reached
+  changed or was reached (one that only checks the module as it loads,
+  `if bad := ...: raise` or an `assert`, reaches the one test module
+  fewest imports away that loads it, which shows its failure), a decorator of this tree takes a reached
   definition (it may register it), nothing else refers to a reached
   definition (Django, a registry or a string reaches it), a module was
   deleted, a migration changed its app's models, or a task definition

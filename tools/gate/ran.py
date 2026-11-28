@@ -4,13 +4,15 @@ A run of the suite under coverage.py keeps each line it runs under the test modu
 context, switched as each class sets up: hq/platform/core/run_report.py ``measuring``), and the record is
 coverage's own database, read by line. Each function body a change reaches selects the test modules that
 ran one of its lines, pytest-testmon's model. It is kept under the repository's common git directory,
-named by the tree it was recorded on, so every worktree reads the one record.
+named by the tree it was recorded on, so every worktree reads the one record. Its line numbers are that
+tree's, so they are read through ``Record`` with each module's text at that tree (names.py ``at_base``).
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
@@ -135,7 +137,8 @@ def keep(data: Path, tree: str, root: Path = chain.ROOT) -> Path:
     for old in folder.iterdir():
         old.unlink()
     kept = folder / tree
-    data.replace(kept)
+    # One the second machine sent back comes from a temporary folder, which may be another disk.
+    shutil.move(data, kept)
     return kept
 
 

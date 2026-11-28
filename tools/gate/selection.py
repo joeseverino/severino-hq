@@ -280,6 +280,7 @@ def reached(
         static = name_reach(seeded, every, exempt).names.keys() & (tests - described)
         names = found.names | {test: set() for test in record.ran(found.ran, held) | static}
     start = (started - seeded.keys()) | found.dynamic
+    names |= {test: set() for module in found.checked for test in nearest_loader(module, tests, files)}
     return names, importing(start, reverse, files)
 
 
@@ -674,6 +675,20 @@ def import_reach(start: set[str], reverse: dict[str, set[str]], hops: int | None
         reached |= frontier
         hops = None if hops is None else hops - 1
     return reached
+
+
+def nearest_loader(module: str, tests: set[str], files: list[Path]) -> set[str]:
+    """The test module fewest imports from ``module`` of those that load it as they load, first by name:
+    any one shows the failure of a check the module makes as it loads."""
+
+    graph = loaded(files)
+    reached = frontier = {module}
+    while frontier:
+        if near := sorted(frontier & tests):
+            return {near[0]}
+        frontier = {i for m in frontier for i in graph.get(m, ())} - reached
+        reached |= frontier
+    return set()
 
 
 def importing(start: set[str], reverse: dict[str, set[str]], files: list[Path]) -> set[str]:

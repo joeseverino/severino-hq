@@ -39,7 +39,8 @@ class Statement(NamedTuple):
     then (a call, a decorator), those only its function's signature names as types (``hints``), which
     Python evaluates only when something asks for them, its functions' bodies, whether a decorator of this
     tree takes what it defines, whether it is an import, which only binds, and whether it calls anything as
-    its module loads, of this tree or not (``tuple(count() for count in COUNTS)``)."""
+    its module loads, of this tree or not (``tuple(count() for count in COUNTS)``), and whether all it does
+    is raise when what it asks of the module is wrong (``checks``)."""
 
     binds: frozenset[str]
     refs: frozenset[tuple[str, str | None]]
@@ -49,6 +50,7 @@ class Statement(NamedTuple):
     decorated: bool
     imports: bool
     calling: bool
+    checks: bool
 
 
 def outlines(files: list[Path]) -> dict[str, tuple[Statement, ...]]:
@@ -117,9 +119,19 @@ def outline(tree: ast.Module, path: Path, modules: frozenset[str]) -> tuple[Stat
                 decorated,
                 imports,
                 refs.calling,
+                checks(node),
             )
         )
     return tuple(found)
+
+
+def checks(node: ast.stmt) -> bool:
+    """Whether a top-level statement only checks its module as it loads (``if bad := ...: raise``, an
+    ``assert``): it binds nothing and changes nothing, so any one module that loads it shows its failure."""
+
+    if isinstance(node, ast.Assert):
+        return True
+    return isinstance(node, ast.If) and not node.orelse and all(isinstance(each, ast.Raise) for each in node.body)
 
 
 def binds(node: ast.stmt) -> frozenset[str]:
@@ -323,18 +335,19 @@ def functions(statements: list[ast.stmt], prefix: str = "") -> list[tuple[str, a
 
 class Edit(NamedTuple):
     """What changed in a module between two texts: the top-level names whose statements differ as the
-    module loads them (a function's body left out), whether a statement that binds none does, and the
-    function bodies that differ (``Unit``). Comments and the module's docstring are no part of any."""
+    module loads them (a function's body left out), whether a statement that binds none does, whether a
+    check of the module as it loads does (``checks``), and the function bodies that differ (``Unit``). Comments and the module's docstring are no part of any."""
 
     names: frozenset[str]
     bare: bool
+    checked: bool
     units: frozenset[str]
 
 
 def changes(was: str | None, now: str) -> Edit:
-    def shapes(text: str | None) -> tuple[dict[str, list[str]], Counter[str], dict[str, list[str]]]:
+    def shapes(text: str | None) -> tuple[dict[str, list[str]], Counter[tuple[bool, str]], dict[str, list[str]]]:
         named: dict[str, list[str]] = {}
-        bare: Counter[str] = Counter()
+        bare: Counter[tuple[bool, str]] = Counter()
         units: dict[str, list[str]] = {}
         for node in body(ast.parse(text)) if text is not None else []:
             for name, function in functions([node]):
@@ -346,7 +359,7 @@ def changes(was: str | None, now: str) -> Edit:
                 if name:
                     named.setdefault(name, []).append(shape)
                 else:
-                    bare[shape] += 1
+                    bare[checks(node), shape] += 1
         return named, bare, units
 
     (named_was, bare_was, units_was), (named_now, bare_now, units_now) = shapes(was), shapes(now)
@@ -361,7 +374,8 @@ def changes(was: str | None, now: str) -> Edit:
             units |= others
             if not others:
                 names.add(method.partition(".")[0])
-    return Edit(frozenset(names), bare_was != bare_now, frozenset(units))
+    differs = {key[0] for key in bare_was.keys() | bare_now.keys() if bare_was[key] != bare_now[key]}
+    return Edit(frozenset(names), False in differs, True in differs, frozenset(units))
 
 
 def loaded(statements: list[ast.stmt], in_class: bool = False) -> list[ast.stmt]:
@@ -395,11 +409,13 @@ def loaded(statements: list[ast.stmt], in_class: bool = False) -> list[ast.stmt]
 class Reach(NamedTuple):
     """What a change reaches through the names modules refer to: each module one of whose statements it
     reaches as the module loads, with the names those bind; the modules whose reached statement is reached
-    only as the module loads (``dynamic``); and the function bodies it reaches in the modules a record of
+    only as the module loads (``dynamic``); those whose reached statement is only a check of the module as it
+    loads (``checked``), which any one module that loads it shows; and the function bodies it reaches in the modules a record of
     what each test ran holds (``ran``), by module, which reach the tests that ran them."""
 
     names: dict[str, set[str]]
     dynamic: set[str]
+    checked: set[str]
     ran: dict[str, set[str]]
 
 
@@ -446,6 +462,7 @@ def name_reach(
     names: dict[str, set[str]] = {}
     ran: dict[str, set[str]] = {}
     dynamic = {module for module, edit in seeds.items() if edit.bare} - exempt
+    checked = {module for module, edit in seeds.items() if edit.checked} - exempt
     queue: list[tuple[str, str, str]] = []
     done: set[tuple[str, int]] = set()
     walked: dict[str, set[tuple[str, int]]] = {BODY: set(), STARTED: set()}
@@ -463,7 +480,7 @@ def name_reach(
             and not statement.imports
             and (not statement.binds or statement.decorated or not others)
         ):
-            dynamic.add(module)
+            (checked if statement.checks else dynamic).add(module)
         names.setdefault(module, set())
         queue.extend((module, name, VALUE) for name in statement.binds - names[module])
         names[module] |= statement.binds
@@ -538,7 +555,7 @@ def name_reach(
                     touch(user, i)
                 else:
                     walk(user, i, STARTED)
-    return Reach(names, dynamic, ran)
+    return Reach(names, dynamic, checked - dynamic, ran)
 
 
 def at_base(base: str, paths: list[str]) -> dict[str, str]:
