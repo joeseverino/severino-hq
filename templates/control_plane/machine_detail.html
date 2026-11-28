@@ -116,7 +116,7 @@ last done to it is read before its parts.
         {% endif %}
       {% endfact %}
     {% endif %}
-    {% if machine.presence.tags %}{% fact "Tags" %}{% for tag in machine.presence.tags %}<code>{{ tag }}</code>{% if not forloop.last %} {% endif %}{% endfor %}{% endfact %}{% endif %}
+    {% if machine.presence.tags %}{% fact "Tags" %}{% listed machine.presence.tags kind="codes" %}{% endfact %}{% endif %}
     {% comment %}
     Each port the policy lets someone in at, as its one fact says it
     (tailnet_ports.Port): what serves it, then who is let in, or that it is

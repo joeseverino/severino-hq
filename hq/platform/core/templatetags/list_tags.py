@@ -2,18 +2,23 @@
 way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from django import template
 from django.template import Template
 from django.template.base import token_kwargs
 from django.utils.safestring import mark_safe
 
+from hq.platform.application.describe import Describe
+from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
-from hq.platform.core.template_parts import Example, Option, Part, slotted
+from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
 from hq.platform.core.templatetags.frame_tags import MUTED
+from hq.platform.core.templatetags.line_breaks import breakable
+from hq.platform.core.templatetags.value_tags import entity
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.pages import Page
 
@@ -221,6 +226,80 @@ LIST = Part(
     shape=list_frame,
 )
 slotted(LIST, library=register)
+
+# What a run of items reads as, each drawn by ``listed`` as its kind says.
+type Run = Literal["dots", "codes", "words"]
+
+
+def listed(
+    context,
+    items: Annotated[Any, Describe("The items: each a thing's link, or a name.")],
+    kind: Annotated[
+        Run,
+        Describe(
+            "`dots`, a run on one line, a dot between each; `codes`, names in code; "
+            '`words`, names in a sentence, as "a, b and c".'
+        ),
+    ] = "dots",
+    of: Annotated[str, Describe("What each name is, so each links to its page (`entity_of`).")] = "",
+    code: Annotated[bool, Describe("Each name drawn as code, as `codes` draws every one.")] = False,
+):
+    """A run of items, each a thing's link or a name, drawn as ``kind``
+    says, the part owning what stands between them."""
+
+    links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
+    code = code or kind == "codes"
+    if not links:
+        return ""
+    if kind == "words":
+        # Each comma held inside its name's box, the "and" said as get_text_list says it.
+        *before, last = links
+        marks = [","] * (len(before) - 1) + [""]
+        said = " ".join(_item(context, link, code=code, mark=mark) for link, mark in zip(before, marks, strict=False))
+        said = mark_safe(said)  # noqa: S308 - each item escaped as it is drawn
+        return (
+            format_html("{} and {}", said, _item(context, last, code=code))
+            if before
+            else _item(context, last, code=code)
+        )
+    run = "".join(format_html("<li>{}</li>", _item(context, link, code=code)) for link in links)
+    return enclosed(LIST, run, kind=kind)
+
+
+def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
+    """One item: a thing's link as ``entity`` names it, or a name as
+    ``breakable`` draws it."""
+
+    if isinstance(link, (EntityLink, Mapping)):
+        return entity(context, link, code=code, mark=mark)
+    drawn = breakable(link, mark)
+    return format_html("<code>{}</code>", drawn) if code else drawn
+
+
+LISTED = Part(
+    name="listed",
+    about="A run of items given as values, each a thing's link or a name, drawn as its kind says.",
+    function=listed,
+    public=True,
+    rules="""
+    A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
+    a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
+    them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
+    "a, b and c". `of="service"` makes each name a link to its page. Items each drawn with markup of
+    their own are a `{% list %}`'s `<li>`s.
+    """,
+    # Links on one line by what each name is, one long enough to wrap on a
+    # phone; names in code; and names in code in a sentence.
+    example=Example(
+        '{% listed hosts of="service" %}{% listed tags kind="codes" %}'
+        '<p>Built on {% listed tags kind="words" code=True %}</p>',
+        {
+            "hosts": ("example.com", "an-example-service-with-a-long-name.example.com"),
+            "tags": ("debian:12-slim", "python:3.15", "example/base:1"),
+        },
+    ),
+)
+slotted(LISTED, library=register)
 
 
 # How many of a line list's parts show on its row, wrapping with its column
