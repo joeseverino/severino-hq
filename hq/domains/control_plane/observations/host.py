@@ -401,6 +401,11 @@ REHEARSAL_PAGES = 400
 REHEARSAL_REVISION = r"^[0-9a-f]{40}$"
 REHEARSAL_UNREAD = r"^[ -~]*$"
 REHEARSAL_UNREAD_LENGTH = 200
+# An extension the rehearsed image composed, by its id and version, each a
+# short word of printable ASCII.
+REHEARSAL_NAME = r"^[!-~]+$"
+REHEARSAL_NAME_LENGTH = 100
+REHEARSAL_EXTENSIONS = 100
 
 
 class RehearsedPage(ObservationRecord):
@@ -416,6 +421,15 @@ class RehearsedPage(ObservationRecord):
     rows: int = Field(ge=0, description="The records its tables drew.")
     html_bytes: int = Field(ge=0, description="The bytes of HTML it answered.")
     row_html_bytes: int = Field(ge=0, description="The bytes of HTML its records' rows took.")
+
+
+class ComposedExtension(ObservationRecord):
+    """An extension a release's image composed, as its manifest names it."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
+
+    id: str = Field(pattern=REHEARSAL_NAME, max_length=REHEARSAL_NAME_LENGTH, description="Its id.")
+    version: str = Field(pattern=REHEARSAL_NAME, max_length=REHEARSAL_NAME_LENGTH, description="Its version.")
 
 
 class HostRehearsalRecord(ObservationRecord):
@@ -435,6 +449,18 @@ class HostRehearsalRecord(ObservationRecord):
     )
     pages: tuple[RehearsedPage, ...] = Field(
         default=(), max_length=REHEARSAL_PAGES, description="Each page it walked, by path."
+    )
+    extensions: tuple[ComposedExtension, ...] = Field(
+        default=(), max_length=REHEARSAL_EXTENSIONS, description="Each extension its image composed."
+    )
+    memory_before: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup memory.current before the walk, in bytes."
+    )
+    memory_peak: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup memory.peak after the walk, in bytes."
+    )
+    ready_ms: int | None = Field(
+        default=None, ge=0, description="Milliseconds from its web container's start to its first ready answer."
     )
 
 

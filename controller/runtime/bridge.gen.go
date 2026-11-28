@@ -2602,10 +2602,31 @@ type HostRebootRecord struct {
 	Since string `json:"since,omitempty"`
 }
 
+// HostRehearsalComposedExtension An extension a release's image composed, as its manifest names it.
+type HostRehearsalComposedExtension struct {
+	// ID Its id.
+	ID string `json:"id"`
+
+	// Version Its version.
+	Version string `json:"version"`
+}
+
 // HostRehearsalRecord What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (“controller/host/rehearse.go“) and the launcher gives the controller a copy.
 type HostRehearsalRecord struct {
+	// Extensions Each extension its image composed.
+	Extensions []HostRehearsalComposedExtension `json:"extensions,omitempty"`
+
+	// MemoryBefore Its web container's cgroup memory.current before the walk, in bytes.
+	MemoryBefore int `json:"memory_before,omitempty"`
+
+	// MemoryPeak Its web container's cgroup memory.peak after the walk, in bytes.
+	MemoryPeak int `json:"memory_peak,omitempty"`
+
 	// Pages Each page it walked, by path.
 	Pages []HostRehearsalRehearsedPage `json:"pages,omitempty"`
+
+	// ReadyMs Milliseconds from its web container's start to its first ready answer.
+	ReadyMs int `json:"ready_ms,omitempty"`
 
 	// Reason Why the walk measured no page; empty when it measured them.
 	Reason string `json:"reason,omitempty"`

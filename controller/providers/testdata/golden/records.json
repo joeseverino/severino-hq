@@ -828,6 +828,14 @@
   ],
   "host.rehearsal": [
     {
+      "extensions": [
+        {
+          "id": "example",
+          "version": "example"
+        }
+      ],
+      "memory_before": 1,
+      "memory_peak": 1,
       "pages": [
         {
           "html_bytes": 1,
@@ -839,6 +847,7 @@
           "status": 200
         }
       ],
+      "ready_ms": 1,
       "reason": "example",
       "revision": "0123456789abcdef0123456789abcdef01234567"
     }

@@ -23,6 +23,7 @@ lazy from django.db import connection
 lazy from django.test import Client
 
 lazy from hq.platform.application.pages import listed_routes
+lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.request_identity import signed_in
 lazy from hq.platform.application.roles import Role
 lazy from hq.platform.application.routes import reverse
@@ -49,10 +50,14 @@ def listed_pages() -> list[str]:
 
 
 def walk(pages: list[str]) -> dict[str, Any]:
-    """The document `page_costs` prints: the release's revision, and each page's costs by its
-    address, or why none was measured."""
+    """The document `page_costs` prints: the release's revision, the extensions it composed, and
+    each page's costs by its address, or why none was measured."""
 
-    said: dict[str, Any] = {"revision": settings.SEVERINO_HQ_REVISION, "pages": {}}
+    said: dict[str, Any] = {
+        "revision": settings.SEVERINO_HQ_REVISION,
+        "extensions": [{"id": plugin.id, "version": plugin.version} for plugin in installed_plugins()],
+        "pages": {},
+    }
     operator = (
         get_user_model()._default_manager.filter(person_role__role=Role.OPERATOR, is_active=True).order_by("pk").first()
     )

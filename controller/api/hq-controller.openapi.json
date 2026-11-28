@@ -5893,6 +5893,29 @@
         ],
         "type": "object"
       },
+      "HostRehearsalComposedExtension": {
+        "additionalProperties": false,
+        "description": "An extension a release's image composed, as its manifest names it.",
+        "properties": {
+          "id": {
+            "description": "Its id.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
       "HostRehearsalRecord": {
         "additionalProperties": false,
         "description": "What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (``controller/host/rehearse.go``) and the launcher gives the controller a copy.",
@@ -5917,6 +5940,42 @@
             },
             "maxItems": 400,
             "type": "array"
+          },
+          "extensions": {
+            "default": [],
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/HostRehearsalComposedExtension"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "memory_before": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Its web container's cgroup memory.current before the walk, in bytes."
+          },
+          "memory_peak": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Its web container's cgroup memory.peak after the walk, in bytes."
+          },
+          "ready_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Milliseconds from its web container's start to its first ready answer."
           }
         },
         "required": [

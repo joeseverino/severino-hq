@@ -30,11 +30,15 @@ var (
 	rehearsalPageLimit   = api.MustLimit("HostRehearsalRecord", "properties", "pages", "maxItems")
 	rehearsedPage        = api.MustPattern("HostRehearsalRehearsedPage", "properties", "page")
 	rehearsedPageLength  = api.MustLimit("HostRehearsalRehearsedPage", "properties", "page", "maxLength")
+	composedName         = api.MustPattern("HostRehearsalComposedExtension", "properties", "id")
+	composedNameLength   = api.MustLimit("HostRehearsalComposedExtension", "properties", "id", "maxLength")
+	composedLimit        = api.MustLimit("HostRehearsalRecord", "properties", "extensions", "maxItems")
 )
 
 // hostRehearsal is the last rehearsal's one record, its pages by path. A
 // page whose path the contract does not admit, or whose costs no walk could
-// measure, is passed over, never a refusal of the rest.
+// measure, is passed over, never a refusal of the rest, as is an extension
+// whose name it does not admit.
 func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 	if r.Env.RehearsalPages == "" {
 		return nil, &ProviderError{Message: "no release's rehearsal was given"}
@@ -61,7 +65,17 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 	if !rehearsalRevision.MatchString(walked.Revision) {
 		return nil, &ProviderError{Message: "the rehearsal's pages name no release"}
 	}
-	record := runtime.HostRehearsalRecord{Revision: walked.Revision, Pages: []runtime.HostRehearsalRehearsedPage{}}
+	record := runtime.HostRehearsalRecord{
+		Revision: walked.Revision, Pages: []runtime.HostRehearsalRehearsedPage{},
+		MemoryBefore: int(max(0, walked.MemoryBefore)), MemoryPeak: int(max(0, walked.MemoryPeak)),
+		ReadyMs: int(max(0, walked.ReadyMS)),
+	}
+	for _, extension := range walked.Extensions {
+		if len(record.Extensions) < composedLimit && admitsName(extension.ID) && admitsName(extension.Version) {
+			record.Extensions = append(record.Extensions,
+				runtime.HostRehearsalComposedExtension{ID: extension.ID, Version: extension.Version})
+		}
+	}
 	if len(walked.Unread) <= rehearsalReasonLimit && rehearsalReason.MatchString(walked.Unread) {
 		record.Reason = walked.Unread
 	}
@@ -77,4 +91,9 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 		})
 	}
 	return []any{record}, nil
+}
+
+// admitsName is whether the contract takes name as an extension's id or version.
+func admitsName(name string) bool {
+	return len(name) <= composedNameLength && composedName.MatchString(name)
 }

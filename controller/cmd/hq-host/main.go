@@ -429,7 +429,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Free:      host.Free,
 		Rehearsal: host.Rehearsal{
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
-			LookPath: exec.LookPath, Poll: time.Second,
+			LookPath: exec.LookPath, Poll: 250 * time.Millisecond,
 		},
 		Lock: host.DeployLock,
 	}
