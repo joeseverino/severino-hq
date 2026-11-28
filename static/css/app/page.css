@@ -103,7 +103,6 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    that would open a line lies outside the run and is clipped: a line never
    starts with a separator. */
 .dot-list {
-  --dot-gap: calc(2 * var(--space-3) + .4em);
   display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--dot-gap);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- clips the dot before a part that opens a line, never a part */
   overflow-x: clip;
@@ -132,7 +131,6 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
    its own max-content, which WebKit can measure a fraction of a pixel short
    of the parts it holds. */
 .end-run {
-  --dot-gap: calc(2 * var(--space-3) + .4em);
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: var(--dot-gap);
   inline-size: auto;
   clip-path: inset(-100vh 0 -100vh -100vw);

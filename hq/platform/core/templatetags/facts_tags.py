@@ -12,6 +12,7 @@ from django.utils.text import capfirst
 
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
+from hq.platform.application.labels import DOT
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import tone_of
 from hq.platform.core.part_examples import facts
@@ -70,6 +71,10 @@ class FactTakes(Part):
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
+        plain = isinstance(detail, str) and not hasattr(detail, "__html__")
+        if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
+            # Its parts a run, so where it wraps no line starts or ends with a dot.
+            return {**given, "detail": "", "lines": (Line(parts=tuple(detail.split(DOT))),)}
         return given
 
 
@@ -80,6 +85,7 @@ class Line(NamedTuple):
     text: str = ""
     code: bool = False
     links: tuple = ()
+    parts: tuple = ()
 
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
