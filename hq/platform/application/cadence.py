@@ -68,7 +68,7 @@ lazy from . import outbound_work
 lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .facts import stored_snapshots
-lazy from .freshness import unswept
+lazy from .freshness import CONTROLLER, Freshness, freshness, unswept
 lazy from .inbound_events import covers, falls_silent
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
@@ -242,6 +242,12 @@ class WorkerStanding:
     @property
     def known(self) -> bool:
         return self.seen_at is not None
+
+    @property
+    def heartbeat(self) -> Freshness:
+        """Its arrival as the controller's heartbeat, whose moment its fact says."""
+
+        return freshness(CONTROLLER, self.seen_at)
 
     @property
     def state(self) -> WorkerState:

@@ -625,10 +625,10 @@ the host compiles these into one graph is in
 reporting window. Put the actual window or data cutoff in the card's `detail`
 when it differs from today or coverage is incomplete, since a render time does
 not establish freshness. The host never infers dates from a card label or
-recalculates an extension's totals. An overview drawn from data that arrives
-dated (an export) gives its `reading`, the `hq_sdk.reads.freshness` of that
-data's newest point; once that is past its cadence the dashboard says how old
-the data is (`Last read …`) in place of the overview's `period`. A card that counts things gives a
+recalculates an extension's totals. An overview's head says its `period`
+alone: imported data changes only when an import writes, so how old it is
+belongs on the extension's own pages, and an import that is due is an
+attention item. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
 `Kpi` given one does; a count given as a value, an int or text, is refused.

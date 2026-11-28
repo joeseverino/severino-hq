@@ -36,7 +36,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
-| `partials/_reading_age.html` | nothing | `at`, `reading`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
+| `partials/_reading_age.html` | nothing | `at`, `reading`, `tried`, `unread` | When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none. |
 | `partials/_record_list.html` | `rows` | `empty`, `label`, `whole_rows` | A compact list of records, from `hq_sdk.ui.ListRow`. |
 | `partials/_row_field.html` | `field` | nothing | One field of a form whose fields stand one to a row of a table, in its row. |
 | `partials/_share_list.html` | `rows` | nothing | Ranked shares, each a bar against the largest. |
@@ -1326,9 +1326,14 @@ tone of its part's problems.
 
 ### partials/_reading_age.html
 
-**A reading says how old it is.** Wherever a page shows what was read, its age is this part, over
-the reading's `Freshness` where the page has one. It says "Last read 3 hours ago", with "out of
-date" beside it past the line `application.freshness` draws for its kind.
+**A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
+its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
+nothing; past the line `application.freshness` draws for its kind it says "Last read 3 days ago"
+with "out of date" beside it, or with when it was tried where that try failed (`tried`). A kind whose
+moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
+(`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
+a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
+said only there, on the reading's own row.
 
 ### partials/_record_list.html
 

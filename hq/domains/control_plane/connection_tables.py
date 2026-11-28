@@ -142,7 +142,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
             )
         )
     if sight is not None and sight.sights:
-        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight.age else ()
+        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight.age and sight.age.said else ()
         lines.append(Cell(sight.summary, muted=True, parts=age))
     if row.fix and row.fix.expiring and not row.fix.refused:
         lines.append(Cell(status=StatusMark("Expires", row.fix.expiry, tone="attention", pill=False)))

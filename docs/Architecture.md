@@ -120,7 +120,8 @@ bounded interval and keeps no page-lifetime polling loop.
 An SSH-capable connection yields whole-host readings. A Portainer fallback is
 labeled as container and Docker scope, not machine utilization.
 
-Machine and weather readings show their observation time at every width. A
+Machine and weather readings show their observation time in their panel; the
+glance itself says nothing of it while it is current. A
 glance is read only when the dashboard opens, so its age is no fault: it is
 marked out of date only when an ask went unanswered for a minute
 (`freshness.ANSWER_WITHIN`) or its last reading failed. That is presentation

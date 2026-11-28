@@ -313,11 +313,11 @@ def last_read(value):
 
 
 @answers(register)
-def reading_age_of(reading=None, at=None, unread=None):
-    """``{% reading_age_of reading at unread as age %}``: a reading's age in
-    the one wording every page uses (``freshness.age_of``)."""
+def reading_age_of(reading=None, at=None, unread=None, tried=None):
+    """``{% reading_age_of reading at unread tried as age %}``: a reading's
+    age in the one wording every page uses (``freshness.age_of``)."""
 
-    return age_of(reading or None, at=at or None, unread=unread or None)
+    return age_of(reading or None, at=at or None, unread=unread or None, tried=tried or None)
 
 
 @register.filter

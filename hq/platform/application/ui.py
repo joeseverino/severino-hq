@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from itertools import pairwise
 from numbers import Number
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 # A day with its year, in the layout moments declares and config.formats hands
 # Django: ui stays below moments, which reaches the workflow engine.
@@ -31,9 +31,6 @@ from .labels import dotted, plural
 from .money import signed_number
 from .tone import Tone
 lazy from .absence import DoesNotApply
-
-if TYPE_CHECKING:
-    from .freshness import Freshness
 
 # An advisory's severity as the tone it is drawn in, wherever one is listed:
 # critical and high serious, medium attention, the rest neutral. A weather
@@ -884,20 +881,6 @@ class DomainOverview:
     # The window every KPI shares, such as "Latest 4 weeks". Said once beside
     # the domain's name rather than repeated in each label.
     period: str = ""
-    # How current the data every figure is drawn from is, judged by its kind's
-    # cadence (``hq_sdk.reads.freshness``), for a domain whose data arrives
-    # dated (an export) rather than read today.
-    reading: Freshness | None = None
-
-    @property
-    def window(self) -> str:
-        """What the head says beside the domain's name: its window while its
-        data is current, else how old that data is, so a window whose data
-        ended long ago is never called the latest."""
-
-        if self.reading is None or not self.reading.due:
-            return self.period
-        return self.reading.said
 
 
 def stacked_bar_chart(

@@ -85,7 +85,7 @@ reading; nothing here calls GitHub.
     {% endfor %}
   {% endfacts %}
   {% endwith %}
-{% aside %}{% entity repo.url|outside label=repo.name %}{% if repo.private %}{% dot %}private{% endif %}{% dot %}{% include "partials/_reading_age.html" with reading=repo.reading only %}
+{% aside %}{% entity repo.url|outside label=repo.name %}{% if repo.private %}{% dot %}private{% endif %}{% if repo.reading.said %}{% dot %}{% include "partials/_reading_age.html" with reading=repo.reading only %}{% endif %}
 {% endsection %}
 
   {% comment %}

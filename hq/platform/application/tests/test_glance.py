@@ -610,7 +610,6 @@ class GlanceEndpointTests(TestCase):
             response = self.client.get(reverse("dashboard_glance"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'data-reading-age="due"')
         self.assertFalse(DashboardRefreshRequest.objects.exists())
         doorbell.assert_not_called()
 

@@ -127,7 +127,7 @@ FACTS_STATES = {
         'cut="registry.example.net/example-builds/example-app-server" %}<code>1.2.3</code>{% detail %}'
         '<small>{% muted tip="sha256:0123abcd" %}Pinned by digest{% endmuted %}{% dot %}built an example week ago</small>'
         '{% endfact %}{% fact "Example update" icon="deploy" %}Up to date{% detail %}<small>No newer version.</small>'
-        "<small>Last read an example hour ago</small>{% endfact %}"
+        "{% endfact %}"
         '{% fact "Example state" icon="activity" %}Up{% detail %}<small>Passing</small>{% endfact %}'
         '{% fact "Example risk" icon="shield" %}None known{% detail %}<small>Read an example hour ago</small>'
         "{% endfact %}{% endfacts %}{% endcard %}"

@@ -28,7 +28,7 @@ from .labels import dotted
 from .moments import Span, when
 from .process_caches import kept
 lazy from . import plugins
-lazy from .cadence import slowest_sweep_interval, ssh_probe_interval
+lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
 lazy from .tables import Piece
 
 CURRENT = "current"
@@ -50,10 +50,11 @@ def last_read(at: datetime | str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Age:
-    """A reading and its age as every page says it: the moment it was taken,
-    then what follows it (out of date and how often its kind is read), or why
-    there is none. With neither, HQ knows nothing to say and draws nothing.
-    ``partials/_reading_age.html`` draws it."""
+    """What a reading says of its age, ``partials/_reading_age.html`` its
+    drawing: the moment it was taken where that moment is the fact, and the
+    one thing a reader must act on (out of date, or a try that failed), or
+    why there is none. A value read on time says nothing of when it was
+    read, so with none of these HQ draws nothing."""
 
     # What the drawing names its state by: a ``Freshness`` state, or "read"
     # for a moment alone.
@@ -68,16 +69,28 @@ class Age:
         return self.absent.words if self.absent else dotted(last_read(self.at) if self.at else "", self.note)
 
 
-def age_of(reading: Freshness | None = None, *, at: datetime | None = None, unread: Absent | None = None) -> Age:
-    """The one wording of a reading's age: over its ``Freshness`` where the
-    page has one, else ``at``, the moment alone, else ``unread``, why there is
+def age_of(
+    reading: Freshness | None = None,
+    *,
+    at: datetime | None = None,
+    unread: Absent | None = None,
+    tried: datetime | None = None,
+) -> Age:
+    """The one wording of a reading's age. Over its ``Freshness``: nothing
+    while it is current, unless its kind is a heartbeat, whose moment is the
+    fact; else the moment with why it needs a look, out of date or ``tried``,
+    when a try that failed was made. ``at`` is the moment alone, stated where
+    the reading's own page says when it was read; ``unread`` why there is
     none."""
 
     if reading is not None:
+        failed = f"tried {when(tried)}" if tried else ""
         if reading.observed_at is None:
-            return Age(reading.state, absent=reading.absent)
-        stale = reading.stale
-        return Age(reading.state, reading.observed_at, f"{reading.label.lower()}; {reading.cadence}" * stale, stale)
+            return Age(reading.state, note=failed, absent=reading.absent)
+        note = failed or OUT_OF_DATE.lower() * reading.stale
+        if not note and not reading.read.heartbeat:
+            return Age(reading.state)
+        return Age(reading.state, reading.observed_at, note, bool(note))
     if at is not None:
         return Age("read", at)
     return Age(NEVER, absent=unread)
@@ -95,6 +108,7 @@ SSH_PROBE = "connection.ssh_probe"
 PAGE_VISIT = "page.visit"
 FIRST_SEEN = "attention.first-seen"
 AVATAR = "auth.avatar"
+CONTROLLER = "controller.heartbeat"
 
 # What a page about one thing is assembled from is re-read when that page is
 # opened and older than this. A provider API call, not a trip to a machine, so
@@ -124,6 +138,9 @@ class ReadCadence:
     # Read only when a page opens, so ``stale_after`` counts from an
     # unanswered ask, never from the reading.
     on_open: bool = False
+    # Its moment is the fact (a liveness heartbeat), so a page says it even
+    # while current, where any other reading on time says nothing.
+    heartbeat: bool = False
 
     def __post_init__(self) -> None:
         if self.every <= timedelta(0) or self.stale_after <= timedelta(0):
@@ -163,6 +180,9 @@ _NAMED: Mapping[str, Callable[[], ReadCadence]] = {
     # A session is renewed every few minutes and each renewal is a sign-in, so
     # a picture is asked for again only once it is a day old.
     AVATAR: lambda: missed(timedelta(days=1), 2),
+    # The controller's arrival, whose moment is what its fact says: silent
+    # past the longest a healthy controller goes between arrivals.
+    CONTROLLER: lambda: ReadCadence(CONTROLLER_SILENT_AFTER, CONTROLLER_SILENT_AFTER, heartbeat=True),
 }
 
 

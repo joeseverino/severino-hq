@@ -11,10 +11,10 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
 
 from ..absence import NotRead
-from ..freshness import LAST_READ, OUT_OF_DATE, unswept
+from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import dotted
 from ..projection import iso, read_once
-from ..tables import Cell, DataTable, Group, Row, TableColumn
+from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
 from ..tone import Tone
 from ..ui import counted
 from .band import Tile
@@ -155,25 +155,24 @@ def _reading(row: Standing) -> Cell:
 
 def _age(row: Standing) -> Cell:
     """When it was last read, the moment alone since its column's header and
-    its state say the rest, with its own clock beneath where it is read
-    slower than every sweep or only when asked, which a state never read
-    already says, and when it was tried where that try failed."""
+    its state say the rest, with when it was tried beside it where that try
+    failed (``freshness.age_of``). Its own clock, where it is read slower than
+    every sweep or only when asked, which a state never read already says,
+    is on its open line."""
 
     seen = row.sight
     asked = asked_when(seen.kind) if seen.state != NEVER_SWEPT else ""
-    clock = (
-        (Cell(asked, muted=True),)
-        if asked
-        else (Cell(capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}"), muted=True),)
+    clock = asked or (
+        capfirst(f"{row.age.cadence}{' and on each event' * covers(seen.kind)}")
         if swept(seen.kind) and not every_sweep(seen.kind)
-        else ()
+        else ""
     )
-    tried = (
-        (Cell("Tried", muted=True, parts=(Cell(moment=seen.tried_at, muted=True),)),)
-        if row.failed and seen.tried_at
-        else ()
+    tried = age_of(row.age, tried=seen.tried_at).note if row.failed and seen.tried_at else ""
+    return Cell(
+        moment=seen.observed_at,
+        parts=(Cell(tried, muted=True, dot=True),) if tried else (),
+        below=(Below("", (Cell(clock, muted=True),)),) if clock else (),
     )
-    return Cell(moment=seen.observed_at, lines=clock + tried)
 
 
 def _state(row: Standing) -> Cell:

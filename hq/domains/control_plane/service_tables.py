@@ -284,7 +284,11 @@ def _read_from(part: Any) -> Cell:
     if source is not None and source.declared:
         return Cell("In HQ, not read", muted=True)
     if source:
-        age = (Cell(piece=reading_age(source.freshness), muted=True, dot=True),) if source.observed_at else ()
+        age = (
+            (Cell(piece=reading_age(source.freshness), muted=True, dot=True),)
+            if source.freshness and source.freshness.said
+            else ()
+        )
         if source.connection:
             through = Cell("through", muted=True, parts=(Cell.of(entity_link("connection", source.connection)),))
             return Cell(source.label, parts=age, lines=(through,))

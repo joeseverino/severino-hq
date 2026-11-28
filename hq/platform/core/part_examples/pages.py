@@ -15,7 +15,7 @@ lazy from hq.platform.application.absence import Unreadable
 lazy from hq.platform.application.appearance import THEME_CHOICES, Theme
 lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAITING, Ask, Standing
 lazy from hq.platform.application.command_center import DiscoveryItem
-lazy from hq.platform.application.freshness import CURRENT, DUE, NEVER, STALE, Freshness, ReadCadence
+lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
 lazy from hq.platform.application.request_channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
@@ -444,14 +444,15 @@ JOB_PROGRESS_STATES = {
 
 
 READING_AGE_STATES = {
-    # A reading's age in each of its states: current, aged and due again (a
-    # reading taken on open, no fault), out of date, the moment alone, none,
-    # and none with why.
+    # A reading's age in each state that says something: a heartbeat on
+    # time, out of date, a try that failed, the moment alone, none, and none
+    # with why. Any other reading on time says nothing.
     "states": Example(
         '{% section "Example readings 4" %}{% facts %}'
-        '{% fact "Example current" %}{% include "partials/_reading_age.html" with reading=current only %}{% endfact %}'
-        '{% fact "Example due" %}{% include "partials/_reading_age.html" with reading=due only %}{% endfact %}'
+        '{% fact "Example heartbeat" %}{% include "partials/_reading_age.html" with reading=heartbeat only %}{% endfact %}'
         '{% fact "Example stale" %}{% include "partials/_reading_age.html" with reading=stale only %}{% endfact %}'
+        '{% fact "Example failing" %}{% include "partials/_reading_age.html" with reading=stale tried=tried only %}'
+        "{% endfact %}"
         '{% fact "Example moment" %}{% include "partials/_reading_age.html" with at=at only %}{% endfact %}'
         '{% fact "Example never" %}{% include "partials/_reading_age.html" with reading=never only %}{% endfact %}'
         '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
@@ -459,12 +460,12 @@ READING_AGE_STATES = {
         lambda: {
             "unread": Unreadable("the registry refused an anonymous read (HTTP 401); the image may be private"),
             "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
-            "current": Freshness(
-                CURRENT, DRAWN_AT - timedelta(minutes=4), ReadCadence(timedelta(hours=1), timedelta(hours=1))
+            "heartbeat": Freshness(
+                CURRENT,
+                DRAWN_AT - timedelta(minutes=1),
+                ReadCadence(timedelta(hours=1), timedelta(hours=1), heartbeat=True),
             ),
-            "due": Freshness(
-                DUE, DRAWN_AT - timedelta(minutes=22), ReadCadence(timedelta(minutes=2), timedelta(hours=1))
-            ),
+            "tried": DRAWN_AT - timedelta(minutes=1),
             "stale": Freshness(
                 STALE, DRAWN_AT - timedelta(days=3), ReadCadence(timedelta(hours=1), timedelta(hours=1))
             ),

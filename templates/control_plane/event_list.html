@@ -27,7 +27,7 @@ open problems whose fix is read here (`problems`).
     {% detail %}{% for line in route.said %}<small>{{ line }}</small>{% endfor %}
     {% endfact %}
     {% endfor %}
-    {% fact "Reading" tone=standing.tone %}{% if standing.read %}{% include "partials/_reading_age.html" with reading=standing.age only %}{% else %}{{ standing.label }}{% endif %}
+    {% fact "Reading" tone=standing.tone %}{% if standing.read %}{% include "partials/_reading_age.html" with at=standing.age.observed_at only %}{% else %}{{ standing.label }}{% endif %}
     {% detail %}{% if standing.sight.remedy %}<small>{{ standing.sight.remedy }}</small>{% endif %}
     {% endfact %}
   {% endfacts %}

@@ -1,7 +1,5 @@
 """The public dashboard composes contributions without knowing their domains."""
 
-from datetime import timedelta
-from functools import partial
 from unittest.mock import Mock, patch
 
 from django.core.exceptions import ImproperlyConfigured
@@ -9,14 +7,12 @@ from django.db import connection
 from django.template import Context, Template
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
 from hq.platform.application.card_items import Counted, Kpi
 from hq.platform.application.dashboard import dashboard_highlights
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.domains import Domain, domain_dashboard_cards
 from hq.platform.application.drawings import Dot, Dots, Trend
-from hq.platform.application.freshness import Freshness, ReadCadence
 from hq.platform.application.markup_testing import all_elements, elements, hrefs, links, select, text, with_class
 from hq.platform.application.plugins import NavigationItem, PluginIntegration
 from hq.platform.application.projection import projection_scope
@@ -56,15 +52,6 @@ class DashboardHighlightTests(SimpleTestCase):
         domain.integration.dashboard.assert_called_once()
         self.assertEqual(highlights["highlights"][0]["label"], "Example 1")
         self.assertEqual(highlights["highlights"][0]["cards"], cards)
-
-    def test_a_window_whose_data_is_out_of_date_is_not_said(self):
-        """A dated source is headed by its window ("Latest 4 weeks") only while it is current."""
-
-        ended, cadence = timezone.now() - timedelta(days=60), ReadCadence(timedelta(days=14), timedelta(days=14))
-        overview = partial(DomainOverview, "A summary", "/example/", (Kpi("Work", "9"),), period="Latest 4 weeks")
-        self.assertNotIn("Latest", overview(reading=Freshness("stale", ended, cadence)).window)
-        self.assertEqual(overview(reading=Freshness("current", timezone.now(), cadence)).window, "Latest 4 weeks")
-        self.assertNotIn("Latest", overview(reading=Freshness("never", None, cadence)).window)
 
     def test_cross_domain_card_collisions_are_still_rejected(self):
         domain = contributor(1)

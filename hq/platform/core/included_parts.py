@@ -140,9 +140,14 @@ READING_AGE = _part(
     *("is-stale", "reading-age"),
     public=True,
     rules="""
-    **A reading says how old it is.** Wherever a page shows what was read, its age is this part, over
-    the reading's `Freshness` where the page has one. It says "Last read 3 hours ago", with "out of
-    date" beside it past the line `application.freshness` draws for its kind.
+    **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
+    its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
+    nothing; past the line `application.freshness` draws for its kind it says "Last read 3 days ago"
+    with "out of date" beside it, or with when it was tried where that try failed (`tried`). A kind whose
+    moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
+    (`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
+    a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
+    said only there, on the reading's own row.
     """,
     states=pages.READING_AGE_STATES,
 )
