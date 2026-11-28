@@ -28,7 +28,7 @@ dependencies = [
     # Imported directly: the ASGI application, its static mount and the bridge.
     "starlette==1.10.0",
     # Django's answers compressed as they are sent, in brotli (core.compression).
-    "starlette-compress==2.0.0",
+    "starlette-compress==3.0.0",
     "tblib==3.2.2",
     "uvicorn==0.54.0",
     "whitenoise==6.12.0",
@@ -318,10 +318,10 @@ tools = [
     "deptry==0.25.1",
     "django-stubs==6.1.2",
     # Writes the served font from its source (tools/fonts), and the font tests read it.
-    "fonttools==4.68.0",
+    "fonttools==4.69.1",
     # Compares hq_sdk's public shape with the base's (lint:sdk-breaking).
     "griffelib==2.4.1",
-    "hypothesis==6.170.17",
+    "hypothesis==6.170.23",
     # Holds the layering contracts in [tool.importlinter] (lint:imports); its
     # graph, grimp, counts the imports between the layers (audit:layers).
     "import-linter==2.17",
@@ -346,7 +346,7 @@ runner = [
 ]
 # Generates the API cases of test:api-properties, the one task that installs it.
 fuzz = [
-    "schemathesis==4.34.1",
+    "schemathesis==4.34.4",
 ]
 
 [tool.ruff]
