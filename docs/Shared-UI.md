@@ -1710,7 +1710,7 @@ region refreshed in place).
 `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
 errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
 a fold inside another part's line (a step's checks): its heading and aside the one summary line,
-its body under it, with no heading element and no frame. What it holds sits on
+the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
 a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
 folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
 landmark that never pads itself, whatever `css` names: the frame holds the padding.
@@ -1786,7 +1786,7 @@ written as a class.
 A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
 no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says; `tone` colors the
 icon (a numbered step's number) by how a check stands, `done` draws a finished step quiet, and `title` is its tooltip. Steps
-done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, so
+done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
 its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
 `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never
 runs it, and it carries no secret.

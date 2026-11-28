@@ -143,14 +143,18 @@
      looks the same everywhere: a folded section, raw readings, a list behind
      "+5 more", a table's own row toggle. A check ladder's rungs show their
      state with their own tick, in a fixed grid an extra mark would shift,
-     so they carry none. */
+     so they carry none. A fold drawn as one line in another part's line (a
+     step's checks) carries it after its heading, so its heading starts on the
+     column its neighbors' words start on. */
   :is(main, dialog) details:not(.ladder-rung > details) > summary { list-style: none; cursor: pointer; }
-  :is(main, dialog) details:not(.ladder-rung > details) > summary::before {
+  :is(main, dialog) details:not(.ladder-rung > details, .section-line) > summary::before,
+  .section-line > summary > strong::after {
     content: "\203A" / ""; display: inline-block; width: 1em; margin-inline-end: var(--space-1);
-    color: var(--muted); font-size: 1.05em; line-height: 1; text-align: center;
+    color: var(--muted); font-size: 1.05em; font-weight: 400; line-height: 1; text-align: center;
     transition: transform .12s ease;
   }
-  :is(main, dialog) details:not(.ladder-rung > details)[open] > summary::before { transform: rotate(90deg); }
+  :is(main, dialog) details:not(.ladder-rung > details, .section-line)[open] > summary::before,
+  .section-line[open] > summary > strong::after { transform: rotate(90deg); }
 
   /* A section that folds: its heading is the toggle. */
   .section-fold > summary { display: flex; align-items: baseline; }
@@ -159,6 +163,7 @@
   .section-fold[open] > summary { margin-bottom: var(--space-5); }
   /* A fold drawn as one line inside another part's line ({% section line=True %}). */
   .section-line > summary { padding-block: calc((var(--target-min) - 1lh) / 2); }
+  .section-line > summary > strong::after { margin-inline: var(--space-1) 0; }
   .section-line[open] > summary { margin-bottom: var(--space-2); }
   /* Its rows (a step's checks) are a full target apart, and a row's leading
      mark keeps a column of its own, so it never ends a line its words wrap from. */
