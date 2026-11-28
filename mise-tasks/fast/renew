@@ -1,0 +1,14 @@
+#!/bin/sh
+#MISE description="Renew fast's record on the second machine, as git:post-commit starts it in the background after a landing"
+#MISE hide=true
+#MISE lock=["test-map"]
+#MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
+
+# One renewal at a time on this machine: git:post-commit asks with no wait for
+# the lock, so a landing while one runs is skipped, never queued, and the next
+# landing renews from there. Its log is the last renewal's, written only
+# while the lock is held.
+set -eu
+mkdir -p var/gate
+exec >var/gate/fast-map.log 2>&1
+HQ_GATE_THERE=1 exec mise run fast:map

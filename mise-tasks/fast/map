@@ -1,15 +1,20 @@
 #!/bin/sh
-#MISE description="Record which lines each test module runs, which fast selects tests from: after a landing, or when fast says its record is behind"
+#MISE description="Record which lines each test module runs, which fast selects tests from: renewed after each landing (fast:renew), or run when fast says its record is behind"
 #MISE extends="django"
-#MISE lock=["gate", "heavy"]
-#MISE timeout="30m"
+#MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 
 # The suite fast runs (no tree test) under coverage's C tracer, the core that
 # keeps a context per line, each class's under its module's name
 # (hq/platform/core/run_report.py, measuring). The record is kept for every
 # worktree, named by the tree the run measured (tools/gate/ran.py), whether or
-# not every test passed: a failure's lines are what it ran too.
+# not every test passed: a failure's lines are what it ran too. It runs on the
+# second machine when one has room (tools/lib/remote.sh), which sends the
+# record back, and takes every token of the machine that runs it.
 set -eu
+turn_share=all
+turn_bound=30m
+# shellcheck source=tools/lib/remote.sh
+. ./tools/lib/remote.sh
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
 tree="$(uv run python -m tools.gate.ran --tree)"

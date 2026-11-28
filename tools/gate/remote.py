@@ -41,6 +41,8 @@ ROOT = chain.ROOT
 SETTING = "HQ_GATE_REMOTE"
 # The status that has the task run here (EX_TEMPFAIL).
 HERE = 75
+# Set, a run waits for its turn there rather than run here, and runs nowhere when no machine takes it.
+THERE = "HQ_GATE_THERE"
 # Flags whose run acts on this machine (its browser, tracked files, Docker), so it stays here.
 STAYS = {"open", "docs", "linux", "image"}
 # Arguments that name a commit: resolved here, since a branch there is not this one, and sent with the tree.
@@ -64,6 +66,7 @@ LEFT = {
         *("SEVERINO_HQ_PLUGINS", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON"),
     ),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
+    "it keeps a run off this machine, so only a run here reads it": (THERE,),
     "a run sent there is handed it, and one here reserves its own": (look_runs.RUN,),
     "mise, or mise.toml's env, sets it for the task that reads it": (
         *("HQ_DEV_ACCOUNT", "MISE_CONFIG_ROOT", "MISE_STATE_DIR", "MISE_TASK_LOCKS", "MISE_TASK_LOCK_TIMEOUT"),
@@ -161,7 +164,8 @@ def host_half(host: str, step: str, *args: str) -> list[str]:
 
 def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -> None:
     """Keep what the run there wrote: each verdict that names the tree sent, the logs, looks and perf runs, and
-    the pass it recorded, the verdicts and logs naming this checkout where they named the worktree there."""
+    the pass and the record of what each test ran (fast:map's) it kept, the verdicts and logs naming this
+    checkout where they named the worktree there."""
 
     tree = sent.tree
     with tempfile.TemporaryDirectory() as folder:
@@ -182,6 +186,8 @@ def bring_back(archive: bytes, sent: Sent, there: Where, host: str, task: str) -
         fast = back / "var/gate/fast.txt"
         if (back / "var/back" / chain.PASSES[1] / tree).is_file() and fast.is_file():
             chain.record_elsewhere(tree, fast.read_text(), host)
+        if (record := back / "var/back" / ran.RECORDS[1] / tree).is_file():
+            ran.keep(record, tree)
 
 
 def here(text: bytes, where: str, home: str) -> bytes:
@@ -382,10 +388,12 @@ def need(demand: int | None, room: Room) -> int:
     return room.capacity if demand is None else min(demand, room.capacity)
 
 
-def choose(task: str, host: str, demand: int | None, here: Room, there: Room) -> tuple[bool, str]:
+def choose(
+    task: str, host: str, demand: int | None, here: Room, there: Room, *, only_there: bool = False
+) -> tuple[bool, str]:
     """Whether the run goes there, and the line that says why when it does not start there at once: there
     when it has room for the run now, else here when this machine does, else it waits on the machine that
-    lacks the fewest tokens, there on a tie."""
+    lacks the fewest tokens, there on a tie. A run ``only_there`` waits there."""
 
     def said(room: Room) -> str:
         return f"{room.free} of {room.capacity} tokens free"
@@ -393,6 +401,8 @@ def choose(task: str, host: str, demand: int | None, here: Room, there: Room) ->
     takes = "every token" if demand is None else f"{demand} token{'s' * (demand != 1)}"
     if there.free >= need(demand, there):
         return True, ""
+    if only_there:
+        return True, f"[{task}] waits on {host}, where alone it runs: it takes {takes}, and {host} has {said(there)}"
     if here.free >= need(demand, here):
         return False, f"[{task}] runs here: it takes {takes}, and {host} has {said(there)}"
     goes = need(demand, there) - there.free <= need(demand, here) - here.free
@@ -465,18 +475,20 @@ class Claim:
 def main() -> int:
     task = os.environ["MISE_TASK_NAME"]
     host, _, checkout = os.environ[SETTING].partition(":")
+    only_there = bool(os.environ.get(THERE))
+    stays = "" if only_there else ", so this runs here"
     values = dict(Usage.from_environment().values)
     if inside() or any(values.get(name) == "true" for name in STAYS):
         return HERE
     with choosing():
         there = asked(host, checkout)
         if there is None:
-            print(f"[{task}] {host} does not answer, so this runs here", file=sys.stderr, flush=True)
+            print(f"[{task}] {host} does not answer{stays}", file=sys.stderr, flush=True)
             return HERE
         there = there._replace(free=max(there.free - claimed(host, there.holders), 0))
         here = Room(*room.room(ROOT, gate_held=GATE in held_locks())[:2])
         demand = demanded(sys.argv[1] if len(sys.argv) > 1 else ALL, here)
-        goes, why = choose(task, host, demand, here, there)
+        goes, why = choose(task, host, demand, here, there, only_there=only_there)
         if why:
             print(why, file=sys.stderr, flush=True)
         if not goes:
@@ -485,7 +497,7 @@ def main() -> int:
     try:
         return run_there(task, host, checkout, values, claim.took)
     except (RefError, ValueError, OSError) as error:
-        print(f"[{task}] {host} could not take the run, so it runs here: {error}", file=sys.stderr, flush=True)
+        print(f"[{task}] {host} could not take the run{stays}: {error}", file=sys.stderr, flush=True)
         return HERE
     finally:
         claim.close()

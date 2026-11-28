@@ -943,8 +943,8 @@ made no progress ([Policy, fonts and stalls](#policy-fonts-and-stalls)). A measu
 ### Gates on a second machine
 
 A second machine you reach over SSH can take the gates a person types:
-`fast`, `test` (the composed suite and `--at` included), `dev:look`,
-`browser` and `perf`. One setting in the repository's git config, which every
+`fast`, `fast:map`, `test` (the composed suite and `--at` included),
+`dev:look`, `browser` and `perf`. One setting in the repository's git config, which every
 worktree shares however it was made, turns it on:
 
 ```sh
@@ -981,7 +981,9 @@ A run kept here or left waiting says why, with each machine's free tokens:
 A machine that does not answer within five seconds leaves the run here, after
 one line saying so; so does a run inside a turn here, one whose flag acts on
 this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), and one
-typed with `HQ_GATE_REMOTE=` before it. A task the release check runs that
+typed with `HQ_GATE_REMOTE=` before it. One with `HQ_GATE_THERE=1` runs only
+there, waiting for its turn there, and where no machine takes it nothing
+runs. A task the release check runs that
 reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
 never asks.
 
@@ -1031,7 +1033,8 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    (`look_runs.RUN`), since runs sent at once shoot in worktrees of their own
    there and land in this checkout's one `var/look/`.
    A pass fast recorded there is recorded here only then, its file naming the
-   machine it ran on.
+   machine it ran on, and so is the record of what each test ran that
+   `fast:map` kept there.
 
 One SSH connection carries every step (`ControlMaster`), with no agent or
 display forwarded. The machine needs mise, `flock` (util-linux), a `python3`

@@ -1,0 +1,13 @@
+#!/bin/sh
+#MISE description="After HEAD moves in the main checkout (a commit, a landing's fast-forward): start fast:renew in the background"
+#MISE hide=true
+
+# The global post-commit hook runs this, and post-merge runs that hook, so a
+# landing's fast-forward reaches it; a worktree's commit leaves the record to
+# the landing that brings it. It returns at once: the renewal holds nothing
+# of the commit or merge, reads nothing from git's hook environment, and
+# writes only its log (fast:renew).
+set -eu
+[ "$(git rev-parse --absolute-git-dir)" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] || exit 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+nohup mise run --lock-timeout 0s fast:renew </dev/null >/dev/null 2>&1 &
