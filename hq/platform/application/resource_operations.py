@@ -201,7 +201,7 @@ def operation_summary(run: WorkRun, operation: OperationRequest) -> OperationSum
         "action": operation.action,
         "action_label": operation.get_action_display(),
         "state": operation.state,
-        "state_label": run.word,
+        "state_label": str(run.word.label),
         "tone": run.tone,
         "headline": run.note,
         "automatic": who.interface == CONTROLLER_INTERFACE,

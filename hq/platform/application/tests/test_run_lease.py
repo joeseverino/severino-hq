@@ -293,7 +293,7 @@ class LapsedRunTests(LeasedRunTestCase):
         from ..work_runs import recent_runs
 
         (run,) = recent_runs(manifest().id)
-        return run.word
+        return run.word.label
 
     def test_a_lapsed_run_is_ended_as_its_outcome_unknown(self):
         self.claim()

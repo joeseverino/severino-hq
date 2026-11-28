@@ -84,28 +84,24 @@ STANDS = {
 STOPPED_REPORTING = "Stopped reporting"
 
 
-class RunWord(Toned):
-    """A job's or a run's state as every list of work says it: its
-    ``JobState``, or one only an operation has."""
+class Problem(Toned):
+    """An operation's state no ``JobState`` says."""
 
-    QUEUED = JobState.QUEUED.label, JobState.QUEUED.tone
-    RUNNING = JobState.RUNNING.label, JobState.RUNNING.tone
-    SUCCEEDED = JobState.SUCCEEDED.label, JobState.SUCCEEDED.tone
-    FAILED = JobState.FAILED.label, JobState.FAILED.tone
-    LOST = JobState.LOST.label, JobState.LOST.tone
     # It ended and found something wrong (a ``Degraded`` or ``Drifted``
     # condition), so it never reads as done.
     PROBLEM_FOUND = "Problem found", Tone.ATTENTION
     # It waits while no worker will take it: neither under way nor waiting its turn.
     NOT_STARTED = "Not started", Tone.ATTENTION
 
-    @classmethod
-    def of(cls, state: JobState) -> RunWord:
-        return cls(state.label)
+
+def run_word(label: str) -> JobState | Problem:
+    """The state a run's label (``state_label``) says."""
+
+    return next(each for each in (*JobState, *Problem) if each.label == label)
 
 
-PROBLEM_FOUND = RunWord.PROBLEM_FOUND
-NOT_STARTED = RunWord.NOT_STARTED
+PROBLEM_FOUND = Problem.PROBLEM_FOUND
+NOT_STARTED = Problem.NOT_STARTED
 # What a run or scan waiting its turn says it waits on, where it is followed.
 WORKER_DUE = "HQ's playbook worker has not taken it yet."
 # The states of a run that has no outcome to say yet.
@@ -298,7 +294,7 @@ class WorkRun:
     kind: str
     # Its state as seen (``JobState``'s value), and in words.
     state: str
-    word: RunWord
+    word: JobState | Problem
     # What it is doing or how it ended, in a sentence.
     note: str
     # Who asked for it, through which door, and who approved it, from its audit row.
@@ -653,7 +649,7 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         title=title or job.kind,
         kind=job.kind,
         state=seen.value,
-        word=RunWord.of(seen),
+        word=seen,
         note=Quoted(job.seen_error if seen in ENDED_BADLY else job.note),
         by=by,
         created_at=job.created_at,
@@ -676,7 +672,7 @@ def standing_of(run: WorkRun) -> Standing:
     )
     waits = WORKER_DUE if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word, url=run.url)
+    return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
 
 
 def standing_tone(state: str, word: str) -> str:
@@ -750,7 +746,7 @@ def _run_row(
     lapsed = seen == JobState.LOST and claimed
     stuck = seen == JobState.QUEUED and bool(untaken)
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
-    word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else RunWord.of(seen)
+    word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else seen
     started, finished = operation.claimed_at, operation.completed_at
     held = claimed and HANDOFF in result
     evidence = RunEvidence(

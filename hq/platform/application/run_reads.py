@@ -174,7 +174,7 @@ def _work(run: WorkRun) -> dict[str, Any]:
         "url": run.url,
         "title": run.title,
         "state": run.state,
-        "state_label": run.word,
+        "state_label": str(run.word.label),
         "tone": run.tone,
         "headline": run.note,
         "hosts": list(run.evidence.hosts),

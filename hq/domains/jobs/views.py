@@ -23,7 +23,7 @@ lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import RUN, RunWord, operation_of
+lazy from hq.platform.application.work_runs import RUN, operation_of, run_word
 
 from .models import Job, JobState
 
@@ -57,7 +57,7 @@ class JobListView(ListPageMixin, TemplateView):
             "failed",
             css="key-col",
             kind="status",
-            cell=lambda row: Cell.state(RunWord(row["state_label"])),
+            cell=lambda row: Cell.state(run_word(row["state_label"])),
         ),
         TableColumn("Started", "created_at", cell=lambda row: Cell(moment=moment(row["created_at"]))),
         TableColumn("Duration", kind="numeric", cell=lambda row: Cell(_ran_for(row["duration_seconds"]))),
@@ -142,7 +142,7 @@ class RunView(RecordPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["page_badges"] = (PageBadge(RunWord(self.record["state_label"])),)
+        context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
         context["following_run"] = self.following_run
         context.update(run_context(self.record, user=self.request.user))
         return context
