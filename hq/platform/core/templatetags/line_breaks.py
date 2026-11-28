@@ -203,11 +203,10 @@ def breakable(value, mark=""):
     """``value`` as tokens, one per word: escaped, with a line-break opportunity where an address or a path may wrap.
 
     The one way a template writes an identifier. ``mark`` is the punctuation
-    after it, a list's ``forloop`` for its comma, or ``DOT_MARK`` for the dot
-    ``{% dot %}`` draws.
+    after it, or ``DOT_MARK`` for the dot ``{% dot %}`` draws.
     """
 
-    mark = mark_text(mark)
+    mark = str(mark)
     value = admitted(value)
     # Markup is whatever renders itself: a form field is not SafeData until
     # Django renders it. It passes as it is: what built it held the names in
@@ -445,12 +444,3 @@ def code_breaks(value):
         return value
     drawn = _BARE_CODE.sub(lambda found: f"{found[1]}{breakable(unescape(found[2]))}{found[3]}", str(value))
     return mark_safe(drawn)  # noqa: S308 - markup already escaped, each identifier escaped again as it is drawn
-
-
-def mark_text(mark) -> str:
-    """A mark as ``breakable`` takes it: the text given, or for a list's
-    ``forloop`` a comma after every item but the last."""
-
-    if isinstance(mark, dict):
-        return "" if mark["last"] else ","
-    return str(mark)

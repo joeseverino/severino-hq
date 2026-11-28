@@ -61,6 +61,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
 | `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status "High" tone="serious" %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
 | `{% outside_link %}` | nothing | A link to a page outside HQ around markup of the page's own (a chip, an icon, a card); a name is `{% entity url\|outside label=name %}`. | `{% outside_link url="https://example.com/docs/" %}<span class="tag">Docs</span>{% endoutside_link %}` |
@@ -118,7 +119,7 @@ and those that hold across parts in [Design](Design.md).
 | `entity` | `code` | `False` |  | Its name drawn as code. |
 | `entity` | `label` |  |  | The words it is named by, in place of its own. |
 | `entity` | `lead` |  |  | Words said quietly before the name ("at", "by"), held to it. |
-| `entity` | `mark` |  |  | The punctuation after the name, held to it, or a list's `forloop`. |
+| `entity` | `mark` |  |  | The punctuation after the name, held to it. |
 | `fact` | `label`, first and unnamed | required |  | Its label. |
 | `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
 | `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
@@ -164,6 +165,13 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `muted` | `False` | `False`, `True` | A `dots` run said quietly. |
 | `list` | `numbered` | `False` | `False`, `True` | `prose` items read in order, each numbered. |
 | `list` | `data_*` | | | Each a `data-` attribute. |
+| `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name. |
+| `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
+| `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
+| `listed` | `last` | `"and"` | `and`, `or` | The word before a sentence's last name. |
+| `listed` | `mark` |  |  | The sentence's mark after its last name, held to it. |
+| `listed` | `muted` | `False` |  | A `dots` run said quietly. |
+| `listed` | `of` |  |  | What each name is, so each links to its page (`entity_of`). |
 | `muted` | `css` |  |  | The classes of where it stands (`narrow-more`, `row-more`, `cell-part`). |
 | `muted` | `element` | `"span"` | `span`, `p`, `div` | A line among other words, a paragraph or a block. |
 | `muted` | `hidden` |  |  | Drawn hidden, for a line a script shows. |
@@ -276,7 +284,8 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 | `open-comment` | A comment left open on its line, which Django prints on the page. | {# #} closed on its line, or `{% comment %}` for a longer note |
 | `page-title` | A page title that is empty, or names the site, which the layout appends after it. | `{% block title %}` naming the page alone |
 | `dollar-amount` | A dollar sign before a value, which writes a negative amount as "$-5.00". | {{ amount\|money }} |
-| `stranded-mark` | A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone. | the mark straight after the value ({{ host }}.), or through its hold: \|breakable:forloop for a list's commas, `{% entity link mark="," %}`; a run of code chips takes no commas |
+| `stranded-mark` | A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone. | the mark straight after the value ({{ host }}.), or through its hold: `{% entity link mark="," %}` |
+| `hand-join` | A run of items joined by hand, each page choosing what stands between them. | `{% listed items kind="words" %}` for names in a sentence, kind="dots" or "codes" for a run, or `{% list %}` with an `<li>` for each item it draws |
 | `command-url` | A command's address built by hand, which encodes its target as the form does not read it. | the link command_url builds (action_links) |
 
 ## Each part's rules
@@ -971,6 +980,16 @@ A row of places to go (the dashboard's links, a saved copy's own pages) is `{% l
 HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
 arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
 
+### listed
+
+A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
+a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
+them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
+"a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
+name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
+`|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
 ### live_region (host only)
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
@@ -1095,6 +1114,9 @@ calendar's kinds and its missed mark, a whole's parts with each figure, share an
 
 Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
 optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
+
+A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
+tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
 
 ### partials/_connection_peering.html (host only)
 

@@ -321,14 +321,14 @@ class Repository:
         return sum(counts.get(level, 0) for counts in (self.record.get("alerts") or {}).values())
 
     @property
-    def severities(self) -> list[tuple[int, str]]:
-        """Open alerts by severity, worst first: ``[(2, "high"), (1, "low")]``."""
+    def severities(self) -> list[str]:
+        """Open alerts by severity in words, worst first: ``["2 high", "1 low"]``."""
 
         totals: dict[str, int] = {}
         for counts in (self.record.get("alerts") or {}).values():
             for level, n in counts.items():
                 totals[level] = totals.get(level, 0) + n
-        return sorted(((n, level) for level, n in totals.items()), key=lambda item: _severity_rank(item[1]))
+        return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
 
     @property
     def alerts_tone(self) -> str:

@@ -160,7 +160,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "readable",
             "state_label": "Readable",
             "tone": "",
-            "refused_parts": (),
+            "refused": "",
         },
         {
             "kind": "example.hosts",
@@ -172,7 +172,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "stale",
             "state_label": "Out of date",
             "tone": "attention",
-            "refused_parts": ("Example addresses not read",),
+            "refused": "Example addresses not read",
         },
         {
             "kind": "example.zones",
@@ -184,7 +184,7 @@ def _inventory() -> tuple[dict, ...]:
             "state": "refused",
             "state_label": "Refused",
             "tone": "serious",
-            "refused_parts": (),
+            "refused": "",
         },
     )
 

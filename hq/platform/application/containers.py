@@ -46,7 +46,7 @@ lazy from .attestations import github_source, module_repository
 lazy from .container_hardening import hardening_of
 lazy from .container_standard import posture_of, runtime_path
 lazy from .container_usage import usage_of
-lazy from .entity_links import container_link, entity_link
+lazy from .entity_links import EntityLink, container_link, entity_link
 lazy from .facts import inventory_records
 lazy from .freshness import Freshness, freshness
 lazy from .github_estate import build_of, repositories
@@ -522,7 +522,7 @@ class Container:
         return _mounts_from_volumes().get((self.machine.name, self.running.name))
 
     @property
-    def shared_mounts(self) -> dict[str, tuple[Container, ...]]:
+    def shared_mounts(self) -> dict[str, tuple[EntityLink, ...]]:
         """The other containers on its machine that mount each of its sources."""
 
         mounts = self.mounts or ()
@@ -534,7 +534,7 @@ class Container:
             return {}
         others = {item.running.name: item for item in containers() if item.machine.name == self.machine.name}
         return {
-            source: tuple(others[name] for name in sorted(names) if name != self.running.name and name in others)
+            source: tuple(others[name].link for name in sorted(names) if name != self.running.name and name in others)
             for source, names in users.items()
         }
 

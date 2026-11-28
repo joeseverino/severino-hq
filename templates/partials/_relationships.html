@@ -21,9 +21,9 @@
 {% endpartialdef %}
 {% partialdef rest %}
   {% comment %}What the page was read with, when it names that, as the card's last line.{% endcomment %}
-  {% if read_with %}{% muted element="p" css="relation-source" %}Read with {% for link in read_with %}{% entity link mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}{% endmuted %}{% endif %}
+  {% if read_with %}{% muted element="p" css="relation-source" %}Read with {% listed read_with kind="words" %}{% endmuted %}{% endif %}
   {% if relationships.unreadable %}
-    {% muted element="p" %}Could not be read: {{ relationships.unreadable|join:", " }}. This list may be incomplete. <a class="subtle-link" href="{% url 'control_plane:connections' %}">Connections{% arrow %}</a>{% endmuted %}
+    {% muted element="p" %}Could not be read: {% listed relationships.unreadable kind="words" mark="." %} This list may be incomplete. <a class="subtle-link" href="{% url 'control_plane:connections' %}">Connections{% arrow %}</a>{% endmuted %}
   {% endif %}
   {% if relationships.readouts %}
     {% section "Raw readings" fold=True %}{% with readouts=relationships.readouts %}{% partial readouts %}{% endwith %}{% endsection %}

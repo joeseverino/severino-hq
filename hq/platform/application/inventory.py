@@ -15,6 +15,7 @@ from typing import Any
 
 from django.db import transaction
 from django.utils import timezone
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import (
     ManagedResource,
@@ -791,7 +792,7 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
                 "state": seen.state,
                 "state_label": seen.label,
                 "tone": "" if seen.state == READABLE else str(seen.tone),
-                "refused_parts": tuple(refused.phrase for refused in refused_parts(snapshot)),
+                "refused": get_text_list([refused.phrase for refused in refused_parts(snapshot)], "and"),
             }
         )
     return tuple(found)

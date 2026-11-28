@@ -15,7 +15,7 @@ reading; nothing here calls GitHub.
     {% fact "Checks" icon="check-circle" tone=repo.checks_tone %}
       {% if repo.checks.state == 'failure' %}Failing{% elif repo.checks.state == 'pending' %}Running{% elif repo.checks.state == 'success' %}Passing{% else %}None{% endif %}
     {% detail %}
-      <small>{% if repo.checks.failing %}{{ repo.checks.failing|join:", " }}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}Nothing runs on this commit.{% endif %}</small>
+      <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}Nothing runs on this commit.{% endif %}</small>
     {% endfact %}
     {% fact "Production" icon="deploy" tone=repo.production_tone %}
       {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}
@@ -31,7 +31,7 @@ reading; nothing here calls GitHub.
       {% if repo.alerts %}{% if repo.open_alerts %}{% entity repo.alerts_url|outside label=repo.open_alerts|counted:"open alert,open alerts" %}{% else %}{% entity repo.alerts_url|outside label="Clear" %}{% endif %}{% else %}Not available{% endif %}
     {% detail %}
       {% if repo.alerts %}
-        <small>{% for n, level in repo.severities %}{{ n }} {{ level|breakable:forloop }}{% if not forloop.last %} {% endif %}{% empty %}No open alerts.{% endfor %}</small>
+        <small>{% if repo.severities %}{% listed repo.severities kind="words" %}{% else %}No open alerts.{% endif %}</small>
       {% else %}
         <small>GitHub does not offer security alerts for this repository's plan.</small>
       {% endif %}
@@ -71,7 +71,7 @@ reading; nothing here calls GitHub.
     {% endif %}
     {% if environment %}
       {% fact "Deploy rules" %}
-        {% if environment.reviewers %}Approval from {{ environment.reviewers|join:", " }}{% else %}No approval{% endif %}
+        {% if environment.reviewers %}Approval from {% listed environment.reviewers kind="words" %}{% else %}No approval{% endif %}
       {% detail %}
         {% if environment.wait_minutes or environment.branches != "any" %}<small>{% if environment.wait_minutes %}{{ environment.wait_minutes|span:"minutes" }} wait{% if environment.branches != "any" %}{% dot %}{% endif %}{% endif %}{% if environment.branches == "protected" %}Protected branches only{% elif environment.branches != "any" %}Chosen branches only{% endif %}</small>{% endif %}
       {% endfact %}

@@ -243,27 +243,36 @@ def listed(
     ] = "dots",
     of: Annotated[str, Describe("What each name is, so each links to its page (`entity_of`).")] = "",
     code: Annotated[bool, Describe("Each name drawn as code, as `codes` draws every one.")] = False,
+    muted: Annotated[bool, Describe("A `dots` run said quietly.")] = False,
+    last: Annotated[Literal["and", "or"], Describe("The word before a sentence's last name.")] = "and",
+    mark: Annotated[str, Describe("The sentence's mark after its last name, held to it.")] = "",
 ):
     """A run of items, each a thing's link or a name, drawn as ``kind``
     says, the part owning what stands between them."""
 
+    _own(kind=kind, muted=muted, last=last, mark=mark)
     links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
-    code = code or kind == "codes"
     if not links:
         return ""
+    code = code or kind == "codes"
     if kind == "words":
-        # Each comma held inside its name's box, the "and" said as get_text_list says it.
-        *before, last = links
-        marks = [","] * (len(before) - 1) + [""]
-        said = " ".join(_item(context, link, code=code, mark=mark) for link, mark in zip(before, marks, strict=False))
-        said = mark_safe(said)  # noqa: S308 - each item escaped as it is drawn
-        return (
-            format_html("{} and {}", said, _item(context, last, code=code))
-            if before
-            else _item(context, last, code=code)
-        )
+        # Each comma held to its name, the last word said as get_text_list says it.
+        marks = [","] * (len(links) - 2) + ["", mark] if len(links) > 1 else [mark]
+        drawn = [_item(context, link, code=code, mark=held) for link, held in zip(links, marks, strict=True)]
+        said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
+        sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
+        # Links among words read as words of a sentence, underlined wherever the run stands.
+        linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
+        return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
     run = "".join(format_html("<li>{}</li>", _item(context, link, code=code)) for link in links)
-    return enclosed(LIST, run, kind=kind)
+    return enclosed(LIST, run, kind=kind, muted=muted)
+
+
+def _own(*, kind: str, muted: bool, last: str, mark: str) -> None:
+    """Refuse an option of another kind, which that kind draws nothing of."""
+
+    if (muted and kind != "dots") or ((mark or last != "and") and kind != "words"):
+        raise ValueError('listed muted= is for kind="dots", and last= and mark= for kind="words".')
 
 
 def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
@@ -281,12 +290,15 @@ LISTED = Part(
     about="A run of items given as values, each a thing's link or a name, drawn as its kind says.",
     function=listed,
     public=True,
+    refuses=(_own,),
     rules="""
     A run of things or names a view hands over whole (a container's hostnames, a node's tags, the names
     a credential lacks) is `{% listed items kind=... %}`, never a loop that writes what stands between
     them: `dots` runs them on one line, `codes` sets names in code, `words` says them in a sentence as
-    "a, b and c". `of="service"` makes each name a link to its page. Items each drawn with markup of
-    their own are a `{% list %}`'s `<li>`s.
+    "a, b and c" (`last="or"` for "a, b or c", `mark="."` for the sentence's mark, held to the last
+    name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
+    own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
+    `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
     """,
     # Links on one line by what each name is, one long enough to wrap on a
     # phone; names in code; and names in code in a sentence.

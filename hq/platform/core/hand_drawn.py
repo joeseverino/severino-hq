@@ -132,10 +132,7 @@ WORDED_FIGURES = {
 UNBOXED = frozenset(("when", "length", *WORDED_FIGURES))
 _VALUE = r"\{\{(?![^{}]*\|(?:" + "|".join(UNBOXED) + r")\b[^{}|]*\}\})[^{}]*\}\}"
 _TAG_VALUE = r"\{%\s*(?:entity|cell_line)\b[^%]*%\}"
-_SILENT = (
-    r"(?:</[a-z]+>|\{%\s*(?:endif|endfor|endwith)\s*%\}|\{%\s*if\b[^%]*%\}"
-    r"|\{%\s*if not forloop\.last\s*%\}[^{]*\{%\s*endif\s*%\})"
-)
+_SILENT = r"(?:</[a-z]+>|\{%\s*(?:endif|endfor|endwith)\s*%\}|\{%\s*if\b[^%]*%\})"
 _STRANDED = re.compile(rf"(?:{_VALUE}{_SILENT}+|{_TAG_VALUE}{_SILENT}*)[.,;:!?)\]]")
 # Text only a screen reader hears has no line for a mark to start.
 _UNSEEN = re.compile(r'<span class="visually-hidden">.*?</span>', re.DOTALL)
@@ -684,23 +681,41 @@ SHAPES = (
     Shape(
         name="stranded-mark",
         said="A mark written after a value's tag or branch, which has no room left on its line, so it starts the next alone.",
-        instead="the mark straight after the value ({{ host }}.), or through its hold: |breakable:forloop for a "
-        'list\'s commas, {% entity link mark="," %}; a run of code chips takes no commas',
+        instead='the mark straight after the value ({{ host }}.), or through its hold: {% entity link mark="," %}',
         find=_stranded_marks,
         refuses=(
             "<p>At <code>{{ host }}</code>, which</p>",
             "<p>{% entity link %}.</p>",
             "<p>{% entity link %}{% if x %}, {{ y }}{% endif %}</p>",
-            "<p>{% for h in hosts %}{{ h }}{% if not forloop.last %} {% endif %}{% endfor %}.</p>",
         ),
         keeps=(
             (
-                "<p>Runs on {{ host }}. {% entity link mark=forloop %}"
+                '<p>Runs on {{ host }}. {% entity link mark="," %}'
                 '{% with mark=x|then:"," %}{{ y|breakable:mark }}{% endwith %} {{ z }} or</p>'
             ),
             '<a><span class="visually-hidden">{{ x }}: {{ y }}</span></a>',
             "{% if x %}<code>{{ x }}.</code>{% else %}.{% endif %}",
             "<p>Read {{ at|when }}</time>.</p>",
+        ),
+    ),
+    Shape(
+        name="hand-join",
+        said="A run of items joined by hand, each page choosing what stands between them.",
+        instead='{% listed items kind="words" %} for names in a sentence, kind="dots" or "codes" for a run, or '
+        "{% list %} with an <li> for each item it draws",
+        find=matched(
+            r"\{%\s*if\s+(?:not\s+)?forloop\.last\b|forloop\.last\|then\b|\|join\b|(?:mark=|breakable:)forloop\b(?!\.)"
+        ),
+        refuses=(
+            "{% for h in hosts %}{{ h }}{% if not forloop.last %}, {% endif %}{% endfor %}",
+            '{% for h in hosts %}{% with mark=forloop.last|then:".|," %}{{ h|breakable:mark }}{% endwith %}{% endfor %}',
+            '<p>Tags: {{ tags|join:", " }}</p>',
+            "{% for link in links %}{% entity link mark=forloop %} {% endfor %}",
+        ),
+        keeps=(
+            '<p>Runs on {% listed hosts kind="words" of="machine" mark="." %}</p>',
+            '{% list kind="dots" %}{% for x in xs %}<li>{{ x }}</li>{% endfor %}{% endlist %}',
+            "{% for x in xs %}{% button x disabled=forloop.last %}{% endfor %}",
         ),
     ),
     Shape(

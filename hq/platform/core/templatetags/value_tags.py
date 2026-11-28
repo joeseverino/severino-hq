@@ -51,7 +51,7 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
-from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held, mark_text
+from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import references, request_identity, security
 lazy from hq.platform.application.derivations import this_year
@@ -428,7 +428,7 @@ def entity(
     ],
     code: Annotated[bool, Describe("Its name drawn as code.")] = False,
     label: Annotated[Any, Describe("The words it is named by, in place of its own.")] = "",
-    mark: Annotated[Any, Describe("The punctuation after the name, held to it, or a list's `forloop`.")] = "",
+    mark: Annotated[Any, Describe("The punctuation after the name, held to it.")] = "",
     lead: Annotated[Any, Describe('Words said quietly before the name ("at", "by"), held to it.')] = "",
 ):
     """One entity name, as the link builder answered for it.
@@ -436,8 +436,8 @@ def entity(
     ``link`` is an ``application.entity_links.EntityLink``, or a record's mapping of one. Every mention of an
     entity on a page renders here, marked ``data-entity``. An external link
     opens in a new tab without a way back to this page. A link to the page it
-    is on renders as plain text. ``mark`` is the punctuation after the name
-    (or a list's ``forloop``), held to it as ``breakable`` holds it. ``lead``
+    is on renders as plain text. ``mark`` is the punctuation after the name,
+    held to it as ``breakable`` holds it. ``lead``
     is the muted words before it, which a line never leaves at its end alone.
     """
     named = _named(context, link, code=code, label=label, mark=mark)
@@ -452,7 +452,7 @@ def _named(context, link, *, code, label, mark):
     if isinstance(link, Mapping):
         link = EntityLink(**link)
     if link is None:
-        return empty_value() + conditional_escape(mark_text(mark))
+        return empty_value() + conditional_escape(mark)
     # A count of nothing is still a name to show.
     if label is not None and label != "":
         link = replace(link, label=str(label))

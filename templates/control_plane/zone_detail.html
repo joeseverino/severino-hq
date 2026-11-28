@@ -53,7 +53,7 @@ so the fact still works if the dialog does not open.
   {% for insight in domain.insights %}
     {% fact insight.label %}{% if insight.url %}<a href="{{ insight.url }}"{% if insight.rows %} data-modal-open="zone-{{ insight.label|slugify }}"{% endif %}>{{ insight.value|or_empty }}</a>{% else %}{{ insight.value|or_empty }}{% endif %}{% detail %}
       {% if insight.detail %}<small>{{ insight.detail }}</small>{% endif %}
-      {% for group in insight.links %}<small>{{ group.label }} {% for link in group.links %}{% entity link mark=forloop %}{% if not forloop.last %} {% endif %}{% endfor %}</small>{% endfor %}
+      {% for group in insight.links %}<small>{{ group.label }} {% listed group.links kind="words" %}</small>{% endfor %}
       {% if insight.note %}<small{% if insight.note_title %} title="{{ insight.note_title }}"{% endif %}>{{ insight.note }}</small>{% endif %}
     {% endfact %}
   {% endfor %}

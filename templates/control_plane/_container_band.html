@@ -26,7 +26,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% fact "Security" icon="shield" tone=standing.alerts_tone %}
       {% if standing.repository.open_alerts %}{% entity standing.repository.alerts_url|outside label=standing.repository.open_alerts|stringformat:"s"|add:" open" %}{% else %}{% entity standing.repository.alerts_url|outside label="Clear" %}{% endif %}
     {% detail %}
-      <small>{% for n, level in standing.repository.severities %}{{ n }} {{ level|breakable:forloop }}{% if not forloop.last %} {% endif %}{% empty %}No open alerts on the repository.{% endfor %}</small>
+      <small>{% if standing.repository.severities %}{% listed standing.repository.severities kind="words" %}{% else %}No open alerts on the repository.{% endif %}</small>
     {% endfact %}
   {% endwith %}{% else %}
     {% fact "Update" icon="deploy" tone=standing.update_tone %}

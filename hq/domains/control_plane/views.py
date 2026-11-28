@@ -502,7 +502,11 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Relationships names the service it is for; the head says it only when
         # that section does not.
         relations = {group.phrase for group in self.relationships.groups}
-        context["service_links"] = () if RELATIONS["declared_by"].inverse in relations else record["services"]
+        context["service_links"] = (
+            ()
+            if RELATIONS["declared_by"].inverse in relations
+            else [service["hostname"] for service in record["services"]]
+        )
         # A DNS record answers with an address; a proxy sends requests on.
         context["origin_phrase"] = "Points to" if PROVIDERS[kind].answers else "Forwards to"
         context["managing_connections"] = tuple(
@@ -518,7 +522,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Each said as who asked for it, from the audit row that opened it.
         held = awaiting_approval(record["key"])
         asked = asked_by(ApprovalRequest, held)
-        context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY) for item in held)
+        context["awaiting_approval"] = tuple(asked.get(str(item.pk), NOBODY).words for item in held)
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
         context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)
