@@ -13,7 +13,7 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderInventory,
 )
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROVIDER, PULL_REQUEST_KIND
+from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROVIDER, PULL_REQUEST_KIND, REPOSITORY_KIND
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
 from .names import GITHUB, MACHINE, hexed, iso
@@ -60,6 +60,30 @@ def _held(applied, merged: str) -> None:
             applied_at=now - timedelta(seconds=ago),
             outcome=InboundOutcome.APPLIED,
         )
+
+
+def _merged_on_main(update: dict, merged: str) -> None:
+    """GitHub read after ``update`` merged as ``merged``: its pull request
+    closed, and the default branch at that commit pinning what it moved."""
+
+    pulls = ProviderInventory.objects.get(kind=PULL_REQUEST_KIND)
+    store(PULL_REQUEST_KIND, *(each for each in pulls.records if each.get("number") != update["number"]))
+    pins = [
+        {"path": file["path"], "service": image["service"], "image": image["after"]}
+        for file, app in zip(update["files"], update["apps"], strict=True)
+        for image in app["images"]
+    ]
+    repository = f"example/{APPS}"
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**each, "head": {"sha": merged}, "compose_images": [*(each.get("compose_images") or ()), *pins]}
+            if each.get("repository") == repository
+            else each
+            for each in held
+        ),
+    )
 
 
 def _stopped() -> None:
@@ -140,6 +164,7 @@ def approval(owner, ended: str) -> None:
     if ended == HELD:
         _held(applied, merged)
     if failed:
+        _merged_on_main(update, merged)
         _stopped()
     record(
         pull,

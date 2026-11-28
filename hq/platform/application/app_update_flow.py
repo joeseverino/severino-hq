@@ -15,7 +15,8 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .app_update_approval import apply_merged, run_ended
+from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
+from .app_update_open import OPEN as OPEN_PRESS
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers import Container, containers
@@ -151,7 +152,7 @@ def _approve(state: UpdateState) -> Read | None:
         return Read(
             Standing(IDLE, state.reason, word="Needs a playbook", url=reverse("control_plane:playbooks")), yours=True
         )
-    if state.kind == UpdateKind.OPEN and state.offered:
+    if state.kind == UpdateKind.OPEN and not state.reason:
         return Read(Standing(IDLE, state.said, word="Yours now"), yours=True)
     return Read(Standing(IDLE), yours=True)
 
@@ -198,20 +199,20 @@ def _apply(state: UpdateState) -> Read | None:
         if refused := str(_then(asked.merge).get("refused") or ""):
             return Read(Standing(FAILED, note=refused, word="Refused"))
         if state.kind == UpdateKind.MERGED:
-            return Read(Standing(IDLE, state.said, word="Yours now" if state.offered else "Waiting"), yours=True)
+            return Read(Standing(IDLE, state.said, word="Waiting" if state.reason else "Yours now"), yours=True)
         return WAITING
     apply = asked.apply
     if apply.state in _ACTIVE:
         return Read(_ran(apply))
     if apply.state != OperationRequest.State.SUCCEEDED:
-        return Read(_ran(apply, ended="Failed"), yours=state.offered is not None)
+        return Read(_ran(apply, ended="Failed"), yours=True)
     # Applied only where every machine's pull released every app.
     if not pull_applied(run_row(apply).evidence.stated):
-        return Read(_ran(apply, ended="Incomplete"), yours=state.offered is not None)
+        return Read(_ran(apply, ended="Incomplete"), yours=True)
     # Still merged and not applied, so a container read since it ended runs the pin from before it.
     if state.kind == UpdateKind.MERGED and (behind := _read_since(_items(state), apply.completed_at)):
         said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
-        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), yours=state.offered is not None)
+        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), yours=True)
     return Read(Standing(DONE, word="Done", url=run_row(apply).url))
 
 
@@ -272,6 +273,10 @@ def again(state: UpdateState) -> OperationAsked | None:
     return operation_asked(operation, queued=False, standing=step.standing, message=message)
 
 
+def _press(state: UpdateState) -> str:
+    return state.action.capability if state.action else ""
+
+
 def _about(state: UpdateState) -> str:
     return f"Update {state.move}" if state.move else "Update"
 
@@ -285,12 +290,12 @@ def _subject(address: str) -> UpdateState:
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
 
-PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB)
+PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS)
 CHECKS = StepSpec("Checks", _checks, GITHUB)
-APPROVE = StepSpec("Approve", _approve, PERSON, waiting="Yours, once checks pass")
+APPROVE = StepSpec("Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS)
 PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve")
 MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview")
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges")
+APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS)
 HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies")
 
 UPDATE = SequenceSpec(
@@ -298,6 +303,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
     about=_about,
     subject=_subject,
+    press=_press,
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE),

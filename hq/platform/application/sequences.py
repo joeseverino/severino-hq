@@ -142,15 +142,16 @@ class Sequence:
 
     @property
     def said(self) -> str:
-        """Where it stands and the person's next step, as the line a card
-        leads with says them: ``Checks running · 1 of 2 passed. Approve:
-        yours, once checks pass.``; its last step once every step is done."""
+        """Where it stands and the person's next step, each in its few words,
+        as the line a card leads with says them: ``Checks running. Approve:
+        yours, once checks pass.``; its last step once every step is done.
+        What each says beyond its word is its step's, never repeated here."""
 
         at, yours = self.at or (self.steps[-1] if self.steps else None), self.next
         if at is None:
             return ""
         lines = (
-            f"{at.title} {lower_first(at.line)}" if at is not yours else "",
+            f"{at.title} {lower_first(at.standing.label)}" if at is not yours else "",
             f"{yours.title}: {lower_first(yours.standing.label)}" if yours else "",
         )
         return " ".join(ended(line) for line in lines if line)
@@ -179,18 +180,24 @@ class StepSpec[Subject]:
     by: str
     # What it says while it waits on the steps before it, read idle with no word.
     waiting: str = "Waiting"
+    # The press that takes it, so it is the person's only while the subject
+    # offers that press (``SequenceSpec.press``); "" for a step no press takes.
+    takes: str = ""
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
             raise ValueError(f"The step {self.title!r} is moved by {self.by!r}, which is no admitted provider.")
 
-    def of(self, subject: Subject) -> Step | None:
+    def of(self, subject: Subject, press: str = "") -> Step | None:
+        """Its step for ``subject``, whose one press is ``press``."""
+
         if (read := self.reads(subject)) is None:
             return None
         standing = read.standing
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
-        return Step(self.title, standing, read.parts, PERSON if read.yours else self.by, read.told)
+        yours = read.yours and self.takes == press
+        return Step(self.title, standing, read.parts, PERSON if yours else self.by, read.told)
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +227,9 @@ class SequenceSpec[Subject]:
     about: Callable[[Subject], str]
     subject: Callable[[str], Subject]
     examples: Mapping[str, Example] = field(default_factory=dict)
+    # The one press a subject offers, by its capability's name, which only
+    # the step that takes it (``StepSpec.takes``) makes the person's.
+    press: Callable[[Subject], str] = lambda _subject: ""
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
@@ -230,7 +240,8 @@ class SequenceSpec[Subject]:
             raise ValueError(f"The examples {strays} of {self.name} stand at a step it does not declare.")
 
     def of(self, subject: Subject) -> Sequence:
-        steps = (step.of(subject) for step in self.steps)
+        press = self.press(subject)
+        steps = (step.of(subject, press) for step in self.steps)
         return Sequence(self.about(subject), tuple(step for step in steps if step is not None))
 
     def then(self, **carried: Any) -> dict[str, Any]:

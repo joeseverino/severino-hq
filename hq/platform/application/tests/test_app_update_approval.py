@@ -447,8 +447,10 @@ class ApproveUpdateTests(TestCase):
             (standing.title, standing.tone, standing.taken, standing.live), ("Apply", "serious", False, False)
         )
         self.assertIn("Start the pull unit", standing.words)
+        # Approved and merged already, so nothing presses Approve again before HQ reads the merge.
+        self.assertIsNone(self.container_page().context["container"]["act"])
         self.merged_on_main()
-        apply = self.container_page().context["container"]["act"]
+        apply = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]["act"]
         from .test_containers import named, queued
 
         # Its card keeps how it went, the run's page named by its standing.
