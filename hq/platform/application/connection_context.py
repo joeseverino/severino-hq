@@ -39,6 +39,7 @@ from .credential_sight import ProviderSight, Sight, Standing, fed_kinds, read_th
 from .derived_reads import serialize_check, serialize_measurement, serialize_path, tally
 from .entity_links import EntityLink, entity_link
 from .facts import records_for_connection
+from .freshness import Freshness, freshness
 from .json_schemas import as_written
 from .moments import moment
 from .path_model import ServicePath
@@ -297,6 +298,12 @@ class ConnectionsContext:
         """What the page calls ``oldest``, as its row names it."""
 
         return entity_link("connection", self.oldest.label).label if self.oldest else ""
+
+    @property
+    def oldest_reading(self) -> Freshness | None:
+        """How current ``oldest`` is, by its provider's cadence."""
+
+        return freshness(self.oldest.kind, self.oldest.observed_at) if self.oldest else None
 
     @property
     def attention_count(self) -> int:

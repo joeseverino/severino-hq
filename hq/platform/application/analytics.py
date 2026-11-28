@@ -28,6 +28,7 @@ lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 from .absence import Unreadable
 from .cadence import sweep_interval
 from .display_words import Code
+from .freshness import freshness
 from .moments import Span, stamp_day
 from .projection import page_of
 lazy from .projection import iso
@@ -643,7 +644,8 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
         "windows": [{"days": option, "label": label, "current": option == days} for option, label in WINDOWS],
         "sites": list(AnalyticsSite.objects.all()),
         "latest": latest_reading(),
-        "observed_at": last_observed_at(),
+        # Recorded with each sweep, so judged by the sweep's cadence.
+        "reading": freshness("", last_observed_at()),
         "sweep_seconds": int(sweep_interval().total_seconds()),
         "vitals": vitals_summary(days=days),
         "breakdowns": [

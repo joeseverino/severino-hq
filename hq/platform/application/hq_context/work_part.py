@@ -21,6 +21,7 @@ from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
+lazy from ..freshness import Freshness, freshness
 lazy from ..render_status_findings import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..routes import reverse
 lazy from ..unit_findings import unit_state
@@ -91,6 +92,12 @@ class Work:
     workers: tuple[ProfileWorker, ...] = ()
     # The newest off-site copy of HQ's backups, in each backup connection.
     off_site: tuple[OffSiteCopy, ...] = ()
+
+    @property
+    def reading(self) -> Freshness:
+        """How current the units' reading is, by its kind's cadence."""
+
+        return freshness(UNIT_KIND, self.read_at)
 
     @property
     def services(self) -> tuple[WorkUnit, ...]:

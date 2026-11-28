@@ -106,7 +106,7 @@ row in the flow.
   {% if work.workers %}
     {% data_table work.workers_table %}
   {% endif %}
-{% aside %}{% if work.jobs and work.read_at and not work.unread %}{% include "partials/_reading_age.html" with at=work.read_at only %}{% endif %}
+{% aside %}{% if work.jobs and work.read_at and not work.unread %}{% include "partials/_reading_age.html" with reading=work.reading only %}{% endif %}
 {% endsection %}
 
 {% if sight.groups %}

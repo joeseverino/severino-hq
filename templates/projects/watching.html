@@ -24,7 +24,7 @@ would be a page about anybody.
 
   {% section "Newest starred" counts=profile.watched %}
   {% data_table starred %}
-  {% aside %}{% include "partials/_reading_age.html" with at=profile.observed_at only %}
+  {% aside %}{% include "partials/_reading_age.html" with reading=profile.reading only %}
   {% endsection %}
 
   {% section "Your GitHub account" %}

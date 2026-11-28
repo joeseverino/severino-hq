@@ -220,17 +220,26 @@ class CarriedConnectionTests(TestCase):
 class OldestReadingTests(TestCase):
     def setUp(self):
         operator(self.client)
-        now = timezone.now()
-        for ref, age in (("example-fresh", 1), ("example-old", 300)):
-            connection("ssh", ref, observed_at=now - timedelta(minutes=age), reported_at=now - timedelta(minutes=age))
 
-    def test_the_oldest_reading_is_named_and_linked(self):
-        response = self.client.get(reverse("control_plane:connections"))
+    def summary(self, old: timedelta):
+        now = timezone.now()
+        for ref, age in (("example-fresh", timedelta(minutes=1)), ("example-old", old)):
+            connection("ssh", ref, observed_at=now - age, reported_at=now - age)
+        return self.client.get(reverse("control_plane:connections"))
+
+    def test_the_oldest_reading_is_named_and_linked_once_out_of_date(self):
+        response = self.summary(stale_after("ssh") + timedelta(hours=1))
 
         oldest = entity_link("connection", "example-old").label
         self.assertIn(f"Oldest reading {oldest}", text(response))
         self.assertTrue(any(name == oldest and href.startswith("#") for name, href in links(response)))
-        self.assertTrue(select(response, "data-reading-age", "read"))
+        self.assertTrue(select(response, "data-reading-age", "stale"))
+
+    def test_a_current_oldest_reading_goes_unsaid(self):
+        response = self.summary(timedelta(minutes=5))
+
+        oldest = entity_link("connection", "example-old").label
+        self.assertFalse(any(name == oldest and href.startswith("#") for name, href in links(response)))
 
 
 class OneStaleLineTests(TestCase):
