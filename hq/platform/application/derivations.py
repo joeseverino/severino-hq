@@ -51,8 +51,6 @@ clock = timezone.now
 _localdate = timezone.localdate
 
 
-# The longest a stored value is kept, in seconds; its key outlives its use.
-_LONGEST = 24 * 60 * 60
 # The longest an answer stands when its computation reads the instant itself,
 # through Django's clock (``timezone.now``, ``localtime()``): the finest unit
 # HQ words an age in.
@@ -574,11 +572,11 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
 
     if key is None:
         return False
-    lifetime: float = _LONGEST
-    if until is not None:
-        lifetime = min((until - clock()).total_seconds(), _LONGEST)
-        if lifetime <= 0:
-            return False
+    # Its own moment, read on this module's clock when it is asked for
+    # (``_stored``), is when it stops standing; the cache's timeout only
+    # bounds how long a key no one asks for again is kept.
+    if until is not None and until <= clock():
+        return False
 
     # The pass stores what it asks. A request stores what it derived only if
     # the write lock is free: waiting behind an import would hold the page for
@@ -586,7 +584,7 @@ def _keep(key: str | None, value: Any, until: datetime | None) -> bool:
     waits = _AHEAD.get()
     try:
         with nullcontext() if waits else without_waiting():
-            _store().set(key, (value, until), timeout=lifetime)
+            _store().set(key, (value, until))
     except OperationalError:
         if waits:
             logger.exception("A derived value could not be stored.")
