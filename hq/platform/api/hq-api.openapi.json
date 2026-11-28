@@ -2240,6 +2240,11 @@
               "commit",
               "url",
               "commit_url",
+              "subject",
+              "pull_request",
+              "pull_request.number",
+              "pull_request.title",
+              "pull_request.url",
               "outcome",
               "outcome_said",
               "check_failed",
@@ -2250,6 +2255,14 @@
               "approved_by",
               "image",
               "readings_kept",
+              "verdict",
+              "verdict.said",
+              "verdict.sentence",
+              "verdict.tone",
+              "verdict.compared_with",
+              "verdict.worse",
+              "verdict.better",
+              "verdict.server_errors",
               "*"
             ],
             "type": "string"
@@ -2271,6 +2284,11 @@
               "commit",
               "url",
               "commit_url",
+              "subject",
+              "pull_request",
+              "pull_request.number",
+              "pull_request.title",
+              "pull_request.url",
               "outcome",
               "outcome_said",
               "check_failed",
@@ -2281,6 +2299,14 @@
               "approved_by",
               "image",
               "readings_kept",
+              "verdict",
+              "verdict.said",
+              "verdict.sentence",
+              "verdict.tone",
+              "verdict.compared_with",
+              "verdict.worse",
+              "verdict.better",
+              "verdict.server_errors",
               "readings",
               "readings.memory",
               "readings.memory_basis",
@@ -2309,10 +2335,14 @@
               "pages.previous.row_queries",
               "pages.previous.bytes_per_row",
               "pages.previous.page_bytes",
+              "pages.moved",
+              "pages.moved.said",
+              "pages.moved.worse",
               "pages_unread",
               "verified",
               "previous",
               "previous.commit",
+              "previous.short",
               "previous.url",
               "previous.readings",
               "previous.readings.memory",
@@ -2328,6 +2358,16 @@
               "previous.readings.units.ended_at",
               "previous.readings.units.seconds",
               "previous.readings.units_read_at",
+              "live_from",
+              "live_until",
+              "history",
+              "history.commit",
+              "history.short",
+              "history.url",
+              "history.went_live_at",
+              "history.memory",
+              "history.cpu_percent",
+              "history.units",
               "*"
             ],
             "type": "string"
@@ -2480,6 +2520,10 @@
               "by",
               "exception",
               "message",
+              "release",
+              "release.commit",
+              "release.short",
+              "release.url",
               "*"
             ],
             "type": "string"
@@ -2506,6 +2550,10 @@
               "by",
               "exception",
               "message",
+              "release",
+              "release.commit",
+              "release.short",
+              "release.url",
               "traceback",
               "*"
             ],
@@ -6108,8 +6156,7 @@
             "type": "boolean"
           },
           "url": {
-            "description": "The pull request on GitHub.",
-            "type": "string"
+            "$ref": "#/components/schemas/PullUrl"
           }
         },
         "required": [
@@ -6153,7 +6200,7 @@
             "$ref": "#/components/schemas/AppUpdateRow/properties/scanned"
           },
           "url": {
-            "$ref": "#/components/schemas/AppUpdateRow/properties/url"
+            "$ref": "#/components/schemas/PullUrl"
           }
         },
         "type": "object"
@@ -11750,6 +11797,18 @@
         ],
         "type": "object"
       },
+      "CpuShare": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Its CPU since it started, as a share of one core.",
+        "title": "Cpu share"
+      },
       "Created": {
         "description": "Whether the call created the record, rather than changing one HQ held.",
         "type": "boolean"
@@ -16578,6 +16637,85 @@
         ],
         "type": "object"
       },
+      "HistoryRecord": {
+        "additionalProperties": false,
+        "description": "One release production ran, as HQ read itself once it went live.",
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/commit"
+          },
+          "cpu_percent": {
+            "$ref": "#/components/schemas/CpuShare"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes its container used; null unread."
+          },
+          "short": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/short"
+          },
+          "units": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "How long each timed unit's last run took, in seconds, by unit.",
+            "type": "object"
+          },
+          "url": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/url"
+          },
+          "went_live_at": {
+            "description": "When it went live, an ISO 8601 date-time.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "short",
+          "url",
+          "went_live_at",
+          "memory",
+          "cpu_percent",
+          "units"
+        ],
+        "type": "object"
+      },
+      "HistoryRecordPartial": {
+        "additionalProperties": false,
+        "description": "One release production ran, as HQ read itself once it went live.",
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
+          },
+          "cpu_percent": {
+            "$ref": "#/components/schemas/CpuShare"
+          },
+          "memory": {
+            "$ref": "#/components/schemas/HistoryRecord/properties/memory"
+          },
+          "short": {
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
+          },
+          "units": {
+            "$ref": "#/components/schemas/HistoryRecord/properties/units"
+          },
+          "url": {
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/url"
+          },
+          "went_live_at": {
+            "$ref": "#/components/schemas/HistoryRecord/properties/went_live_at"
+          }
+        },
+        "type": "object"
+      },
       "Holder": {
         "description": "The repository that holds it, as owner/name.",
         "maxLength": 140,
@@ -21148,6 +21286,38 @@
         },
         "type": "object"
       },
+      "MovedRecord": {
+        "additionalProperties": false,
+        "description": "One measure that moved past its bar from the previous release's.",
+        "properties": {
+          "said": {
+            "description": "How it moved, in words: Queries 41, up from 3.",
+            "type": "string"
+          },
+          "worse": {
+            "description": "Whether it moved the worse way: more of any measure is worse.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "said",
+          "worse"
+        ],
+        "type": "object"
+      },
+      "MovedRecordPartial": {
+        "additionalProperties": false,
+        "description": "One measure that moved past its bar from the previous release's.",
+        "properties": {
+          "said": {
+            "$ref": "#/components/schemas/MovedRecord/properties/said"
+          },
+          "worse": {
+            "$ref": "#/components/schemas/MovedRecord/properties/worse"
+          }
+        },
+        "type": "object"
+      },
       "NPMProxyHostSpec": {
         "additionalProperties": false,
         "description": "A proxy host in Nginx Proxy Manager: the names it serves and the service behind them.",
@@ -22441,6 +22611,13 @@
             "description": "The bytes of HTML it answered.",
             "type": "integer"
           },
+          "moved": {
+            "description": "Each measure that moved past its bar from the previous release's.",
+            "items": {
+              "$ref": "#/components/schemas/MovedRecord"
+            },
+            "type": "array"
+          },
           "page": {
             "description": "The page's path.",
             "type": "string"
@@ -22484,7 +22661,8 @@
           "status",
           "rows",
           "html_bytes",
-          "previous"
+          "previous",
+          "moved"
         ],
         "type": "object"
       },
@@ -22497,6 +22675,13 @@
           },
           "html_bytes": {
             "$ref": "#/components/schemas/PageRecord/properties/html_bytes"
+          },
+          "moved": {
+            "description": "Each measure that moved past its bar from the previous release's.",
+            "items": {
+              "$ref": "#/components/schemas/MovedRecordPartial"
+            },
+            "type": "array"
           },
           "page": {
             "$ref": "#/components/schemas/PageRecord/properties/page"
@@ -24016,8 +24201,7 @@
         "additionalProperties": false,
         "properties": {
           "commit": {
-            "description": "The release production ran before it.",
-            "type": "string"
+            "$ref": "#/components/schemas/ReleaseLink/properties/commit"
           },
           "readings": {
             "anyOf": [
@@ -24031,12 +24215,16 @@
             ],
             "description": "What HQ read of it; null where nothing was kept."
           },
+          "short": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/short"
+          },
           "url": {
-            "$ref": "#/components/schemas/PageUrl"
+            "$ref": "#/components/schemas/ReleaseLink/properties/url"
           }
         },
         "required": [
           "commit",
+          "short",
           "url",
           "readings"
         ],
@@ -24046,7 +24234,7 @@
         "additionalProperties": false,
         "properties": {
           "commit": {
-            "$ref": "#/components/schemas/PreviousRecord/properties/commit"
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
           },
           "readings": {
             "anyOf": [
@@ -24060,8 +24248,11 @@
             ],
             "description": "What HQ read of it; null where nothing was kept."
           },
+          "short": {
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
+          },
           "url": {
-            "$ref": "#/components/schemas/PageUrl"
+            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/url"
           }
         },
         "type": "object"
@@ -25068,6 +25259,43 @@
         "description": "Where it is published. Empty for none.",
         "type": "string"
       },
+      "PullRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "description": "Its number on GitHub.",
+            "type": "integer"
+          },
+          "title": {
+            "description": "Its title.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "url"
+        ],
+        "type": "object"
+      },
+      "PullRecordPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "number": {
+            "$ref": "#/components/schemas/PullRecord/properties/number"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullRecord/properties/title"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          }
+        },
+        "type": "object"
+      },
       "PullRequestPart": {
         "additionalProperties": false,
         "properties": {
@@ -25122,6 +25350,10 @@
       },
       "PullTitle": {
         "description": "The pull request's title.",
+        "type": "string"
+      },
+      "PullUrl": {
+        "description": "The pull request on GitHub.",
         "type": "string"
       },
       "PurchaseDate": {
@@ -26035,15 +26267,7 @@
         "description": "What HQ read of its own container and units once the release went live.",
         "properties": {
           "cpu_percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its CPU since it started, as a share of one core."
+            "$ref": "#/components/schemas/CpuShare"
           },
           "failed": {
             "description": "Every unit of HQ's that systemd held as failed.",
@@ -26125,7 +26349,7 @@
         "description": "What HQ read of its own container and units once the release went live.",
         "properties": {
           "cpu_percent": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/cpu_percent"
+            "$ref": "#/components/schemas/CpuShare"
           },
           "failed": {
             "$ref": "#/components/schemas/ReadingsRecord/properties/failed"
@@ -27400,6 +27624,18 @@
             "description": "How it ended, in a few words: Live, Not deployed.",
             "type": "string"
           },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRecord",
+                "title": "Pull record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pull request that merged its commit; null where none did."
+          },
           "readings_kept": {
             "description": "Whether HQ kept what it read of itself once it went live.",
             "type": "boolean"
@@ -27412,14 +27648,23 @@
             "description": "Its deployment's latest state on GitHub: success, inactive once replaced.",
             "type": "string"
           },
+          "subject": {
+            "description": "Its commit's subject line; empty where GitHub's reading holds none.",
+            "type": "string"
+          },
           "url": {
             "$ref": "#/components/schemas/PageUrl"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictRecord"
           }
         },
         "required": [
           "commit",
           "url",
           "commit_url",
+          "subject",
+          "pull_request",
           "outcome",
           "outcome_said",
           "check_failed",
@@ -27429,7 +27674,8 @@
           "run_url",
           "approved_by",
           "image",
-          "readings_kept"
+          "readings_kept",
+          "verdict"
         ],
         "type": "object"
       },
@@ -27494,6 +27740,18 @@
           "outcome_said": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome_said"
           },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PullRecordPartial",
+                "title": "Pull record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pull request that merged its commit; null where none did."
+          },
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItem/properties/readings_kept"
           },
@@ -27502,6 +27760,51 @@
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseItem/properties/state"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/subject"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictRecordPartial"
+          }
+        },
+        "type": "object"
+      },
+      "ReleaseLink": {
+        "additionalProperties": false,
+        "description": "A release by its commit, as ``link`` names one.",
+        "properties": {
+          "commit": {
+            "description": "The release's commit, in full.",
+            "type": "string"
+          },
+          "short": {
+            "description": "Its commit, short.",
+            "type": "string"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PageUrl"
+          }
+        },
+        "required": [
+          "commit",
+          "short",
+          "url"
+        ],
+        "type": "object"
+      },
+      "ReleaseLinkPartial": {
+        "additionalProperties": false,
+        "description": "A release by its commit, as ``link`` names one.",
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/commit"
+          },
+          "short": {
+            "$ref": "#/components/schemas/ReleaseLink/properties/short"
           },
           "url": {
             "$ref": "#/components/schemas/PageUrl"
@@ -27576,8 +27879,39 @@
           "ended_at": {
             "$ref": "#/components/schemas/ReleaseItem/properties/ended_at"
           },
+          "history": {
+            "description": "Each release production ran whose readings HQ kept, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryRecord"
+            },
+            "type": "array"
+          },
           "image": {
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
+          },
+          "live_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it went live; null where it never did.",
+            "format": "date-time"
+          },
+          "live_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the next release went live; null while it runs or never went live.",
+            "format": "date-time"
           },
           "outcome": {
             "$ref": "#/components/schemas/ReleaseItem/properties/outcome"
@@ -27608,6 +27942,9 @@
             ],
             "description": "The release production ran before it; null for none."
           },
+          "pull_request": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/pull_request"
+          },
           "readings": {
             "anyOf": [
               {
@@ -27629,8 +27966,14 @@
           "state": {
             "$ref": "#/components/schemas/ReleaseItem/properties/state"
           },
+          "subject": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/subject"
+          },
           "url": {
             "$ref": "#/components/schemas/ReleaseItem/properties/url"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/verdict"
           },
           "verified": {
             "description": "Each check its deploy ran before deploying, and its end.",
@@ -27647,6 +27990,8 @@
           "commit",
           "url",
           "commit_url",
+          "subject",
+          "pull_request",
           "outcome",
           "outcome_said",
           "check_failed",
@@ -27657,11 +28002,15 @@
           "approved_by",
           "image",
           "readings_kept",
+          "verdict",
           "readings",
           "pages",
           "pages_unread",
           "verified",
-          "previous"
+          "previous",
+          "live_from",
+          "live_until",
+          "history"
         ],
         "type": "object"
       },
@@ -27687,8 +28036,21 @@
           "ended_at": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/ended_at"
           },
+          "history": {
+            "description": "Each release production ran whose readings HQ kept, newest first.",
+            "items": {
+              "$ref": "#/components/schemas/HistoryRecordPartial"
+            },
+            "type": "array"
+          },
           "image": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/image"
+          },
+          "live_from": {
+            "$ref": "#/components/schemas/ReleaseRecord/properties/live_from"
+          },
+          "live_until": {
+            "$ref": "#/components/schemas/ReleaseRecord/properties/live_until"
           },
           "outcome": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/outcome"
@@ -27718,6 +28080,9 @@
             ],
             "description": "The release production ran before it; null for none."
           },
+          "pull_request": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/pull_request"
+          },
           "readings": {
             "anyOf": [
               {
@@ -27739,8 +28104,14 @@
           "state": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/state"
           },
+          "subject": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/subject"
+          },
           "url": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/url"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/verdict"
           },
           "verified": {
             "$ref": "#/components/schemas/ReleaseRecord/properties/verified"
@@ -29415,6 +29786,18 @@
             "description": "The path it asked for, without its query.",
             "type": "string"
           },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLink",
+                "title": "Release link"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release production ran when it failed; null where GitHub keeps none."
+          },
           "request_id": {
             "description": "The request's id, which its error page printed and its page names it by.",
             "type": "string"
@@ -29431,7 +29814,8 @@
           "path",
           "by",
           "exception",
-          "message"
+          "message",
+          "release"
         ],
         "type": "object"
       },
@@ -29487,6 +29871,18 @@
           "path": {
             "$ref": "#/components/schemas/ServerErrorItem/properties/path"
           },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReleaseLinkPartial",
+                "title": "Release link"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The release production ran when it failed; null where GitHub keeps none."
+          },
           "request_id": {
             "$ref": "#/components/schemas/ServerErrorItem/properties/request_id"
           },
@@ -29518,6 +29914,9 @@
           "path": {
             "$ref": "#/components/schemas/ServerErrorItem/properties/path"
           },
+          "release": {
+            "$ref": "#/components/schemas/ServerErrorItem/properties/release"
+          },
           "request_id": {
             "$ref": "#/components/schemas/ServerErrorItem/properties/request_id"
           },
@@ -29538,6 +29937,7 @@
           "by",
           "exception",
           "message",
+          "release",
           "traceback"
         ],
         "type": "object"
@@ -29563,6 +29963,9 @@
           },
           "path": {
             "$ref": "#/components/schemas/ServerErrorItemPartial/properties/path"
+          },
+          "release": {
+            "$ref": "#/components/schemas/ServerErrorItemPartial/properties/release"
           },
           "request_id": {
             "$ref": "#/components/schemas/ServerErrorItemPartial/properties/request_id"
@@ -33260,6 +33663,84 @@
           },
           "read_at": {
             "$ref": "#/components/schemas/UsagePart/properties/read_at"
+          }
+        },
+        "type": "object"
+      },
+      "VerdictRecord": {
+        "additionalProperties": false,
+        "description": "What changed since the release production ran before it, and whether anything is worse.",
+        "properties": {
+          "better": {
+            "description": "Each figure that got better, in words.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "compared_with": {
+            "description": "The release it was compared with; empty for none.",
+            "type": "string"
+          },
+          "said": {
+            "description": "What moved, in a few words: 2 pages heavier, Nothing moved, Redeploy of 6e4a9b8; empty where it never went live or nothing was kept to compare.",
+            "type": "string"
+          },
+          "sentence": {
+            "description": "The verdict as a sentence, naming the release it was compared with.",
+            "type": "string"
+          },
+          "server_errors": {
+            "description": "The requests HQ failed with an unhandled error while it was live.",
+            "type": "integer"
+          },
+          "tone": {
+            "description": "attention where anything got worse, good where only better, neutral else.",
+            "type": "string"
+          },
+          "worse": {
+            "description": "Each figure that got worse, in words.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "said",
+          "sentence",
+          "tone",
+          "compared_with",
+          "worse",
+          "better",
+          "server_errors"
+        ],
+        "type": "object"
+      },
+      "VerdictRecordPartial": {
+        "additionalProperties": false,
+        "description": "What changed since the release production ran before it, and whether anything is worse.",
+        "properties": {
+          "better": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/better"
+          },
+          "compared_with": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/compared_with"
+          },
+          "said": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/said"
+          },
+          "sentence": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/sentence"
+          },
+          "server_errors": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/server_errors"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/tone"
+          },
+          "worse": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/worse"
           }
         },
         "type": "object"
