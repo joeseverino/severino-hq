@@ -15,7 +15,7 @@ from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_snapshots import TIMED
 from hq.platform.application.releases import RELEASES
-from hq.platform.application.tables import Cell, DataTable, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
@@ -46,7 +46,7 @@ RAISED = (
 
 
 def _outcome(row) -> Cell:
-    return Cell(status=StatusMark(row["outcome_said"], tone=deploy_outcomes.said(row)[1]))
+    return Cell.toned(row["outcome_said"], deploy_outcomes.said(row)[1])
 
 
 def _release(row) -> Cell:
@@ -62,7 +62,7 @@ def _verdict(row) -> Cell:
     """What moved since the release before, a phrase in its tone, never a pill."""
 
     verdict = row["verdict"]
-    return Cell(status=StatusMark(verdict["said"], tone=verdict["tone"])) if verdict["said"] else Cell()
+    return Cell.toned(verdict["said"], verdict["tone"])
 
 
 class ReleaseListView(ListPageMixin, TemplateView):

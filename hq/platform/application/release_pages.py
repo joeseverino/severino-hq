@@ -170,12 +170,19 @@ def _costs(page: RehearsedPage) -> dict[str, Any]:
     }
 
 
-def _answered(page: Mapping[str, Any]) -> Cell:
-    """The status it answered, serious where the rehearsal fails a release for it."""
+def _fails(page: Mapping[str, Any]) -> bool:
+    """Whether the rehearsal fails a release for the status this page answered."""
 
-    status = page["status"]
-    fails = status != HTTPStatus.OK and not HTTPStatus(status).is_redirection
-    return Cell.toned(str(status), Tone.SERIOUS) if fails else Cell(str(status))
+    return page["status"] != HTTPStatus.OK and not HTTPStatus(page["status"]).is_redirection
+
+
+def _status(pages: list[Mapping[str, Any]]) -> tuple[TableColumn, ...]:
+    """The status each page answered, only where one fails the release."""
+
+    def answered(page: Mapping[str, Any]) -> Cell:
+        return Cell.toned(str(page["status"]), Tone.SERIOUS) if _fails(page) else Cell(str(page["status"]))
+
+    return (TableColumn("Status", kind="status", cell=answered),) if any(map(_fails, pages)) else ()
 
 
 def _page(page: Mapping[str, Any]) -> Cell:
@@ -191,17 +198,19 @@ def _changes(page: Mapping[str, Any]) -> Cell:
 def moved_table(release: Mapping[str, Any]) -> DataTable:
     """The pages whose costs moved from the release before's, each with how."""
 
+    pages = [page for page in release["pages"] if page["moved"]]
     columns = (
         TableColumn("Page", kind="identifier", cell=_page),
         TableColumn("What moved", kind="status", css="key-col", cell=_changes),
-        TableColumn("Status", kind="status", cell=_answered),
+        *_status(pages),
     )
-    return DataTable.of("Pages that moved", columns, [page for page in release["pages"] if page["moved"]])
+    return DataTable.of("Pages that moved", columns, pages)
 
 
 def table(release: Mapping[str, Any]) -> DataTable:
     """What each page that did not move cost in the release's rehearsal."""
 
+    pages = [page for page in release["pages"] if not page["moved"]]
     columns = (
         TableColumn("Page", kind="identifier", cell=_page),
         *(
@@ -215,6 +224,6 @@ def table(release: Mapping[str, Any]) -> DataTable:
             for measure in COMPARED
         ),
         TableColumn("Rows", kind="numeric", cell=lambda page: Cell(measured(page["rows"], ""))),
-        TableColumn("Status", kind="status", cell=_answered),
+        *_status(pages),
     )
-    return DataTable.of("Pages that did not move", columns, [page for page in release["pages"] if not page["moved"]])
+    return DataTable.of("Pages that did not move", columns, pages)
