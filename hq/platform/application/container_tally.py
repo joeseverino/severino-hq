@@ -4,7 +4,7 @@ containers page count it, each container by what its row says."""
 from typing import Any
 
 from .container_state import ContainerCount
-from .container_words import UP_TO_DATE, UPDATE_AVAILABLE
+from .container_words import UP_TO_DATE, UPDATE_AVAILABLE, UPDATE_HELD
 from .containers import Container, containers
 from .display_words import display
 from .tone import Tone
@@ -20,10 +20,12 @@ class Tally:
     vulnerable: int
     vulnerable_images: int
     vulnerable_tone: str
-    # Counted per container and apart from vulnerabilities, so with the
-    # unknown they add up to the containers a registry holds (``pulled``):
+    # Counted per container and apart from vulnerabilities, a newer release
+    # no move to make held apart from one that is, so with the unknown they
+    # add up to the containers a registry holds (``pulled``):
     # a build on its host has no registry's version and no pin.
     update_available: int
+    update_held: int
     up_to_date: int
     pinned: int
     pulled: int
@@ -32,7 +34,7 @@ class Tally:
 
     @property
     def update_unknown(self) -> int:
-        return self.pulled - self.update_available - self.up_to_date
+        return self.pulled - self.update_available - self.update_held - self.up_to_date
 
     @property
     def unchecked(self) -> int:
@@ -74,6 +76,7 @@ def tally(found: list[Container]) -> Tally:
         vulnerable_images=len({standing.label for standing in vulnerable}),
         vulnerable_tone=Tone.worst(standing.vulnerability_tone for standing in vulnerable),
         update_available=updates.count(UPDATE_AVAILABLE),
+        update_held=updates.count(UPDATE_HELD),
         up_to_date=updates.count(UP_TO_DATE),
         pinned=sum(1 for item in found if item.standing.pinned),
         pulled=sum(1 for item in found if not item.standing.built_here),

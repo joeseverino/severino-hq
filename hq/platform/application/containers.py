@@ -425,9 +425,10 @@ class ImageStanding(ImageStandingWords, ImageFindings):
 
     @property
     def update_tone(self) -> str:
-        """Whether a newer version is out as a tone: none while that is unknown."""
+        """Whether a newer version worth moving to is out as a tone: none
+        while that is unknown or the newest is held back."""
 
-        if self.newer:
+        if self.recommended:
             return Tone.ATTENTION
         return Tone.GOOD if self.update_state == UP_TO_DATE else ""
 

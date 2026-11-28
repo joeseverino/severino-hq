@@ -348,6 +348,16 @@ class ToneTests(TestCase):
             ("serious", "attention", "", "serious"),
         )
 
+    def test_a_tally_counts_the_containers_its_update_findings_name(self):
+        # One a release fixes, and one whose next release brings its own.
+        brought = {**HIGH, "id": "GHSA-brought", "vulnerabilities": [[">= 1.3.0", ""]]}
+        for advisories in ([HIGH], [brought]):
+            with self.subTest(advisories[0]["id"]):
+                estate(advisories=advisories)
+                with uncached(), exposed(OPEN):
+                    named_by_updates = sum(len(named(item, "Container")) for item in queued(UPDATE))
+                    self.assertEqual(tally(containers()).update_available, named_by_updates)
+
     def test_a_tally_is_good_only_when_every_container_is(self):
         from ..container_state import ContainerCount
 
@@ -357,6 +367,7 @@ class ToneTests(TestCase):
             vulnerable_images=0,
             vulnerable_tone="good",
             update_available=0,
+            update_held=0,
             up_to_date=2,
             pinned=2,
             pulled=2,

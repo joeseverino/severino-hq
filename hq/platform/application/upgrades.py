@@ -73,11 +73,7 @@ class Plan:
 
     @property
     def recommended(self) -> bool:
-        """Whether moving to the target is worth doing: it brings no known
-        vulnerability of its own and, where the running version has one to act
-        on, fixes at least one. Everything that offers the move reads this."""
-
-        return not self.introduces and (bool(self.fixes) or not self.container.standing.actionable)
+        return self.container.standing.recommended
 
     @property
     def stateful(self) -> bool:

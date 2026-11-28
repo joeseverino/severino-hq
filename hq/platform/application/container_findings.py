@@ -266,15 +266,11 @@ def _standing(state: UpdateState) -> tuple[Fact, ...]:
     return tuple((step.title, each) for each in (lead, *note, *((said.stated,) if said.stated else ())))
 
 
-def _held_back(standing: ImageStanding, plan: Plan | None) -> str:
+def _held_back(standing: ImageStanding) -> str:
     """Why a vulnerable version has no upgrade to make, as the end of its title."""
 
     them = agreed(len(standing.known_vulnerabilities), "it", "them")
-    if plan is None:
-        return f", and no release fixes {them} yet"
-    if plan.introduces:
-        return f", and {plan.target_tag} has a known vulnerability of its own"
-    return f", and {plan.target_tag} is not known to fix {them}"
+    return f", and {standing.held_back or f'no release fixes {them} yet'}"
 
 
 def _risk(plan: Plan) -> tuple[tuple[str, str], ...]:
@@ -303,7 +299,7 @@ def _advisory(running: list[Container], subject: str, plan: Plan | None) -> Find
         subject,
         rule=ADVISORY,
         severity=Tone.ATTENTION,
-        title=f"{standing.label} has {standing.summary}{_held_back(standing, plan)}",
+        title=f"{standing.label} has {standing.summary}{_held_back(standing)}",
         explanation=reached,
         **upgrade,
     )

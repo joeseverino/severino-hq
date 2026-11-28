@@ -15,10 +15,13 @@ from .absence import NotRead
 from .card_items import Answer
 from .entity_links import EntityLink, declared_link
 from .images import version
-from .ui import counted, ended
+from .ui import agreed, counted, ended
+lazy from .upgrades import weigh
 
-# Whether a newer version is published, apart from what is known against it.
+# Whether a newer version is published, apart from what is known against it,
+# and whether moving to it is worth doing (``ImageStandingWords.held_back``).
 UPDATE_AVAILABLE = "available"
+UPDATE_HELD = "held"
 UP_TO_DATE = "current"
 UPDATE_UNKNOWN = "unknown"
 
@@ -119,11 +122,33 @@ class ImageStandingWords:
         )
 
     @property
+    def recommended(self) -> bool:
+        """Whether moving to its newest release is worth doing: it brings no
+        known vulnerability of its own and, where the running version has one
+        to act on, fixes at least one. Everything that offers the move reads this."""
+
+        return bool(self.newer) and not self.held_back
+
+    @property
+    def held_back(self) -> str:
+        """Why its newest release is no move to make, "" where it is one or none is published."""
+
+        if not self.newer:
+            return ""
+        fixes, introduces = weigh(self, self.latest, self.target_advisories, self.target_checked)
+        if introduces:
+            return f"{self.latest} has a known vulnerability of its own"
+        if self.actionable and not fixes:
+            return f"{self.latest} is not known to fix {agreed(len(self.known_vulnerabilities), 'it', 'them')}"
+        return ""
+
+    @property
     def update_state(self) -> str:
-        """Whether a newer version is published, whatever is known against this one."""
+        """Whether a newer version is published and worth moving to, whatever
+        is known against this one."""
 
         if self.newer:
-            return UPDATE_AVAILABLE
+            return UPDATE_HELD if self.held_back else UPDATE_AVAILABLE
         if self.built_here:
             # Its repository's open pull request or a merge its host has not
             # built says it is behind (``app_updates.update_state``), never a registry.
@@ -147,14 +172,17 @@ class ImageStandingWords:
         state = self.update_state
         if state == UPDATE_AVAILABLE and self.repository is not None and not self.newer:
             return f"{self.repository.default_branch or 'its branch'} is ahead"
-        if state == UPDATE_AVAILABLE:
+        if state in (UPDATE_AVAILABLE, UPDATE_HELD):
             return f"{self.latest} available"
         return "up to date" if state == UP_TO_DATE else "unknown"
 
     @property
     def update_note(self) -> str:
-        """Why the update state is unknown, or "" when it is known."""
+        """Why the update state is unknown or its newest release held back,
+        or "" when it is known."""
 
+        if self.held_back:
+            return ended(capfirst(self.held_back))
         if self.update_state != UPDATE_UNKNOWN or self.built_here:
             return ""
         if self.repository is not None:
