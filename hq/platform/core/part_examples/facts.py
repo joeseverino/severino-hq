@@ -5,6 +5,7 @@ lazy from datetime import date
 from hq.platform.core import held_values
 from hq.platform.core.part_examples import runs
 from hq.platform.core.template_parts import Example
+lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dots, Share, Trend
@@ -73,9 +74,9 @@ _GLANCE_TWO = (
 _GLANCE_EMPTY = (
     '<div data-example-region>{% facts layout="band" label="Example glance" %}'
     '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
-    '{% status "not set up"|absent dot=True ink="context" %}{% endfact %}'
+    "{{ not_set_up|or_empty }}{% endfact %}"
     '{% fact "Example host" icon="server" id="example-empty" data_fragment_part="example-empty" %}{% empty_value %}'
-    '{% detail %}<small>{% status "no reading yet"|absent pill=False %}</small>'
+    "{% detail %}<small>{{ never|or_empty }}</small>"
     "{% heading %}<strong>Example host</strong>{% panel %}<p>An example host has not been read yet.</p>{% endfact %}"
     '{% fact "Example weather" icon="cloud" id="example-long" data_fragment_part="example-long" %}71°'
     '{% detail %}{% list kind="dots" %}<li>Example Mostly Cloudy with an example chance of showers later</li>'
@@ -493,6 +494,8 @@ FACTS_STATES = {
             "page_visit": PageVisit("page", "dashboard"),
             "page_facts": dotted("An example fact", "another example fact"),
             "page_aside": _Drawn(_GLANCE_EMPTY),
+            "not_set_up": NOT_SET_UP,
+            "never": NotRead("Example"),
         },
         heads_the_page=True,
     ),

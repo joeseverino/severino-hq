@@ -22,6 +22,6 @@ what is not met. A check met everywhere is a word in one closing line.
     {% endsection %}
   {% endif %}
 {% else %}
-  {% include "partials/_empty_state.html" with absent="no reading yet" remedy=page.remedy %}
+  {% include "partials/_empty_state.html" with absent=page.unread remedy=page.remedy %}
 {% endif %}
 {% endblock %}

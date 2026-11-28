@@ -22,6 +22,7 @@ from django.urls import NoReverseMatch, Resolver404, get_resolver, get_script_pr
 from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from .absence import Absent
 from .asks import Ask
 from .fragments import FragmentMixin
 from .tone import Tone
@@ -31,6 +32,7 @@ lazy from .action_links import command_url
 lazy from .capabilities import command_spec
 lazy from .contracts import Effect
 lazy from .domains import domain_navigation
+lazy from .freshness import freshness
 lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
@@ -397,6 +399,12 @@ class Page:
         empty state, so a full page never looks."""
 
         return (remedy(self.reads) if self.reads else None) or self.lead
+
+    @property
+    def unread(self) -> Absent | None:
+        """Why the page shows nothing yet: what reads the first thing it shows, and how often."""
+
+        return freshness(self.reads[0], None).absent if self.reads else None
 
     @property
     def lead(self) -> PageAction | None:

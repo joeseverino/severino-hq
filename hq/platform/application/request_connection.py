@@ -13,6 +13,7 @@ from hq.domains.control_plane.names import is_hostname
 from hq.platform.core.network import split_host_port
 
 from . import tailnet
+from .absence import NotRead
 from .labels import dotted, human_bytes
 from .reach import network_of, on_link_networks
 from .request_channel import Channel, encryption, forwarding_of
@@ -20,7 +21,7 @@ from .request_identity import Identity, identity_of
 from .request_standard import RequestFacts, ServingDeviceResolution, measure_request
 from .standards import CheckResult, Measurement, Standing
 from .tone import Tone
-from .ui import MISSING, counted
+from .ui import counted
 lazy from . import connections
 lazy from .entity_links import entity_link
 lazy from .hq_self import hq_machine, hq_service, own_addresses, served_at
@@ -305,7 +306,7 @@ class Connection:
         a link idle since then says nothing about now."""
 
         if self.presence is None:
-            return MISSING
+            return NotRead("Tailscale").words
         if self.tailnet_current or not moment(self.presence.last_handshake):
             return self.presence.handshake
         age = when(self.presence.last_handshake, now=self.tailnet_observed_at)

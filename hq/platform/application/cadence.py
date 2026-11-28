@@ -49,25 +49,26 @@ lazy from hq.platform.core.attribution import queued_in
 lazy from hq.platform.core.doorbell import ask_soon, wake
 
 from . import readings, unit_timers
+from .absence import NOT_SET_UP
 from .action_links import READ_NOW_CAPABILITY
 from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
 from .derivations import asked_ahead, holds_until, passed, present, since
 from .integration_specs import CapabilitySpec, requested
-from .labels import sentence
 from .moments import Span
 from .projection import read_once
 from .read_requests import ForcedRead, connection_providers, forced_kinds, forced_reads
 from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability, Principal
-from .tone import Absent, Tone, Toned
+from .tone import Tone, Toned
 from .ui import ended
 lazy from . import outbound_work
 lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .facts import stored_snapshots
+lazy from .freshness import unswept
 lazy from .inbound_events import covers, falls_silent
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
@@ -216,7 +217,7 @@ class WorkerState(Toned):
     ONLINE = "online", Tone.GOOD
     SILENT = "silent", Tone.ATTENTION
     # Never run is known to be neither online nor silent.
-    NOT_CONFIGURED = Absent.NOT_SET_UP
+    NOT_CONFIGURED = NOT_SET_UP.why, Tone.NEUTRAL
     # Never heard from, though it is always there: one that speaks only when
     # something happens.
     UNHEARD = "nothing yet", Tone.NEUTRAL
@@ -534,7 +535,7 @@ def sweep_due(controller_id: str = "", forced: tuple[ForcedRead, ...] | None = N
         "carry_kinds": _carry_kinds(forced),
     }
     if oldest is None:
-        return {**verdict, "due": True, "reason": ended(sentence(Absent.NOT_READ))}
+        return {**verdict, "due": True, "reason": ended(unswept().words)}
     age = timezone.now() - oldest
     due = age >= interval
     reason = (

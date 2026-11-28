@@ -13,7 +13,7 @@ open problems whose fix is read here (`problems`).
 {% with standing=worker.standing %}
 {% section "Worker" %}
   {% facts layout="band" %}
-    {% fact "Version" %}{% if worker.deployed %}{% for number, tag in worker.versions %}{% if not forloop.first %}{% dot %}{% endif %}{{ number|default_if_none:"" }}{% endfor %}{% else %}{% status "not set up"|absent pill=False %}{% endif %}
+    {% fact "Version" %}{% if worker.deployed %}{% for number, tag in worker.versions %}{% if not forloop.first %}{% dot %}{% endif %}{{ number|default_if_none:"" }}{% endfor %}{% else %}{{ worker.absent|or_empty }}{% endif %}
     {% detail %}{% if worker.deployed_at %}<small>Deployed {{ worker.deployed_at|when }}</small>{% endif %}
     {% endfact %}
     {% if worker.deployed %}

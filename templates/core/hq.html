@@ -113,8 +113,8 @@ row in the flow.
 {% section "Readings" id="hq-sight" %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.sight|not_urgent only %}
   {% comment %}A table where every row says "Never read" says one thing; it is said once.{% endcomment %}
-  {% if sight.never == sight.rows|length %}
-  {% include "partials/_empty_state.html" with absent="no reading yet" only %}
+  {% if sight.absent %}
+  {% include "partials/_empty_state.html" with absent=sight.absent only %}
   {% else %}
   {% data_table sight.table %}
   {% endif %}

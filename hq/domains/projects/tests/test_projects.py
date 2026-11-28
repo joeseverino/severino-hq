@@ -9,13 +9,13 @@ from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
+from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.markup_testing import elements, hrefs, links, select, text, texts, with_class
 from hq.platform.application.plugin_testing import ComposedPluginTestCase, sibling
 from hq.platform.application.plugins import NavigationItem
 from hq.platform.application.projection import projection_scope
 from hq.platform.application.projects import hq_sections, refresh_summary
 from hq.platform.application.tests.test_relationships import estate
-from hq.platform.application.ui import MISSING
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.testing import SignedInTestCase, operator
 
@@ -241,7 +241,7 @@ class ProjectListTests(SignedInTestCase):
             cells = [cell.words for cell in elements(response, "td") if row in cell.ancestors]
             rows[cells[headings.index("Name")]] = dict(zip(headings, cells, strict=True))
         # A repository column says only what the repository says.
-        self.assertEqual(rows["Example"]["Repository"], MISSING)
+        self.assertEqual(rows["Example"]["Repository"], DoesNotApply().words)
         # One no reading holds says what reads it, and when.
         self.assertEqual(rows["Example Tool tool"]["Repository"], "Not read yet · read by GitHub when asked")
 

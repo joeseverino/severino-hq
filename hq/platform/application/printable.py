@@ -3,7 +3,7 @@
 Django prints a value with ``str()``, so a value its builder never put in words
 reaches the page as Python spells it. Markup, text, a number that is not a flag,
 a UUID and a path print; anything else is refused, and its builder says it in
-words (``moments.when``, ``ui.MISSING``, a count, a name). How a refusal is
+words (``moments.when``, an ``absence.Absent``, a count, a name). How a refusal is
 answered in each setting: docs/Plugins.md#what-a-template-prints.
 """
 
@@ -16,7 +16,8 @@ from uuid import UUID
 from django.utils.functional import Promise
 
 from . import display_words
-from .ui import MISSING, ended
+from .absence import DoesNotApply
+from .ui import ended
 
 
 class Unprintable(TypeError):
@@ -47,7 +48,7 @@ def refused(reason: str, where: str) -> str:
     said = f"{where} printed {ended(reason)} A page shows text or a number: say it in words where it is built."
     display_words.refused(said, said, Unprintable)
     # Text, not markup: the value may stand in an attribute.
-    return MISSING
+    return DoesNotApply().words
 
 
 def admitted(value: Any, where: str = "A template") -> Any:

@@ -22,7 +22,7 @@ of production's data beside the previous release's (`release_pages`).
   {% if release.readings or release.previous.readings %}
   {% data_table readings %}
   {% else %}
-  {% include "partials/_empty_state.html" with absent="no reading yet" only %}
+  {% include "partials/_empty_state.html" with absent=unread only %}
   {% endif %}
 {% endsection %}
 {% section "Pages" %}
@@ -31,7 +31,7 @@ of production's data beside the previous release's (`release_pages`).
   {% elif release.pages_unread %}
   {% include "partials/_empty_state.html" with message=release.pages_unread|capfirst only %}
   {% else %}
-  {% include "partials/_empty_state.html" with absent="no reading yet" only %}
+  {% include "partials/_empty_state.html" with absent=unread only %}
   {% endif %}
 {% endsection %}
 {% endlayout %}

@@ -21,9 +21,10 @@ from hq.domains.control_plane.provider_adapters.tls import (
 )
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
-from hq.platform.application.labels import dotted, lower_first, sentence
+from hq.platform.application.labels import dotted, lower_first
 from hq.platform.application.routes import reverse
 
+from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
 from .facts import Subject, inventory_about, readings as stored_readings, refusals_about
@@ -31,11 +32,11 @@ from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable
 from .mail_policy import is_null_mx
 from .moments import expiry_words, moment
-from .tone import Absent
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
 lazy from .estate import certificates as expiring
+lazy from .freshness import freshness
 lazy from .service_list import services_by_zone
 
 
@@ -68,8 +69,7 @@ def services(zone) -> ZoneInsight | None:
     if not members:
         return ZoneInsight(
             label="Services",
-            value="None",
-            detail="No name here is set up.",
+            value=NoneHeld("services"),
             links=(("Served by", serving),) if serving else (),
             note=overlays,
         )
@@ -130,19 +130,19 @@ def certificates(zone) -> ZoneInsight | None:
         if refused:
             return ZoneInsight(
                 label="Certificates",
-                value=sentence(Absent.NOT_MANAGED),
+                value=NOT_MANAGED,
                 detail="Edge certificates are not readable.",
                 note=refused[0].detail,
             )
         if permitted:
             return ZoneInsight(
                 label="Certificates",
-                value=sentence(Absent.NOT_MANAGED),
+                value=NOT_MANAGED,
                 detail=ended("Issuance is restricted to " + ", ".join(sorted(permitted))),
             )
         return ZoneInsight(
             label="Certificates",
-            value=sentence(Absent.NOT_MANAGED),
+            value=NOT_MANAGED,
             detail="No CAA record either, so any authority may issue for it.",
         )
 
@@ -202,7 +202,7 @@ def security(zone) -> ZoneInsight | None:
         facts.append(f"{counted(len(found), 'certificate')}, first {expiry_words(found[0].expires)}")
     return ZoneInsight(
         label="Security",
-        value=tls.value if tls else "TLS not read",
+        value=tls.value if tls else freshness(ZONE_KIND, None).absent or UNREPORTED,
         detail=dotted(*facts),
         url=certificates_card.url if certificates_card is not None else "",
         # Only why a part could not be read; a readable edge is in the count.
@@ -249,7 +249,7 @@ def email(zone) -> ZoneInsight | None:
         return ZoneInsight(
             label="Email",
             url=reverse("zones:mail", kwargs={"zone": zone.zone}),
-            value=sentence(Absent.NOT_SET_UP),
+            value=NOT_SET_UP,
             detail=(
                 "No MX, SPF or DMARC record. This domain receives no mail, and "
                 "nothing stops anyone sending mail that says it comes from it."
@@ -380,7 +380,7 @@ def posture(zone) -> ZoneInsight | None:
     if refused is not None:
         return ZoneInsight(
             label="TLS posture",
-            value="Not readable",
+            value=Unreadable("refused"),
             detail=ended(refused.phrase),
         )
     if not found:
@@ -396,7 +396,7 @@ def posture(zone) -> ZoneInsight | None:
         detail.append("HTTP is redirected to HTTPS.")
     return ZoneInsight(
         label="TLS posture",
-        value=label or "Unknown",
+        value=label or UNREPORTED,
         detail=" ".join(detail),
     )
 
@@ -482,16 +482,12 @@ def _public_registration(subject, refused: str, refusal: str = "") -> ZoneInsigh
         )
     if not refused:
         # The card stays: whether the domain is still owned is its question.
-        return ZoneInsight(
-            label="Registration",
-            value="Not read",
-            detail="Neither the registrar nor the public registry has been read yet.",
-        )
+        return ZoneInsight(label="Registration", value=NotRead("the public registry"))
     unread = index.unread(facets=("registration",))
     return ZoneInsight(
         label="Registration",
-        value="Not read",
-        detail="No registrar access. The public registry has not been read yet.",
+        value=NotRead("the public registry"),
+        detail="No registrar access.",
         note=unread[0].detail if unread else note,
         note_title="" if unread else note_title,
     )

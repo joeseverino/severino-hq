@@ -26,7 +26,6 @@ from ..money import money
 from ..projection import projection_scope, read_once
 from ..resource_context import get_managed_resource
 from ..ui import (
-    MISSING,
     PLOT_HEIGHT,
     PLOT_LEFT,
     PLOT_WIDTH,
@@ -476,7 +475,7 @@ class CadenceTests(TestCase):
     def test_a_row_with_no_data_at_all_has_no_total(self):
         row = CadenceRow("Legs", tuple(CadenceWeek(str(n), hit=False, no_data=True) for n in range(3)))
 
-        self.assertEqual(row.tally, MISSING)
+        self.assertEqual(row.tally, "No weeks with data")
 
     def test_a_period_cannot_have_no_data_and_a_hit(self):
         with self.assertRaises(ValueError):

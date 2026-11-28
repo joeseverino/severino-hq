@@ -286,7 +286,7 @@ class Cell:
         *,
         reading: Freshness | None = None,
         at: datetime | None = None,
-        unread: str = "",
+        unread: Absent | None = None,
         muted: bool = False,
         lines: tuple[Cell, ...] = (),
     ) -> Cell:

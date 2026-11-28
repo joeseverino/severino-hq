@@ -96,10 +96,14 @@ A capability and the button that runs it say the same words.
 *Gate:* `lint:prose`, over the paths `tools/lint/vale/.vale.ini` gives Plain.
 
 **A sentence says what is true, in a few plain words.** A value HQ does not
-have is left out, and its row with it: never "Not known yet", never an
-explanation of why. A part that is not there yet is said in `tone.Absent`'s
-words ("not set up", "not checked", "not managed", "no reading yet"), which a
-template takes through the `absent` filter. A detail is one short sentence the reader needs in order to
+have and has no reason to give is left out, and its row with it: never "Not
+known yet". One HQ knows the reason for is an `absence.Absent`, one of four
+kinds, each carrying its reason: never read (by what, and how often), cannot be
+read (why), none exist (of what), or does not apply. A value slot is typed
+`T | Absent`, and the one drawing (`value_tags.absence`) says it, so no page
+words an absence itself. A zero is a value, and a total over values some of
+which are absent says how many it counts (`absence.summed`). A detail is one
+short sentence the reader needs in order to
 act, or nothing, and deleting a line is the first fix; past about twenty words
 it is carrying a second thought. No sentence argues with itself, hedges,
 explains HQ's machinery, or narrates the page, as "Open one to see" or "Each

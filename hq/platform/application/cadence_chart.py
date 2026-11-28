@@ -9,7 +9,7 @@ lazy from hq.platform.core.included_parts import CADENCE_MARK
 
 from .display_words import display
 from .tables import Cell, DataTable, Piece, Row, TableColumn
-lazy from .ui import MISSING
+lazy from .absence import NoneHeld
 
 
 @display
@@ -66,10 +66,10 @@ def _streak(weeks: tuple[CadenceWeek, ...]) -> int:
 
 
 def _tally(weeks: tuple[CadenceWeek, ...]) -> str:
-    """Hits out of the periods with data, as "n/m"; MISSING when none has any."""
+    """Hits out of the periods with data, as "n/m"; none held when none has any."""
 
     known = len(_known(weeks))
-    return f"{_hits(weeks)}/{known}" if known else MISSING
+    return f"{_hits(weeks)}/{known}" if known else NoneHeld("weeks with data").words
 
 
 @display

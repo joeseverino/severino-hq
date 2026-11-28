@@ -21,6 +21,7 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND, NWS, WEAT
 from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.routes import reverse
 
+from .absence import UNREPORTED
 from .answer_fields import CallMessage
 from .asks import FAILED, REFRESHING, RUNNING, Standing
 from .card_items import Kpi
@@ -34,7 +35,7 @@ from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal
 from .tone import Tone
-from .ui import MISSING, counted, measured, severity_tone
+from .ui import counted, measured, severity_tone
 lazy from .facts import kept_by, record_read_at
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
@@ -486,7 +487,7 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     metrics = []
     if hours:
         now = hours[0]
-        metrics.append(_metric("Conditions", now.forecast or MISSING, now.name))
+        metrics.append(_metric("Conditions", now.forecast or UNREPORTED.words, now.name))
         if now.temperature is not None:
             metrics.append(_metric("Temperature", _degrees(now) + (now.temperature_unit or "F")))
     if temperatures := [hour.temperature for hour in hours if hour.temperature is not None]:

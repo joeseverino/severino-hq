@@ -11,11 +11,11 @@ lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 lazy from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 
 from .tailnet import TAILNET_KIND, snapshots
+lazy from .absence import NoneHeld
 lazy from .arrivals import arrivals
 lazy from .locate import container_hosts, host_of
 lazy from .moments import moment, when
 lazy from .reach import is_public, network_of
-lazy from .ui import MISSING
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +123,7 @@ class Presence:
         every other elapsed time."""
 
         found = moment(self.last_handshake)
-        return when(found) if found else MISSING
+        return when(found) if found else NoneHeld("handshakes").words
 
     @property
     def peer_path(self) -> str:

@@ -411,8 +411,11 @@ EMPTY_STATE_STATES = {
         '{% fact "Example image" value="example-1.2.3" %}'
         "{% endfacts %}{% endsection %}"
     ),
-    # An absence every page says in one wording.
-    "absent": Example('{% include "partials/_empty_state.html" with absent="no reading yet" %}'),
+    # An absence that says why: what reads it, and how often.
+    "absent": Example(
+        '{% include "partials/_empty_state.html" with absent=absent %}',
+        lambda: {"absent": NotRead("the example controller", missed(timedelta(minutes=5), 2))},
+    ),
 }
 
 

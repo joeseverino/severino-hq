@@ -1,7 +1,7 @@
 # The most recognizable mark of generated prose, and it spreads by copying. A
-# value that is missing is shown with the `or_empty` filter or MISSING.
+# value that is missing is shown with the `or_empty` filter or an `absence.Absent`.
 extends: existence
-message: "Rewrite the sentence without the em dash; for a missing value use or_empty or MISSING"
+message: "Rewrite the sentence without the em dash; for a missing value use or_empty or an Absent"
 level: error
 nonword: true
 scope: raw

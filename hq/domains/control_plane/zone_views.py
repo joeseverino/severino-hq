@@ -41,7 +41,7 @@ from hq.platform.application.resources import every_item
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Absent
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.zone_findings import MAIL_CARD
@@ -399,7 +399,7 @@ def _record_state(record: Mapping) -> Cell:
     shown, and said to be outside HQ's reach, rather than labeled New."""
 
     if not record.get("manageable"):
-        return Cell(status=StatusMark(record["record_type"], Absent.NOT_MANAGED))
+        return Cell(status=StatusMark(record["record_type"], Tone.NEUTRAL))
     if not record.get("declaration"):
         return Cell("New", tone="attention")
     health = record["health"]

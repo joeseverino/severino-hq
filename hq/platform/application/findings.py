@@ -24,6 +24,7 @@ lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
+lazy from hq.platform.application.freshness import unswept
 
 from . import (
     automation_findings,
@@ -56,6 +57,7 @@ from . import (
     unit_findings,
     zone_findings,
 )
+from .absence import NotRead
 from .action_links import (
     ActionLink,
     action_with_return,
@@ -236,6 +238,12 @@ class Coverage:
     services: int
     # When the controller last reported; None when it never has.
     read_at: datetime | None
+
+    @property
+    def absent(self) -> NotRead | None:
+        """Why nothing was checked, where the controller never reported."""
+
+        return unswept() if self.read_at is None else None
 
     @property
     def sentence(self) -> str:

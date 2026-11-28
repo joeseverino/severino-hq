@@ -29,6 +29,7 @@ from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
 from .tone import Tone
+lazy from .absence import DoesNotApply
 
 if TYPE_CHECKING:
     from .freshness import Freshness
@@ -82,14 +83,8 @@ def _one_of(name: str, value: str, allowed: frozenset[str], *, or_empty: bool = 
     raise ValueError(f"{name} must be one of {', '.join(sorted(allowed))}{empty}; got {value!r}.")
 
 
-# What a value that is not there looks like, everywhere: in a template through
-# the built-in `or_empty` filter or `{% present %}` tag, in a view model
-# through this constant.
-MISSING = "–"
-
-
 def no_value(value: object) -> bool:
-    """Whether ``value`` is not there and is drawn as ``MISSING``: None, the
+    """Whether ``value`` is not there and is drawn as a value that does not apply: None, the
     empty string or an empty collection. Zero and False are values, and show."""
 
     if value is None or value == "":
@@ -127,7 +122,7 @@ def measured(value: Decimal | float | str | None, unit: str, places: int | None 
     """
 
     if no_value(value):
-        return MISSING
+        return DoesNotApply().words
     joint = "" if unit in ("%", "°", "") else " "
     number = _figure(value)
     if number is None:

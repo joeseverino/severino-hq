@@ -21,13 +21,14 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port
 
+from .absence import Absent, Unreadable
 from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import EntityLink, entity_link, kind_label
 from .moments import Span, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Tone
-from .ui import MISSING, PAGE_SECTION_ID, counted, ended
+from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
@@ -317,7 +318,7 @@ class SummaryItem:
     each part of that a line of its own under the value."""
 
     label: str
-    value: str
+    value: str | Absent
     link: EntityLink | None = None
     detail: tuple[str, ...] = ()
     tone: str = ""
@@ -414,7 +415,7 @@ def _where(path) -> SummaryItem:
             entity_link("machine", path.machine),
             _container_detail(path.machine, path.answers.container),
         )
-    return SummaryItem("Where it runs", MISSING, detail=lines(path.gaps[0] if path.gaps else ""))
+    return SummaryItem("Where it runs", Unreadable("not found"), detail=lines(path.gaps[0] if path.gaps else ""))
 
 
 def _container_detail(machine: str, container: str) -> tuple[str, ...]:

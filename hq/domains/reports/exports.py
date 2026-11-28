@@ -17,11 +17,12 @@ from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
+from hq.platform.application.absence import UNREPORTED, NoneHeld
 from hq.platform.application.expenses import cost_totals, costs_by_category
 from hq.platform.application.labels import dotted
 from hq.platform.application.money import money
 from hq.platform.application.projection import iso
-from hq.platform.application.ui import MISSING, measured
+from hq.platform.application.ui import measured
 
 # ---------- CSV ----------------------------------------------------------------
 
@@ -368,13 +369,13 @@ def _category_line(row) -> str:
 def _expense_line(row) -> str:
     return (
         "- "
-        + dotted(row["date"] or MISSING, row["vendor"], row["item"])
+        + dotted(row["date"] or UNREPORTED, row["vendor"], row["item"])
         + f" (`{row['category']}`) **{money(row['total_cost'])}**"
     )
 
 
 def _project_line(p) -> str:
-    techs = ", ".join(p["technologies"]) if p["technologies"] else MISSING
+    techs = ", ".join(p["technologies"]) or NoneHeld("technologies").words
     return "- " + dotted(f"**{p['name']}** (`{p['slug']}`, {p['category']}, {p['status']})", techs)
 
 
@@ -408,7 +409,7 @@ def _documentation_line(d) -> str:
 def _asset_line(a) -> str:
     return "- " + dotted(
         f"**{a['item_name']}** (`{a['slug']}`, {a['category']}, {a['status']})",
-        f"{money(a['total_cost'])} on {a['purchase_date'] or MISSING} "
+        f"{money(a['total_cost'])} on {a['purchase_date'] or UNREPORTED} "
         f"({measured(a['business_use_percentage'], '%')} business, "
         f"{money(a['estimated_deductible_amount'])} deductible)",
     )

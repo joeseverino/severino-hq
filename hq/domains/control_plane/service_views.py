@@ -8,6 +8,7 @@ from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic import TemplateView
 
+from hq.platform.application.absence import NOT_SET_UP
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
 from hq.platform.application.connections import machines_once
 from hq.platform.application.entity_links import entity_link, page_url
@@ -33,7 +34,6 @@ from hq.platform.application.service_context import (
 from hq.platform.application.service_facets import RUNTIME_FACET
 from hq.platform.application.service_list import listed_service, listed_services
 from hq.platform.application.services import alias_summary, alias_target, fault_rows
-from hq.platform.application.tone import Absent
 from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
@@ -196,7 +196,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
             (
                 PageSection("overview", "Overview"),
                 PageSection("path", "Path"),
-                *((PageSection("parts", sentence(Absent.NOT_SET_UP)),) if self.missing_facets else ()),
+                *((PageSection("parts", NOT_SET_UP.head),) if self.missing_facets else ()),
                 *(PageSection(section.id, section.label) for section in self.sections),
                 *((PageSection("relationships", "Relationships"),) if self.relationships.groups else ()),
                 *((PageSection("resources", "Other names"),) if self.record["alias_records"] else ()),
@@ -243,6 +243,7 @@ class ServiceDetailView(RecordPageMixin, TemplateView):
         context["page_badges"] = service_badges(self.record["exposure"]["reach"], own=self.own is not None)
         context.update(page_parts(self.service, self.request))
         context["missing_facets"] = self.missing_facets
+        context["not_set_up"] = NOT_SET_UP
         # The trace of this name in the topology, beside the path it draws.
         context["topology_url"] = self.relationships.focus_url
         context["container_kind"] = CONTAINER_KIND

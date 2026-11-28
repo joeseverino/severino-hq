@@ -8,6 +8,7 @@ from typing import Any
 
 from django.conf import settings
 
+from ..absence import Absent, NotRead, Unreadable
 from ..projection import iso
 from ..tone import Tone
 from .band import Tile
@@ -30,12 +31,12 @@ class Release:
     # Whether the GitHub App reads a signature on the digest that runs; None
     # where nothing was read about the digest, and ``signed_unread`` says why.
     signed: bool | None = None
-    signed_unread: str = ""
+    signed_unread: Absent | None = None
     vulnerabilities: str = ""
     vulnerabilities_note: str = ""
     # Why nothing is known against the image, where nothing was read: "none
     # known" is said only of an image whose advisories or packages were read.
-    vulnerabilities_unread: str = ""
+    vulnerabilities_unread: Absent | None = None
     repository: Any = None
     # ``(name, version)`` of each extension composed into this build, as the
     # running process admitted them.
@@ -114,15 +115,12 @@ def _source() -> str:
     return web_url(settings.SEVERINO_HQ_SOURCE)
 
 
-NOT_READ = "not read"
-
-
-def _unread(standing: Any) -> str:
+def _unread(standing: Any) -> Absent:
     """Why HQ read nothing about the image that runs, in the reading's own words."""
 
     if standing is None:
-        return "HQ has read no container running it."
-    return standing.unread or "Its image has not been read yet."
+        return Unreadable("HQ has read no container running it")
+    return Unreadable(standing.unread) if standing.unread else NotRead("its registry")
 
 
 def _vulnerabilities_read(standing: Any) -> bool:
@@ -142,10 +140,10 @@ def release(container: Any) -> Release:
         digest=standing.digest if standing is not None else "",
         built=standing.built if standing is not None else None,
         signed=bool(build.get("signed")) if build is not None else None,
-        signed_unread="" if build is not None else _unread(standing),
-        vulnerabilities=standing.vulnerabilities if read else NOT_READ,
+        signed_unread=None if build is not None else _unread(standing),
+        vulnerabilities=standing.vulnerabilities if read else "",
         vulnerabilities_note=standing.vulnerabilities_note if read else "",
-        vulnerabilities_unread="" if read else _unread(standing),
+        vulnerabilities_unread=None if read else _unread(standing),
         repository=repository(container),
         extensions=tuple((plugin.name, plugin.version) for plugin in installed_plugins()),
     )
@@ -172,9 +170,9 @@ def release_json(release: Release) -> dict[str, Any]:
         "digest": release.digest,
         "built": iso(release.built),
         "signed": release.signed,
-        "signed_unread": release.signed_unread or None,
+        "signed_unread": str(release.signed_unread or "") or None,
         "vulnerabilities": release.vulnerabilities,
-        "vulnerabilities_unread": release.vulnerabilities_unread or None,
+        "vulnerabilities_unread": str(release.vulnerabilities_unread or "") or None,
         "repository": repository.name if repository is not None else None,
         "default_branch": repository.default_branch if repository is not None else None,
         "head": release.head,

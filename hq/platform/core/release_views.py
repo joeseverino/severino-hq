@@ -5,6 +5,7 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
+from hq.platform.application.freshness import unswept
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
@@ -58,4 +59,6 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context["tone"] = deploy_outcomes.said(self.record)[1]
         context["readings"] = comparison(self.record)
         context["pages"] = release_pages.table(self.record)
+        # What a release's readings and pages wait on before any is taken.
+        context["unread"] = unswept()
         return context

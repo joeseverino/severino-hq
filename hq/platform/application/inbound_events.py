@@ -20,6 +20,7 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings
+from .absence import Absent, NoneHeld
 from .derivations import passed
 from .entity_links import provider_label
 from .moments import moment
@@ -206,6 +207,12 @@ class EventsWorker:
     @property
     def deployed(self) -> bool:
         return bool(self.versions)
+
+    @property
+    def absent(self) -> Absent | None:
+        """Why there is no version, where no deployment serves the Worker."""
+
+        return None if self.deployed else NoneHeld("deployment")
 
     @property
     def behind(self) -> bool:

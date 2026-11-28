@@ -8,7 +8,7 @@ the record says it. The path is the next section, drawn once.
 {% card element="div" %}{% facts layout="band" %}
   {% for item in record.summary %}
     {% fact item.label icon=item.icon tone=item.tone detail=item.detail %}
-      {% if item.link and item.link.url %}{% entity item.link label=item.value %}{% else %}{{ item.value }}{% endif %}
+      {% if item.link and item.link.url %}{% entity item.link label=item.value %}{% else %}{{ item.value|or_empty }}{% endif %}
     {% endfact %}
   {% endfor %}
   {% if record.aliases %}
@@ -50,7 +50,7 @@ none open about it.
 {% endsection %}
 
 {% if missing_facets or record.origin.parked or record.origin and not record.origin.external and not record.origin.known %}
-{% section "not set up"|absent|capfirst id="parts" %}
+{% section not_set_up.head id="parts" %}
 {% comment %}
 The headline is the value, not the word "Declared". Each line comes from the
 provider's own readout, so a new provider describes itself here without this
@@ -160,7 +160,7 @@ close every one.
         {% if not read_only %}{% for kind, label in facet.declarable %}{% url 'control_plane:create' as create_url %}<small><a class="subtle-link" href="{% with_query create_url kind=kind hostname=record.hostname %}">Add {{ label }}{% arrow %}</a></small>{% endfor %}{% endif %}
       {% endfact %}
     {% elif read_only %}
-      {% fact facet.label %}{% status "not set up"|absent pill=False %}{% detail %}{% partial reading_lines %}{% endfact %}
+      {% fact facet.label %}{{ facet.absent|or_empty }}{% detail %}{% partial reading_lines %}{% endfact %}
     {% else %}
       {% comment %}
       Each offer is named by the provider's own label. The bare kind reads as
@@ -173,7 +173,7 @@ close every one.
       sentence turns it into an answer, and each one names the alternative
       that does work.
       {% endcomment %}
-      {% fact facet.label %}{% status "not set up"|absent pill=False %}{% detail %}
+      {% fact facet.label %}{{ facet.absent|or_empty }}{% detail %}
         <small>{% status "HQ has none for" record.hostname|add:"." tone="neutral" pill=False %}</small>
         {% for kind, label in facet.declarable %}{% url 'control_plane:create' as create_url %}<small><a class="subtle-link" href="{% with_query create_url kind=kind hostname=record.hostname %}">Add {{ label }}{% arrow %}</a></small>{% endfor %}
         {% for label, reason in facet.unavailable %}<small>{{ label }} {{ reason }}</small>{% endfor %}

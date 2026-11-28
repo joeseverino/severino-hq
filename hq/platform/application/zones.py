@@ -27,6 +27,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, read_record, reco
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.resource_capabilities import offered_changes
 
+from .absence import Absent
 from .adoption import NOTHING_LIVE_CHANGED, AdoptCommand, unmanaged
 from .answer_fields import CallMessage
 from .card_items import ListRow
@@ -191,7 +192,7 @@ class ZoneInsight:
     label: str
     # The answer, set in the card's headline type, so short enough to read at a
     # glance: an explanation there renders as a paragraph of bold text.
-    value: str
+    value: str | Absent
     # The caption, for anything needing a sentence.
     detail: str = ""
     url: str = ""

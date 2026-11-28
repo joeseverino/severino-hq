@@ -15,10 +15,10 @@ from django.utils import timezone
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.platform.core.testing import declare
 
+from ..absence import DoesNotApply
 from ..facts import Subject
 from ..machine_context import sections_for
 from ..security import Capability, Principal
-from ..ui import MISSING
 
 OPERATOR = Principal("example-operator", "web", frozenset({Capability.READ}))
 
@@ -124,8 +124,7 @@ class NamesTests(TestCase):
         row = row_for(a_machine("bare.test"), "bare.test")
 
         for cell in row[1:5]:
-            self.assertEqual(cell.text, MISSING)
-            self.assertTrue(cell.muted)
+            self.assertEqual(cell.text, DoesNotApply())
 
     def test_traffic_rides_along_and_names_absence_as_absence(self):
         measure("busy.test", pageviews=900)

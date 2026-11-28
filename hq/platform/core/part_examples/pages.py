@@ -11,10 +11,11 @@ lazy from django.test import RequestFactory
 from hq.platform.core.part_examples import DRAWN_AT
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import Job, JobState
+lazy from hq.platform.application.absence import Unreadable
 lazy from hq.platform.application.appearance import THEME_CHOICES, Theme
 lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAITING, Ask, Standing
 lazy from hq.platform.application.command_center import DiscoveryItem
-lazy from hq.platform.application.freshness import CURRENT, DUE, STALE, Freshness, ReadCadence
+lazy from hq.platform.application.freshness import CURRENT, DUE, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
 lazy from hq.platform.application.request_channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
@@ -452,11 +453,12 @@ READING_AGE_STATES = {
         '{% fact "Example due" %}{% include "partials/_reading_age.html" with reading=due only %}{% endfact %}'
         '{% fact "Example stale" %}{% include "partials/_reading_age.html" with reading=stale only %}{% endfact %}'
         '{% fact "Example moment" %}{% include "partials/_reading_age.html" with at=at only %}{% endfact %}'
-        '{% fact "Example never" %}{% include "partials/_reading_age.html" only %}{% endfact %}'
+        '{% fact "Example never" %}{% include "partials/_reading_age.html" with reading=never only %}{% endfact %}'
         '{% fact "Example unread" %}{% include "partials/_reading_age.html" with unread=unread only %}{% endfact %}'
         "{% endfacts %}{% endsection %}",
         lambda: {
-            "unread": "the registry refused an anonymous read (HTTP 401); the image may be private.",
+            "unread": Unreadable("the registry refused an anonymous read (HTTP 401); the image may be private"),
+            "never": Freshness(NEVER, None, ReadCadence(timedelta(minutes=5), timedelta(minutes=10)), by="Example"),
             "current": Freshness(
                 CURRENT, DRAWN_AT - timedelta(minutes=4), ReadCadence(timedelta(hours=1), timedelta(hours=1))
             ),

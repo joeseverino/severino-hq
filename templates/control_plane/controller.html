@@ -61,10 +61,10 @@ arrived, from the unit HQ ships (deploy/systemd/severino-hq-controller.*).
 
 {% if controller.standing.known %}
 {% section "Readings" counts=sight.rows %}
-  {% if sight.never != sight.rows|length %}
+  {% if not sight.absent %}
   {% data_table sight.table %}
   {% endif %}
-{% empty %}{% status "no reading yet"|absent pill=False %}
+{% empty %}{{ sight.absent|or_empty }}
 {% endsection %}
 {% endif %}
 {% endblock %}

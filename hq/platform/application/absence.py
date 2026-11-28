@@ -161,3 +161,9 @@ def summed(values: Iterable[Decimal | int | Absent]) -> Summed:
 
 # A field the reading that holds its record left out.
 UNREPORTED = Unreadable("not reported")
+# A part HQ would read or offer that nothing declares or runs yet.
+NOT_SET_UP = Unreadable("not set up")
+# A thing HQ holds no declaration of, and so does not change.
+NOT_MANAGED = Unreadable("not managed")
+# A thing HQ would test that it has not tested.
+NOT_CHECKED = Unreadable("not checked")

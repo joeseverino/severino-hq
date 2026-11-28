@@ -44,6 +44,7 @@ from .record_errors import PolicyError, RecordNotFound
 from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Capability, Principal, internal_principal
 lazy from . import approvals, automation_adoption, pages
+lazy from .absence import Unreadable
 lazy from .action_links import command_url
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import PLAYBOOKS
@@ -67,7 +68,7 @@ lazy from .resource_operations import (
     serialize_operation,
 )
 lazy from .run_reads import RUNS
-lazy from .ui import MISSING, agreed, ended
+lazy from .ui import agreed, ended
 lazy from .work_runs import RUN, WorkRun, operation_of, run_url
 
 if TYPE_CHECKING:
@@ -744,7 +745,7 @@ def timeout_words(timeout_seconds: object) -> str:
     try:
         return Span(timedelta(seconds=float(str(timeout_seconds))))
     except ValueError:
-        return MISSING
+        return Unreadable("not a length of time").words
 
 
 def access_words(privilege: str | None) -> str:

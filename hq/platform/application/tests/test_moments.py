@@ -9,6 +9,7 @@ from django.utils import formats, timezone
 
 from hq.platform.application.markup_testing import elements, text, with_class
 
+from ..absence import DoesNotApply
 from ..moments import (
     clock,
     length,
@@ -21,7 +22,6 @@ from ..moments import (
     when_exact,
     when_range,
 )
-from ..ui import MISSING
 
 CHICAGO = ZoneInfo("America/Chicago")
 UTC = ZoneInfo("UTC")
@@ -180,8 +180,8 @@ class WhenFilterTests(SimpleTestCase):
         self.assertEqual(self.moment("2019-10-03")[0], "2019-10-03")
 
     def test_nothing_is_the_missing_mark_and_other_text_is_left_alone(self):
-        self.assertEqual(text(self.render(None)), MISSING)
-        self.assertEqual([mark.words for mark in with_class(self.render(""), "empty-value")], [MISSING])
+        self.assertEqual(text(self.render(None)), DoesNotApply().words)
+        self.assertEqual([mark.words for mark in with_class(self.render(""), "empty-value")], [DoesNotApply().words])
         self.assertEqual(self.render("Tailnet"), "Tailnet")
 
     def test_an_unknown_form_is_refused(self):

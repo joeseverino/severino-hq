@@ -18,13 +18,13 @@ lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
+from .absence import NOT_MANAGED, DoesNotApply
 from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import entity_link, kind_label, provider_label
 from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
-from .ui import MISSING
 lazy from .finding_model import CONTAINERS_CARD, TAILNET_CARD
 lazy from .locate import host_of
 lazy from .machine_records import MachineRecord
@@ -82,7 +82,7 @@ def _identity(machine) -> ServiceSection | None:
     records = tuple(
         (
             Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
-            Cell(kind_label(by_key[key].kind) if key in by_key else MISSING, muted=key not in by_key),
+            Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED),
             Cell(
                 "Its key ends in a number because the plain key was already in use"
                 if key.rpartition("-")[2].isdigit() and not key.rpartition("-")[2].startswith("0")
@@ -128,7 +128,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         facet = next((f for f in service.facets if f.id == facet_id), None) if service else None
         claim = next(iter(facet.claims), None) if facet and facet.present else None
         if claim is None:
-            return Cell(MISSING, muted=True)
+            return Cell(DoesNotApply())
         # The row is already the name, so the cell says where it leads, and,
         # while what it leads to has an open problem, the worst of them in its
         # tone, as the queue words it less the name the cell already shows.
