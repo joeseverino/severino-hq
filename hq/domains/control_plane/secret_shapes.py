@@ -21,7 +21,11 @@ _SHAPES = {
         r"(?:-----BEGIN [A-Z0-9 ]*)?PRIVATE KEY(?: BLOCK)?-----"
         r"(?s:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)"
     ),
-    "a GitHub token": r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,})",
+    # A stateless installation token is ``ghs_``, the app's id and a JSON Web Token.
+    "a GitHub token": (
+        r"\b(?:ghs_[0-9]+_eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+        r"|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,})"
+    ),
     "a Tailscale key": r"\btskey-[A-Za-z0-9-]{16,}",
     "a Cloudflare token": r"\bcf(?:ut|at|k|oat)_[A-Za-z0-9_-]{32,}",
     "a 1Password service account token": r"\bops_[A-Za-z0-9+/=_-]{40,}",
