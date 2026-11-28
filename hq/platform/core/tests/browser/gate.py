@@ -251,6 +251,16 @@ def answered(response):
     return sent(response.content.decode(), headers)
 
 
+def streamed(route, events=""):
+    """A page's live stream (``core.live``) answered with ``events``, then
+    ended. It asks the browser to wait out the test before it opens the
+    stream again: one reopened while its page is being replaced is refused
+    by WebKit, which reports the refusal as an uncaught error (WebKit bug
+    329152)."""
+
+    route.fulfill(headers={"Content-Type": "text/event-stream"}, body=f"retry: 3600000\n\n{events}")
+
+
 # HQ's policy takes a style only from a sheet of its own origin, and a page a
 # test puts together is answered under it, so the gate lifts each style
 # attribute such a page writes into a sheet it serves. Each element is named
@@ -792,12 +802,11 @@ class BrowserGate(SimpleTestCase):
             self.answer(route)
 
     def stream(self, route):
-        """A page's live stream (``core.live``). Pages rendered once emit
-        nothing to hear, so it ends at once, empty, and asks the browser to
-        wait out the test before it opens again; a test that drives the
-        stream answers it itself."""
+        """A page's live stream. Pages rendered once emit nothing to hear,
+        so it ends at once, empty; a test that drives the stream answers it
+        itself, through ``streamed``."""
 
-        route.fulfill(headers={"Content-Type": "text/event-stream"}, body="retry: 3600000\n\n")
+        streamed(route)
 
     def answer(self, route):
         path = urlsplit(route.request.url).path

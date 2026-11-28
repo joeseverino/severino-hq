@@ -18,7 +18,7 @@ from hq.platform.application.pages import PageAction, PageVisit
 from hq.platform.application.visit_refresh import FOLLOWS
 from hq.platform.core import ahead
 from hq.platform.core.models import UpstreamReading
-from hq.platform.core.tests.browser.gate import BrowserGate, answered, sent
+from hq.platform.core.tests.browser.gate import BrowserGate, answered, sent, streamed
 from hq.platform.core.tests.browser.probes.settle import SETTLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import NONCE, ORIGIN
@@ -607,7 +607,7 @@ class FragmentBrowserTests(BrowserGate):
         (stream,) = self.streams
         heard = dict(parse_qsl(urlsplit(stream.request.url).query))["after"]
         _stored()
-        stream.fulfill(headers={"Content-Type": "text/event-stream"}, body=live.said(*live.HUB.since(heard)))
+        streamed(stream, live.said(*live.HUB.since(heard)))
         self.page.wait_for_function(
             "() => document.querySelector('[data-fragment-part=\"second\"]').textContent.includes('read again')"
         )
@@ -668,7 +668,7 @@ class FragmentBrowserTests(BrowserGate):
                 pass
         self.visit = _VISIT_DONE
         (stream,) = self.streams
-        stream.fulfill(headers={"Content-Type": "text/event-stream"}, body="id: 1\ndata: estate\n\n")
+        streamed(stream, "id: 1\ndata: estate\n\n")
 
     def test_a_dialogs_panel_asks_for_its_readings_once_shown_and_fills_in_place(self):
         visit = (reverse("control_plane:visit"), "")

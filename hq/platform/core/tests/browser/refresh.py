@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from hq.platform.application.markup_testing import within
 from hq.platform.core.templatetags.action_tags import live_region
 from hq.platform.core.tests.browser.estate import ExampleEstateGate
-from hq.platform.core.tests.browser.gate import sent
+from hq.platform.core.tests.browser.gate import sent, streamed
 from hq.platform.core.tests.browser.probes.settle import SETTLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
 
@@ -146,7 +146,7 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     @override
     def stream(self, route):
         if self.pressed:
-            route.fulfill(headers={"Content-Type": "text/event-stream"}, body=_CHANGED)
+            streamed(route, _CHANGED)
         else:
             super().stream(route)
 
