@@ -499,7 +499,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 	}
 	repo := deref(reply.JSON200)
 	g.archived = repo.Archived
-	branch := orDefault(repo.DefaultBranch, "main")
+	branch := cmp.Or(repo.DefaultBranch, "main")
 	commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, g.owner, g.repo, branch))
 	if err != nil {
 		return record, runs, pulls, err
@@ -621,7 +621,7 @@ func githubHead(commit githubapi.Commit) GitHubHead {
 		date = commit.Commit.Author.Date
 	}
 	return GitHubHead{
-		SHA: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: orDefault(author, commit.Commit.Author.Name),
+		SHA: commit.Sha, Message: strings.TrimRight(message, "\r"), Author: cmp.Or(author, commit.Commit.Author.Name),
 		Date: date, URL: commit.HTMLURL,
 	}
 }

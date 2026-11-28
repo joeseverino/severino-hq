@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
@@ -193,7 +194,7 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]any, error) {
 		found = append(found, HostPerimeterRecord{
 			Record:           "perimeter",
 			ConnectionRef:    ref,
-			FirewallUnit:     orDefault(reading.FirewallUnit, "unknown"),
+			FirewallUnit:     cmp.Or(reading.FirewallUnit, "unknown"),
 			PublicAddresses:  addresses,
 			PortsChecked:     checked,
 			AnsweredPublicly: r.answered(ctx, addresses, checked),

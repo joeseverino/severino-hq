@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strconv"
@@ -90,7 +91,7 @@ func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.
 		return record, err
 	}
 	if len(statuses) > 0 {
-		record.State, record.URL = string(statuses[0].State), orDefault(statuses[0].LogURL, statuses[0].TargetURL)
+		record.State, record.URL = string(statuses[0].State), cmp.Or(statuses[0].LogURL, statuses[0].TargetURL)
 	}
 	for _, status := range statuses {
 		if outcome, declared := host.ReportedOutcome(string(status.State), status.Description); declared {

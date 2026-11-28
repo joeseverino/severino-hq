@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ed25519"
@@ -118,7 +119,7 @@ func (f *githubFake) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if code, _ := routed(f.status, host+" "+key); code != 0 {
 		body, _ := routed(f.routes, host+" "+key)
 		w.WriteHeader(code)
-		_, _ = io.WriteString(w, orDefault(body, `{"message":"refused"}`))
+		_, _ = io.WriteString(w, cmp.Or(body, `{"message":"refused"}`))
 		return
 	}
 	switch {
@@ -154,13 +155,13 @@ func (f *githubFake) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 				w.WriteHeader(code)
 				return
 			}
-			_, _ = io.WriteString(w, orDefault(f.routes[route], `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`))
+			_, _ = io.WriteString(w, cmp.Or(f.routes[route], `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`))
 			return
 		}
 		_, _ = io.WriteString(w, f.changeQuery(body))
 		return
 	case req.Method != http.MethodGet:
-		_, _ = io.WriteString(w, orDefault(f.routes[host+" "+req.Method+" "+key], `{"id":1}`))
+		_, _ = io.WriteString(w, cmp.Or(f.routes[host+" "+req.Method+" "+key], `{"id":1}`))
 		return
 	case key == "/rate_limit" && f.routes[host+" "+key] == "" && f.hour != nil:
 		core := fmt.Sprintf(`{"limit":%d,"remaining":%d,"reset":%d,"used":%d}`, f.hour.limit, f.hour.limit-f.hour.used, githubFakeReset, f.hour.used)

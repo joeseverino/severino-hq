@@ -151,7 +151,7 @@ func (r *Registry) caddyRoutes(ctx context.Context) ([]any, error) {
 			if certificate := coveringCertificate(route.Domain, certificates); certificate != nil {
 				route.Certificate = certificate
 			} else {
-				route.CertificateUnread = orDefault(unread, caddyManagesCertificate)
+				route.CertificateUnread = cmp.Or(unread, caddyManagesCertificate)
 			}
 			found = append(found, route)
 		}
