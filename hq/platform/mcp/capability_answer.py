@@ -67,11 +67,11 @@ def shared_definitions(entries: list[CapabilityDescription]) -> tuple[list[Capab
 
 
 def agent_capabilities(
-    *, principal: Principal, name: str = "", resource: str = ""
+    *, principal: Principal, name: str | None = None, resource: str | None = None
 ) -> CapabilityIndex | CapabilityDetail:
     """The index with no narrowing, built from no schema, else the entries ``name`` and ``resource`` narrow to, in full."""
 
-    if name.strip() or resource.strip():
+    if name is not None or resource is not None:
         full, definitions = shared_definitions(
             describe_capabilities(principal=principal, name=name, resource=resource)["capabilities"]
         )

@@ -391,10 +391,7 @@ class _Builder:
             if expand is not None:
                 expand(self, template, method, view)
                 continue
-            query = [
-                _query_parameter(field, schema)
-                for field, schema in getattr(view, "__hq_query_fields__", dict)().items()
-            ]
+            query = [_query_parameter(field, schema) for field, schema in view.__hq_query_fields__().items()]
             self.operation(
                 template,
                 method,

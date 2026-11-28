@@ -17,7 +17,6 @@ from django.contrib.auth.base_user import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
 from django.urls import URLPattern, reverse
 from django.views.decorators.csrf import csrf_exempt
-from jsonschema import Draft202012Validator
 from pydantic import (
     BaseModel,
     Field,
@@ -400,12 +399,14 @@ def _endpoint(
     held: Any = None,
     operator_session: bool = False,
     page: str = "",
+    query: Query | None = None,
 ) -> Callable[[APIView], View]:
     """Authenticate, then put every failure in the same envelope.
 
     Every argument is the endpoint's declaration, which ``openapi.py`` reads.
     ``requires`` refuses a call before the view runs, as an MCP tool's does, so
-    the read behind it asks nobody again.
+    the read behind it asks nobody again. ``query`` is the only way a view
+    reads its query parameters, which it is handed as keyword arguments.
     """
 
     # ``operator_session`` lets a signed-in operator's session read a GET view
@@ -415,6 +416,13 @@ def _endpoint(
         raise ValueError("A session is accepted only on a safe method.")
 
     answered = ENDPOINT_CODES | frozenset(codes)
+    # A model's schema is drawn once; a catalog's fields name what is registered when asked.
+    modeled: QueryFields = sent_schema(query)["properties"] if isinstance(query, type) else {}
+
+    def fields() -> QueryFields:
+        if query is None:
+            return {}
+        return modeled if isinstance(query, type) else query()
 
     def decorate(view: APIView) -> View:
         # CSRF-exempt by construction rather than by concession: these views
@@ -432,7 +440,8 @@ def _endpoint(
 
             def run(admitted: APIRequest) -> HttpResponse:
                 requires.check(admitted.principal)
-                return view(admitted, *args, **kwargs)
+                narrowing = _narrowing(admitted, fields())
+                return view(admitted, *args, **kwargs, **narrowing)
 
             if operator is not None:
                 return _run_for_operator(request, operator, wrapper, run)
@@ -454,6 +463,7 @@ def _endpoint(
             __hq_held__=held,
             __hq_operator_session__=operator_session,
             __hq_page__=page,
+            __hq_query_fields__=fields,
         )
         return wrapper
 
@@ -488,37 +498,6 @@ def openapi(_request: APIRequest) -> HttpResponse:
     return _json(document())
 
 
-@_endpoint(
-    ("GET",), title="List capabilities", requires=ANYONE, data=CapabilityRequestCatalog, codes=(Code.INVALID_INPUT,)
-)
-def capabilities(request: APIRequest) -> HttpResponse:
-    """Every capability, each flagged by whether your token may run it.
-
-    The list includes the ones your token is not granted, so you can see which
-    scope to add. Each adopted playbook runs as `automation.<id>.run`, which
-    `?name=automation` lists; the `playbooks` resource names each one's
-    command and the machines it can run on now.
-    """
-
-    # `?name=` narrows to a capability or a dotted prefix of whole segments,
-    # and `?resource=` to the capabilities acting on that resource.
-    described = describe_capabilities(principal=request.principal, **_judged(request, capability_query()))
-    specs: list[CapabilityDescription] = described["capabilities"]
-    catalog: CapabilityRequestCatalog = {
-        "schema_version": described["schema_version"],
-        "capabilities": [
-            {
-                **spec,
-                "input_schema": _over_http(spec["input_schema"]),
-                "idempotency_key_required": key_required(Effect(spec["effect"]), request.principal),
-                "request_schema": request_schema(spec),
-            }
-            for spec in specs
-        ],
-    }
-    return _ok(catalog)
-
-
 def capability_query() -> QueryFields:
     """What the capability catalog narrows by: a dotted name or prefix, and a resource it acts on."""
 
@@ -539,25 +518,40 @@ def capability_query() -> QueryFields:
     }
 
 
-# The narrowing inputs, for the OpenAPI document's query parameters.
-capabilities.__dict__.update(__hq_query_fields__=capability_query)
-
-
 @_endpoint(
     ("GET",),
-    title="List resources",
+    title="List capabilities",
     requires=ANYONE,
-    data=ResourceCatalog,
-    codes=(Code.INVALID_INPUT, Code.UNKNOWN_RESOURCE),
+    data=CapabilityRequestCatalog,
+    codes=(Code.INVALID_INPUT,),
+    query=capability_query,
 )
-def resources(request: APIRequest) -> HttpResponse:
-    """Every readable resource, with the operations your token may use.
+def capabilities(request: APIRequest, **narrowing: str) -> HttpResponse:
+    """Every capability, each flagged by whether your token may run it.
 
-    Each list names the fields it filters by. `?name=` returns one resource
-    with its list's whole query schema.
+    The list includes the ones your token is not granted, so you can see which
+    scope to add. Each adopted playbook runs as `automation.<id>.run`, which
+    `?name=automation` lists; the `playbooks` resource names each one's
+    command and the machines it can run on now.
     """
 
-    return _ok(describe_resources(principal=request.principal, **_narrowing(request, resource_query())))
+    # `?name=` narrows to a capability or a dotted prefix of whole segments,
+    # and `?resource=` to the capabilities acting on that resource.
+    described = describe_capabilities(principal=request.principal, **narrowing)
+    specs: list[CapabilityDescription] = described["capabilities"]
+    catalog: CapabilityRequestCatalog = {
+        "schema_version": described["schema_version"],
+        "capabilities": [
+            {
+                **spec,
+                "input_schema": _over_http(spec["input_schema"]),
+                "idempotency_key_required": key_required(Effect(spec["effect"]), request.principal),
+                "request_schema": request_schema(spec),
+            }
+            for spec in specs
+        ],
+    }
+    return _ok(catalog)
 
 
 def _one_named(names: Iterable[str], description: str) -> QueryFields:
@@ -572,8 +566,22 @@ def resource_query() -> QueryFields:
     )
 
 
-# The narrowing input, for the OpenAPI document's query parameters.
-resources.__dict__.update(__hq_query_fields__=resource_query)
+@_endpoint(
+    ("GET",),
+    title="List resources",
+    requires=ANYONE,
+    data=ResourceCatalog,
+    codes=(Code.INVALID_INPUT, Code.UNKNOWN_RESOURCE),
+    query=resource_query,
+)
+def resources(request: APIRequest, **narrowing: str) -> HttpResponse:
+    """Every readable resource, with the operations your token may use.
+
+    Each list names the fields it filters by. `?name=` returns one resource
+    with its list's whole query schema.
+    """
+
+    return _ok(describe_resources(principal=request.principal, **narrowing))
 
 
 QueryFields = Mapping[str, Mapping[str, Any]]
@@ -607,18 +615,23 @@ def _counts(schema: Mapping[str, Any]) -> bool:
     return any(said.get("type") == "integer" for said in (schema, *schema.get("anyOf", ())))
 
 
-def _narrowing(request: APIRequest, query_fields: QueryFields) -> dict[str, Any]:
+# What an endpoint's query declares: its fields, each with the schema the
+# document gives it, or the model its read judges them by.
+type Query = Callable[[], QueryFields] | type[BaseModel]
+
+
+def _narrowing(request: APIRequest, fields: QueryFields) -> dict[str, Any]:
     """The declared query parameters, each sent at most once, an integer one in digits read as that integer.
 
     Anything but a count stays the text it was, an empty one included, which
-    the read's strict model judges as the document declares it, in the words
-    MCP's argument model uses for the same input: only a field left out takes
-    the read's default. The web pages, whose forms send a field they leave
-    empty, read their own queries.
+    the read judges as the document declares it, in the words MCP's door gets
+    for the same input: only a field left out takes the read's default. The
+    web pages, whose forms send a field they leave empty, read their own
+    queries.
     """
 
     values: dict[str, Any] = {}
-    for field, schema in query_fields.items():
+    for field, schema in fields.items():
         sent = request.GET.getlist(field)
         if len(sent) > 1:
             raise _UnreadableQuery(f"Query field {field!r} may appear only once.")
@@ -626,24 +639,6 @@ def _narrowing(request: APIRequest, query_fields: QueryFields) -> dict[str, Any]
             continue
         (raw,) = sent
         values[field] = int(raw) if _counts(schema) and _COUNT.fullmatch(raw) else raw
-    return values
-
-
-class _UndeclaredValue(QueryRefusal):
-    """A declared parameter sent with a value its schema does not take."""
-
-
-def _judged(request: APIRequest, query_fields: QueryFields) -> dict[str, Any]:
-    """The declared query parameters, each held to the schema the document gives it.
-
-    The capability catalog has no query model of its own to judge them, so an
-    empty or malformed value is refused here rather than read as one left out.
-    """
-
-    values = _narrowing(request, query_fields)
-    for field, value in values.items():
-        if not Draft202012Validator(query_fields[field]).is_valid(value):
-            raise _UndeclaredValue(f"Query field {field!r} holds a value it does not take.")
     return values
 
 
@@ -667,12 +662,9 @@ def _projection(
     tool name, so both doors say it alike.
     """
 
-    fields = sent_schema(query)["properties"]
-
-    def view(request: APIRequest) -> HttpResponse:
+    def view(request: APIRequest, **narrowing: Any) -> HttpResponse:
         # A repeat, or a focus that names nothing, is answered as
         # invalid_input in HQ's own words, never the value sent.
-        narrowing = _narrowing(request, fields)
         try:
             return _ok(serve(principal=request.principal, **narrowing))
         except PydanticValidationError as exc:
@@ -682,12 +674,9 @@ def _projection(
     # route-walking security test reads them.
     view.__name__ = name
     view.__doc__ = doc
-    served = _endpoint(("GET",), title=title, requires=holding(Capability.READ), data=answers, codes=codes, page=page)(
-        view
-    )
-    # The narrowing inputs, for the OpenAPI document's query parameters.
-    served.__dict__.update(__hq_query_fields__=lambda: fields)
-    return served
+    return _endpoint(
+        ("GET",), title=title, requires=holding(Capability.READ), data=answers, codes=codes, page=page, query=query
+    )(view)
 
 
 topology: View = _projection(
@@ -726,24 +715,6 @@ findings: View = _projection(
 )
 
 
-@_endpoint(
-    ("GET",),
-    title="List connections",
-    requires=ANYONE,
-    data=ConnectionCatalog,
-    codes=(Code.INVALID_INPUT,),
-    page="control_plane:connections",
-)
-def connections(request: APIRequest) -> HttpResponse:
-    """The connection contracts, and whether your token may use each.
-
-    `?name=` returns one family with what each ability needs and acts on. A
-    family's instances are the ``connections`` resource.
-    """
-
-    return _ok(describe_connections(principal=request.principal, **_judged(request, connection_query())))
-
-
 def connection_query() -> QueryFields:
     return _one_named(
         held_graph().connections,
@@ -751,8 +722,23 @@ def connection_query() -> QueryFields:
     )
 
 
-# The narrowing input, for the OpenAPI document's query parameters.
-connections.__dict__.update(__hq_query_fields__=connection_query)
+@_endpoint(
+    ("GET",),
+    title="List connections",
+    requires=ANYONE,
+    data=ConnectionCatalog,
+    codes=(Code.INVALID_INPUT, Code.NOT_FOUND),
+    page="control_plane:connections",
+    query=connection_query,
+)
+def connections(request: APIRequest, **narrowing: str) -> HttpResponse:
+    """The connection contracts, and whether your token may use each.
+
+    `?name=` returns one family with what each ability needs and acts on. A
+    family's instances are the ``connections`` resource.
+    """
+
+    return _ok(describe_connections(principal=request.principal, **narrowing))
 
 
 RESOURCE_CODES = answered_by(Door.RESOURCE)

@@ -563,19 +563,19 @@ def _connection(spec: ConnectionSpec, principal: Principal | None, *, whole: boo
     return described
 
 
-def describe_connections(*, principal: Principal | None = None, name: str = "") -> ConnectionCatalog:
+def describe_connections(*, principal: Principal | None = None, name: str | None = None) -> ConnectionCatalog:
     """Every connection family and what each of its abilities is; or, given
     ``name``, that family with what each ability needs and acts on. Given
     ``principal``, each entry says whether it is ``permitted``: whether the
     principal's capabilities admit the family."""
 
     families = held_graph().connections
-    if name and name not in families:
+    if name is not None and name not in families:
         raise RecordNotFound("No type of connection has that name; describe_connections names each.")
-    asked = [families[name]] if name else families.values()
+    asked = families.values() if name is None else [families[name]]
     return {
         "schema_version": CONNECTIONS_SCHEMA_VERSION,
-        "connections": [_connection(spec, principal, whole=bool(name)) for spec in asked],
+        "connections": [_connection(spec, principal, whole=name is not None) for spec in asked],
     }
 
 

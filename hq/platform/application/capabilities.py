@@ -146,23 +146,22 @@ class InvalidCapabilityQuery(QueryRefusal):
     """A narrowing input the capability catalog cannot be read by; ``reason`` says which."""
 
 
-def _reachable(principal: Principal, *, name: str = "", resource: str = "") -> list[CapabilitySpec]:
+def _reachable(principal: Principal, *, name: str | None = None, resource: str | None = None) -> list[CapabilitySpec]:
     """What ``principal``'s interface could ever hold under the dotted ``name`` and about ``resource``.
 
     ``name`` is a whole capability name or a prefix of whole segments (``infrastructure`` holds
     ``infrastructure.resource.reconcile``), so a filter never matches half a word; one that names nothing is refused.
     """
 
-    name, resource = name.strip(), resource.strip()
-    if name and not DOTTED_NAME.match(name):
+    if name is not None and not DOTTED_NAME.fullmatch(name):
         raise InvalidCapabilityQuery("capabilities: name is a dotted capability name or a prefix of one.")
-    if resource and resource not in held_graph().resources:
+    if resource is not None and resource not in held_graph().resources:
         raise InvalidCapabilityQuery("HQ has no list by that name. describe_resources names each one.")
     return [
         spec
         for spec in capability_registry()
-        if (not name or spec.name == name or spec.name.startswith(f"{name}."))
-        and (not resource or spec.subject_resource == resource)
+        if (name is None or spec.name == name or spec.name.startswith(f"{name}."))
+        and (resource is None or spec.subject_resource == resource)
         and could_ever_hold(principal, spec.required_capabilities)
     ]
 
@@ -196,7 +195,9 @@ def _summarized(spec: CapabilitySpec) -> CapabilitySummary:
     }
 
 
-def describe_capabilities(*, principal: Principal, name: str = "", resource: str = "") -> CapabilityCatalog:
+def describe_capabilities(
+    *, principal: Principal, name: str | None = None, resource: str | None = None
+) -> CapabilityCatalog:
     """Every capability ``principal``'s interface could ever hold, or those under a dotted ``name`` and about a
     ``resource``, with its JSON Schema and effects and whether ``principal`` is ``permitted`` it; a token is never
     shown a command only a person can run, whatever its grant.
