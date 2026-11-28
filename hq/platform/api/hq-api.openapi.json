@@ -39517,7 +39517,8 @@
                 "github-unverified",
                 "github-alerts",
                 "github-artifact",
-                "github-posture"
+                "github-posture",
+                "check-could-not-run"
               ],
               "type": "string"
             }
