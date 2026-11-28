@@ -1348,7 +1348,7 @@ What the document opens, or which of its tests it drops, is judged by that
 person, from the approval's own words for it. HQ keeps no rule of its own on
 top of the document's tests.
 
-Issuance is the controller's Go ACME client
+Issuance runs on lego, which speaks ACME to the certificate authority
 (`controller/providers/tls_acme.go`). It signs in with one account key per
 certificate authority, kept 0600 under `account/` in the ACME state. The first
 issuance carries over the key certbot registered there, if there is one, so the
@@ -1356,9 +1356,12 @@ authority sees the same account. Otherwise it registers a new P-256 key with
 the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
-`cloudflare_dns` connection. The record is given `ACME_PROPAGATION_SECONDS`
-(default 30) to propagate, and removed once the order ends, whether it
-succeeded or not. The DNS token is never written to disk.
+`cloudflare_dns` connection, in the zone that connection lists. The records
+are given `ACME_PROPAGATION_SECONDS` (default 30) to propagate, one wait for
+the whole order in place of lego's own check, since a resolver on a
+split-horizon network does not answer as the public one does. They are removed
+once the order ends, whether it succeeded or not. The DNS token is never
+written to disk.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside

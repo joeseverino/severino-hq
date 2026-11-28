@@ -320,20 +320,18 @@ func (r *Registry) issueCertificate(ctx context.Context, spec TLSCertificateSpec
 	if foreign := foreignACMEEntry(acme); foreign != "" {
 		return nil, nil, &ProviderError{Message: "ACME state is not wholly HQ's: " + foreign + ". A certificate would be issued that HQ cannot save, so nothing was requested."}
 	}
-	if _, err := r.propagationDelay(); err != nil {
+	delay, err := r.propagationDelay()
+	if err != nil {
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, acmeOrderTimeout)
 	defer cancel()
-	client, err := r.acmeClient(ctx, acme)
-	if err != nil {
-		return nil, nil, err
-	}
-	result, err := r.orderCertificate(ctx, client, domains)
+	challenges := r.challenges(delay)
+	result, err := r.orderCertificate(ctx, acme, challenges, domains)
 	if err == nil {
 		err = saveIssued(lineage, result, domains)
 	}
-	if cleanup := r.removeChallenges(ctx, result.placed); cleanup != nil {
+	if cleanup := challenges.finish(ctx); cleanup != nil {
 		err = errors.Join(err, cleanup)
 	}
 	if err != nil {

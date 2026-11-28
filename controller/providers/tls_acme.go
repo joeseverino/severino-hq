@@ -6,27 +6,30 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"math"
-	"math/big"
+	"log/slog"
+	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"golang.org/x/crypto/acme"
+	legoacme "github.com/go-acme/lego/v5/acme"
+	"github.com/go-acme/lego/v5/certificate"
+	"github.com/go-acme/lego/v5/challenge/dns01"
+	"github.com/go-acme/lego/v5/lego"
+	legolog "github.com/go-acme/lego/v5/log"
+	"github.com/go-acme/lego/v5/registration"
 
 	"github.com/joeseverino/severino-hq/controller/connections"
 	"github.com/joeseverino/severino-hq/controller/edge"
@@ -35,9 +38,11 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// DNS-01 issuance, spoken to the certificate authority directly. The account
-// key, the lineage and nothing else are kept in the ACME state directory; the
-// DNS token is used for the challenge records and never written down.
+// DNS-01 issuance through lego, which speaks ACME to the certificate
+// authority. HQ supplies the account key, the challenge records and the
+// propagation wait. The account key, the lineage and nothing else are kept in
+// the ACME state directory; the DNS token is used for the challenge records
+// and never written down.
 
 // acmeOrderTimeout bounds one issuance, from signing in to the saved lineage:
 // an authorization the authority never decides must not hold the pass.
@@ -84,155 +89,6 @@ func accountKeyPath(acmeDir, directory string) string {
 	return filepath.Join(acmeDir, "account", hex.EncodeToString(digest[:8])+".pem")
 }
 
-// certbotAccountDir is where certbot kept its accounts for a directory:
-// config/accounts/<host><path>/<account id>/. Empty when the address would
-// name a path outside that tree.
-func certbotAccountDir(acmeDir, directory string) string {
-	parsed, err := url.Parse(directory)
-	if err != nil || parsed.Host == "" {
-		return ""
-	}
-	root := filepath.Join(acmeDir, "config", "accounts")
-	dir := filepath.Join(root, parsed.Host+parsed.Path)
-	if relative, err := filepath.Rel(root, dir); err != nil || relative == "." || strings.HasPrefix(relative, "..") {
-		return ""
-	}
-	return dir
-}
-
-// certbotAccountKey is the key of the account certbot registered with this
-// directory, so the certificate authority keeps seeing the same account. Nil
-// when certbot never registered one; an error when it registered several,
-// because which one HQ's certificates belong to is the operator's call.
-func certbotAccountKey(acmeDir, directory string) (crypto.Signer, error) {
-	dir := certbotAccountDir(acmeDir, directory)
-	if dir == "" {
-		return nil, nil
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, nil
-	}
-	found := []string{}
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name(), "private_key.json")
-		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
-			found = append(found, path)
-		}
-	}
-	slices.Sort(found)
-	switch len(found) {
-	case 0:
-		return nil, nil
-	case 1:
-	default:
-		return nil, &ProviderError{Message: fmt.Sprintf("certbot left %d accounts for %s; keep the one HQ's certificates belong to and remove the others", len(found), directory)}
-	}
-	data, err := os.ReadFile(found[0])
-	if err != nil {
-		return nil, &ProviderError{Message: "certbot's account key could not be read", Err: err}
-	}
-	key, err := parseJWK(data)
-	if err != nil {
-		return nil, &ProviderError{Message: "certbot's account key is not a private key HQ can use", Err: err}
-	}
-	return key, nil
-}
-
-// jsonWebKey is the members of a private JWK (RFC 7517, 7518) certbot writes.
-type jsonWebKey struct {
-	Kty string `json:"kty"`
-	N   string `json:"n"`
-	E   string `json:"e"`
-	D   string `json:"d"`
-	P   string `json:"p"`
-	Q   string `json:"q"`
-	Crv string `json:"crv"`
-	X   string `json:"x"`
-	Y   string `json:"y"`
-}
-
-func jwkNumber(value string) (*big.Int, error) {
-	data, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(value, "="))
-	if err != nil || len(data) == 0 {
-		return nil, errors.New("a key member is not base64url")
-	}
-	return new(big.Int).SetBytes(data), nil
-}
-
-// parseJWK reads an RSA or EC private key in JWK form.
-func parseJWK(data []byte) (crypto.Signer, error) {
-	var jwk jsonWebKey
-	if err := json.Unmarshal(data, &jwk); err != nil {
-		return nil, err
-	}
-	switch jwk.Kty {
-	case "RSA":
-		return rsaJWK(jwk)
-	case "EC":
-		return ecJWK(jwk)
-	}
-	return nil, fmt.Errorf("key type %q", jwk.Kty)
-}
-
-func rsaJWK(jwk jsonWebKey) (crypto.Signer, error) {
-	numbers := map[string]*big.Int{}
-	for name, value := range map[string]string{"n": jwk.N, "e": jwk.E, "d": jwk.D, "p": jwk.P, "q": jwk.Q} {
-		number, err := jwkNumber(value)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		numbers[name] = number
-	}
-	if !numbers["e"].IsInt64() || numbers["e"].Int64() > math.MaxInt32 {
-		return nil, errors.New("exponent out of range")
-	}
-	key := &rsa.PrivateKey{
-		N: numbers["n"], E: int(numbers["e"].Int64()),
-		D:      numbers["d"],
-		Primes: []*big.Int{numbers["p"], numbers["q"]},
-	}
-	if err := key.Validate(); err != nil {
-		return nil, err
-	}
-	key.Precompute()
-	return key, nil
-}
-
-func ecJWK(jwk jsonWebKey) (crypto.Signer, error) {
-	curves := map[string]elliptic.Curve{"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521()}
-	curve, ok := curves[jwk.Crv]
-	if !ok {
-		return nil, fmt.Errorf("curve %q", jwk.Crv)
-	}
-	d, err := jwkNumber(jwk.D)
-	if err != nil {
-		return nil, err
-	}
-	size := (curve.Params().BitSize + 7) / 8
-	if len(d.Bytes()) > size {
-		return nil, errors.New("private scalar out of range")
-	}
-	key, err := ecdsa.ParseRawPrivateKey(curve, d.FillBytes(make([]byte, size)))
-	if err != nil {
-		return nil, err
-	}
-	x, xErr := jwkNumber(jwk.X)
-	y, yErr := jwkNumber(jwk.Y)
-	if xErr != nil || yErr != nil {
-		return nil, errors.New("public point unreadable")
-	}
-	public, err := key.PublicKey.Bytes()
-	if err != nil {
-		return nil, err
-	}
-	expected := append(append([]byte{4}, x.FillBytes(make([]byte, size))...), y.FillBytes(make([]byte, size))...)
-	if string(public) != string(expected) {
-		return nil, errors.New("public point does not match the private scalar")
-	}
-	return key, nil
-}
-
 func privateKeyPEM(key crypto.Signer) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
@@ -277,9 +133,22 @@ func accountKey(acmeDir, directory string) (crypto.Signer, error) {
 	return key, nil
 }
 
+// acmeAccount is the account lego signs as; lego learns its address from
+// the registration.
+type acmeAccount struct {
+	email string
+	key   crypto.Signer
+}
+
+func (a acmeAccount) GetEmail() string                           { return a.email }
+func (a acmeAccount) GetRegistration() *legoacme.ExtendedAccount { return nil }
+func (a acmeAccount) GetPrivateKey() crypto.Signer               { return a.key }
+
 // acmeClient is a client signed in to the account the ACME connection names,
-// registering it, with the terms agreed, the first time its key is seen.
-func (r *Registry) acmeClient(ctx context.Context, acmeDir string) (*acme.Client, error) {
+// answering DNS-01 through challenges. Registering an account whose key the
+// authority already holds returns that account (RFC 8555 7.3.1), so the terms
+// are agreed only the first time the key is seen.
+func (r *Registry) acmeClient(ctx context.Context, acmeDir string, challenges *cloudflareChallenges) (*lego.Client, error) {
 	// The certificate authority account is the one connection of its shape.
 	account, err := runtime.Only(r.Supplied, func(c connections.Connection) *connections.ACME { return c.ACME })
 	if err != nil {
@@ -293,15 +162,20 @@ func (r *Registry) acmeClient(ctx context.Context, acmeDir string) (*acme.Client
 	if err != nil {
 		return nil, err
 	}
-	client := &acme.Client{Key: key, DirectoryURL: account.DirectoryURL, HTTPClient: httpClient, UserAgent: "severino-hq-controller"}
-	if _, err := client.GetReg(ctx, ""); err == nil {
-		return client, nil
-	} else if !errors.Is(err, acme.ErrNoAccount) {
-		return nil, &ProviderError{Message: "the certificate authority did not answer for the account", Err: err}
+	// lego writes to stdout unless told otherwise, and stdout is the controller's answer.
+	legolog.SetDefault(slog.Default())
+	client, err := lego.NewClient(&lego.Config{
+		CADirURL: account.DirectoryURL, User: acmeAccount{email: account.Email, key: key},
+		UserAgent: "severino-hq-controller", HTTPClient: httpClient,
+	})
+	if err != nil {
+		return nil, &ProviderError{Message: "the certificate authority's directory could not be read", Err: err}
 	}
-	registration := &acme.Account{Contact: []string{"mailto:" + account.Email}}
-	if _, err := client.Register(ctx, registration, acme.AcceptTOS); err != nil && !errors.Is(err, acme.ErrAccountAlreadyExists) {
+	if _, err := client.Registration.Register(ctx, registration.RegisterOptions{TermsOfServiceAgreed: true}); err != nil {
 		return nil, &ProviderError{Message: "the certificate authority refused to register the account", Err: err}
+	}
+	if err := client.Challenge.SetDNS01Provider(challenges, dns01.WrapPreCheck(challenges.wait)); err != nil {
+		return nil, err
 	}
 	return client, nil
 }
@@ -309,6 +183,87 @@ func (r *Registry) acmeClient(ctx context.Context, acmeDir string) (*acme.Client
 // challengeRecord is one TXT record placed for one authorization.
 type challengeRecord struct {
 	name, zoneID, recordID string
+}
+
+// cloudflareChallenges answers DNS-01 through the Cloudflare DNS connection.
+// It finds each zone in the account's own zone list, and gives the records
+// one fixed wait, where lego would ask a resolver for both: on a
+// split-horizon network the resolver answers for names the public never sees.
+type cloudflareChallenges struct {
+	r     *Registry
+	delay time.Duration
+	once  sync.Once
+	slept error
+
+	mu      sync.Mutex
+	placed  map[string]challengeRecord // by challenge token
+	failure []error
+}
+
+func (r *Registry) challenges(delay time.Duration) *cloudflareChallenges {
+	return &cloudflareChallenges{r: r, delay: delay, placed: map[string]challengeRecord{}}
+}
+
+// Present places the record that answers one challenge (RFC 8555 8.4).
+func (c *cloudflareChallenges) Present(ctx context.Context, domain, token, keyAuth string) error {
+	digest := sha256.Sum256([]byte(keyAuth))
+	record, err := c.r.placeChallenge(ctx, "_acme-challenge."+hostname(domain), base64.RawURLEncoding.EncodeToString(digest[:]))
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.placed[token] = record
+	return nil
+}
+
+// CleanUp removes the record placed for one challenge.
+func (c *cloudflareChallenges) CleanUp(ctx context.Context, _, token, _ string) error {
+	c.mu.Lock()
+	record, ok := c.placed[token]
+	delete(c.placed, token)
+	c.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acmeChallengeCleanup)
+	defer cancel()
+	client := c.r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false)
+	if _, err := cloudflareRead(client.DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, record.zoneID, record.recordID)); err != nil {
+		err = fmt.Errorf("the challenge record %s could not be removed: %w", record.name, err)
+		c.mu.Lock()
+		c.failure = append(c.failure, err)
+		c.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// Timeout is lego's pause before it checks propagation, none here: the
+// wait is the one wait gives.
+func (c *cloudflareChallenges) Timeout() (time.Duration, time.Duration) {
+	return acmeOrderTimeout, 0
+}
+
+// wait stands in for lego's propagation check. Every record is placed before
+// the first check, so the first sleeps the delay and the rest go straight on.
+func (c *cloudflareChallenges) wait(ctx context.Context, _, _, _ string, _ dns01.PreCheckFunc) (bool, error) {
+	c.once.Do(func() { c.slept = clock.Sleep(ctx, c.delay) })
+	return true, c.slept
+}
+
+// finish removes any record lego left and reports every removal that
+// failed, whether the order succeeded or not.
+func (c *cloudflareChallenges) finish(ctx context.Context) error {
+	c.mu.Lock()
+	tokens := slices.Collect(maps.Keys(c.placed))
+	c.mu.Unlock()
+	for _, token := range tokens {
+		_ = c.CleanUp(ctx, "", token, "")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return errors.Join(c.failure...)
 }
 
 // challengeZone is the Cloudflare zone a record name falls in: the longest
@@ -351,126 +306,31 @@ func (r *Registry) placeChallenge(ctx context.Context, name, value string) (chal
 	return challengeRecord{name: name, zoneID: zoneID, recordID: written.ID}, nil
 }
 
-// removeChallenges deletes every record placed, whether the order succeeded
-// or not, on a context of its own so a cancelled order still cleans up.
-func (r *Registry) removeChallenges(ctx context.Context, placed []challengeRecord) error {
-	if len(placed) == 0 {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acmeChallengeCleanup)
-	defer cancel()
-	var failed []error
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false)
-	for _, record := range placed {
-		if _, err := cloudflareRead(client.DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, record.zoneID, record.recordID)); err != nil {
-			failed = append(failed, fmt.Errorf("the challenge record %s could not be removed: %w", record.name, err))
-		}
-	}
-	return errors.Join(failed...)
-}
-
-// pendingChallenge is an authorization the order still has to prove.
-type pendingChallenge struct {
-	authorization string
-	challenge     *acme.Challenge
-}
-
-// authorize proves control of every name the order lists: it places each
-// challenge record first, gives them one propagation wait together (a name
-// and its wildcard share a record name), then asks for each to be checked.
-// The records placed are returned even on failure, for removal.
-func (r *Registry) authorize(ctx context.Context, client *acme.Client, order *acme.Order) ([]challengeRecord, error) {
-	placed := []challengeRecord{}
-	pending := []pendingChallenge{}
-	for _, address := range order.AuthzURLs {
-		authorization, err := client.GetAuthorization(ctx, address)
-		if err != nil {
-			return placed, &ProviderError{Message: "the certificate authority did not answer for an authorization", Err: err}
-		}
-		if authorization.Status == acme.StatusValid {
-			continue
-		}
-		index := slices.IndexFunc(authorization.Challenges, func(c *acme.Challenge) bool { return c.Type == "dns-01" })
-		if index < 0 {
-			return placed, &ProviderError{Message: "the certificate authority offered no DNS-01 challenge for " + authorization.Identifier.Value}
-		}
-		challenge := authorization.Challenges[index]
-		value, err := client.DNS01ChallengeRecord(challenge.Token)
-		if err != nil {
-			return placed, err
-		}
-		record, err := r.placeChallenge(ctx, "_acme-challenge."+hostname(authorization.Identifier.Value), value)
-		if err != nil {
-			return placed, err
-		}
-		placed = append(placed, record)
-		pending = append(pending, pendingChallenge{authorization: address, challenge: challenge})
-	}
-	if len(pending) == 0 {
-		return placed, nil
-	}
-	delay, err := r.propagationDelay()
-	if err != nil {
-		return placed, err
-	}
-	if err := clock.Sleep(ctx, delay); err != nil {
-		return placed, err
-	}
-	for _, item := range pending {
-		if _, err := client.Accept(ctx, item.challenge); err != nil {
-			return placed, &ProviderError{Message: "the certificate authority refused the challenge", Err: err}
-		}
-	}
-	for _, item := range pending {
-		if _, err := client.WaitAuthorization(ctx, item.authorization); err != nil {
-			return placed, &ProviderError{Message: "the certificate authority could not confirm control of the name", Err: err}
-		}
-	}
-	return placed, nil
-}
-
 // issued is what an order produced: the full chain and the fresh key it
-// certifies, as PEM, and the challenge records left to remove.
+// certifies, as PEM.
 type issued struct {
 	fullchain, privateKey []byte
-	placed                []challengeRecord
 }
 
 // orderCertificate runs one order to its certificate. The records it placed
-// come back on failure too: removing them is the caller's, after the result
-// is saved, so a failed removal never costs the certificate.
-func (r *Registry) orderCertificate(ctx context.Context, client *acme.Client, domains []string) (issued, error) {
-	order, err := client.AuthorizeOrder(ctx, acme.DomainIDs(domains...))
+// are removed by the caller's finish, after the result is saved, so a failed
+// removal never costs the certificate.
+func (r *Registry) orderCertificate(ctx context.Context, acmeDir string, challenges *cloudflareChallenges, domains []string) (issued, error) {
+	client, err := r.acmeClient(ctx, acmeDir, challenges)
 	if err != nil {
-		return issued{}, &ProviderError{Message: "the certificate authority refused the order", Err: err}
-	}
-	placed, err := r.authorize(ctx, client, order)
-	result := issued{placed: placed}
-	if err != nil {
-		return result, err
-	}
-	if order, err = client.WaitOrder(ctx, order.URI); err != nil {
-		return result, &ProviderError{Message: "the order did not become ready", Err: err}
+		return issued{}, err
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return result, err
+		return issued{}, err
 	}
-	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: domains}, key)
+	resource, err := client.Certificate.Obtain(ctx, certificate.ObtainRequest{Domains: domains, PrivateKey: key, Bundle: true})
 	if err != nil {
-		return result, err
-	}
-	chain, _, err := client.CreateOrderCert(ctx, order.FinalizeURL, csr, true)
-	if err != nil {
-		return result, &ProviderError{Message: "the certificate authority did not issue the certificate", Err: err}
+		return issued{}, &ProviderError{Message: "the certificate authority did not issue the certificate", Err: err}
 	}
 	privateKey, err := privateKeyPEM(key)
 	if err != nil {
-		return result, err
+		return issued{}, err
 	}
-	for _, der := range chain {
-		result.fullchain = append(result.fullchain, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
-	}
-	result.privateKey = privateKey
-	return result, nil
+	return issued{fullchain: resource.Certificate, privateKey: privateKey}, nil
 }

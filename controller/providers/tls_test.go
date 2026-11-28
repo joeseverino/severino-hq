@@ -68,14 +68,13 @@ func tlsIssuing(directory string) []connections.Connection {
 	)
 }
 
-// issuingHarness is a harness whose renewals order from a fake authority: the
+// issuingHarness is a harness whose renewals order from the accepting authority: the
 // zone and challenge record calls answer on its Cloudflare routes, and the
-// dialer serves what the authority last issued as "issued".
-func issuingHarness(t *testing.T, env runtime.Environment, pki *testPKI) *tlsHarness {
+// dialer serves the leaf last saved as "issued".
+func issuingHarness(t *testing.T, env runtime.Environment) *tlsHarness {
 	t.Helper()
-	authority := newACMEFake(t, pki, nil)
-	h := newTLSHarness(t, env, tlsIssuing(authority.directory())...)
-	authority.serve(t, h.r)
+	h := newTLSHarness(t, env, tlsIssuing(accepting.directory)...)
+	h.r.ACMEHTTP = acmeClientFor()
 	envelope := func(result any) Object { return Object{"success": true, "errors": []any{}, "result": result} }
 	zones := []any{}
 	for _, zone := range []string{"a", "b"} {
@@ -84,7 +83,12 @@ func issuingHarness(t *testing.T, env runtime.Environment, pki *testPKI) *tlsHar
 		h.http.answers["/zones/zone-"+zone+"/dns_records/record"] = envelope(Object{"id": "record"})
 	}
 	h.http.routes["/zones?page=1&per_page=100"] = envelope(zones)
-	h.dialer.issued = authority.issued
+	h.dialer.issued = func() []byte {
+		lineage, _ := h.r.lineagePath(TLSCertificateSpec{CertificateName: "a"})
+		chain, _, _ := readLineage(lineage)
+		leaf, _ := pem.Decode(chain)
+		return leaf.Bytes
+	}
 	_ = os.MkdirAll(env.ACMEDir, 0o700)
 	return h
 }
@@ -196,7 +200,7 @@ func TestRenewalDeploysVerifiesAndRollsBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		env := tlsEnv(t)
 		pki := newTestPKI(t)
-		h := issuingHarness(t, env, pki)
+		h := issuingHarness(t, env)
 		oldChain, oldKey, oldDER := pki.leaf(2, tlsNow.AddDate(0, 0, 5), "a.example")
 		h.dialer.certs = map[string][]byte{"old": oldDER}
 		h.command.outcomes = map[string]fakeOutcome{
@@ -218,7 +222,7 @@ func TestRenewalDeploysVerifiesAndRollsBack(t *testing.T) {
 		}
 
 		// The new certificate never activates: verification times out and the old one is restored.
-		h2 := issuingHarness(t, env, pki)
+		h2 := issuingHarness(t, env)
 		h2.dialer.certs, h2.command.outcomes = h.dialer.certs, h.command.outcomes
 		_ = os.RemoveAll(filepath.Join(env.ACMEDir, "config"))
 		h2.dialer.phases = []map[string]fakeServe{{"edge.example|a.example": {Cert: "old"}}}
@@ -310,7 +314,7 @@ func TestRenewalNotVerifiedWhileAConsumerIsUnreadOrUnchecked(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				pki := newTestPKI(t)
-				h := issuingHarness(t, tlsEnv(t), pki)
+				h := issuingHarness(t, tlsEnv(t))
 				oldChain, oldKey, oldDER := pki.leaf(2, tlsNow.AddDate(0, 0, 5), "a.example", "b.example")
 				h.dialer.certs = map[string][]byte{"old": oldDER}
 				h.command.outcomes = map[string]fakeOutcome{

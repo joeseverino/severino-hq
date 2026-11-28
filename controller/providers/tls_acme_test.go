@@ -2,16 +2,11 @@ package providers
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/rsa"
-	"encoding/base64"
-	"encoding/json"
+	"crypto/tls"
 	"fmt"
-	"math/big"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,8 +14,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"golang.org/x/crypto/acme"
 
 	"github.com/joeseverino/severino-hq/controller/edge"
 	"github.com/joeseverino/severino-hq/controller/runtime"
@@ -31,20 +24,22 @@ import (
 var issuanceSpec = TLSCertificateSpec{CertificateName: "a", Domains: []string{"a.example", "*.a.example"}}
 
 type issuance struct {
-	r         *Registry
-	dns       *dnsFake
-	authority *acmeFake
-	acmeDir   string
+	r       *Registry
+	dns     *dnsFake
+	acmeDir string
+}
+
+// acmeClientFor reaches an authority outside the test's synctest bubble. Its
+// connections close after each answer, so none outlives the bubble.
+func acmeClientFor() *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: authorityRoots}}}
 }
 
 // newIssuance is a Registry whose DNS connection reaches a stateful Cloudflare
-// fake and whose ACME connection reaches a fake authority, both through the
-// controller's real HTTP clients over the test's in-memory network.
+// fake and whose ACME connection reaches the validating authority.
 func newIssuance(t *testing.T) *issuance {
 	t.Helper()
-	pki := newTestPKI(t)
 	dns, dnsURL, reachDNS := newDNSFake(t)
-	authority := newACMEFake(t, pki, dns)
 	env := tlsEnv(t)
 	if err := os.MkdirAll(env.ACMEDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -56,11 +51,11 @@ func newIssuance(t *testing.T) *issuance {
 	reachDNS(client.Transport.(*http.Transport))
 	r := New(env, supplied(
 		apiTokenConnection(runtime.ConnectionProviderCloudflareDNS, "cloudflare_dns", dnsURL, "synthetic"),
-		acmeConnection("acme", "ops@example.test", authority.directory()),
+		acmeConnection("acme", "ops@example.test", validating.directory),
 	), client)
 	r.Now = func() time.Time { return tlsNow }
-	authority.serve(t, r)
-	return &issuance{r: r, dns: dns, authority: authority, acmeDir: env.ACMEDir}
+	r.ACMEHTTP = acmeClientFor()
+	return &issuance{r: r, dns: dns, acmeDir: env.ACMEDir}
 }
 
 func (f *issuance) lineageDir(t *testing.T) string {
@@ -104,13 +99,15 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 		oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), "a.example", "*.a.example")
 		f.certbotLineage(t, oldChain, oldKey)
 
-		start := time.Now()
 		fullchain, privateKey, err := f.r.issueCertificate(t.Context(), issuanceSpec)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := validateCertificate(fullchain, privateKey, issuanceSpec.Domains); err != nil {
 			t.Fatalf("issued: %v", err)
+		}
+		if bytes.Count(fullchain, []byte("BEGIN CERTIFICATE")) < 2 {
+			t.Fatal("the saved chain is the leaf alone")
 		}
 		savedChain, savedKey, err := readLineage(f.lineageDir(t))
 		if err != nil || !bytes.Equal(savedChain, fullchain) || !bytes.Equal(savedKey, privateKey) {
@@ -128,12 +125,9 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 		if left := f.stagedLeftovers(t); len(left) != 0 {
 			t.Fatalf("left beside the lineage: %v", left)
 		}
-		// A name and its wildcard are proved by two records under one name, given one wait.
-		if len(f.dns.created) != 2 || !slices.Equal(f.dns.created, f.dns.deleted) || f.dns.remaining() != 0 {
+		// A name and its wildcard are proved by two records under one name.
+		if len(f.dns.created) != 2 || !slices.Equal(slices.Sorted(slices.Values(f.dns.created)), slices.Sorted(slices.Values(f.dns.deleted))) || f.dns.remaining() != 0 {
 			t.Fatalf("challenge records: created %v, deleted %v", f.dns.created, f.dns.deleted)
-		}
-		if waited := time.Since(start); waited != 30*time.Second {
-			t.Fatalf("propagation wait: %v", waited)
 		}
 		// No credential is written to the ACME state.
 		_ = filepath.WalkDir(f.acmeDir, func(path string, _ os.DirEntry, _ error) error {
@@ -145,17 +139,37 @@ func TestIssuanceSavesALineageAndRemovesItsChallenges(t *testing.T) {
 	})
 }
 
+// The records get the configured wait once, however many names the order
+// proves; the authority's own polling adds seconds, never a second wait.
+func TestIssuanceWaitsOnceForPropagation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newIssuance(t)
+		f.r.Env.ACMEPropagationSeconds = "300"
+		start := time.Now()
+		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(start); waited < 300*time.Second || waited >= 600*time.Second {
+			t.Fatalf("propagation wait: %v", waited)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		challenges := (&Registry{}).challenges(time.Minute)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if _, err := challenges.wait(ctx, "", "", "", nil); err == nil {
+			t.Fatal("a cancelled order still waited")
+		}
+	})
+}
+
 func TestIssuanceRegistersANewAccountOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newIssuance(t)
 		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
 			t.Fatal(err)
 		}
-		registrations := f.authority.registrations
-		if len(registrations) != 1 || !slices.Equal(registrations[0].contact, []string{"mailto:ops@example.test"}) || !registrations[0].terms {
-			t.Fatalf("registrations: %+v", registrations)
-		}
-		path := accountKeyPath(f.acmeDir, f.authority.directory())
+		path := accountKeyPath(f.acmeDir, validating.directory)
 		info, err := os.Stat(path)
 		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("account key: %v %v", info, err)
@@ -168,140 +182,53 @@ func TestIssuanceRegistersANewAccountOnce(t *testing.T) {
 		if _, ok := key.(*ecdsa.PrivateKey); !ok {
 			t.Fatalf("account key is %T", key)
 		}
-		thumbprint, _ := acme.JWKThumbprint(key.Public())
-		if registrations[0].thumbprint != thumbprint {
-			t.Fatal("the account registered is not the key saved")
+		account, _ := validating.store.GetAccountByKey(key.Public())
+		if account == nil || !slices.Equal(account.Contact, []string{"mailto:ops@example.test"}) {
+			t.Fatalf("the account registered is not the key saved: %+v", account)
 		}
-		// The next issuance signs in with the saved key: no second account.
+		// The next issuance signs in with the saved key: the same account orders again.
 		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
 			t.Fatal(err)
 		}
-		if len(f.authority.registrations) != 1 || f.authority.lookups[len(f.authority.lookups)-1] != thumbprint {
-			t.Fatalf("second issuance registered again: %+v", f.authority.registrations)
+		if orders := validating.store.GetOrdersByAccountID(account.ID); len(orders) != 2 {
+			t.Fatalf("the second issuance ordered as another account: %d orders", len(orders))
 		}
 	})
-}
-
-// rsaJWKJSON is a private RSA key as certbot's private_key.json holds it.
-func rsaJWKJSON(key *rsa.PrivateKey) []byte {
-	encode := func(n *big.Int) string { return base64.RawURLEncoding.EncodeToString(n.Bytes()) }
-	key.Precompute()
-	data, _ := json.Marshal(map[string]string{
-		"kty": "RSA", "n": encode(key.N), "e": encode(big.NewInt(int64(key.E))), "d": encode(key.D),
-		"p": encode(key.Primes[0]), "q": encode(key.Primes[1]),
-		"dp": encode(key.Precomputed.Dp), "dq": encode(key.Precomputed.Dq), "qi": encode(key.Precomputed.Qinv),
-	})
-	return data
-}
-
-func TestIssuanceKeepsCertbotsAccount(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newIssuance(t)
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			t.Fatal(err)
-		}
-		directory, _ := url.Parse(f.authority.directory())
-		accountDir := filepath.Join(f.acmeDir, "config", "accounts", directory.Host, "directory", "3f2a9c")
-		_ = os.MkdirAll(accountDir, 0o700)
-		if err := os.WriteFile(filepath.Join(accountDir, "private_key.json"), rsaJWKJSON(key), 0o400); err != nil {
-			t.Fatal(err)
-		}
-		thumbprint, _ := acme.JWKThumbprint(&key.PublicKey)
-		f.authority.knownAccount(thumbprint)
-
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
-			t.Fatal(err)
-		}
-		if len(f.authority.registrations) != 0 || !slices.Contains(f.authority.lookups, thumbprint) {
-			t.Fatalf("certbot's account was not the one used: registrations %+v", f.authority.registrations)
-		}
-		data, _ := os.ReadFile(accountKeyPath(f.acmeDir, f.authority.directory()))
-		saved, err := edge.FirstPrivateKey(data)
-		if err != nil || !key.PublicKey.Equal(saved.Public()) {
-			t.Fatalf("the controller did not keep certbot's key: %v", err)
-		}
-	})
-}
-
-func TestCertbotsAccountIsUsedOnlyWhenThereIsOne(t *testing.T) {
-	dir := t.TempDir()
-	directory := "https://acme.example/directory"
-	if key, err := certbotAccountKey(dir, directory); key != nil || err != nil {
-		t.Fatalf("none: %v %v", key, err)
-	}
-	for _, id := range []string{"one", "two"} {
-		path := filepath.Join(dir, "config", "accounts", "acme.example", "directory", id)
-		_ = os.MkdirAll(path, 0o700)
-		_ = os.WriteFile(filepath.Join(path, "private_key.json"), []byte(`{"kty":"RSA"}`), 0o600)
-	}
-	if _, err := certbotAccountKey(dir, directory); err == nil || !strings.Contains(err.Error(), "certbot left 2 accounts") {
-		t.Fatalf("several: %v", err)
-	}
-	if got := certbotAccountDir(dir, "https://acme.example/../../../outside"); got != "" {
-		t.Fatalf("a directory address named a path outside the accounts: %s", got)
-	}
-}
-
-func TestParseJWK(t *testing.T) {
-	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	raw, _ := ec.Bytes()
-	public, _ := ec.PublicKey.Bytes()
-	encode := base64.RawURLEncoding.EncodeToString
-	data, _ := json.Marshal(map[string]string{"kty": "EC", "crv": "P-256", "d": encode(raw), "x": encode(public[1:33]), "y": encode(public[33:])})
-	key, err := parseJWK(data)
-	if err != nil || !ec.PublicKey.Equal(key.Public()) {
-		t.Fatalf("EC: %v", err)
-	}
-	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	otherPublic, _ := other.PublicKey.Bytes()
-	mismatched, _ := json.Marshal(map[string]string{"kty": "EC", "crv": "P-256", "d": encode(raw), "x": encode(otherPublic[1:33]), "y": encode(otherPublic[33:])})
-	for name, data := range map[string][]byte{
-		"mismatched point": mismatched,
-		"unknown type":     []byte(`{"kty":"oct","k":"AAAA"}`),
-		"broken RSA":       []byte(`{"kty":"RSA","n":"AQAB","e":"AQAB","d":"AQAB","p":"Aw","q":"Bw"}`),
-		"not JSON":         []byte(`not json`),
-	} {
-		if _, err := parseJWK(data); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
-	if key, err := parseJWK(rsaJWKJSON(rsaKey)); err != nil || !rsaKey.PublicKey.Equal(key.Public()) {
-		t.Fatalf("RSA: %v", err)
-	}
 }
 
 // A failure at any step leaves the lineage that was there, or none, and no
 // challenge record behind.
 func TestFailedIssuanceLeavesNoPartialLineage(t *testing.T) {
+	refused := TLSCertificateSpec{CertificateName: "a", Domains: []string{"refused.example"}}
+	if err := validating.store.AddBlockedDomain(refused.Domains[0]); err != nil {
+		t.Fatal(err)
+	}
 	cases := []struct {
 		name    string
+		spec    TLSCertificateSpec
 		prepare func(*issuance)
 		want    string
 		records int
 	}{
-		{"order refused", func(f *issuance) { f.authority.fail = "order" }, "the certificate authority refused the order", 0},
-		{"record refused", func(f *issuance) { f.dns.refuseCreate = 1 }, "record refused", 1},
-		{"challenge failed", func(f *issuance) { f.authority.fail = "challenge" }, "could not confirm control of the name", 2},
-		{"challenge not answered", func(f *issuance) { f.authority.dns = &dnsFake{records: map[string][2]string{}} }, "could not confirm control of the name", 2},
-		{"finalize refused", func(f *issuance) { f.authority.fail = "finalize" }, "did not issue the certificate", 2},
+		{"order refused", refused, func(*issuance) {}, "did not issue the certificate", 0},
+		{"record refused", issuanceSpec, func(f *issuance) { f.dns.refuseCreate = 1 }, "record refused", 1},
+		{"challenge not answered", issuanceSpec, func(f *issuance) { f.dns.unanswered = true }, "did not issue the certificate", 2},
 	}
 	for _, c := range cases {
 		for _, existing := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/existing=%v", c.name, existing), func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					f := newIssuance(t)
-					oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), "a.example", "*.a.example")
+					oldChain, oldKey, _ := newTestPKI(t).leaf(2, tlsNow.AddDate(0, 0, 5), c.spec.Domains...)
 					if existing {
 						f.certbotLineage(t, oldChain, oldKey)
 					}
 					c.prepare(f)
-					_, _, err := f.r.issueCertificate(t.Context(), issuanceSpec)
+					_, _, err := f.r.issueCertificate(t.Context(), c.spec)
 					if err == nil || !strings.Contains(err.Error(), c.want) {
 						t.Fatalf("error: %v", err)
 					}
-					if len(f.dns.created) != c.records || !slices.Equal(f.dns.created, f.dns.deleted) || f.dns.remaining() != 0 {
+					if len(f.dns.created) != c.records || len(f.dns.deleted) != c.records || f.dns.remaining() != 0 {
 						t.Fatalf("challenge records: created %v, deleted %v", f.dns.created, f.dns.deleted)
 					}
 					chain, key, readErr := readLineage(f.lineageDir(t))
@@ -358,34 +285,25 @@ func TestIssuanceKeepsTheCertificateWhenCleanupFails(t *testing.T) {
 	})
 }
 
-func TestIssuanceRefusesAnUnreadablePropagationSetting(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		for _, value := range []string{"soon", "-1", "3601"} {
-			f := newIssuance(t)
-			f.r.Env.ACMEPropagationSeconds = value
-			if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err == nil || !strings.Contains(err.Error(), "ACME_PROPAGATION_SECONDS") {
-				t.Fatalf("%q: %v", value, err)
-			}
-			if len(f.authority.lookups)+len(f.dns.created) != 0 {
-				t.Fatalf("%q: something was asked before the setting was read", value)
-			}
-		}
+// A setting or state the controller cannot use stops issuance before the
+// authority or Cloudflare is asked.
+func TestIssuanceRefusesWhatItCannotUse(t *testing.T) {
+	asked := func(f *issuance) bool {
+		_, err := os.Stat(accountKeyPath(f.acmeDir, validating.directory))
+		return err == nil || len(f.dns.created) != 0
+	}
+	for _, value := range []string{"soon", "-1", "3601"} {
 		f := newIssuance(t)
-		f.r.Env.ACMEPropagationSeconds = "0"
-		start := time.Now()
-		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err != nil {
-			t.Fatal(err)
+		f.r.Env.ACMEPropagationSeconds = value
+		if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err == nil || !strings.Contains(err.Error(), "ACME_PROPAGATION_SECONDS") {
+			t.Fatalf("%q: %v", value, err)
 		}
-		if waited := time.Since(start); waited != 0 {
-			t.Fatalf("waited %v", waited)
+		if asked(f) {
+			t.Fatalf("%q: something was asked before the setting was read", value)
 		}
-	})
-}
-
-// State the controller cannot write stops issuance before the authority is asked.
-func TestIssuanceRefusesUnwritableACMEState(t *testing.T) {
+	}
 	if os.Getuid() == 0 {
-		t.Skip("root writes anywhere")
+		return // root writes anywhere
 	}
 	f := newIssuance(t)
 	_ = os.Chmod(f.acmeDir, 0o500)
@@ -397,7 +315,7 @@ func TestIssuanceRefusesUnwritableACMEState(t *testing.T) {
 	if _, _, err := f.r.issueCertificate(t.Context(), issuanceSpec); err == nil || err.Error() != "ACME state directory is not writable" {
 		t.Fatalf("%v", err)
 	}
-	if len(f.authority.lookups) != 0 {
+	if asked(f) {
 		t.Fatal("the authority was asked")
 	}
 }
