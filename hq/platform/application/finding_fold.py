@@ -105,4 +105,4 @@ def said_beneath(consequence: Finding) -> tuple[Fact, Fact]:
     the page that offers its own remedy, and why."""
 
     page = consequence.primary or consequence.subject_link
-    return (CAUSES, EntityLink(consequence.title, page.url if page else "")), (WHY, consequence.explanation)
+    return (CAUSES, EntityLink(consequence.said, page.url if page else "")), (WHY, consequence.explanation)

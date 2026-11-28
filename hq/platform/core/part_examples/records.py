@@ -65,8 +65,15 @@ def _month_gone_by():
     return calendar_month(month, today=today, sources=sources)
 
 
-def _problems(*titles, family="", status="attention"):
-    """The queue's items about a thing, each with its meaning."""
+# The thing an example page of problems is about, and its page.
+HOST = "example-host-01"
+HOST_PAGE = f"/example/{HOST}/"
+
+
+def _problems(*claims, about=HOST, family="", status="attention"):
+    """The queue's items about a thing, each with its meaning: on that
+    thing's page each says its claim alone, and elsewhere the thing's name
+    leads it."""
 
     return list(
         finding_rows(
@@ -75,13 +82,14 @@ def _problems(*titles, family="", status="attention"):
             tuple(
                 Finding(
                     rule="example",
-                    subject=title,
+                    subject=f"{about} {claim}",
                     severity=status,
-                    title=title,
+                    claim=claim,
                     explanation="What it means for the thing this page is about, in one sentence.",
                     family=family,
+                    subject_link=read_link("subject", about, f"/example/{about}/"),
                 )
-                for title in titles
+                for claim in claims
             ),
         )
     )
@@ -190,14 +198,17 @@ def _inventory() -> tuple[dict, ...]:
 
 
 # The open problems about the thing a page shows: an urgent one in its
-# box above, and the rest in a card of their own.
+# box above, and the rest in a card of their own, each said without the
+# thing's name but one about another thing, which its name leads.
 PROBLEMS = Example(
     context=lambda: {
         "problems": [
-            *_problems("example-host-01 is out of disk", status="serious"),
-            *_problems("example-web-01 runs an image by tag alone", "example-worker-02 restarts often"),
+            *_problems("Out of disk", status="serious"),
+            *_problems("example-web-01 runs an image by tag alone"),
+            *_problems("Restarts often", about="example-worker-02"),
         ]
     },
+    address=HOST_PAGE,
 )
 
 
@@ -213,6 +224,7 @@ PROBLEMS_STATES = {
                 family="Example images by tag",
             )
         },
+        address=HOST_PAGE,
     ),
 }
 
@@ -940,14 +952,14 @@ ICON_LINKS_STATES = {
 
 
 def _glance():
-    """The dashboard's short queue: a held request whose meaning outruns its line, then two failing runs."""
+    """The dashboard's short queue: a held request whose meaning runs long, then two failing runs."""
 
     held = "00000000-0000-4000-8000-000000000001"
     said = "Asked with: machines set to example-host-01, security only set to yes, and 2 more fields."
-    asked = Finding("approval", held, "example-agent wants to run a playbook", Tone.ATTENTION, said, held=True)
+    asked = Finding("approval", held, Tone.ATTENTION, said, claim="example-agent wants to run a playbook", held=True)
     run = opens("Open run", "https://github.example/runs/1")
     failing = [
-        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
+        Finding("example", n, Tone.SERIOUS, "Failing job: test", claim=f"{n} is failing", primary=run)
         for n in ("example-app", "example-site")
     ]
     first, *runs = finding_rows("example", "Example", (asked, *failing))

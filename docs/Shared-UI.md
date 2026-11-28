@@ -1540,10 +1540,11 @@ as every table does. It reads, in order:
 - its first line (`row-line`): the title and, only when it is urgent, the word "Urgent" after it
   in its tone (the words are `decisions.URGENCY`; a row that needs attention carries no mark, its
   word kept for a screen reader), then what it means (`row-gist`), quiet. The title states what is
-  wrong and links to the thing it is about. It is what a reader presses, so it leads; a domain's
-  heading, a family's name and their counts read below it. What it means is one line cut at its
-  end, on the title's line where both fit, released in place by the row's toggle; a held
-  request's says what is asked, the whole change its buttons decide one press away;
+  wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
+  which names it already (`Finding.claim`). It is what a reader presses, so it leads; a domain's
+  heading, a family's name and their counts read below it. What it means wraps whole, on the
+  title's line where both fit; a held request's says what is asked, the whole change its
+  buttons decide one press away;
 - quiet under it, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. These are words under the title, not a

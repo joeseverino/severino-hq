@@ -24,8 +24,8 @@ class ConstructionTests(SimpleTestCase):
         for text in ARRIVED:
             with self.subTest(text), self.assertLogs("severino.print", "ERROR") as logged:
                 cell = Cell(text)
-                finding = Finding("example", "", text, Tone.SERIOUS, "Example.", evidence=(("Example", text),))
-            self.assertEqual((cell.text, finding.title, finding.evidence[0][1]), (text, text, text))
+                finding = Finding("example", "", Tone.SERIOUS, "Example.", claim=text, evidence=(("Example", text),))
+            self.assertEqual((cell.text, finding.claim, finding.evidence[0][1]), (text, text, text))
             self.assertNotIn(text, "".join(logged.output))
         with self.subTest("not text"), self.assertLogs("severino.print", "ERROR"):
             Cell(None, readout=True)

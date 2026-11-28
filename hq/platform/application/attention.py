@@ -45,7 +45,7 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     if rule is None and finding.why:
         return finding.why
     quoted = finding.evidence[:_WHY_EVIDENCE]
-    read = "; ".join(f"{label}: {value}" for label, value in quoted) or finding.title
+    read = "; ".join(f"{label}: {value}" for label, value in quoted) or finding.said
     more = len(finding.evidence) - len(quoted)
     if more:
         read += f" (and {more} more)"

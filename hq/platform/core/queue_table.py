@@ -23,6 +23,7 @@ from hq.platform.core import live
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip, urgency_tone
+from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
@@ -102,7 +103,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
     for entry in items:
         item = decision(entry)
         away = triage(item, sorts=where.triage)
-        title = _title(item, where)
+        title = _title(context, item, where)
         if item.get("aside"):
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
@@ -123,12 +124,14 @@ def _id(item: Mapping[str, Any], where: Where) -> str:
     return item["anchor"] if where.triage or not where.prefix else f"{where.prefix}-{item['anchor']}"
 
 
-def _title(item: Mapping[str, Any], where: Where) -> Cell:
+def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     """What is wrong, linked to the thing it is about, or to the row's own
-    page away from the queue; plain on that thing's own page."""
+    page away from the queue; plain on that thing's own page, which says it
+    without naming the thing again."""
 
     url = item["page"] if where.glance else "" if where.here else item["href"]
-    return Cell(item["label"], url, role="prose", lead=True, data={"attention-title": ""})
+    words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
+    return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
 
 
 def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:

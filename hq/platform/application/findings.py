@@ -485,7 +485,7 @@ def _resolved(
         investigations=investigations,
         steps=_steps(finding, adopted, principal, subject),
         no_help_reason=_no_help_reason(finding),
-        subject_link=read_link("subject", about.label, about.url) if about and about.url else None,
+        subject_link=read_link("subject", about.label, about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
         # Where no one reading dates it, its subject's last read does.

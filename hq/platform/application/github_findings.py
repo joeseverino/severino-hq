@@ -120,7 +120,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     fixes=STEPS,
                 )
             )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 # Each event HQ takes from the App, by the name the App's settings tick it under.

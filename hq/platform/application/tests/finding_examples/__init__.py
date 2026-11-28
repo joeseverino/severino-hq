@@ -56,12 +56,15 @@ def stored(*records: Mapping[str, Any], **fields: Any) -> Stored:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Raised:
-    """What one finding says that tells it apart: its title, its severity
+    """What one finding says that tells it apart: its title away from its
+    subject's page and on it (``here``), its severity
     (its rule's, unless given) and the commands HQ offers to run, and, where
     an example is about them, its reason, its evidence, what a person does about it and
     the label and address of what its card leads with, and what follows from it."""
 
     title: str
+    # Its line on its subject's own page, which names the subject already.
+    here: str | None = None
     severity: Tone | None = None
     # Why it matters, where an example is about where its reason comes from.
     explanation: str | None = None

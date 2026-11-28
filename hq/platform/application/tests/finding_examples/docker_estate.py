@@ -60,7 +60,9 @@ EXAMPLES = (
                 given=lab,
                 raises=(
                     Raised(
-                        title="Unrecognized container a-stray on lab-1", presses=("infrastructure.resource.create",)
+                        title="lab-1: Unrecognized container a-stray",
+                        here="Unrecognized container a-stray",
+                        presses=("infrastructure.resource.create",),
                     ),
                 ),
             ),

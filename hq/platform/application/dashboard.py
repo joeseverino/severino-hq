@@ -135,6 +135,8 @@ class QueueItem(TypedDict):
     source_id: str
     source: str
     label: str
+    # Its line on its subject's own page, which names the subject already (``Finding.claim``).
+    claim: str
     detail: str
     count: int
     status: str
@@ -204,7 +206,8 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "revision": item_revision(finding),
         "source_id": source_id,
         "source": source,
-        "label": finding.title,
+        "label": finding.said,
+        "claim": finding.claim or finding.said,
         "detail": finding.explanation,
         "count": finding.count or 1,
         "status": finding.severity,

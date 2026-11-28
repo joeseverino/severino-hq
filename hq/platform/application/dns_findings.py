@@ -82,7 +82,7 @@ def plain_upstream(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=tuple(("Unencrypted server", host) for host in hosts),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -109,7 +109,7 @@ def unused_names(estate: FindingEstate) -> tuple[Finding, ...]:
         for node in _connections(estate)
         for name in _values(node, NAME_UNUSED)
     ]
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 _CANNOT_SWITCH_ON = "HQ cannot switch it on."

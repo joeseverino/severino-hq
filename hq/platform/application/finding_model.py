@@ -109,7 +109,6 @@ class Finding:
 
     rule: str
     subject: str
-    title: str
     severity: Tone
     # Why it matters, in plain words: every finding says its reason, so none
     # reaches a person as a title alone.
@@ -142,8 +141,15 @@ class Finding:
     # detector read it, else where a look recorded it (application.first_seen).
     since: datetime | None = None
     # The page of what it is about, as the topology names it. Derivation sets
-    # it beside the offers, so a card links its title without the topology.
+    # it beside the offers, so a card links its title without the topology;
+    # a detector sets it for a subject that is no node, such as a release.
     subject_link: ActionLink | None = None
+    # What is wrong with its subject, in words that never name it: its
+    # subject's own page says it alone, and everywhere else its subject's
+    # name leads it (``said``), from the one place that names the subject.
+    claim: str = field(default="", kw_only=True)
+    # Its line as one string, for a detector not yet moved to ``claim``.
+    title: str = field(default="", kw_only=True)
     # What a reader must hold to be told this, derived beside the subject link
     # (findings.read_gate). A detector sets it only for evidence that names
     # what its subject and scope do not gate, such as a posture check's.
@@ -213,10 +219,20 @@ class Finding:
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
         in_words(self.title, "Finding.title")
+        in_words(self.claim, "Finding.claim")
         in_words(self.explanation, "Finding.explanation")
         for label, value in self.evidence:
             in_words(label, "Finding.evidence", label=True)
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
+
+    @property
+    def said(self) -> str:
+        """Its line wherever its subject's own page is not around it: what it is about, then its claim."""
+
+        if not self.claim:
+            return self.title
+        about = self.subject_link.label if self.subject_link else ""
+        return f"{about}: {self.claim}" if about else self.claim
 
     @property
     def one_press(self) -> bool:
@@ -400,7 +416,7 @@ def per_connection(
         )
         for node, values in connections_carrying(estate, key)
     )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def opens(label: str, url: str) -> ActionLink:
@@ -415,7 +431,7 @@ def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:
 
     found: dict[tuple[str, str, str], Finding] = {}
     for finding in findings:
-        found.setdefault((finding.subject, finding.part, finding.title), finding)
+        found.setdefault((finding.subject, finding.part, finding.said), finding)
     return tuple(found[key] for key in sorted(found))
 
 

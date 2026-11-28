@@ -96,7 +96,7 @@ def check_drop(drop: int, css: str, label: str) -> None:
 # Where a value of a cell shows: on its row's line (""), only once the row
 # opens ("more"), only in a narrow box ("narrow"), on the line until a
 # narrow box lets it go to the open line ("narrow-more"), or as what the row
-# means, quiet and cut at the line's end until the row opens ("gist").
+# means, quiet and wrapped after its title ("gist").
 type Shows = Literal["", "more", "narrow", "narrow-more", "gist"]
 # What a value is beyond its column's kind: free text, which breaks wherever
 # it must ("data"), or what the row means told in words ("prose").

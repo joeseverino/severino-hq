@@ -132,7 +132,8 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     told = tuple(step for step in finding.steps if not isinstance(step, Press))
     presses = tuple(press.capability for press in finding.presses)
     return (
-        finding.title,
+        finding.said,
+        finding.claim if raised and raised.here is not None else None,
         finding.severity,
         str(finding.explanation) if raised is None or raised.explanation is not None else None,
         presses,
@@ -153,6 +154,7 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
 
     return (
         raised.title,
+        raised.here,
         raised.severity or rule.severity,
         raised.explanation,
         raised.presses,
@@ -218,7 +220,7 @@ class EveryRuleTests(TestCase):
                             walked = Walked(rule, example, failed=True)
                             transaction.set_rollback(True)
                             self.assertLessEqual(
-                                {finding.title for finding in walked.found},
+                                {finding.said for finding in walked.found},
                                 of_failure | {raised.title for raised in example.raises},
                                 "a reading that failed raises nothing it would not raise read, but what it "
                                 "raises of the failure",
@@ -243,7 +245,7 @@ class EveryRuleTests(TestCase):
         if (failed := rule_for("check-could-not-run")) is None:
             self.fail("HQ declares the rule a check that could not run is told under")
         self.assertEqual(
-            [(finding.rule, finding.title) for finding in walked.found],
+            [(finding.rule, finding.said) for finding in walked.found],
             [("check-could-not-run", f"{rule.title} not checked")],
         )
         self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
@@ -251,9 +253,9 @@ class EveryRuleTests(TestCase):
 
     def _walk(self, rule: FindingRule, example: Example) -> Walked:
         walked = Walked(rule, example)
-        titles = [finding.title for finding in walked.detected]
+        titles = [finding.said for finding in walked.detected]
         self.assertEqual(titles, sorted(titles), "its detector raises in title order")
-        found = sorted(walked.found, key=lambda finding: finding.title)
+        found = sorted(walked.found, key=lambda finding: finding.said)
         self.assertEqual(
             [said(finding, raised) if finding else None for finding, raised in zip_longest(found, example.raises)],
             [stated(rule, raised) for raised in example.raises],
@@ -264,7 +266,7 @@ class EveryRuleTests(TestCase):
         for finding, raised in zip(found, example.raises, strict=True):
             key = finding_key(finding)
             self.assertEqual(
-                tuple(each.title for each in standing[key].consequences) if key in standing else (),
+                tuple(each.said for each in standing[key].consequences) if key in standing else (),
                 raised.beneath,
                 "what follows from it is said beneath it",
             )
@@ -332,11 +334,11 @@ def _fails(example: Example) -> bool:
 def _as_example(rule: FindingRule, finding: Finding) -> str:
     """``finding`` written as the ``Raised`` an example states, leaving out what its rule says."""
 
-    parts = [f"title={finding.title!r}"]
+    parts = [f"title={finding.said!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
     if presses := tuple(press.capability for press in finding.presses):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")
-    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{finding.title!r},"
+    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{finding.said!r},"

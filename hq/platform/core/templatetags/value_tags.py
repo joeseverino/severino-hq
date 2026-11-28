@@ -8,7 +8,6 @@ lazy from dataclasses import replace
 
 from django import template
 from django.template.base import token_kwargs
-from django.template.context import RequestContext
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
 from django.utils.html import conditional_escape
@@ -393,10 +392,10 @@ def then(value, marks):
 
 
 def _request(context):
-    """The request being drawn: the context's own, which an ``{% include ...
+    """The request being drawn: the one a context carries, which an ``{% include ...
     only %}`` keeps, or else the variable a plain ``Context`` was given."""
 
-    return context.request if isinstance(context, RequestContext) else context.get("request")
+    return getattr(context, "request", None) or context.get("request")
 
 
 def _is_this_page(context, url: str) -> bool:

@@ -166,7 +166,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     rule="unrecognized-container",
                     subject=node.id,
-                    title=f"Unrecognized container {name} on {node.label}",
+                    claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
                     explanation="No compose project started it.",
                     fixes=(
@@ -185,7 +185,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                 )
             )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _environments(estate: FindingEstate) -> Iterator[tuple[Any, str, list[Mapping[str, Any]]]]:

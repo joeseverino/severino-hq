@@ -30,7 +30,7 @@ EXAMPLES = (
     Examples(
         "machine-offline",
         # Serving a name, it is serious.
-        fires=(away(hours=5, raises=(Raised(title="example-host is offline", severity=Tone.SERIOUS),)),),
+        fires=(away(hours=5, raises=(Raised(title="example-host: Offline", here="Offline", severity=Tone.SERIOUS),)),),
         # A restart, and a person's own device asleep, which is no outage.
         quiet=(away(minutes=5), away(tags=(), hours=48)),
     ),

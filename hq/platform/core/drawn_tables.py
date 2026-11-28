@@ -44,7 +44,7 @@ SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-mor
 # The classes of a column its cells carry too: a moment keeps its line (tables.css).
 _CELL_CLASSES = frozenset({"date-col"})
 # What the row's line never measures of a value: one drawn only once it opens
-# or in a narrow box, and a gist, cut to the room its line leaves.
+# or in a narrow box, and a gist, wrapped in the room its line leaves.
 _OFF_LINE = frozenset({"more", "narrow", "gist"})
 # The characters a dot before a value adds to its line: a no-break space and the dot.
 _DOT = 2
@@ -512,7 +512,7 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
         drawn.append(line_run(parts, kind="dots"))
     else:
         drawn = [_joined(value, drawn[0], value.parts, cell, drawing)]
-    # A gist takes the room its line leaves (cuts.css), so the line is a box of its own.
+    # A gist takes the room its line leaves (tables.css), so the line is a box of its own.
     if value.lead or any(each.shows == "gist" for each in (value, *value.parts)):
         drawn = [_safe('<div class="row-line">', *drawn, "</div>")]
     if value.lines:
@@ -607,7 +607,7 @@ def _value(
             '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
         )
     if gist:
-        # A gist is the quiet line its row's toggle releases, its hooks on it.
+        # A gist is the quiet words after its row's title, its hooks on it.
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
         drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
     elif value.muted and not hushed:
