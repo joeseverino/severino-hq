@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+# GitHub's stateless installation token, ghs_, the app's id and a JSON Web
+# Token, which the default github-app-token rule misses. It goes when gitleaks
+# ships https://github.com/gitleaks/gitleaks/pull/2193, whose regex this is.
+[[rules]]
+id = "github-app-stateless-token"
+description = "Identified a stateless GitHub App installation token."
+regex = '''ghs_[0-9]+_eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+'''
+entropy = 3
+keywords = ["ghs_"]
