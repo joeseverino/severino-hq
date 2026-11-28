@@ -4,8 +4,6 @@ opens the reference on request, each tag or one operation, every entry drawn."""
 import difflib
 import hashlib
 import json
-import re
-import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +12,7 @@ from django.db import transaction
 from django.test import Client
 from django.urls import reverse
 
+from hq.platform.api.tags import scalar_slug
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.tests.browser.gate import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS, css
@@ -65,17 +64,6 @@ SHOW_MORE = "Show More"
 
 # The media type whose schema the viewer draws for a body or a response.
 _JSON = "application/json"
-
-
-def scalar_slug(name):
-    """A tag's name as the viewer writes it in the ids it gives the tag's
-    entries (`api-1/tag/<slug>/...`): lowercased, every character but a
-    letter, number, space, `_` or `-` dropped, each run of those three one
-    `-`, none at either end (the slugger of Scalar's standalone bundle)."""
-
-    slug = unicodedata.normalize("NFC", name[:255].strip()).lower()
-    slug = re.sub(r"[^\w\s-]", "", slug)
-    return re.sub(r"[\s_-]+", "-", slug).strip("-")
 
 
 def served_document(page):

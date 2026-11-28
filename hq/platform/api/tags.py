@@ -180,14 +180,15 @@ def _index(group: dict[str, Any], held: list[dict[str, Any]]) -> None:
     standalone bundle, line 1102).
     """
 
-    links = "\n".join(f"- [{tag['summary']}](#tag/{_scalar_slug(tag['name'])})" for tag in held)
+    links = "\n".join(f"- [{tag['summary']}](#tag/{scalar_slug(tag['name'])})" for tag in held)
     group["description"] = "\n\n".join(part for part in (group.get("description", ""), links) if part)
 
 
-def _scalar_slug(name: str) -> str:
-    """A tag's name as the viewer's slugger writes it: lowercased, every
-    character but a letter, number, space, `_` or `-` dropped, each run of
-    those three one `-`, none at either end."""
+def scalar_slug(name: str) -> str:
+    """A tag's name as the viewer's slugger writes it, in its anchors and in
+    the ids of the tag's entries: lowercased, every character but a letter,
+    number, space, `_` or `-` dropped, each run of those three one `-`, none
+    at either end."""
 
     slug = unicodedata.normalize("NFC", name[:255].strip()).lower()
     slug = re.sub(r"[^\w\s-]", "", slug)
