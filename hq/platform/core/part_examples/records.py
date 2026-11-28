@@ -8,7 +8,7 @@ lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
 from hq.platform.application.tone import Tone
-from hq.platform.core.part_examples import DRAWN_AT, NARROW, runs, table
+from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
@@ -21,7 +21,7 @@ lazy from hq.platform.application.credential_sight import Sight
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Share
+lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_model import Finding, opens
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
@@ -591,9 +591,21 @@ DOCUMENT_PICTURE_STATES = {
 
 
 DOTS = Example(context=lambda: {"dots": runs()})
+_DOTS_DRAWN = '{% include "partials/_dots.html" with dots=dots only %}'
 
 
 DOTS_STATES = {
+    # A whole of ten, three hollow: one line of six, the hollow ones among them.
+    "whole-past-six": Example(_DOTS_DRAWN, lambda: {"dots": hosts()}),
+    # A history of nine: its latest six.
+    "history-past-six": Example(
+        _DOTS_DRAWN,
+        lambda: {
+            "dots": Dots(
+                tuple(Dot(filled=index != 8, tip=f"Example run {index}") for index in range(1, 10)), ordered=True
+            )
+        },
+    ),
     # A history in a table's cell.
     "in-a-row": Example(
         '{% section "Example work" %}{% data_table table %}{% endsection %}',

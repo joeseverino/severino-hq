@@ -3,12 +3,12 @@
 lazy from datetime import date
 
 from hq.platform.core import held_values
-from hq.platform.core.part_examples import runs
+from hq.platform.core.part_examples import hosts, runs
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, NotRead
 lazy from hq.platform.application.card_items import Answer, Counted, Kpi
 lazy from hq.platform.application.display_words import Code
-lazy from hq.platform.application.drawings import AllocationBar, Dots, Share, Trend
+lazy from hq.platform.application.drawings import AllocationBar, Share, Trend
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.labels import dotted
 lazy from hq.platform.application.pages import Page, PageVisit
@@ -289,18 +289,18 @@ FACTS_STATES = {
     # standing alone and in a section's frame.
     "band-figures": Example(
         '{% card element="div" %}{% facts layout="band" size="large" label="Example estate" %}'
-        '{% fact "Example hosts online" icon="server" value="3 of 5" detail="2 example hosts offline" drawing=hosts %}'
+        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
         '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
         '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
         '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
         "{% endfacts %}{% endcard %}"
         '{% section "Example estate" %}{% facts layout="band" size="large" %}'
-        '{% fact "Example hosts online" icon="server" value="3 of 5" detail="2 example hosts offline" drawing=hosts %}'
+        '{% fact "Example hosts online" icon="server" value="7 of 10" detail="3 example hosts offline" drawing=hosts %}'
         '{% fact "Example runs" icon="activity" value="4 of 6" detail="The last six example runs" drawing=runs %}'
         '{% fact "Example certificate" icon="lock" value="24 days" detail=expiry %}'
         '{% fact "Example connections" icon="network" value=12 url="/example/" %}'
         "{% endfacts %}{% endsection %}",
-        lambda: {"hosts": Dots.of(3, 5), "runs": runs(), "expiry": dotted("example-com", "Dec 11")},
+        lambda: {"hosts": hosts(), "runs": runs(), "expiry": dotted("example-com", "Dec 11")},
     ),
     # A range beside its unit, and a phrase, in a cell held narrow, as the
     # three under a lead hold it on a phone: each wraps, its lines clear of each other.

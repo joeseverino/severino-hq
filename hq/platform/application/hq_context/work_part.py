@@ -365,7 +365,7 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     if not declared:
         return ()
     now = timezone.now()
-    # Only the window a history is drawn from: twelve cadences of each.
+    # Only the window a history is drawn from: a cadence of each per dot.
     window = Q()
     for name, _label, every in declared:
         window |= Q(kind=name, created_at__gte=now - every * RECENT)

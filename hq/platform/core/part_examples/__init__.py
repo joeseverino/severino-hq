@@ -32,6 +32,17 @@ def runs():
     )
 
 
+def hosts():
+    """Ten hosts, three of them offline, each leading to its page: a whole longer than a run draws."""
+
+    return Dots(
+        tuple(
+            Dot(filled=index % 3 != 0, tip=f"example-{index:02}", url=f"/example/hosts/{index}/")
+            for index in range(1, 11)
+        )
+    )
+
+
 def table(label: str, columns: tuple, *rows: tuple, **options) -> DataTable:
     """An example's table, declared: each column a heading's words or a
     ``TableColumn``, each row its cells as words or ``Cell``s."""

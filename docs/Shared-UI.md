@@ -757,13 +757,11 @@ drawn beside its value or under its detail:
 
 - `Dots`, a part of a whole, one dot each. `Dots.of(filled, whole)` when the parts are only a
   count; `Dots((Dot(...), ...))` when each is something with a page of its own, which then names
-  itself when pointed at and links there, beside the figure's own link on its value. Past six,
-  dots stand in even rows at most four wide. Where the column has no room for them beside the
-  value they take the line under it, so a figure's dots never reach the figure beside it (the
-  survey's `into a neighbor`). Past a dozen, dots are a texture and are not drawn. A history is
-  `Dots(..., ordered=True)`, drawn in its own order, oldest first, as the HQ page draws a piece of
-  scheduled work's recent runs, each linking to its job. `partials/_dots.html` draws either,
-  wherever it stands.
+  itself when pointed at and links there, beside the figure's own link on its value. They hold
+  one line, as the `dots` part's rules say. Where the column has no room for them beside the value
+  they take the line under it, whole, so a figure's dots never reach the figure beside it (the
+  survey's `into a neighbor`). A history is `Dots(..., ordered=True)`, as the HQ page draws a
+  piece of scheduled work's recent runs.
 - `Trend`, recent readings oldest first, drawn as a line where the card has room, each reading
   saying what it is when pointed at.
 - `AllocationBar`, the parts of a whole, drawn under the figure and its line as a bar with its
@@ -1126,6 +1124,15 @@ its own box is too narrow for them, wherever it is drawn. Its `#carriage` is a f
 network the link rides over, with a lookup of the address a link across the internet comes from.
 The dialog's shell before the panel arrives (`partials/_connection_loading.html`) is the panel's
 own box.
+
+### partials/_dots.html (host only)
+
+**A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
+whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
+lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
+run. The figure or the words beside the run say how many there are, so nothing stands for the
+rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+table's cell.
 
 ### partials/_empty_state.html
 

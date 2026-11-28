@@ -370,10 +370,6 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 /* A value drawn as well as said: the drawing beside it where there is room, under it where not (surfaces.css, the drawing's). */
 .facts-band .fact-figure { display: flex; flex-wrap: wrap; align-content: start; align-items: center; gap: var(--space-4) var(--space-6); }
 .facts-band .fact-figure > .fact-shown { min-width: 0; }
-/* A drawing beside a value never sets its cell's width: it has none of its own (`contain`), and takes what the cell's words leave, its dots wrapping there. */
-.facts-band .fact-figure > .figure-dots { flex: 1 1 0; contain: inline-size; }
-/* Dots set in rows (past four, surfaces.css) cannot wrap, so they keep their own width, which fits the narrowest cell, and take the line under the value where that is all the room left. */
-.facts-band .fact-figure > .figure-dots:has(> :nth-child(5)) { flex: none; contain: none; }
 .facts-band .fact:is(.tone-good, .tone-attention, .tone-serious) :is(.band-icon .icon, .fact-value, .fact-value a:not(.figure-dot)) { color: var(--tone-ink); }
 /* A linked fact, in a band or a line, tints under the pointer and the focus on its value, the tint reaching into the gap as a shadow, so nothing moves. */
 :is(.facts-band, .facts-inline) > .fact:has(> .fact-value a:is(:hover, :focus-visible)) { border-radius: var(--radius-sm); background: var(--surface-2); outline: var(--space-3) solid var(--surface-2); }
@@ -388,6 +384,8 @@ td .external-link:has(> code:only-child) > * { min-width: 0; }
 .facts-band .fact.is-zero .fact-value { color: var(--muted-2); font-weight: 500; }
 /* Headline figures (`is-large`, `is-lead`) stand closer than other facts, so a phone's band holds three in a row. Each sets its value to its cell, between the band's value size and a headline's, so a long amount in a narrow cell is smaller rather than past its edge. */
 .facts-band:is(.is-large, .is-lead) { --band-floor: 6rem; --band-column-gap: var(--space-6); }
+/* A run of dots holds one line (`Dots.LIMIT`, six). Linked dots stand a target apart (surfaces.css), so a band holding a run of five or more counts its rows on a floor as wide as six of them: five targets and a dot (10px). */
+.facts-band:has(.figure-dots > a:nth-child(5)) { --band-floor: calc(5 * var(--target-min) + 10px); }
 /* The value is the container its words are sized by, never the fact, which
    stands on its band's rows (above) and so may not contain its own layout. */
 .facts-band:is(.is-large, .is-lead) .fact-value { container: figure / inline-size; }

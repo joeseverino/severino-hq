@@ -178,6 +178,14 @@ DOTS = _part(
     "is-filled",
     "figure-dot",
     "figure-dots",
+    rules="""
+    **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
+    whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
+    lead as drawn; a history (`ordered=True`) draws its latest six, oldest first, each linking to its
+    run. The figure or the words beside the run say how many there are, so nothing stands for the
+    rest. `partials/_dots.html` draws either, wherever it stands: beside a fact's value or in a
+    table's cell.
+    """,
     example=records.DOTS,
     states=records.DOTS_STATES,
 )
