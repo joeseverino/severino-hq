@@ -792,7 +792,10 @@ tag still naming what runs. A check HQ could not read is unavailable, never
 failed.
 
 `hq.platform.application.upgrades` plans an upgrade for every container with
-something newer published, and changes nothing. A plan holds:
+something newer published, and changes nothing. Its target is the move the
+container's update offers (`app_updates.plan_for`): the pin its open pull
+request or its default branch names, else the newest release published, so a
+card's title and its risk are of one move. A plan holds:
 
 - the target by digest, and the size of the move;
 - which of the running version's known vulnerabilities (its advisories and

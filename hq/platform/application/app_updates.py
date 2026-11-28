@@ -26,7 +26,7 @@ from .images import ImageRef
 from .projection import projection_scope, read_once
 from .tone import Tone
 from .ui import counted, ended
-from .upgrades import fixes_said, plan_for, weigh
+from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .app_update_approval import (
     APPLY,
     APPROVE,
@@ -343,7 +343,14 @@ def _pin(service: str, before: ImageRef | None, after: ImageRef) -> Pin:
 
 
 def _pinned(pin: Pin) -> str:
-    return f"{pin.after.name}:{pin.after.tag}" + (f"@{pin.digest}" if pin.digest else "")
+    return _reference(pin.after, pin.digest)
+
+
+def _reference(image: ImageRef, digest: str = "") -> str:
+    """The reference that names ``image``, pinned to ``digest`` or its own."""
+
+    digest = digest or image.digest
+    return f"{image.name}:{image.tag}" + (f"@{digest}" if digest else "")
 
 
 def _pin_of(item: Container, pins: tuple[Pin, ...]) -> Pin | None:
@@ -413,6 +420,8 @@ class UpdateState:
     pull: Standing | None = None
     update: AppUpdate | None = None
     managed: Managed | None = None
+    # The plan for the move it offers, None where it offers none HQ can weigh.
+    plan: Plan | None = None
 
     @property
     def offered(self) -> UpdateAction | None:
@@ -452,29 +461,31 @@ def update_state(item: Container) -> UpdateState:
     request, its repository's default branch, Renovate's last run and the
     playbook that applies it, so no page and no finding decide it twice."""
 
-    plan = plan_for(item)
-    latest = f"{item.standing.tag} to {plan.target_tag}" if plan is not None else ""
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
+        plan = plan_to(item, _pinned(pin) if pin else "")
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
         return _decided(
             UpdateKind.OPEN,
-            pin.said if pin else latest,
+            _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
             UpdateAction(APPROVE, approve_target(update)),
             approval_of(update),
             update=update,
+            plan=plan,
         )
     managed = managed_by(item)
     if managed is None:
+        plan = plan_to(item)
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            return UpdateState(UpdateKind.UNMATCHED, latest, words, reason=why)
-        return UpdateState(UpdateKind.BY_HAND, latest, BY_HAND)
+            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, reason=why, plan=plan)
+        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
+        pinned = _pinned_at_head(item, repository)
         return _decided(
             UpdateKind.MERGED,
             move,
@@ -482,7 +493,10 @@ def update_state(item: Container) -> UpdateState:
             UpdateAction(APPLY, apply_target(managed, head)),
             apply_of(managed.repository, head, (item,)),
             managed=managed,
+            plan=plan_to(item, _reference(pinned)) if pinned else None,
         )
+    plan = plan_to(item)
+    latest = _move(item, plan)
     action = UpdateAction(OPEN, open_target(managed.repository, managed.app))
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
@@ -490,10 +504,24 @@ def update_state(item: Container) -> UpdateState:
         said = ended(f"Asks Renovate to open {held.branch}")
         pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
-        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed)
+        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed, plan=plan)
     said = "Asks Renovate to run."
     pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
-    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed)
+    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
+
+
+def _move(item: Container, plan: Plan | None) -> str:
+    """``2.16.0 to 2.17.1``: from what runs to the version ``plan`` moves it to, "" where none."""
+
+    return f"{item.standing.tag} to {plan.target_tag}" if plan is not None else ""
+
+
+def plan_for(item: Container) -> Plan | None:
+    """The plan for the one move ``item``'s update offers (``update_state``):
+    the pin its pull request or its default branch names, else the newest
+    release published, so the move a card titles is the one whose risk it says."""
+
+    return update_state(item).plan
 
 
 def _decided(

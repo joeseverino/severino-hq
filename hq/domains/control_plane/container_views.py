@@ -11,13 +11,12 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.app_updates import UpdateKind, managed_by, update_state
+lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_state
 lazy from hq.platform.application.container_findings import needs_you
 lazy from hq.platform.application.container_tally import tally
 lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of
 lazy from hq.platform.application.machines import container_context
 lazy from hq.platform.application.resource_capabilities import offered_changes
-lazy from hq.platform.application.upgrades import plan_for
 
 from .container_tables import every_container, need_table
 
@@ -49,8 +48,8 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         (each for each in containers() if each.machine.name == host and each.running.name == running.name),
         None,
     )
-    plan = plan_for(item) if item is not None else None
     state = update_state(item) if item is not None else None
+    plan = state.plan if state is not None else None
     # A move under way stands with no newer release listed: an update open, or a pin merged it does not run yet.
     if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED):
         state = None

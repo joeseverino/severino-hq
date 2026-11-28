@@ -41,10 +41,10 @@ from .standards import Check
 from .tone import Tone
 from .ui import agreed, ended
 from .workflow_contracts import ActionLink
-lazy from .app_updates import UpdateKind, UpdateState, update_state
+lazy from .app_updates import UpdateKind, UpdateState, plan_for, update_state
 lazy from .asks import FAILED
 lazy from .topology_estate import machine_nodes
-lazy from .upgrades import HIGH, MAJOR, Plan, plan_for
+lazy from .upgrades import HIGH, MAJOR, Plan
 
 # The files a stack's override is read from, beside its compose file.
 OVERRIDES = (
@@ -92,8 +92,9 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
 
     standing = running[0].standing
     lead = _lead(running)
-    plan = plan_for(lead)
-    if _moves(standing, plan) and _offered(standing, state := update_state(lead)):
+    state = update_state(lead)
+    plan = state.plan
+    if _moves(standing, plan) and _offered(standing, state):
         yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(standing, running):
         yield _advisory(running, subject, plan)
