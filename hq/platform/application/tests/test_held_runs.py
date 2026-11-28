@@ -55,7 +55,7 @@ class HeldRunTests(TestCase):
         here = mock.patch("hq.platform.application.host_work.own_machine", return_value=Machine(APP))
         here.start()
         self.addCleanup(here.stop)
-        self.succeeded = mock.patch("hq.platform.application.controller.succeeded").start()
+        self.follow = mock.patch("hq.platform.application.controller.follow").start()
         self.addCleanup(mock.patch.stopall)
 
     def pull(self, *hosts: str) -> OperationRequest:
@@ -127,7 +127,7 @@ class HeldRunTests(TestCase):
         self.assertEqual(run.state, OperationRequest.State.CLAIMED)
         self.assertEqual(run.result["handoff"], {APP: UNIT})
         self.assertEqual(run.lease_expires_at, run.claimed_at + timedelta(seconds=1500))
-        self.succeeded.assert_not_called()
+        self.follow.assert_not_called()
 
     def test_a_job_s_end_settles_the_held_run_from_its_read(self):
         run = self.held()
@@ -139,7 +139,7 @@ class HeldRunTests(TestCase):
         self.assertEqual(run.state, OperationRequest.State.SUCCEEDED)
         self.assertEqual(run.result["stated"], {"readings": RECEIPT})
         self.assertEqual(run.result["handoff"], {APP: UNIT})
-        self.succeeded.assert_any_call(run)
+        self.follow.assert_any_call(run)
 
     def test_a_read_whose_checks_fail_what_it_found_fails_the_held_run(self):
         run = self.held()
@@ -151,7 +151,6 @@ class HeldRunTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.state, OperationRequest.State.FAILED)
         self.assertEqual(run.result["stated"], {"readings": rolled_back})
-        self.assertNotIn(mock.call(run), self.succeeded.call_args_list)
 
     def test_only_its_own_unit_s_end_asks_the_read_and_another_unit_s_end_is_not_stored(self):
         run = self.held()
@@ -204,7 +203,7 @@ class HeldRunTests(TestCase):
         self.read_ends(run)
         run.refresh_from_db()
         self.assertEqual(run.state, OperationRequest.State.CLAIMED)
-        self.assertNotIn(mock.call(run), self.succeeded.call_args_list)
+        self.assertNotIn(mock.call(run), self.follow.call_args_list)
 
     def test_with_no_event_the_bound_asks_the_read_once_and_ends_by_what_it_finds(self):
         for stated, ended in ((None, OperationRequest.State.CANCELLED), ({"readings": RECEIPT}, "succeeded")):

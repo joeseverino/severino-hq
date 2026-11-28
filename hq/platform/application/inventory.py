@@ -354,7 +354,8 @@ def _observe(resource: ManagedResource, found: dict[str, Any], seen: datetime) -
 
 def retire_departed(payload: dict[str, Any]) -> list[str]:
     """Forget declarations a complete listing of their part of the estate no
-    longer holds, for each kind a sweep lists whole (``listed_whole``).
+    longer holds, for each kind a sweep lists whole (``listed_whole``), and
+    every declaration of a kind no admitted provider declares.
 
     A container's listing includes stopped ones, so one missing from it was
     deleted, not stopped; HQ cannot create it again (its compose file defines
@@ -363,7 +364,13 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
     departs, and one that returns under its name is adopted again.
     """
 
-    retired = []
+    # A kind no admitted adapter declares any more is read by nothing, so its
+    # declarations go with the adapter that retired it.
+    retired = [
+        resource.key
+        for resource in ManagedResource.objects.exclude(kind__in=tuple(PROVIDERS))
+        if _forget(resource, f"no admitted provider declares {resource.kind}")
+    ]
     for kind, provider in PROVIDERS.items():
         report = payload.get(kind)
         part = provider.listed_whole
@@ -382,16 +389,23 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
             within = part(resource.spec)
             if within is None or within not in parts or record_identity(kind, resource.spec) in listed:
                 continue
-            # Its finished operations go with it, each act already in the
-            # audit log; one still queued or running keeps it until it ends.
-            operations = resource.operations.all()
-            if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
-                continue
-            operations.delete()
-            retired.append(resource.key)
-            resource.audit_gone = f"Forgot {resource.key}: no longer on its machine"
-            resource.delete()
+            if _forget(resource, "no longer on its machine"):
+                retired.append(resource.key)
     return retired
+
+
+def _forget(resource: ManagedResource, why: str) -> bool:
+    """Delete a declaration and its finished operations, each act already in
+    the audit log, unless one is still queued or running: it keeps the
+    declaration until it ends."""
+
+    operations = resource.operations.all()
+    if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
+        return False
+    operations.delete()
+    resource.audit_gone = f"Forgot {resource.key}: {why}"
+    resource.delete()
+    return True
 
 
 def live_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any] | None:

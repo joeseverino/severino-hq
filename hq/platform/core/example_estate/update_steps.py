@@ -13,7 +13,12 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderInventory,
 )
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROVIDER, PULL_REQUEST_KIND, REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import (
+    DEPENDENCY_RUN_KIND,
+    PROVIDER,
+    PULL_REQUEST_KIND,
+    REPOSITORY_KIND,
+)
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
 from .names import GITHUB, MACHINE, hexed, iso
@@ -91,7 +96,9 @@ def _stopped() -> None:
 
     inventory = ProviderInventory.objects.get(kind="portainer.container")
     inventory.records = [
-        {**record, "state": "exited", "status": "Exited (1) 4 minutes ago"} if record.get("name") == UPDATED_APP else record
+        {**record, "state": "exited", "status": "Exited (1) 4 minutes ago"}
+        if record.get("name") == UPDATED_APP
+        else record
         for record in inventory.records
     ]
     inventory.save(update_fields=["records"])

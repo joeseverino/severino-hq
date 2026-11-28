@@ -952,6 +952,9 @@ produce are in [Derived Facts](Derived-Facts.md#topology).
 Adding a provider is writing its modules and adding one name to `ADMITTED`.
 `hq/domains/control_plane/provider_adapters/tests/test_admission.py` holds that
 to be enough.
+Removing one is deleting its name and modules: the next sweep forgets every
+declaration of a kind no admitted provider declares, as it forgets a container
+its machine no longer lists (`inventory.retire_departed`).
 
 **GitHub's hourly allowance is shared**, so the controller keeps its own reads
 far from it. The installation's allowance (5,000 requests an hour) also pays for
