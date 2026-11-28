@@ -27,7 +27,6 @@ PAGE_SIZE = 1000
 # Enough for any repository's recent history; nginx alone has thousands.
 MAX_PAGES = 5
 _CHALLENGE = re.compile(r'(\w+)="([^"]*)"')
-_NEXT = re.compile(r"<([^>]+)>;\s*rel=\"?next\"?")
 
 
 # A tag list or a manifest is kilobytes; anything near this is not one.
@@ -67,12 +66,11 @@ def tags(image: ImageRef) -> list[str]:
     token = ""
     found: list[str] = []
     for _page in range(MAX_PAGES):
-        body, headers, token = _get(host, path, image, token)
+        body, response, token = _get(host, path, image, token)
         found.extend(str(tag) for tag in (body.get("tags") or ()) if tag)
-        following = _NEXT.search(headers.get("Link", "") or "")
-        if not following:
+        path = response.links.get("next", {}).get("url", "")
+        if not path:
             break
-        path = following.group(1)
         # The next page is on the same registry, whatever host the link names.
         path = urllib.parse.urlsplit(path)._replace(scheme="", netloc="").geturl()
     return found
@@ -113,16 +111,16 @@ def labels(image: ImageRef) -> dict[str, str]:
 
     host = _API_HOST.get(image.registry, image.registry)
     reference = image.digest or image.tag or "latest"
-    manifest, _headers, token = _get(host, f"/v2/{image.repository}/manifests/{reference}", image, "", _MANIFESTS)
+    manifest, _response, token = _get(host, f"/v2/{image.repository}/manifests/{reference}", image, "", _MANIFESTS)
     if manifest.get("manifests"):
         chosen = _platform(manifest["manifests"])
-        manifest, _headers, token = _get(
+        manifest, _response, token = _get(
             host, f"/v2/{image.repository}/manifests/{chosen.get('digest', '')}", image, token, _MANIFESTS
         )
     config = (manifest.get("config") or {}).get("digest", "")
     if not config:
         return {}
-    body, _headers, _token = _get(host, f"/v2/{image.repository}/blobs/{config}", image, token)
+    body, _response, _token = _get(host, f"/v2/{image.repository}/blobs/{config}", image, token)
     found = (body.get("config") or {}).get("Labels") or {}
     return {str(key): str(value) for key, value in found.items()}
 
@@ -145,7 +143,7 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
     """
 
     host = _API_HOST.get(image.registry, image.registry)
-    index, _headers, token = _get(host, f"/v2/{image.repository}/manifests/{digest}", image, "", _MANIFESTS)
+    index, _response, token = _get(host, f"/v2/{image.repository}/manifests/{digest}", image, "", _MANIFESTS)
     manifests = [item for item in index.get("manifests") or () if isinstance(item, dict)]
     runnable = [
         item for item in manifests if (item.get("annotations") or {}).get("vnd.docker.reference.type") != _ATTESTATION
@@ -164,7 +162,7 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
     )
     if attached is None:
         return {"platform_digest": platform, "statements": []}
-    manifest, _headers, token = _get(
+    manifest, _response, token = _get(
         host, f"/v2/{image.repository}/manifests/{attached.get('digest', '')}", image, token, _MANIFESTS
     )
     statements = []
@@ -174,7 +172,7 @@ def attestations(image: ImageRef, digest: str) -> dict[str, Any]:
             continue
         if int(layer.get("size") or 0) > MAX_STATEMENT_BYTES:
             raise RegistryReadError(f"{image.name}: an attestation is larger than HQ reads.")
-        body, _headers, token = _get(
+        body, _response, token = _get(
             host, f"/v2/{image.repository}/blobs/{layer.get('digest', '')}", image, token, limit=MAX_STATEMENT_BYTES
         )
         statements.append((predicate, body.get("predicate") or {}))
@@ -189,8 +187,10 @@ def digest_of(image: ImageRef, tag: str) -> str:
     """
 
     host = _API_HOST.get(image.registry, image.registry)
-    _body, headers, _token = _get(host, f"/v2/{image.repository}/manifests/{tag}", image, "", _MANIFESTS, method="HEAD")
-    found = str(headers.get("Docker-Content-Digest", "") or "")
+    _body, response, _token = _get(
+        host, f"/v2/{image.repository}/manifests/{tag}", image, "", _MANIFESTS, method="HEAD"
+    )
+    found = str(response.headers.get("Docker-Content-Digest", "") or "")
     return found if re.fullmatch(r"sha256:[0-9a-f]{64}", found) else ""
 
 
@@ -202,7 +202,7 @@ def _get(
     accept: str = "application/json",
     method: str = "GET",
     limit: int = MAX_RESPONSE_BYTES,
-) -> tuple[dict[str, Any], httpx2.Headers, str]:
+) -> tuple[dict[str, Any], httpx2.Response, str]:
     response, body = _request(f"https://{host}{path}", token, accept, method, limit)
     challenge = response.headers.get("WWW-Authenticate", "") or ""
     if response.status_code == 401 and not token and challenge.lower().startswith("bearer"):
@@ -210,7 +210,7 @@ def _get(
         response, body = _request(f"https://{host}{path}", token, accept, method, limit)
     if not response.is_success:
         raise RegistryReadError(f"{image.name}: the registry returned HTTP {response.status_code}.")
-    return ({} if method == "HEAD" else _json(body, limit)), response.headers, token
+    return ({} if method == "HEAD" else _json(body, limit)), response, token
 
 
 def _request(
