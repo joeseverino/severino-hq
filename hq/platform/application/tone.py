@@ -31,8 +31,8 @@ class Tone(StrEnum):
         return _ORDER.index(self)
 
     @property
-    def urgency(self) -> str:
-        """How urgent, in the words a queue card's pill says."""
+    def urgency(self) -> Urgency:
+        """How urgent, as a queue card's pill says it."""
 
         return _URGENCY[self]
 
@@ -105,5 +105,14 @@ class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):
     """
 
 
+class Urgency(Toned):
+    """How urgent a thing is, each tone's word."""
+
+    URGENT = "Urgent", Tone.SERIOUS
+    NEEDS_ATTENTION = "Needs attention", Tone.ATTENTION
+    NOTE = "Note", Tone.NEUTRAL
+    FINE = "Fine", Tone.GOOD
+
+
 _ORDER = tuple(Tone)
-_URGENCY = {Tone.SERIOUS: "Urgent", Tone.ATTENTION: "Needs attention", Tone.NEUTRAL: "Note", Tone.GOOD: "Fine"}
+_URGENCY = {urgency.tone: urgency for urgency in Urgency}

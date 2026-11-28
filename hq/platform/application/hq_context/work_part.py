@@ -1,7 +1,7 @@
 """HQ's own work: the units it ships and its credentials renderers, as the
 ``host.unit`` and ``host.render_status`` readings of its machine say."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -9,7 +9,7 @@ from django.utils import timezone
 lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
-lazy from hq.domains.jobs.models import Job as JobRow
+from hq.domains.jobs.models import Job as JobRow, JobState
 lazy from hq.platform.core.included_parts import DOTS
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
@@ -18,7 +18,8 @@ from ..drawings import Dot, Dots
 from ..moments import Span, moment, when_at
 from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Piece, TableColumn
-from ..tone import Tone
+from ..tone import Tone, Toned
+from ..unit_findings import UnitAbsence
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
 lazy from ..freshness import Freshness, freshness
@@ -26,6 +27,24 @@ lazy from ..render_status_findings import FAILURE_CLASSES, UNKNOWN_FAILURE, UNRE
 lazy from ..routes import reverse
 lazy from ..unit_findings import unit_state
 lazy from ..work_runs import job_run
+
+
+class UnitResult(Toned):
+    """How a unit HQ ships last ran, or why it cannot run."""
+
+    NOT_INSTALLED = UnitAbsence.NOT_INSTALLED
+    SWITCHED_OFF = UnitAbsence.SWITCHED_OFF
+    NOT_STARTED = UnitAbsence.NOT_STARTED
+    FAILED = JobState.FAILED.label, JobState.FAILED.tone
+    STARTING = "Starting", Tone.NEUTRAL
+    RUNNING = JobState.RUNNING.label, JobState.RUNNING.tone
+    LISTENING = "Listening", Tone.GOOD
+    MOUNTED = "Mounted", Tone.GOOD
+    SKIPPED = "Skipped", Tone.NEUTRAL
+    SUCCEEDED = JobState.SUCCEEDED.label, JobState.SUCCEEDED.tone
+    LOST = JobState.LOST.label, JobState.LOST.tone
+    WAITING = "Waiting", Tone.GOOD
+    NOT_RUN = "Not run", Tone.NEUTRAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,9 +56,10 @@ class WorkUnit:
     unit: str
     runs: str
     last_run: datetime | None
-    result: str
-    tone: Tone
+    result: UnitResult
     next_run: datetime | None = None
+    # What its result needs under it: why it failed, since when it has not run.
+    note: str = ""
     # The unit's name as a person reads it: ``unit`` with its escapes decoded.
     name: str = ""
     # Whether ``runs`` is a unit's name, an identifier, rather than words.
@@ -104,7 +124,7 @@ class Work:
         """What keeps running rather than running on a schedule: the unit that
         serves HQ is one of these."""
 
-        return tuple(job for job in self.jobs if job.next_run is None and job.result == "Running")
+        return tuple(job for job in self.jobs if job.next_run is None and job.result == UnitResult.RUNNING)
 
     @property
     def jobs_table(self) -> DataTable:
@@ -131,11 +151,17 @@ def _unit(job: WorkUnit) -> Cell:
     return Cell(lines=(Cell(job.title), name)) if job.title else name
 
 
+def _unit_result(job: WorkUnit) -> Cell:
+    """Its result's state, and under it what that needs."""
+
+    return replace(Cell.state(job.result), lines=(Cell(job.note, muted=True),) if job.note else ())
+
+
 _JOB_COLUMNS = (
     TableColumn("Unit", kind="identifier", cell=_unit),
     TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
     TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda job: Cell(job.result, tone=str(job.tone))),
+    TableColumn("Result", kind="status", css="key-col", cell=_unit_result),
     TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
 )
 
@@ -249,7 +275,7 @@ def _runs(unit: SystemdName, title: str = "", shown: str = "") -> tuple[str, boo
 def _scheduled(starter: Any, target: Any) -> WorkUnit:
     """A timer, path or socket, as the work it starts."""
 
-    result, tone = _result(starter) if target is None or starter.absent else _result(target)
+    result, note = _result(starter) if target is None or starter.absent else _result(target)
     runs, runs_unit = (
         _runs(starter.activates, target.title if target is not None else "", starter.title)
         if starter.activates
@@ -263,7 +289,7 @@ def _scheduled(starter: Any, target: Any) -> WorkUnit:
         runs_unit=runs_unit,
         last_run=moment(starter.last_trigger_at) or (moment(target.started_at) if target is not None else None),
         result=result,
-        tone=tone,
+        note=note,
         next_run=moment(starter.next_elapse_at),
     )
 
@@ -272,7 +298,7 @@ def _standing(unit: Any) -> WorkUnit:
     """A service, mount or other unit that is the work itself: it starts no
     other unit, so its Runs is empty beyond the scheduled work its name says."""
 
-    result, tone = _result(unit)
+    result, note = _result(unit)
     return WorkUnit(
         unit=unit.unit,
         name=unit.unit.said,
@@ -280,31 +306,32 @@ def _standing(unit: Any) -> WorkUnit:
         runs=_scheduled_label(unit.unit),
         last_run=moment(unit.started_at),
         result=result,
-        tone=tone,
+        note=note,
     )
 
 
-def _result(unit: Any) -> tuple[str, Tone]:
-    """How a unit's last run went, in words, and its tone."""
+def _result(unit: Any) -> tuple[UnitResult, str]:
+    """How a unit's last run went, and what that needs beside it."""
 
     if unit.absent:
-        return unit.absent, Tone.SERIOUS
+        return UnitResult(unit.absent), ""
     if unit.failed:
-        return f"Failed: {unit.result or 'unknown'}", Tone.SERIOUS
+        return UnitResult.FAILED, unit.result or "unknown"
     if unit.active in ("activating", "reloading"):
-        return JobRow.State.RUNNING.label, Tone.NEUTRAL
+        return UnitResult.STARTING, ""
     if unit.active == "active" and unit.sub == "running":
-        return JobRow.State.RUNNING.label, Tone.GOOD
-    if unit.active == "active" and unit.sub in ("listening", "mounted"):
-        # A socket or a mount doing its work, in systemd's word for it.
-        return unit.sub.capitalize(), Tone.GOOD
+        return UnitResult.RUNNING, ""
+    if unit.active == "active" and unit.sub == "listening":
+        return UnitResult.LISTENING, ""
+    if unit.active == "active" and unit.sub == "mounted":
+        return UnitResult.MOUNTED, ""
     if unit.condition == "no":
-        return "Skipped", Tone.NEUTRAL
+        return UnitResult.SKIPPED, ""
     if unit.result == "success":
-        return JobRow.State.SUCCEEDED.label, Tone.GOOD
+        return UnitResult.SUCCEEDED, ""
     if unit.result:
-        return JobRow.State.LOST.label, Tone.ATTENTION
-    return ("Waiting", Tone.GOOD) if unit.starter else ("Not run since the machine started", Tone.NEUTRAL)
+        return UnitResult.LOST, ""
+    return (UnitResult.WAITING, "") if unit.starter else (UnitResult.NOT_RUN, "since the machine started")
 
 
 def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:

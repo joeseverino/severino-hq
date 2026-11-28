@@ -275,10 +275,11 @@ class Cell:
         return cls(link.label, link.url, external=link.external, muted=muted, link=link, name=name)
 
     @classmethod
-    def state(cls, state: Toned) -> Cell:
-        """A cell saying a subject's state in its own words and tone."""
+    def state(cls, state: Toned, url: str = "") -> Cell:
+        """A cell saying a subject's state in its own words and tone, a pill,
+        leading to ``url`` where it has one."""
 
-        return cls(state.label, tone=str(state.tone))
+        return cls(status=StatusMark(state, href=url))
 
     @classmethod
     def reading(

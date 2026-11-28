@@ -130,8 +130,8 @@
 /* A state keeps its line; one of several parts (`cell-part`) keeps it up to its share, as a short value does, and past it wraps only between them, its one track `fit-content()` of the share (below). */
 .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long], :has(.cell-part)) { white-space: nowrap; }
 .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) .stack-list:has(.cell-part) { display: inline-grid; grid-template-columns: fit-content(var(--share)); inline-size: max-content; }
-/* A state's value is one box (`cell-state`, table_layout) holding one item, as wide as it says up to its share and never narrower than what it cannot break: its one track is `fit-content()` of the share, as a pill's is (below). So its column asks for its line up to its share at every width, and past it the value wraps where it may, between its parts or, in the narrowest box, its words. */
-.data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { display: inline-grid; grid-template-columns: fit-content(var(--share)); inline-size: max-content; vertical-align: top; }
+/* A state's value is one box (`cell-state`, table_layout) holding one item, as wide as it says up to its share and the spare kept for it (`--spares`), and never narrower than what it cannot break: its one track is `fit-content()` of those. So its column asks for its line, and a note under it for its words, before the naming column takes the rest, and past it the value wraps where it may, between its parts or, in the narrowest box, its words. */
+.data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { display: inline-grid; grid-template-columns: fit-content(calc(2 * var(--share) + 2 * var(--cell-pad))); inline-size: max-content; vertical-align: top; }
 /* A short value (`cell-short`, table_layout: an address and its port, a host, a mailbox, a project's name) is one box its column starts at whole, up to its share, and grows to hold whole past it (above): broken, it reads as two. A longer value starts at the least it wraps to, so it gives way before a short one breaks; past its share a short one wraps inside its box. A heading is held as a short value is. A value that is one list is its own box, a block already. */
 .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-short, .data-table > thead > tr > th > :is(.table-sort-link, .heading-words) { inline-size: max-content; max-inline-size: var(--share); min-inline-size: 100%; }
 /* Where an engine sizes by a box's own content (`calc-size`), only where it starts is held to its share, and its column still grows to hold it whole; an engine without it holds the box to its share. */
@@ -295,11 +295,10 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
   .data-table > tbody > tr.is-expanded:has(+ tr.row-detail > td > .row-columns > [data-drop="5"]) > * { border-bottom: 0; }
 }
 @container table-region (width >= 20rem) { .row-columns > [data-drop="5"] [data-row-shows] { display: none; } }
-/* The narrowest box wraps a held value between its words, so a key stands whole: a pill is as wide as its words up to its column's share, as a short value is, past it wraps between them inside its own paint, and is never narrower than its longest word: its one track is `fit-content()` of the share, which a grid sizes from its words in every engine. A state's box claims no line there, so its words wrap as the cell's do. */
+/* The narrowest box wraps a held value between its words, so a key stands whole; a pill keeps its one line (cards.css). A state's box claims no line there, so its words wrap as the cell's do. */
 @container style(--held-wraps: 1) {
   .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) { white-space: normal; }
   .data-table > tbody > tr:not(.row-detail) > :is(td, th) > .cell-state { inline-size: auto; }
-  .data-table > tbody > tr:not(.row-detail) > [data-kind="status"]:not([data-long]) .pill { white-space: normal; display: inline-grid; grid-template-columns: fit-content(var(--share)); inline-size: max-content; }
 }
 @container table-region (width < 40rem) {
   .data-table > * > tr > [data-drop="4"] { display: none; }

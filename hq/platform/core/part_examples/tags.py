@@ -29,6 +29,7 @@ lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.tone import Urgency
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.records import absences
 
@@ -215,6 +216,36 @@ MUTED_STATES = {
         '{% muted element="p" %}An example sentence under the value, long enough to wrap at a phone width.'
         "{% endmuted %}{% endsection %}"
     ),
+}
+
+
+def _states_in_a_cell() -> DataTable:
+    """Each urgency as a pill in a table's state column, the longest over
+    the note its state needs, as a narrow box draws them."""
+
+    return DataTable.of(
+        "Example states",
+        (
+            TableColumn("Check", cell=lambda urgency: Cell(f"Example check of {urgency.tone}")),
+            TableColumn(
+                "State",
+                kind="status",
+                cell=lambda urgency: replace(
+                    Cell.state(urgency),
+                    lines=(Cell("since the example machine started", muted=True),)
+                    if urgency == Urgency.NEEDS_ATTENTION
+                    else (),
+                ),
+            ),
+        ),
+        tuple(Urgency),
+    )
+
+
+STATUS_STATES = {
+    # A pill holds one declared state on one line, the longest of them, and
+    # under it the note its state needs, in a table's state column.
+    "in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _states_in_a_cell()}),
 }
 
 

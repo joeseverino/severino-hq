@@ -9,7 +9,7 @@ import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from django.utils.text import capfirst, get_text_list
 
@@ -30,7 +30,7 @@ from .moments import Span, moment, when
 from .quoted import Quoted
 from .reading_facts import OnEachMachine, ReadingRow, stated, unjudged
 from .security import Capability
-from .tone import Tone
+from .tone import Tone, Toned
 from .topology_model import TopologyNode
 from .ui import agreed, counted, ended
 lazy from .infrastructure import enabled_resources
@@ -78,6 +78,14 @@ UNREAD_REASONS = {
 
 
 _UNNAMED = SystemdName()
+
+
+class UnitAbsence(Toned):
+    """Why a unit HQ ships cannot do its work."""
+
+    NOT_INSTALLED = "Not installed", Tone.SERIOUS
+    SWITCHED_OFF = "Switched off", Tone.SERIOUS
+    NOT_STARTED = "Not started", Tone.SERIOUS
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,15 +175,15 @@ class UnitState(ReadingRow):
         return self.sub == "auto-restart" or self.active == "activating"
 
     @property
-    def absent(self) -> str:
+    def absent(self) -> UnitAbsence | Literal[""]:
         """Why the unit cannot do its work, or "" when nothing says so."""
 
         if not self.installed:
-            return "Not installed"
+            return UnitAbsence.NOT_INSTALLED
         if self.file_state in NOT_ENABLED:
-            return "Switched off"
+            return UnitAbsence.SWITCHED_OFF
         if self.kept_active and self.active not in ("active", "failed"):
-            return "Not started"
+            return UnitAbsence.NOT_STARTED
         return ""
 
     def behind(self, stamp: str, by: timedelta) -> bool:
@@ -398,17 +406,17 @@ class Setup:
 # Installing the release installs, enables and starts every unit it ships
 # (``hq-host install``); a unit it installed that is off or idle needs only
 # turning on or starting, each a verb HQ asks of its own units.
-SETUP = {
-    "Not installed": Setup(
+SETUP: dict[str, Setup] = {
+    UnitAbsence.NOT_INSTALLED: Setup(
         "Installing HQ's release sets {it} up.", "Install HQ's release", lambda _unit: f"{HQ_HOST} install", ()
     ),
-    "Switched off": Setup(
+    UnitAbsence.SWITCHED_OFF: Setup(
         "Turning {it} on sets {it} up.",
         "Turn on {unit}",
         lambda unit: f"systemctl enable --now {shlex.quote(unit.unit)}",
         ("infrastructure.resource.enable", "infrastructure.resource.start"),
     ),
-    "Not started": Setup(
+    UnitAbsence.NOT_STARTED: Setup(
         "Starting {it} sets {it} up.",
         "Start {unit}",
         lambda unit: f"systemctl start {shlex.quote(unit.unit)}",

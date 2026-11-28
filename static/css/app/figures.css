@@ -36,11 +36,6 @@
     /* stylelint-enable declaration-property-value-disallowed-list */
   }
 }
-/* A pill in a status column stays whole (cards.css), its column as narrow as
-   its widest; one among a cell's other words wraps its words inside its one
-   box, no wider than its cell, so a sentence it holds is never drawn as two
-   pills. */
-.data-table > tbody > tr > :not([data-kind="status"]) .pill { white-space: normal; max-inline-size: 100%; }
 /* A cell line's quiet second line (`{% cell_line %}`) is a line of its own under the first; either line that holds something to press is a target tall. */
 .cell-detail { display: block; }
 :is(.cell-line:has(+ .cell-detail), .cell-line + .cell-detail):is(a[href], :has(a[href], [tabindex])) { line-height: var(--target-min); }

@@ -64,9 +64,7 @@ COLUMNS = (
             ),
         ),
     ),
-    TableColumn(
-        "Severity", kind="status", cell=lambda check: Cell(check.rule.severity.urgency, tone=check.rule.severity)
-    ),
+    TableColumn("Severity", kind="status", cell=lambda check: Cell.state(check.rule.severity.urgency)),
     TableColumn(
         "Bars",
         drop=3,

@@ -111,10 +111,11 @@
     & * { line-height: inherit; }
     &:is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
   }
-  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, wraps it inside its own paint. */
+  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
   .cell-clamp:not(.row-detail *) :is(.pill, .tag) {
     display: inline-block; vertical-align: top; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    &:is(.is-expanded *) { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+    &:is(.is-expanded *) { overflow: visible; }
+    &.tag:is(.is-expanded *) { white-space: normal; overflow-wrap: anywhere; }
   }
   /* A list inside a clamp uses its inline line boxes. A flex item's padded
      rows can cross the clamp's last line and leave half a glyph visible. */

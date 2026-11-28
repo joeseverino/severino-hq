@@ -1776,7 +1776,8 @@ leads those words in their tone. So a table cell says its state by its mark as w
 color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
 mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
 to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
-that is a state carries its tone (`Cell(word, tone=...)`) and is drawn by it. *Catalog:*
+that is a state is `Cell.state(member)`, its pill one line, never wrapping: a note its state
+needs is a line under it. *Catalog:*
 `status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
 the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
 written as a class.
