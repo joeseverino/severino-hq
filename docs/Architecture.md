@@ -1350,10 +1350,8 @@ top of the document's tests.
 
 Issuance runs on lego, which speaks ACME to the certificate authority
 (`controller/providers/tls_acme.go`). It signs in with one account key per
-certificate authority, kept 0600 under `account/` in the ACME state. The first
-issuance carries over the key certbot registered there, if there is one, so the
-authority sees the same account. Otherwise it registers a new P-256 key with
-the ACME connection's email.
+certificate authority, kept 0600 under `account/` in the ACME state. Without
+one, it registers a new P-256 key with the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
 `cloudflare_dns` connection, in the zone that connection lists. The records

@@ -98,8 +98,8 @@ func privateKeyPEM(key crypto.Signer) ([]byte, error) {
 }
 
 // accountKey is the key the controller signs to the certificate authority
-// with: its own, else certbot's carried over, else a new one. Whichever it is
-// is kept in the controller's own place before it is used.
+// with: its own, else a new one, kept in the controller's own place before it
+// is used.
 func accountKey(acmeDir, directory string) (crypto.Signer, error) {
 	path := accountKeyPath(acmeDir, directory)
 	if data, err := os.ReadFile(path); err == nil {
@@ -111,14 +111,9 @@ func accountKey(acmeDir, directory string) (crypto.Signer, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, &ProviderError{Message: "the ACME account key could not be read", Err: err}
 	}
-	key, err := certbotAccountKey(acmeDir, directory)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
-	}
-	if key == nil {
-		if key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
-			return nil, err
-		}
 	}
 	encoded, err := privateKeyPEM(key)
 	if err != nil {
