@@ -15,12 +15,13 @@ from typing import Any
 from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
+from . import release_pages
 from .finding_model import Finding, FindingEstate, FindingRule, opens
 from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
 from .ui import counted, ended
-lazy from . import deploy_outcomes, release_pages, releases
+lazy from . import deploy_outcomes, releases
 
 CHECK_FAILED = "release-check-failed"
 SERVER_ERRORS = "release-server-errors"
