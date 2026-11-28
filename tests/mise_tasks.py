@@ -17,13 +17,21 @@ def mise_tasks() -> dict[str, dict[str, Any]]:
     """Each task by name, templates applied. A file task's ``file`` names its source, which holds its usage."""
 
     listed = subprocess.run(
-        ["mise", "tasks", "ls", "--json", "--hidden", "--local"],
+        ["mise", "tasks", "ls", "--json", "--hidden", "--no-global"],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
-    ).stdout
-    return {task["name"]: task for task in json.loads(listed)}
+    )
+    tasks = {task["name"]: task for task in json.loads(listed.stdout)}
+    # lint:drift-gitattributes declares the file it writes, so a listing with
+    # no such task is a read that failed (an empty answer, a task file mise left
+    # out), which a writer fed by it would write as the truth.
+    if not any(writes(task) for task in tasks.values()):
+        raise RuntimeError(
+            f"mise listed no task that declares a file it writes, so the listing failed. {listed.stderr}"
+        )
+    return tasks
 
 
 # A task's own var in a script, as a template's run names it: mise's listing
