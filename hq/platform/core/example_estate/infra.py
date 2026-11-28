@@ -273,6 +273,64 @@ def edge():
     _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
 
 
+# Two host-network containers on the machine started only on demand, each
+# declared with the port it answers and proxied by name: the one stopped is
+# still listed, the one retired is not.
+ON_DEMAND = {"log-viewer": (f"logs.{ZONE}", 8098, "exited"), "dns-report": (f"dns-report.{ZONE}", 8099, "")}
+
+
+def retired():
+    """The machine with an on-demand container stopped and another removed,
+    each still proxied: the stopped one goes on serving its name, and the
+    removed one's name lands on the machine alone."""
+
+    for name, (hostname, port, _state) in ON_DEMAND.items():
+        ManagedResource.objects.create(
+            key=f"{name}-container",
+            kind="portainer.container",
+            spec={
+                "connection_ref": PORTAINER,
+                "host": MACHINE,
+                "name": name,
+                "on_demand": True,
+                "serves_ports": [port],
+            },
+        )
+        ManagedResource.objects.create(key=f"{name}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
+    _appended(
+        "portainer.container",
+        *(
+            {
+                "id": container_id(name),
+                "name": name,
+                "stack": name,
+                "host": MACHINE,
+                "host_address": LAN,
+                "connection_ref": PORTAINER,
+                "image": f"registry.example.net/{name}:1.0",
+                "state": state,
+                "status": "Exited (0) 2 days ago",
+                "ports": [],
+                "network_mode": "host",
+                "portainer_managed": False,
+            }
+            for name, (_hostname, _port, state) in ON_DEMAND.items()
+            if state
+        ),
+    )
+    _appended(
+        "npm.proxy_host",
+        *(
+            {**_route(hostname, port), "connection_ref": PROXY_REF, "access_list_id": 1}
+            for hostname, port, _state in ON_DEMAND.values()
+        ),
+    )
+    _appended(
+        "adguard.rewrite",
+        *({"connection_ref": ADGUARD, "domain": hostname, "answer": LAN} for hostname, _p, _s in ON_DEMAND.values()),
+    )
+
+
 def _appended(kind, *records):
     """``records`` added to the reading of ``kind`` the estate already holds."""
 

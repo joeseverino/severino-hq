@@ -224,6 +224,15 @@ def _edge(owner) -> None:
     example_estate.infra.edge()
 
 
+def _retired(owner) -> None:
+    """The example estate with an on-demand container stopped and another
+    removed, each still proxied by name, so the machine's page and its
+    containers are drawn with only what is listed there placed."""
+
+    _estate(owner)
+    example_estate.infra.retired()
+
+
 def _short_named(owner) -> None:
     """The example estate with the machine's tailnet device named as the LAN
     names a service, so the machine's page is drawn beside a DNS name
@@ -400,6 +409,7 @@ SEEDS: dict[str, Seed] = {
     "short-named": Seed(_short_named, _SET_UP),
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
     "edge": Seed(_edge, _SET_UP),
+    "retired": Seed(_retired, _SET_UP),
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),
     "glance-asked": Seed(_glance_asked, _SET_UP),

@@ -324,13 +324,29 @@ def _container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     The two indexes below are two ways into the same two tables.
     """
 
-    return read_once(
-        "whereabouts.container_reads",
-        lambda: (
-            tuple(ProviderInventory.objects.filter(kind=CONTAINER_KIND)),
-            tuple(ManagedResource.objects.filter(kind=CONTAINER_KIND, enabled=True).values_list("spec", flat=True)),
-        ),
+    return read_once("whereabouts.container_reads", _load_container_reads)
+
+
+def _load_container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    """The container reading, and each declaration that still places one.
+
+    A declaration says what Docker cannot (the ports a host-network container
+    answers on), never that a container runs: on a host the reading lists, one
+    it holds in no state is gone, and what it answered moves with it.
+    """
+
+    reads = tuple(ProviderInventory.objects.filter(kind=CONTAINER_KIND))
+    listed = {
+        (str(record.get("host", "")), str(record.get("name", ""))) for read in reads for record in read.records or ()
+    }
+    read_hosts = {host for host, _name in listed}
+    declared = tuple(
+        spec
+        for spec in ManagedResource.objects.filter(kind=CONTAINER_KIND, enabled=True).values_list("spec", flat=True)
+        if str(spec.get("host", "")) not in read_hosts
+        or (str(spec.get("host", "")), str(spec.get("name", ""))) in listed
     )
+    return reads, declared
 
 
 def _containers_by_name() -> dict[str, list[str]]:
