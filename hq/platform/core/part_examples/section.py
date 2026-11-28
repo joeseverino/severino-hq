@@ -102,8 +102,7 @@ SECTION_STATES = {
         lambda: {"names": table("Example 2", ("Name",), ("Example",))},
     ),
     # A line under a body that says how to read it, after a table that would
-    # otherwise end the frame, and the aside's link to the whole, after a
-    # line of its own and alone.
+    # otherwise end the frame, and the aside's link to the whole beside it.
     "foot": Example(
         '{% section "Example trends" more_label="All example trends" more_url="/example/" %}'
         "{% data_table trends %}"
@@ -122,6 +121,14 @@ SECTION_STATES = {
         '{% section "Example renewals" counts=renewals more_label="View example renewals" more_url="/example/" %}'
         "{% for renewal in renewals %}<p>{{ renewal }}</p>{% endfor %}{% endsection %}",
         {"renewals": ("An example renewal.",)},
+    ),
+    # A card's head whose line about it is a run longer than the room its
+    # link leaves: the run wraps beside the link, its empty piece leaving no
+    # dot, and the link keeps its line.
+    "more-beside": Example(
+        '{% section "Example projects" more_label="All example projects" more_url="/example/" %}'
+        "<p>An example line of prose in the frame.</p>{% aside %}{% listed meta %}{% endsection %}",
+        {"meta": ("31 example projects active", "", "an example window of the latest four weeks")},
     ),
     # A drawing as a figure, its head the caption: the heading, the line that
     # says what it shows, and its legend beside them.

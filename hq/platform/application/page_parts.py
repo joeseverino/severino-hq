@@ -174,10 +174,12 @@ class SectionPart:
         link = format_html('<a class="subtle-link" href="{}">{}</a>', self.more_url, label)
         if not said:
             return link
-        # The link moves to a line of its own whole, and no line ends with
-        # the dot before it (`.end-run`, page.css). said is escaped above or
-        # the template's own output; the rest is HQ's own markup.
-        return mark_safe(f'<span class="end-run"><span>{said}</span>{link}</span>')  # noqa: S308 - see above
+        # The words wrap beside the link, which is set whole, and no line
+        # ends with the dot before it (`.end-run`, page.css). A block, as
+        # the words may be a run (`listed`); a section with a link onward is
+        # never a fold, whose summary holds only phrasing. said is escaped
+        # above or the template's own output; the rest is HQ's own markup.
+        return mark_safe(f'<div class="end-run"><div>{said}</div>{link}</div>')  # noqa: S308 - see above
 
     def _landmark(self, heading_id: str) -> dict[str, SafeString]:
         """The section's opening and closing tags: the landmark its heading
