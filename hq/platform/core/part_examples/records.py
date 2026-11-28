@@ -39,13 +39,13 @@ def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent
     return lambda _first, _last: (entry,)
 
 
-def _month_gone_by(month=date(2026, 1, 1)):
-    """``month`` seen from a day in it: each kind of entry on the days gone by,
+def _month_gone_by():
+    """A month seen from a day in it: each kind of entry on the days gone by,
     a bar running on past today, each in a series color whose fill sits
-    closest to the ink a day gone by is set in. Each entry draws a month of
-    its own, whose days no other's grid holds, so its days' ids are its own
-    on the gallery's page."""
+    closest to the ink a day gone by is set in. Every state draws the same
+    month, since each part's ids are its own in its tree."""
 
+    month = date(2026, 1, 1)
     today = month.replace(day=21)
     entries = {
         7: CalendarEvent(
@@ -447,7 +447,7 @@ MONTH_GRID_STATES = {
         '{% include "partials/_month_grid.html" with compact=True %}{% endsection %}'
         '{% section "Example projects" %}{% include "partials/_record_list.html" %}{% endsection %}{% endlayout %}',
         lambda: {
-            "calendar": _month_gone_by(date(2026, 5, 1)),
+            "calendar": _month_gone_by(),
             "rows": [
                 ListRow(
                     RowTitle(f"Example project {number}", f"/example/project-{number}/"),
@@ -465,7 +465,7 @@ MONTH_GRID_STATES = {
         '{% layout kind="split" %}{% section "Example month 3" %}{% include "partials/_month_grid.html" %}'
         '{% endsection %}{% layout aside=True %}{% section "Example identity 6" %}' + NARROW + "{% endsection %}"
         '{% section "Example link 6" %}' + NARROW + "{% endsection %}{% endlayout %}{% endlayout %}",
-        lambda: {"calendar": _month_gone_by(date(2026, 9, 1))},
+        lambda: {"calendar": _month_gone_by()},
     ),
     # A month beside a taller companion: its weeks share the room its card
     # is stretched to, so the month ends with the row.
@@ -474,7 +474,7 @@ MONTH_GRID_STATES = {
         '{% endsection %}{% section "Example records" %}{% facts %}'
         + "".join(f'{{% fact "Example fact {n}" value="example-{n:02}" %}}' for n in range(1, 25))
         + "{% endfacts %}{% endsection %}{% endlayout %}",
-        lambda: {"calendar": _month_gone_by(date(2026, 10, 1))},
+        lambda: {"calendar": _month_gone_by()},
     ),
 }
 
