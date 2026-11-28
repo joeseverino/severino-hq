@@ -1,5 +1,4 @@
-"""The status part's examples: a state as its subject declares it, and
-states in a table's state column."""
+"""The status part's examples."""
 
 lazy from dataclasses import replace
 
@@ -9,14 +8,10 @@ lazy from hq.platform.application.tone import Urgency
 
 
 def _states_in_a_cell() -> DataTable:
-    """Each urgency as a pill in a table's state column, the longest over
-    the note its state needs and a short one over a hyphenated word, as a
-    narrow box draws them."""
+    """Each urgency in a state column, the longest over a long note and one
+    over a hyphenated word."""
 
-    notes = {
-        Urgency.NEEDS_ATTENTION: "since the example machine started",
-        Urgency.URGENT: "exit-code 2",
-    }
+    notes = {Urgency.NEEDS_ATTENTION: "since the example machine started", Urgency.URGENT: "exit-code 2"}
     return DataTable.of(
         "Example states",
         (
@@ -34,10 +29,7 @@ def _states_in_a_cell() -> DataTable:
     )
 
 
-# A state as its subject declares it, in the tone it carries.
 STATUS = Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION})
 STATUS_STATES = {
-    # A pill holds one declared state on one line, the longest of them, and
-    # under it the note its state needs, in a table's state column.
     "in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _states_in_a_cell()}),
 }

@@ -37,7 +37,7 @@ def _release(row) -> Cell:
 
 def _verdict(row) -> Cell:
     verdict = row["verdict"]
-    return Cell(status=StatusMark(verdict["said"], tone=verdict["tone"], pill=False)) if verdict["said"] else Cell()
+    return Cell(status=StatusMark(verdict["said"], tone=verdict["tone"])) if verdict["said"] else Cell()
 
 
 class ReleaseListView(ListPageMixin, TemplateView):

@@ -17,7 +17,7 @@ entry needs interpreting rather than just identifying.
         {% if row.category %}<span class="swatch-key cat-dot cat-{{ row.category }}" aria-hidden="true"></span>{% endif %}
         {% with named=row.named %}{% if row.link %}<strong>{% entity named %}</strong>{% elif named.url and named.external %}<strong>{% entity named.url|outside label=named.title %}</strong>{% elif named.url %}<a href="{{ named.url }}"><strong>{{ named.title }}</strong></a>{% else %}<strong>{{ named.title }}</strong>{% endif %}{% endwith %}
         {% if row.detail %}{% muted %}{{ row.detail }}{% endmuted %}{% endif %}
-        {% if row.state %}{% status row.state.text tone=row.state.tone pill=row.state.text|stated %}{% endif %}
+        {% if row.state %}{% status row.state.text tone=row.state.tone %}{% endif %}
       </span>
       {% if row.chips %}<span class="row-chips">{% for chip in row.chips %}{% status chip chip=True %}{% endfor %}</span>{% endif %}
       {% if row.meta or row.at %}<span class="row-meta">{% if row.meta %}{{ row.meta }}{% endif %}{% if row.meta and row.at %}{% dot %}{% endif %}{% if row.at %}{{ row.at|when:"day" }}{% endif %}</span>{% endif %}

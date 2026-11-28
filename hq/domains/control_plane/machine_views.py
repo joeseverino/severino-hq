@@ -32,7 +32,6 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import RUNS_SECTION
 from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
-from hq.platform.application.tone import Tone, Toned
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
@@ -141,12 +140,6 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             lines=(Cell(moment=since, form="since", muted=True),) if since else (),
         ),
     )
-
-
-class Viewing(Toned):
-    """That a machine's page is viewed from that machine."""
-
-    THIS_DEVICE = "This device", Tone.GOOD
 
 
 def policy_edit(key: str) -> PageAction | None:
@@ -487,9 +480,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # Whether you are reading this on the machine it describes: HQ already
         # judged the caller's address for the network gate, and the record
         # carries every address the machine answers at.
-        context["this_device"] = (
-            Viewing.THIS_DEVICE if forwarding_of(self.request).reported in record["addresses"] else None
-        )
+        context["is_this_device"] = forwarding_of(self.request).reported in record["addresses"]
         context["hq_label"] = HQ_LABEL
         context["state"] = MachineState(record["state"])
         context["page_aside"] = "control_plane/_machine_status.html"

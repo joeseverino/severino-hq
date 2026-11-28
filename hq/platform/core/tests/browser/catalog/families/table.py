@@ -191,7 +191,7 @@ def _crowded() -> DataTable:
                 chip("wildcard-example-com"),
                 "example-host-01 · example-app",
                 "Served through the proxy with a certificate from the example authority.",
-                Cell(status=StatusMark("Health check passing", tone="good", pill=False)),
+                Cell(status=StatusMark("Health check passing", tone="good")),
                 "1 day",
             )
             for name, address, port in (

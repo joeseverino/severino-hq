@@ -39,7 +39,7 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Severity, Tone, Toned
+from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
@@ -106,27 +106,19 @@ def _named(row) -> Cell:
     return replace(Cell.of(link), lines=slug)
 
 
-class Updates(Toned):
-    """Whether a project's dependencies are kept up to date."""
-
-    ON = "On", Tone.GOOD
-
-
 def _updates(row) -> tuple[Cell, ...]:
     """Whether its dependencies are kept up to date, the updates open, and its open alerts."""
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(Cell.state(Updates.ON) if row["dependency_updates"] else Cell("Off", muted=True))
+        found.append(
+            Cell(status=StatusMark("On", tone="good")) if row["dependency_updates"] else Cell("Off", muted=True)
+        )
         if pulls := len(repository.update_pulls) if repository else 0:
             found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
     if repository and repository.open_alerts:
         found.append(
-            Cell(
-                status=StatusMark(
-                    counted(repository.open_alerts, "open alert", "open alerts"), tone="attention", pill=False
-                )
-            )
+            Cell(status=StatusMark(counted(repository.open_alerts, "open alert", "open alerts"), tone="attention"))
         )
     return tuple(found)
 
@@ -150,7 +142,7 @@ def _repository(row) -> tuple[Cell, ...]:
         found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
-        found.append(Cell(status=StatusMark(f"Checks {failed.word.lower()}", tone=failed.tone, pill=False)))
+        found.append(Cell(status=StatusMark(f"Checks {failed.word.lower()}", tone=failed.tone)))
     return tuple(found)
 
 
@@ -480,19 +472,15 @@ def _access(subject) -> Cell:
         return Cell("Access not read", muted=True)
     others = len(access["collaborators"]) - 1
     reach = (
-        Cell(
-            status=StatusMark(
-                counted(others, "other person has", "other people have"), "access", tone="serious", pill=False
-            )
-        )
+        Cell(status=StatusMark(counted(others, "other person has", "other people have"), "access", tone="serious"))
         if others > 0
         else Cell("Only you")
     )
     parts = []
     for key in access["deploy_keys"]:
-        parts.append(Cell(status=StatusMark(key["title"], icon="lock", pill=False, ink="context"), dot=True))
+        parts.append(Cell(status=StatusMark(key["title"], icon="lock", ink="context"), dot=True))
         if not key["read_only"]:
-            parts.append(Cell(status=StatusMark("Can write", tone="serious", pill=False), dot=True))
+            parts.append(Cell(status=StatusMark("Can write", tone="serious"), dot=True))
         used = moment(key.get("last_used") or "")
         parts.append(Cell(f"used {when(used)}" if used else "never used", dot=True))
     if not access["deploy_keys"]:
@@ -505,7 +493,7 @@ def _access(subject) -> Cell:
 
 def _met(posture) -> Cell:
     short = get_text_list([result.check.label for result in posture.short], "and")
-    mark = StatusMark(posture.met, "of", posture.measured, tone=posture.tone, pill=False, tip=short)
+    mark = StatusMark(posture.met, "of", posture.measured, tone=posture.tone, tip=short)
     return Cell(status=mark, sort=str(posture.met))
 
 

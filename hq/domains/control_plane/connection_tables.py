@@ -137,7 +137,6 @@ def _name(row: Any, *, starts: bool) -> Cell:
                     "refused this credential:",
                     sight.credential_refusal,
                     tone=Lifecycle.REVOKED.tone,
-                    pill=False,
                 )
             )
         )
@@ -145,7 +144,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
         age = (Cell(piece=reading_age(sight.age), dot=True),) if sight.age and sight.age.said else ()
         lines.append(Cell(sight.summary, muted=True, parts=age))
     if row.fix and row.fix.expiring and not row.fix.refused:
-        lines.append(Cell(status=StatusMark("Expires", row.fix.expiry, tone="attention", pill=False)))
+        lines.append(Cell(status=StatusMark("Expires", row.fix.expiry, tone="attention")))
     return replace(Cell.of(connection.name_link), lines=tuple(lines))
 
 
@@ -228,7 +227,7 @@ def _state(row: Any) -> Cell:
     elif said := connection.state_line:
         line = Cell(
             "" if connection.says_missing else said,
-            status=StatusMark(said, tone="serious", pill=False) if connection.says_missing else None,
+            status=StatusMark(said, tone="serious") if connection.says_missing else None,
             muted=True,
             shows="more" if connection.state_line_quiet else "narrow-more",
         )
@@ -237,11 +236,7 @@ def _state(row: Any) -> Cell:
     elif not (row.sight and row.sight.sights) and instance.observed_at:
         line = Cell(piece=reading_age(at=instance.observed_at), muted=True, shows="narrow-more")
     problems = (
-        (
-            Cell(
-                status=StatusMark(counted(row.problems, "problem"), tone="attention", pill=False, href=row.problems_url)
-            ),
-        )
+        (Cell(status=StatusMark(counted(row.problems, "problem"), tone="attention", href=row.problems_url)),)
         if row.problems
         else ()
     )

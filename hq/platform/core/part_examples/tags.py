@@ -800,7 +800,7 @@ def _every_kind() -> DataTable:
             ),
             Cell(piece=tables.Piece(READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago")),
             Cell(amount=Decimal(3)),
-            Cell(status=tables.StatusMark("Update", tone="attention", pill=False, icon="deploy", tip="1.4.2")),
+            Cell(status=tables.StatusMark("Update", tone="attention", icon="deploy", tip="1.4.2")),
             Cell(
                 "an example note",
                 muted=True,

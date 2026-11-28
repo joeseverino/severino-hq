@@ -35,14 +35,14 @@ _GLANCE = (
     '<div data-example-region>{% facts layout="band" label="Example glance" %}'
     '{% fact "Example connection" icon="network" url="/example/" modal="example" %}'
     '{% status "Example" tone="good" dot=True ink="context" %}'
-    '{% detail %}<small>Example TLS 1.3</small><small>{% status "An example check failed" tone="attention" pill=False %}</small>'
+    '{% detail %}<small>Example TLS 1.3</small><small>{% status "An example check failed" tone="attention" %}</small>'
     "{% endfact %}"
     '{% fact "Example controller" icon="activity" url="/example/controller/" %}'
     '{% status "Silent" tone="attention" dot=True ink="context" %}'
     "{% detail %}<small>Last read an example day ago</small>{% endfact %}"
     '{% fact "example-host-01" icon="server" id="example-host" tone="attention" title="Example containers" '
     'data_fragment_part="example-host" %}12 <small>containers</small>'
-    '{% detail %}<small>{% status "2 example alerts" tone="attention" pill=False %}</small>'
+    '{% detail %}<small>{% status "2 example alerts" tone="attention" %}</small>'
     '{% list kind="dots" %}<li>CPU 4%</li><li>Memory 48%</li><li>Storage 38.2 GB</li>{% endlist %}'
     "{% heading %}<strong>Example host</strong><span>An example summary</span>"
     '{% panel %}{% facts %}{% fact "Example CPU" value="4%" %}{% fact "Example memory" value="583 MB" %}{% endfacts %}'
@@ -470,7 +470,7 @@ FACTS_STATES = {
         '{% section "Example repository" %}{% facts %}'
         '{% fact "Example updates" value="Off" %}'
         '{% fact "Example changes" id="example-rules" %}Pull request and 3 checks'
-        '{% detail %}<small>{% status "2 checks not required" tone="attention" pill=False %}</small>'
+        '{% detail %}<small>{% status "2 checks not required" tone="attention" %}</small>'
         '{% panel %}{% facts %}{% fact "Required" %}{% list kind="dots" %}<li>lint</li><li>test</li><li>scan</li>'
         '{% endlist %}{% endfact %}{% fact "Not required" %}{% list kind="dots" %}<li>example-one</li>'
         '<li>example-two</li>{% endlist %}{% endfact %}{% fact "Force-push" value="Blocked" %}{% endfacts %}'

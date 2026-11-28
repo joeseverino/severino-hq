@@ -13,7 +13,7 @@
     {% fact "Email" %}<a href="{{ reply_href }}">{{ submission.email }}</a>{% endfact %}
   {% endfacts %}
   {% include "partials/_linked_text.html" with parts=submission.message|named_links only %}
-{% aside %}{% status state pill=state|stated %}{% if submission.pending %} {% waiting as waits %}{% status waits tone="attention" pill=False %}{% endif %}
+{% aside %}{% status state %}{% if submission.pending %} {% waiting as waits %}{% status waits tone="attention" %}{% endif %}
 {% endsection %}
 
 {% section "Delivery" %}

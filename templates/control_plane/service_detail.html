@@ -46,7 +46,7 @@ none open about it.
     <p>{{ hop.phrase }}: {% entity hop.link %}{% if hop.source %}{% muted %}{% dot %}{{ hop.source.phrase }}{% if hop.source.observed_at %}{% dot %}{% include "partials/_reading_age.html" with at=hop.source.observed_at only %}{% endif %}{% endmuted %}{% endif %}</p>
   {% endfor %}
 {% endfor %}
-{% aside %}{% muted %}{% if routes|length == 1 %}via {{ routes.0.via_phrase }}{% dot %}{% endif %}{% status record.exposure.label tone=record.exposure.tone pill=False data_exposure=record.exposure.level %}{% if record.exposure.path_gates %}{% dot %}login only at {% listed record.exposure.path_gates kind="words" code=True %}{% endif %}{% endmuted %}{% if topology_url %} {% button "View on map" topology_url look="ghost compact" %}{% endif %}
+{% aside %}{% muted %}{% if routes|length == 1 %}via {{ routes.0.via_phrase }}{% dot %}{% endif %}{% status record.exposure.label tone=record.exposure.tone data_exposure=record.exposure.level %}{% if record.exposure.path_gates %}{% dot %}login only at {% listed record.exposure.path_gates kind="words" code=True %}{% endif %}{% endmuted %}{% if topology_url %} {% button "View on map" topology_url look="ghost compact" %}{% endif %}
 {% endsection %}
 
 {% if missing_facets or record.origin.parked or record.origin and not record.origin.external and not record.origin.known %}
@@ -58,7 +58,7 @@ template learning anything about it. Each branch is one fact; the lines its
 readings add (one per reading kind, named unless the headline already is it)
 close every one.
 {% endcomment %}
-{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}expires {{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" pill=False %}{% endif %}</small>{% endfor %}{% endpartialdef %}
+{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}expires {{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
 {% if missing_facets %}{% card element="div" %}{% facts layout="band" label="Missing parts" %}
   {% for facet in missing_facets %}
     {% comment %}
@@ -93,12 +93,12 @@ close every one.
         {% for claim in facet.claims %}
           {% for reading in claim.readings %}
             {% if forloop.parentloop.first and forloop.first %}
-              {% if reading.drifted %}<small>{% status "Changed outside HQ: HQ expects" reading.desired tone="serious" pill=False %}</small>{% endif %}
+              {% if reading.drifted %}<small>{% status "Changed outside HQ: HQ expects" reading.desired tone="serious" %}</small>{% endif %}
             {% else %}
-              <small>{{ reading.label }} {{ reading.value }}{% if reading.drifted %} {% status "HQ expects" reading.desired tone="serious" pill=False %}{% endif %}</small>
+              <small>{{ reading.label }} {{ reading.value }}{% if reading.drifted %} {% status "HQ expects" reading.desired tone="serious" %}{% endif %}</small>
             {% endif %}
           {% endfor %}
-          <small>{% entity claim.within_service code=True %} {% status claim.health.label tone=claim.health.state pill=False %}{% with edit=claim.edit %}{% if edit %} <a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}</small>
+          <small>{% entity claim.within_service code=True %} {% status claim.health.label tone=claim.health.state %}{% with edit=claim.edit %}{% if edit %} <a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}</small>
         {% endfor %}
         {% if facet.machine %}<small>On {% entity facet.machine.link %}</small>{% endif %}
         {% partial reading_lines %}
@@ -121,7 +121,7 @@ close every one.
       What differs per facet is what is not needed, and each facet already
       says that: its own providers are the things it would otherwise want.
       {% endcomment %}
-      {% fact facet.label %}{% status "Not needed" tone="neutral" pill=False %}{% detail %}
+      {% fact facet.label %}{% status "Not needed" tone="neutral" %}{% detail %}
         {% for kind, label in facet.declarable %}<small>No {{ label }} needed.</small>{% endfor %}
         {% if facet.id == runtime_facet and not record.provider_answers %}<small>Served by <strong>{{ record.origin.headline }}</strong> from <code>{{ record.origin.address }}</code></small>{% endif %}
         {% partial reading_lines %}
@@ -155,8 +155,8 @@ close every one.
       {% comment %}HQ's own service: derived, never declared, never offered anything.{% endcomment %}
       {% fact facet.label %}{{ hq_label }}{% detail %}<small>Runs on {% entity hq_machine %}</small>{% partial reading_lines %}{% endfact %}
     {% elif facet.not_visible and not facet.reading_lines %}
-      {% fact facet.label %}{% status "Not visible" tone="neutral" pill=False %}{% detail %}
-        <small>{% status facet.not_visible tone="neutral" pill=False %}</small>
+      {% fact facet.label %}{% status "Not visible" tone="neutral" %}{% detail %}
+        <small>{% status facet.not_visible tone="neutral" %}</small>
         {% if not read_only %}{% for kind, label in facet.declarable %}{% url 'control_plane:create' as create_url %}<small><a class="subtle-link" href="{% with_query create_url kind=kind hostname=record.hostname %}">Add {{ label }}{% arrow %}</a></small>{% endfor %}{% endif %}
       {% endfact %}
     {% elif read_only %}
@@ -174,7 +174,7 @@ close every one.
       that does work.
       {% endcomment %}
       {% fact facet.label %}{{ facet.absent|or_empty }}{% detail %}
-        <small>{% status "HQ has none for" record.hostname|add:"." tone="neutral" pill=False %}</small>
+        <small>{% status "HQ has none for" record.hostname|add:"." tone="neutral" %}</small>
         {% for kind, label in facet.declarable %}{% url 'control_plane:create' as create_url %}<small><a class="subtle-link" href="{% with_query create_url kind=kind hostname=record.hostname %}">Add {{ label }}{% arrow %}</a></small>{% endfor %}
         {% for label, reason in facet.unavailable %}<small>{{ label }} {{ reason }}</small>{% endfor %}
         {% partial reading_lines %}

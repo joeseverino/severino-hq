@@ -384,7 +384,7 @@ def records_table(
 def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cell, ...]:
     summary = record.get("summary")
     name = Cell.of(entity_link("service", record["service"])) if record.get("service") else Cell(record["name"])
-    proxied = (Cell(status=StatusMark("Proxied", tone="neutral", pill=False)),) if record.get("proxied") else ()
+    proxied = (Cell(status=StatusMark("Proxied", tone="neutral")),) if record.get("proxied") else ()
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),
         Cell(record["record_type"], readout=True),
@@ -412,7 +412,7 @@ def _record_state(record: Mapping) -> Cell:
     health = record["health"]
     if health["state"] == "healthy":
         return Cell()
-    return Cell(status=StatusMark(health["label"], tone=health["state"], pill=False))
+    return Cell(status=StatusMark(health["label"], tone=health["state"]))
 
 
 def _record_actions(record, here: str) -> tuple[PageAction, ...]:

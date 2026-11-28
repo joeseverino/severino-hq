@@ -175,7 +175,7 @@ def _answered(page: Mapping[str, Any]) -> Cell:
 
     status = page["status"]
     fails = status != HTTPStatus.OK and not HTTPStatus(status).is_redirection
-    return Cell(status=StatusMark(str(status), tone=Tone.SERIOUS, pill=False)) if fails else Cell(str(status))
+    return Cell(status=StatusMark(str(status), tone=Tone.SERIOUS)) if fails else Cell(str(status))
 
 
 def _page(page: Mapping[str, Any]) -> Cell:
@@ -186,9 +186,7 @@ def _changes(page: Mapping[str, Any]) -> Cell:
     """Each measure that moved, a line each, worse in the tone a reader checks."""
 
     return Cell(
-        lines=tuple(
-            Cell(status=StatusMark(change["said"], tone=_tone(change["worse"]), pill=False)) for change in page["moved"]
-        )
+        lines=tuple(Cell(status=StatusMark(change["said"], tone=_tone(change["worse"]))) for change in page["moved"])
     )
 
 

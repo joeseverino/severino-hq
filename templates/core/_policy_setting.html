@@ -1,7 +1,7 @@
 {% if cell.unavailable %}
   {% muted css="nowrap" data_unavailable=True %}{{ cell.unavailable }}{% endmuted %}
 {% elif not rules_settable %}
-  {% status cell.words tone=cell.tone pill=False %}
+  {% status cell.words tone=cell.tone %}
 {% else %}
   {% select cell.field cell.options chosen=cell.rule label=cell.label tone=cell.tone %}
 {% endif %}

@@ -112,10 +112,8 @@ def _sender(submission: dict) -> Cell:
 def _status(submission: dict) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
-    waiting = (Cell(status=StatusMark(WAITING, tone="attention", pill=False), dot=True),)
-    state = submission_state(submission)
-    known = isinstance(state, SubmissionStatus)
-    return Cell(status=StatusMark(state, pill=known), parts=waiting if submission.get("pending") else ())
+    waiting = (Cell(status=StatusMark(WAITING, tone="attention"), dot=True),)
+    return Cell(status=StatusMark(submission_state(submission)), parts=waiting if submission.get("pending") else ())
 
 
 _MESSAGE_COLUMNS = (

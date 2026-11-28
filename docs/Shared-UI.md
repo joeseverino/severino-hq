@@ -227,9 +227,9 @@ and those that hold across parts in [Design](Design.md).
 | `status` | `css` |  |  | The classes of where it stands. |
 | `status` | `dot` | `False` |  | Its words after a steady dot in its tone. |
 | `status` | `href` |  |  | Where it leads. |
-| `status` | `icon` |  |  | Its words after an icon in its tone, beside `pill=False`. |
+| `status` | `icon` |  |  | Its words after an icon in its tone. |
 | `status` | `ink` | `"tone"` | `tone`, `context` | Whose ink its words take beside a dot or an icon: its tone's or the text's. |
-| `status` | `pill` | `True` |  | A pill; with `False`, its words in its tone. |
+| `status` | `pill` | `True` |  | A declared state's pill; with `False`, its words in its tone. |
 | `status` | `shown` | `True` |  | Its words shown; with `False`, its icon alone, the words said aloud. |
 | `status` | `tip` |  |  | What a press or a hover shows. |
 | `status` | `title` |  |  | Its `title`. |
@@ -1757,23 +1757,19 @@ only from `every=`.
 
 **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
 from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
-Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state: a
-`Toned` member, which carries its words and its tone (a machine's `MachineState`, a model's stored
-status declared as `TonedChoices`, `ARCHIVED = "archived", Tone.NEUTRAL, "Archived"`), so it is a
-word or two and never wraps. Anything else in a pill is refused, a literal as its template
-compiles: a phrase, a count or a state with a reason is words in a tone (`pill=False`), or its
-state as a pill and the rest as text beside or under it. A color is one of the four tones (`good`,
-`attention`, `serious`, `neutral`), never a word of its own, and `tone` may draw a state in
-another. Several parts are one label (`{% status "HQ expects" desired tone="serious"
-pill=False %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
+`Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
+`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. `tone`
+may draw a state in another of the four. Several parts are one label (`{% status "HQ expects"
+desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
 line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
 whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
 a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
-tone, so no template writes a `.tag` by hand. With `pill=False` it is the state's words in its
-tone, as a headline or a line of text says a state. The sentence that says what a state means
+tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
+its tone, as a headline or a line of text says a state. The sentence that says what a state means
 takes the same tone beside it. A record's title line is "Working · Matches HQ's config.", both
 green, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
-wraps under it where it does not. With `icon=` beside `pill=False` a mark (`partials/_icon.html`)
+wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
 leads those words in their tone. So a table cell says its state by its mark as well as its
 color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
 mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only

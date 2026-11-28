@@ -137,7 +137,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        said = StatusMark(worst["label"].removeprefix(link.label).strip(), tone=worst["status"], pill=False)
+        said = StatusMark(worst["label"].removeprefix(link.label).strip(), tone=worst["status"])
         return replace(Cell.of(link), parts=(Cell(status=said),), role="prose")
 
     def traffic(hostname: str) -> Cell:

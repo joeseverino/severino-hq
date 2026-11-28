@@ -8,9 +8,9 @@ from typing import Any
 from django.utils.text import capfirst
 
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
+from hq.platform.application.agent_devices import DeviceStanding
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Tone, Toned
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
 
@@ -43,16 +43,10 @@ def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
     return DataTable("Agents", _AGENT_COLUMNS, tuple(_agent(standing, actions) for standing, actions in found))
 
 
-class Stopped(Toned):
-    """An agent its operator has stopped."""
-
-    BLOCKED = "Blocked", Tone.ATTENTION
-
-
 def _agent(standing: AgentStanding, actions: Any) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id}
-    blocked = (Cell.state(Stopped.BLOCKED),) if identity.blocked_at else ()
+    blocked = (Cell(status=StatusMark(DeviceStanding.BLOCKED, tone="attention")),) if identity.blocked_at else ()
     if identity.blocked_at:
         data["blocked"] = ""
     name = Cell(
@@ -67,7 +61,7 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
     if standing.beyond_role:
         granted.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
     if standing.missing:
-        granted.append(Cell(status=StatusMark(len(standing.missing), "not granted", tone="attention", pill=False)))
+        granted.append(Cell(status=StatusMark(len(standing.missing), "not granted", tone="attention")))
     cells = (
         name,
         Cell(lines=tuple(granted), sort=str(len(standing.in_force))),
@@ -156,7 +150,7 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
 
     lines = [Cell(counted(activity.changes, "change"))]
     if activity.refused:
-        refused = StatusMark(measured(activity.refused, "refused"), tone="attention", pill=False)
+        refused = StatusMark(measured(activity.refused, "refused"), tone="attention")
         too_much = "for calling too much"
         if activity.limited and activity.limited != activity.refused:
             too_much = f"{activity.limited} {too_much}"
@@ -169,7 +163,6 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
             counted(streams.cap, "stream"),
             "open",
             tone="attention",
-            pill=False,
             data_streams="full",
         )
         lines.append(Cell(status=full, parts=(Cell("so another is refused", muted=True),)))

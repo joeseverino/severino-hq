@@ -424,7 +424,7 @@ RULES: dict[str, Rule] = {
         skips=("auth/login.html",),
     ),
     "status-by-hand": Rule(
-        "Draw these with {% status ... %} (pill=False for a toned figure)",
+        "Draw these with {% status ... %}",
         ("**/*.html",),
         _statuses_by_hand,
         refuses=('<span class="pill tone-good">Up</span>', '<b class="control-{{ state }}">x</b>'),

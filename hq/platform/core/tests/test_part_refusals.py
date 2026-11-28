@@ -111,13 +111,11 @@ class StatusRefusalTests(SimpleTestCase):
             {"tone": "good", "ink": "context"},
             {"tone": "good", "ink": "context", "pill": False},
             {"tone": "good", "ink": "other", "dot": True},
-            # A mark stands only before a state's words.
-            {"tone": "good", "icon": "check-circle"},
-            {"tone": "good", "icon": "check-circle", "pill": False, "dot": True},
+            # A mark stands where a dot would.
+            {"tone": "good", "icon": "check-circle", "dot": True},
             {"tone": "good", "icon": "check-circle", "chip": True},
             # A chip is a name, in no tone.
             {"chip": True, "tone": "good"},
-            {"chip": True, "pill": False},
             {"chip": True, "dot": True},
         ):
             with self.subTest(options), self.assertRaises(ValueError):

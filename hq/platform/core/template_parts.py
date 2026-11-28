@@ -281,11 +281,8 @@ class Part:
             names = inspect.signature(rule).parameters
             if any(name in given and name not in written for name in names):
                 continue
-            # A use's first word, its ``*parts``, is read when written as a
-            # literal and otherwise left at the rule's own default.
-            read = {name: written[name] if name in written else every[name].default for name in names if name in every}
             try:
-                rule(**read, **{name: written[name] for name in names if name not in every and name in written})
+                rule(**{name: written[name] if name in written else every[name].default for name in names})
             except (ValueError, template.TemplateSyntaxError) as error:
                 raise template.TemplateSyntaxError(str(error)) from None
 

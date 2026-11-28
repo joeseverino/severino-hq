@@ -168,7 +168,7 @@ def _under_way(standing: Mapping[str, Any]) -> Cell:
 
     since = Span(timedelta(seconds=standing["seconds"])) if standing["seconds"] else ""
     rest = tuple(Cell(said, dot=True) for said in (standing["note"], since) if said)
-    said = StatusMark(standing["label"], tone=standing["tone"], href=standing["url"], pill=False)
+    said = StatusMark(standing["label"], tone=standing["tone"], href=standing["url"])
     return Cell(status=said, parts=rest)
 
 

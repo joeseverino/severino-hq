@@ -27,7 +27,7 @@ server errors while it was live, and GitHub's record of its deployment.
   {% facts label="Release" %}
     {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|slice:":7" code=True %}{% else %}<code>{{ release.commit|slice:":7" }}</code>{% endif %}{% endfact %}
     {% if release.pull_request %}{% fact "Pull request" %}{% entity release.pull_request.url|outside label=release.pull_request.number|stringformat:"d" %}{% endfact %}{% endif %}
-    {% fact "Outcome" tone=tone %}{% status release.outcome_said tone=tone pill=False %}{% endfact %}
+    {% fact "Outcome" tone=tone %}{% status release.outcome_said tone=tone %}{% endfact %}
     {% fact "Deployed" %}{{ release.ended_at|default:release.created_at|when }}{% endfact %}
     {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="Deploy" %}{% endfact %}{% endif %}
     {% if release.approved_by %}{% fact "Approved by" value=release.approved_by %}{% endif %}

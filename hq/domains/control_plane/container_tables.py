@@ -32,7 +32,6 @@ def standing_cells(standing: Any) -> tuple[Cell, Cell]:
             status=StatusMark(
                 standing.vulnerabilities,
                 tone=standing.vulnerability_tone,
-                pill=False,
                 icon="shield",
                 tip=standing.vulnerabilities_note,
             )
@@ -42,11 +41,11 @@ def standing_cells(standing: Any) -> tuple[Cell, Cell]:
     if standing.update_state == "available":
         newer = standing.latest or standing.update
         update = Cell(
-            status=StatusMark(newer, tone="attention", pill=False, icon="deploy"),
+            status=StatusMark(newer, tone="attention", icon="deploy"),
             aloud=f"{newer} available" if standing.latest else "",
         )
     elif standing.update_state == "current":
-        update = Cell(status=StatusMark(standing.update, tone="good", pill=False, icon="check-circle", ink="context"))
+        update = Cell(status=StatusMark(standing.update, tone="good", icon="check-circle", ink="context"))
     else:
         update = Cell(capfirst(standing.update), muted=True, tip=standing.update_note)
     return known, update
@@ -177,7 +176,7 @@ def _hardening(posture: Any) -> Cell:
     machine, else how many are left to fix, else how many pass."""
 
     if posture.serious:
-        return Cell(status=StatusMark("Can control its machine", tone="serious", pill=False, tip=posture.serious_unmet))
+        return Cell(status=StatusMark("Can control its machine", tone="serious", tip=posture.serious_unmet))
     if posture.unmet:
         return Cell(
             f"{len(posture.unmet)} to fix",
@@ -254,7 +253,6 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
                     standing.tag,
                     "now names a newer build than the one running.",
                     tone="attention",
-                    pill=False,
                 )
             ),
         )

@@ -22,7 +22,7 @@ reading; nothing here calls GitHub.
     {% detail %}
       {% if repo.production %}
         <small><code>{{ repo.production.sha|slice:":7" }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.production.sha != repo.head.sha %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
-        {% if repo.production.verified %}<small>{% if repo.production_verified %}{% status "Verified before deploying" tone=repo.verified_tone pill=False tip=repo.verification_tip %}{% else %}{% status "Verification failed" tone=repo.verified_tone pill=False tip=repo.verification_tip %}{% endif %}</small>{% endif %}
+        {% if repo.production.verified %}<small>{% if repo.production_verified %}{% status "Verified before deploying" tone=repo.verified_tone tip=repo.verification_tip %}{% else %}{% status "Verification failed" tone=repo.verified_tone tip=repo.verification_tip %}{% endif %}</small>{% endif %}
       {% else %}
         <small>No deployments on GitHub.</small>
       {% endif %}
@@ -49,7 +49,7 @@ reading; nothing here calls GitHub.
       {% detail %}
         <small>{% if repo.private %}Private{% else %}Public{% endif %} repo rules</small>
       {% panel %}
-        {% if posture.unmet %}{% list %}{% for result in posture.unmet %}<li>{% status result.check.unmet tone="attention" pill=False %}</li>{% endfor %}{% endlist %}{% endif %}
+        {% if posture.unmet %}{% list %}{% for result in posture.unmet %}<li>{% status result.check.unmet tone="attention" %}</li>{% endfor %}{% endlist %}{% endif %}
       {% foot %}
         {% if posture.unmet %}<a href="{{ posture_url }}">Repository settings{% arrow %}</a>{% endif %}
       {% endfact %}
@@ -58,7 +58,7 @@ reading; nothing here calls GitHub.
       {% fact "Changes to "|add:repo.default_branch id="github-branch-rules" %}
         {% if rules.pull_request %}Pull request{% if rules.reviews %} with {{ rules.reviews|counted:"approval" }}{% endif %}{% else %}No pull request{% endif %} and {% if rules.required_checks %}{{ rules.required_checks|length|counted:"check" }}{% else %}no checks{% endif %}
       {% detail %}
-        {% if repo.unrequired_checks %}<small>{% status repo.unrequired_checks|length|counted:"check not required,checks not required" tone="attention" pill=False %}</small>{% endif %}
+        {% if repo.unrequired_checks %}<small>{% status repo.unrequired_checks|length|counted:"check not required,checks not required" tone="attention" %}</small>{% endif %}
       {% panel %}
         {% facts %}
           {% fact "Required" %}{% if rules.required_checks %}{% list kind="dots" %}{% for name in rules.required_checks %}<li>{{ name }}</li>{% endfor %}{% endlist %}{% else %}None{% endif %}{% endfact %}
@@ -78,7 +78,7 @@ reading; nothing here calls GitHub.
     {% endif %}
     {% for runner in repo.runners %}
       {% fact "Runner" %}
-        {% if runner.status != "online" %}{% status runner.status tone="attention" pill=False %}{% elif runner.busy %}Running a job{% else %}Idle{% endif %}
+        {% if runner.status != "online" %}{% status runner.status tone="attention" %}{% elif runner.busy %}Running a job{% else %}Idle{% endif %}
       {% detail %}
         <small>On {% entity "machine"|entity_of:runner.name %}</small>
       {% endfact %}

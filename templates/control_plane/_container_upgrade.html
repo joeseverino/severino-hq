@@ -9,7 +9,7 @@ its update moves.
 {% if plan or state %}
 {% section "Upgrade" id="upgrade" data_fragment_name="upgrade" data_fragment_live=state.follows %}
   {% if state.flow.steps %}
-  {% button_row %}<span><strong>{{ state.flow.about }}.</strong> {{ state.flow.said }}{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone pill=False icon="shield" %}{% endif %}</span>{% if act %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}
+  {% button_row %}<span><strong>{{ state.flow.about }}.</strong> {{ state.flow.said }}{% if update.brings %} {% status update.brings_said.short tone=update.brings_said.tone icon="shield" %}{% endif %}</span>{% if act %}{% include "partials/_page_action.html" with action=act only %}{% endif %}{% endbutton_row %}
   {% steps of=state.flow %}
   {% elif plan.waits_on %}{% list %}{% for blocker in plan.waits_on %}<li>{% muted %}{{ blocker.reason }}{% endmuted %}</li>{% endfor %}{% endlist %}
   {% endif %}

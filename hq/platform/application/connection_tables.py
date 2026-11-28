@@ -33,9 +33,7 @@ def evidence(hop: Any) -> DataTable:
     columns = (
         TableColumn("Value", kind="identifier", cell=lambda item: Cell(item.value, readout=True)),
         TableColumn(
-            "Type",
-            kind="status",
-            cell=lambda item: Cell(status=StatusMark(item.role or item.label, tone=item.tone, pill=False)),
+            "Type", kind="status", cell=lambda item: Cell(status=StatusMark(item.role or item.label, tone=item.tone))
         ),
         TableColumn("Note", drop=1, cell=lambda item: Cell(item.detail)),
     )
@@ -49,9 +47,7 @@ def addresses(label: str, found: Any, side: str, *, known: bool) -> DataTable:
     columns = (
         TableColumn("Address", kind="identifier", cell=lambda address: Cell(address.value, readout=True)),
         TableColumn(
-            "Network",
-            kind="status",
-            cell=lambda address: Cell(status=StatusMark(address.label, tone=address.tone, pill=False)),
+            "Network", kind="status", cell=lambda address: Cell(status=StatusMark(address.label, tone=address.tone))
         ),
         *((TableColumn("Known from", cell=lambda address: Cell(address.source)),) if known else ()),
     )

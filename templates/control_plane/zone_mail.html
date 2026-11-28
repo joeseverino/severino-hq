@@ -42,13 +42,13 @@ not designed. Adding or removing one is a record, through the domain's own
             {% if section.null_mx %}
               {% muted %}Null MX: this domain receives no mail{% endmuted %}
             {% else %}
-              {% if record.priority is not None %}{% status "Priority" record.priority tone="neutral" pill=False %}{% endif %}
+              {% if record.priority is not None %}{% status "Priority" record.priority tone="neutral" %}{% endif %}
               {% muted %}{{ record.content }}{% endmuted %}
             {% endif %}
             {% if record.resource_key %}
               {% with edit=record.edit %}{% if edit %}<a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}
             {% else %}
-              {% status "Not managed" tone="attention" pill=False %}
+              {% status "Not managed" tone="attention" %}
             {% endif %}
           </li>
         {% endfor %}

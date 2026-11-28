@@ -19,11 +19,11 @@ from hq.platform.core.template_parts import Example, Option, Part, enclosed, slo
 from hq.platform.core.templatetags.frame_tags import MUTED
 from hq.platform.core.templatetags.line_breaks import breakable
 from hq.platform.core.templatetags.value_tags import entity
+lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.tone import Severity
-lazy from hq.platform.application.work_runs import RunWord
 
 register = template.Library()
 
@@ -100,8 +100,8 @@ def _title_line() -> dict:
             "<li>{% status online %} since Oct 3</li>"
             "<li>example role</li><li><code>192.0.2.10</code></li>"
             "<li>also known as <code>example-host-01.example.com</code></li>"
-            '<li><strong>{% status "Out of date" tone="attention" pill=False %}</strong> since 9:29 AM</li>'
-            '<li>{% status "An example sentence that says what the state means." tone="attention" pill=False %}</li>'
+            '<li><strong>{% status "Out of date" tone="attention" %}</strong> since 9:29 AM</li>'
+            '<li>{% status "An example sentence that says what the state means." tone="attention" %}</li>'
             "{% endlist %}"
         ),
     }
@@ -121,7 +121,7 @@ def _checks() -> tables.DataTable:
         ),
     )
     result = tables.Cell(
-        status=tables.StatusMark(RunWord.FAILED),
+        status=tables.StatusMark(JobState.FAILED),
         lines=(tables.Cell("2 example names differ", name=True),),
         below=(tables.Below("Example affected", affected),),
     )

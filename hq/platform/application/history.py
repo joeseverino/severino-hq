@@ -489,7 +489,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             if line.burst
             else Cell(moment.title, line.url, external=moment.external, role="data")
         )
-        person, outcome = Cell(moment.actor), Cell(status=StatusMark(moment.source, tone="neutral", pill=False))
+        person, outcome = Cell(moment.actor), Cell(status=StatusMark(moment.source, tone="neutral"))
         said = Cell(moment.detail, muted=True, role="data")
     else:
         action = Cell(line.action_label, muted=True, dot=bool(line.type_label), shows="narrow")
@@ -507,9 +507,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         person = line.who.cell
         state = line.state
         outcome = (
-            Cell.state(state)
-            if isinstance(state, AuditLog.Action)
-            else Cell(status=StatusMark(state, tone="neutral", pill=False))
+            Cell.state(state) if isinstance(state, AuditLog.Action) else Cell(status=StatusMark(state, tone="neutral"))
         )
         # The row's own text as stored, which an older release may have worded.
         said = Cell(Quoted(line.message), muted=True, role="data")

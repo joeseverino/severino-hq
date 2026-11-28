@@ -110,7 +110,7 @@ def _answering() -> str:
     state = DataTable(
         "Answering",
         (TableColumn("State", kind="status"),),
-        (Row((Cell(status=StatusMark("Example running", tone="good", pill=False)),)),),
+        (Row((Cell(status=StatusMark("Example running", tone="good")),)),),
     )
     return probe("{% data_table table %}", table=state)
 

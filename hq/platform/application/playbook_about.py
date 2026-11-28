@@ -22,7 +22,7 @@ from .automation_runs import (
 from .contracts import Effect
 from .integration_specs import CommandAbout, CommandFact
 from .security import Principal
-from .tone import Tone, Toned
+from .tone import Tone
 lazy from . import approvals, automation_adoption
 lazy from .approval_review import ChangePreview
 lazy from .automation_sources import SHORT_REVISION
@@ -36,6 +36,7 @@ lazy from .payload_words import ChangeRow, field_words, value_words
 lazy from .playbook_reach import reachable
 lazy from .routes import reverse
 lazy from .service_context import Cell, ServiceSection, machines_cell, recent_work
+lazy from .tables import StatusMark
 lazy from .work_runs import recent_runs, wording
 
 
@@ -53,12 +54,6 @@ def _runs_on(manifest: OperationManifest) -> tuple[CommandFact, ...]:
     return (CommandFact("Runs on", links=links),) if links else ()
 
 
-class Held(Toned):
-    """A run held for a person's approval."""
-
-    WAITING = "Waiting for approval", Tone.ATTENTION
-
-
 def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSection | None:
     """The runs of ``manifest`` waiting for a person's approval that
     ``principal`` may read, each linked to the request it is decided on; None
@@ -69,7 +64,13 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
     records = tuple(
         (
             machines_cell([str(host) for host in held.baseline.get("hosts") or ()]),
-            Cell.state(Held.WAITING, reverse("core:approval_entry", kwargs={"approval_id": held.id})),
+            Cell(
+                status=StatusMark(
+                    "Waiting for approval",
+                    tone=Tone.ATTENTION,
+                    href=reverse("core:approval_entry", kwargs={"approval_id": held.id}),
+                )
+            ),
             Cell(when(held.created_at), muted=True),
             Cell(who.get(str(held.pk), NOBODY).words),
         )
@@ -78,7 +79,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
     if not records:
         return None
     return ServiceSection(
-        id="held-runs", label=Held.WAITING, columns=("Machines", "State", "Asked", "By"), records=records
+        id="held-runs", label="Waiting for approval", columns=("Machines", "State", "Asked", "By"), records=records
     )
 
 

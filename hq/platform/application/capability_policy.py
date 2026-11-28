@@ -279,7 +279,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
     ``settable``, else its words."""
 
     def action(row: Row) -> tables.Cell:
-        does = tables.StatusMark(row.effect_label, tone=row.effect_tone, pill=False)
+        does = tables.StatusMark(row.effect_label, tone=row.effect_tone)
         return tables.Cell(row.label, header=True, parts=(tables.Cell(status=does),) if row.effect_label else ())
 
     def setting(cell: PolicyCell) -> tables.Cell:
