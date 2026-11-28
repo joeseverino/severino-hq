@@ -220,7 +220,6 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             published_rows=published_rows,
             project_rows=project_rows,
             active_project_count=snapshot["kpis"]["active_projects"],
-            projects_needing_output=snapshot["kpis"]["projects_needing_output"],
             draft_content_count=snapshot["kpis"]["draft_content"],
             action_queue_count=action_queue_count,
             needs_you=needs_you,

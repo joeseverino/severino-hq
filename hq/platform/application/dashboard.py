@@ -277,7 +277,6 @@ class Upstreams(TypedDict):
 
 class Kpis(TypedDict):
     active_projects: int
-    projects_needing_output: int
     draft_content: int
     published_content: int
     unread_contacts: int
@@ -371,7 +370,6 @@ def _operating_snapshot(principal) -> _Snapshot:
         # block names them for transport; it does not decide any of them.
         "kpis": {
             "active_projects": projects["active"],
-            "projects_needing_output": projects["needing_output"],
             "draft_content": content["drafts"],
             "published_content": content["published"],
             "unread_contacts": unread_contacts_count,

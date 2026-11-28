@@ -627,10 +627,8 @@ class DashboardProjectionTests(TestCase):
         items = {item["source_id"]: item for item in snapshot["priority"]}
         self.assertEqual(items["hq.contacts"]["count"], 2)
         self.assertTrue(items["hq.contacts"]["url"])
-        # Projects raise no queue entry: what a project has not produced yet is
-        # a reading, and it rides on the projects card instead.
+        # What a project has not produced yet is no queue entry.
         self.assertNotIn("hq.projects", items)
-        self.assertEqual(snapshot["kpis"]["projects_needing_output"], 1)
         # Items, not the numbers they carry.
         self.assertEqual(snapshot["priority_count"], len(snapshot["priority"]))
 

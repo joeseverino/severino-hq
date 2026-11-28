@@ -15,7 +15,7 @@ from hq.domains.content.models import ContentItem
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.routes import reverse
-lazy from hq.domains.projects.specs import NEEDS_OUTPUT, UPDATES_ON
+lazy from hq.domains.projects.specs import UPDATES_ON
 
 from .card_items import Counted
 from .derivations import passed, today as local_today
@@ -62,7 +62,6 @@ def projects_reading() -> dict[str, int]:
         "sections.projects",
         lambda: {
             "active": active_projects().count(),
-            "needing_output": Project.objects.filter(NEEDS_OUTPUT.keeps).count(),
         },
     )
 
