@@ -6,6 +6,7 @@ from django.utils import timezone
 from hq.platform.core.testing import declare
 
 from ...exposure import OPEN, PRIVATE
+from ...finding_model import LookInto
 from ...finding_steps import Do
 from ...machines import Machine
 from ...tone import Tone
@@ -238,7 +239,7 @@ STATES = (
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
-        raises=(Raised(title=MOVED, presses=(APPLY,)),),
+        raises=(Raised(title=MOVED, presses=(APPLY,), look_into=LookInto(revision="abc")),),
     ),
     # Renovate holds its branch, or has not seen the release: one press has it open the pull request.
     # Where HQ can't match the repository's files to what runs, it says so.

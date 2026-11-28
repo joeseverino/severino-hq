@@ -702,6 +702,16 @@ def asks_nothing(manifest: OperationManifest) -> bool:
     return not any(each.is_required() for each in manifest.input_type.model_fields.values())
 
 
+def reads_what_is_named(manifest: OperationManifest, named: Iterable[str]) -> bool:
+    """Whether a run of ``manifest`` given the inputs ``named`` reads what
+    they name: an input left to its default has the playbook read what it
+    picks (the newest pull, not the one asked about), while one it requires
+    is the reader's to fill."""
+
+    given = set(named)
+    return all(name in given for name, each in manifest.input_type.model_fields.items() if not each.is_required())
+
+
 def playbooks_for(rule: str, machine: str) -> Iterable[OperationManifest]:
     """Adopted playbooks for the finding's rule that can run on the machine now."""
 

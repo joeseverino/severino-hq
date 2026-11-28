@@ -65,12 +65,15 @@ class LookInto:
     service_unit: str = ""
     # A filesystem by where it is mounted.
     mount: str = ""
+    # A merge commit by its full sha, which a host is asked to apply.
+    revision: str = ""
 
     @property
     def inputs(self) -> dict[str, str]:
         """The inputs it fills, by the name a playbook declares each under."""
 
-        return {name: value for name, value in (("service_unit", self.service_unit), ("mount", self.mount)) if value}
+        named = (("service_unit", self.service_unit), ("mount", self.mount), ("revision", self.revision))
+        return {name: value for name, value in named if value}
 
 
 @dataclass(frozen=True, slots=True)

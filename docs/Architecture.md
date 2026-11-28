@@ -1553,10 +1553,13 @@ connection, one of HQ's own jobs) the machine its detector names. The link
 names the finding. Opening the form reads that finding again for the current
 reader and selects the machine. Where the finding names one of each, HQ fills
 the declared inputs that accept its exact value: `service_unit`, a systemd
-service by its full name, and `mount`, a filesystem by where it is mounted
+service by its full name, `mount`, a filesystem by where it is mounted, and
+`revision`, the merge commit an image update waits to be applied at
 (`finding_model.LookInto`). A finding that names several leaves the field for
-the reader to fill. The form still validates every input and a run still goes
-through the canonical capability.
+the reader to fill. A playbook with an optional input the finding does not
+fill is not offered, since left to its default it reads what it picks (the
+host's newest pull) rather than what the finding is about. The form still
+validates every input and a run still goes through the canonical capability.
 
 ### Checking a repository of playbooks
 

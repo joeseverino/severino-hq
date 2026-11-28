@@ -28,6 +28,7 @@ from .finding_model import (
     Finding,
     FindingEstate,
     FindingRule,
+    LookInto,
     distinct,
     opens,
 )
@@ -132,6 +133,8 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     upgrade["evidence"] = tuple(
         fact for fact in upgrade["evidence"] if not isinstance(fact[1], str) or fact[1].casefold() not in words
     )
+    # A merge not yet applied is looked into at the commit its host is asked to apply.
+    merged = state.action.target["head_sha"] if state.kind == UpdateKind.MERGED and state.action else ""
     return _found(
         running,
         subject,
@@ -140,6 +143,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         title=title,
         explanation=explanation,
         under_way=under_way,
+        look_into=LookInto(revision=merged),
         **upgrade,
     )
 

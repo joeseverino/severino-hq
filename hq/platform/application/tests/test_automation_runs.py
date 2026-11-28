@@ -559,6 +559,17 @@ class FindingInvestigationTests(TestCase):
         self.supply(manifest(id=self.PLAYBOOK, input_type=self.input, fixes=("unit-restarting",)))
         self.assertEqual(self.offered(), [])
 
+    def test_an_investigation_left_to_read_what_it_picks_is_never_offered(self):
+        """An input left to its default reads what the playbook picks, not what the finding is about."""
+
+        from hq.platform.application.contracts import Closed
+
+        class Input(Closed):
+            revision: str = ""
+
+        self.supply(manifest(id=self.PLAYBOOK, effect="read", input_type=Input, investigates=("unit-restarting",)))
+        self.assertEqual(self.offered(), [])
+
     def test_multiple_restarting_services_leave_the_input_open(self):
         from hq.domains.control_plane.models import ProviderInventory
 

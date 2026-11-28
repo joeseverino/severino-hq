@@ -382,7 +382,8 @@ def _playbooks(
                 fixes.append(Does(name, url=url))
             continue
         allowed, _ = _permitted(name, principal)
-        if not allowed:
+        # An investigation is offered only where it reads what the finding names.
+        if not allowed or not automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
             continue
         if url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding)):
             investigations.append(
