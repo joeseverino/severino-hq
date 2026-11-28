@@ -11,6 +11,7 @@ from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 from hq.domains.jobs.models import Job
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
+from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded, seed
 from hq.platform.core.management.commands.bench_pages import (
     ACTIONS,
@@ -41,9 +42,9 @@ class ActionBudgetTests(TestCase):
                     continue
                 # Once to warm what a process caches, then the measured post.
                 _post(client, url, action, seeded)
-                response, _took, _size, statements = _post(client, url, action, seeded)
+                response, _took, _size, sent = _post(client, url, action, seeded)
                 self.assertIn(response.status_code, (200, 302), name)
-                costs[name] = len(statements)
+                costs[name] = page_costs.queries(sent)
         return costs
 
     def test_an_action_costs_the_same_at_any_size(self):

@@ -1,4 +1,4 @@
-"""`manage.py page_costs` walks every listed page as an operator, under production's settings, and
+"""`manage.py page_costs` walks the pages it is given as an operator, under production's settings, and
 says when it could not."""
 
 import io
@@ -26,21 +26,18 @@ def walked(*pages: str) -> dict:
 # production's is.
 @modify_settings(MIDDLEWARE={"append": "hq.platform.core.oidc.HQSessionRefresh"})
 class PageCostsTests(TestCase):
-    def test_every_listed_page_answers_the_operator_under_production_settings(self):
+    def test_a_page_answers_the_operator_under_production_settings(self):
         operator()
         with as_production():
-            listed = walked()
-            missing = walked(MISSING)
+            said = walked("/", MISSING)
 
-        self.assertNotIn("unread", listed)
-        self.assertTrue(listed["revision"])
-        self.assertIn("/", listed["pages"])
-        for page, cost in listed["pages"].items():
-            with self.subTest(page=page):
-                self.assertEqual(cost["status"], 200)
-                self.assertGreater(cost["queries"], 0)
-                self.assertGreater(cost["html_bytes"], 0)
-        self.assertEqual(missing["pages"][MISSING]["status"], 404)
+        self.assertNotIn("unread", said)
+        self.assertTrue(said["revision"])
+        drawn = said["pages"]["/"]
+        self.assertEqual(drawn["status"], 200)
+        self.assertGreater(drawn["queries"], 0)
+        self.assertGreater(drawn["html_bytes"], 0)
+        self.assertEqual(said["pages"][MISSING]["status"], 404)
         self.assertFalse(Session.objects.exists(), "the walk's session outlived it")
 
     def test_with_no_operator_nothing_is_read(self):

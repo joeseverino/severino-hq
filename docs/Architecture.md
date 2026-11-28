@@ -301,8 +301,9 @@ records: 4,000 expenses, 3,000 receipts, 300 assets, 6,000 audit rows, and a
 swept estate of about 270 managed resources. Then it requests every route that
 answers a GET as a signed-in operator, through the whole middleware stack.
 
-It reports median and p95 time, the query count, how many queries repeat one
-already made in the request, and the response size.
+It reports median and p95 time, the query count, how many queries repeat a
+statement already sent in the request whatever its values (as `page_costs`
+counts them), and the response size.
 
 ```bash
 DJANGO_STATIC_ROOT=/tmp/hq-static mise run manage -- bench_pages

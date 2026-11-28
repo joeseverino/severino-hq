@@ -12,7 +12,8 @@ site's own host.
 """
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from typing import Any, NamedTuple, override
 
@@ -78,6 +79,27 @@ def cost(client: Client, page: str) -> dict[str, int]:
     """What ``page`` costs, asked once first so what a first request caches is not its cost."""
 
     _answer(client, page)
+    with sending() as sent:
+        response = _answer(client, page)
+        body = response.getvalue()
+    if signed_in(response.wsgi_request) is None:
+        raise _SignedOut(page)
+    rows = data_rows(body.decode("utf-8", errors="replace"))
+    return {
+        "status": response.status_code,
+        "queries": queries(sent),
+        "repeated_queries": repeated(sent),
+        "rows": rows.count,
+        "html_bytes": len(body),
+        "row_html_bytes": rows.html_bytes,
+    }
+
+
+@contextmanager
+def sending() -> Iterator[Counter[str]]:
+    """Each SQL statement the block sends, by its text before its parameters,
+    and how many times: a statement sent again for another row is a repeat."""
+
     sent: Counter[str] = Counter()
 
     def record(execute, sql, params, many, context):
@@ -85,20 +107,19 @@ def cost(client: Client, page: str) -> dict[str, int]:
         return execute(sql, params, many, context)
 
     with connection.execute_wrapper(record):
-        response = _answer(client, page)
-        body = response.getvalue()
-    if signed_in(response.wsgi_request) is None:
-        raise _SignedOut(page)
-    rows = data_rows(body.decode("utf-8", errors="replace"))
-    total = sum(sent.values())
-    return {
-        "status": response.status_code,
-        "queries": total,
-        "repeated_queries": total - len(sent),
-        "rows": rows.count,
-        "html_bytes": len(body),
-        "row_html_bytes": rows.html_bytes,
-    }
+        yield sent
+
+
+def queries(sent: Counter[str]) -> int:
+    """Every statement ``sending`` counted."""
+
+    return sum(sent.values())
+
+
+def repeated(sent: Counter[str]) -> int:
+    """Each statement ``sending`` counted after the first of its text."""
+
+    return queries(sent) - len(sent)
 
 
 # What a page costs once, apart from what it costs per record it draws, read from what ``cost``
