@@ -1,30 +1,100 @@
 """How a chart rounds its axis and writes its numbers."""
 
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
 
 from .money import signed
-lazy from .ui import measured
+lazy from .ui import ChartTick, measured
 
-# Round numbers an axis may end on. The intermediate steps keep the labels
-# round while landing close to the data, so bars fill the plot rather than half
-# of it.
-_AXIS_STEPS = (1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10)
+# What an axis counts by, each times a power of ten, as D3's ``ticks`` and
+# matplotlib's ``MaxNLocator`` choose: a tick is read at a glance, so it is a
+# figure a reader counts in.
+_STEPS = (1, 2, 5)
+# The most parts an axis is cut into, so its labels stay apart on a phone.
+_INTERVALS = 4
+# A figure large enough to read in thousands or more, by the axis's largest.
+_ABBREVIATED = ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k"))
+# Units written before the number, as money is. Every other unit follows it.
+_CURRENCY = frozenset("$€£")
+# A unit's sign, written against the number on every tick. The rest of a
+# unit is words, said once over the axis (``axis_words``).
+_SIGNS = frozenset("%°")
 
 
-def _nice_ceiling(value: float) -> float:
-    if value <= 0:
-        return 1.0
-    magnitude = 10 ** math.floor(math.log10(value))
-    normalized = value / magnitude
-    step = next(candidate for candidate in _AXIS_STEPS if normalized <= candidate)
-    return step * magnitude
+def _unit_parts(unit: str) -> tuple[str, str]:
+    """A unit as the sign its ticks write and the words said over its axis:
+    "$" is a sign, "bpm" words, "% of time" both."""
+
+    return (unit[:1], unit[1:].strip()) if unit[:1] in _SIGNS | _CURRENCY else ("", unit)
 
 
-def fitted_range(values: list[float], minimum: float | None, maximum: float | None) -> tuple[float, float]:
-    """The low and high a line chart's axis runs between, fitted to its readings.
+def axis_words(unit: str) -> str:
+    """What an axis says once over its ticks, the words of its unit: as
+    Datawrapper and the FT label an axis, since a phone's gutter holds a
+    figure and its sign and no more."""
 
-    A bound the caller gives is kept; one derived from the readings is padded
-    so no point sits on the plot's edge.
+    return _unit_parts(unit)[1]
+
+
+@dataclass(frozen=True)
+class Axis:
+    """A value axis from ``low`` to ``high``, in round ``step``s."""
+
+    low: float
+    high: float
+    step: float
+
+    @property
+    def values(self) -> tuple[float, ...]:
+        count = round((self.high - self.low) / self.step)
+        return tuple(round(self.low + at * self.step, 12) for at in range(count + 1))
+
+    def ticks(self, unit: str, y: Callable[[float], float]) -> tuple[ChartTick, ...]:
+        """Each round value, placed by ``y`` and written with its unit's sign."""
+
+        return tuple(ChartTick(y(value), self._label(value, unit)) for value in self.values)
+
+    def _label(self, value: float, unit: str) -> str:
+        """One tick's figure at the step's precision, in the axis's thousands
+        where it reaches them, with its unit's sign."""
+
+        largest = max(abs(self.low), abs(self.high))
+        scale, suffix = next(((at, said) for at, said in _ABBREVIATED if largest >= at), (1, ""))
+        places = max(0, -int(Decimal(repr(self.step / scale)).normalize().as_tuple().exponent))
+        figure = f"{abs(value) / scale:,.{places}f}"
+        # A trailing zero says nothing a glance needs (D3's ``~``): 10.5, 11, 11.5.
+        figure = f"{figure.rstrip('0').rstrip('.') if '.' in figure else figure}{suffix}" if value else "0"
+        sign = _unit_parts(unit)[0]
+        figure = f"{sign}{figure}" if sign in _CURRENCY else f"{figure}{sign}"
+        return signed(figure, negative=value < 0)
+
+
+def round_axis(low: float, high: float) -> Axis:
+    """The least range holding ``low`` to ``high`` that a round step cuts into
+    at most ``_INTERVALS`` parts, each tick a multiple of the step."""
+
+    if high <= low:
+        high = low + 1
+    magnitude = 10 ** math.floor(math.log10((high - low) / _INTERVALS))
+    while True:
+        for factor in _STEPS:
+            step = factor * magnitude
+            # A hair inside each bound, so a bound a float puts a hair past a
+            # multiple of the step still lands on it.
+            start = math.floor(low / step + 1e-9) * step
+            end = math.ceil(high / step - 1e-9) * step
+            if round((end - start) / step) <= _INTERVALS:
+                return Axis(round(start, 12), round(end, 12), step)
+        magnitude *= 10
+
+
+def fitted_range(values: list[float], minimum: float | None, maximum: float | None) -> Axis:
+    """The axis a line chart runs on, fitted to its readings.
+
+    The readings, or the bounds the caller gives, are padded so no point sits
+    on the plot's edge, then rounded out to the axis's steps.
     """
     low = minimum if minimum is not None else min(values)
     high = maximum if maximum is not None else max(values)
@@ -32,7 +102,7 @@ def fitted_range(values: list[float], minimum: float | None, maximum: float | No
         # A flat series still has to be drawn somewhere other than on the axis
         # itself. Half a unit either side keeps the line in the middle of the
         # plot and keeps the ticks distinct.
-        return low - 0.5, high + 0.5
+        return round_axis(low - 0.5, high + 0.5)
     padding = (high - low) * 0.08
     padded_low, padded_high = low - padding, high + padding
     # Do not invent axis below a floor the measure cannot cross. Walking
@@ -43,11 +113,7 @@ def fitted_range(values: list[float], minimum: float | None, maximum: float | No
         padded_low = 0.0
     if high <= 100 < padded_high and low >= 0:
         padded_high = 100.0
-    return padded_low, padded_high
-
-
-# Units written before the number, as money is. Every other unit follows it.
-_CURRENCY = frozenset("$€£")
+    return round_axis(padded_low, padded_high)
 
 
 def _format_reading(value: float, unit: str) -> str:
@@ -77,34 +143,3 @@ def _table_heading(label: str, unit: str) -> str:
     if not unit or unit in _CURRENCY or unit.casefold() == label.casefold():
         return label
     return f"{label} ({unit})"
-
-
-def _format_fitted_value(value: float, span: float) -> str:
-    """An axis label with enough precision for the range it sits in.
-
-    Precision comes from the span rather than the magnitude: a fitted axis
-    running from 10.6 to 11.8 min/mi under the bar chart's formatter, which
-    drops decimals above ten, would read 11, 11, 12 and say nothing.
-    """
-    if span >= 10 or not span:
-        return _format_chart_value(value)
-    decimals = 1 if span >= 1 else 2
-    return f"{value:,.{decimals}f}"
-
-
-def _format_chart_value(value: float) -> str:
-    """Axis labels, compacted.
-
-    Axis ticks are glanced at, not read digit by digit, so large magnitudes are
-    abbreviated: an unabbreviated "100000" is wide enough to crowd the plot and
-    slower to parse than "100k". Exact values stay available in the chart's data
-    table, which the primitive always renders.
-    """
-    magnitude = abs(value)
-    for threshold, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k")):
-        if magnitude >= threshold:
-            scaled = value / threshold
-            # One decimal only when it adds information (1.5k, but 100k not 100.0k).
-            text = f"{scaled:.0f}" if scaled >= 10 or scaled.is_integer() else f"{scaled:.1f}"
-            return f"{text}{suffix}"
-    return f"{value:.0f}" if value >= 10 or value.is_integer() else f"{value:.1f}"

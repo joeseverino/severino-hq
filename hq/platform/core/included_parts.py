@@ -28,8 +28,8 @@ CHART = _part(
     *("bar-chart", "chart-axis", "chart-band-*", "chart-category", "chart-cats", "chart-dot", "chart-frame"),
     *("chart-frame-cramped", "chart-frame-dense", "chart-grid", "chart-hit", "chart-labels", "chart-legend"),
     *("chart-line", "chart-mark", "chart-mark-label", "chart-path", "chart-path-frame", "chart-path-marker"),
-    *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "line-chart"),
-    *("series-*", "stacked"),
+    *("chart-path-scale", "chart-path-segment", "chart-scroll", "chart-tick", "chart-trend", "chart-unit"),
+    *("line-chart", "series-*", "stacked"),
     pieces=("partials/_chart_legend.html", "partials/_chart_path.html"),
     public=True,
     rules="""
@@ -39,6 +39,9 @@ CHART = _part(
 
     Spatial drawings use the same chart frame as time series: `PathChart` supplies paths, markers, an
     optional scale and its named bands, which its legend keys. The drawing makes no outside requests.
+
+    A chart's value axis is `chart_numbers.Axis`: round steps of 1, 2 or 5 times a power of ten, each
+    tick written with its unit's sign ($40k, 80%), and the unit's words said once over the axis.
     """,
     example=charts.CHART,
 )

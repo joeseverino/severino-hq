@@ -15,13 +15,13 @@ from django.utils.formats import date_format
 
 from .card_items import Kpi, TimelineItem
 from .chart_numbers import (
-    _format_chart_value,
-    _format_fitted_value,
+    Axis,
     _format_reading,
     _format_table_value,
-    _nice_ceiling,
     _table_heading,
+    axis_words,
     fitted_range,
+    round_axis,
 )
 from .display_words import display, refused
 from .drawings import LegendKey
@@ -429,6 +429,16 @@ class Chart:
     def axis_y(self) -> tuple:
         return tuple(PlacedLabel(item.y / self.height * 100, item.label) for item in self.ticks)
 
+    @property
+    def axis_unit(self) -> str:
+        return axis_words(self.unit)
+
+    @property
+    def top_row(self) -> float:
+        """Where the axis's unit and a line's mark labels stand: on the plot's
+        top edge, which they clear upward (figures.css)."""
+        return self.plot_top / self.height * 100
+
 
 @display(kw_only=True)
 class StackedBarChart(Chart):
@@ -498,11 +508,6 @@ class LineChart(Chart):
         """Each mark's label over its rule, as a share of the drawing."""
         return tuple(PlacedLabel(mark.x / self.width * 100, mark.label) for mark in self.marks)
 
-    @property
-    def mark_row(self) -> float:
-        """Where the mark labels stand: on the plot's top edge, which they clear upward (figures.css)."""
-        return self.plot_top / self.height * 100
-
 
 # How much room a date label needs beside its neighbor. "Aug 14" is about
 # forty pixels at the axis size, and two of them closer than this print over
@@ -550,13 +555,13 @@ def line_chart(
     # Fitted to the data's own range, so the variation is the drawing. A fitted
     # axis exaggerates small movements, which is why the range is printed on
     # the axis and the numbers stay in the table underneath.
-    plot = DatePlot(min(days), max(days), *fitted_range(every, minimum, maximum))
+    plot = DatePlot(min(days), max(days), fitted_range(every, minimum, maximum))
     return LineChart(
         title=title,
         description=description,
         unit=unit,
         series=tuple(_placed_line(item, plot, unit=unit, trend=trend) for item in cleaned),
-        ticks=plot.ticks(),
+        ticks=plot.axis.ticks(unit, plot.y),
         categories=plot.categories(),
         marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.first_day <= day <= plot.last_day),
         rows=_dated_rows(cleaned),
@@ -582,8 +587,7 @@ class DatePlot:
 
     first_day: date
     last_day: date
-    low: float
-    high: float
+    axis: Axis
 
     @property
     def span(self) -> int:
@@ -593,14 +597,7 @@ class DatePlot:
         return PLOT_LEFT + PLOT_WIDTH * ((day - self.first_day).days / self.span)
 
     def y(self, value: float) -> float:
-        return PLOT_TOP + PLOT_HEIGHT * (1 - (value - self.low) / (self.high - self.low))
-
-    def ticks(self) -> tuple[ChartTick, ...]:
-        """The bottom, middle and top of the fitted range, labeled at its precision."""
-        low, high = self.low, self.high
-        return tuple(
-            ChartTick(self.y(value), _format_fitted_value(value, high - low)) for value in (low, (low + high) / 2, high)
-        )
+        return PLOT_TOP + PLOT_HEIGHT * (1 - (value - self.axis.low) / (self.axis.high - self.axis.low))
 
     def stamps(self) -> list[date]:
         """The days the axis labels: six at most, always ending on the last day."""
@@ -630,7 +627,9 @@ class DatePlot:
         # where it covers more. "Sep 15" across six years of history reads as a
         # single year, which hides the thing the chart is for.
         stamp = "%b %Y" if (self.last_day - self.first_day).days > 400 else "%b %-d"
-        return tuple(ChartCategory(self.x(day), f"{day:{stamp}}") for day in self.stamps())
+        # Readings timed within one day stamp it twice; the later stamp stands.
+        labeled = {f"{day:{stamp}}": day for day in self.stamps()}
+        return tuple(ChartCategory(self.x(day), label) for label, day in labeled.items())
 
 
 def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool) -> LineSeries:
@@ -883,15 +882,16 @@ def stacked_bar_chart(
 ) -> StackedBarChart:
     """Project raw series into one accessible, dependency-free SVG contract.
 
-    ``maximum`` fixes the axis top instead of deriving a round ceiling from the
-    data, for scales that are known rather than observed.
+    ``maximum`` is the axis top in place of the data's largest total, for
+    scales that are known rather than observed; either rounds out to a step.
     """
     _check_stacked_series(labels, series)
     totals = tuple(sum(item.values[index] for item in series) for index in range(len(labels)))
     # A caller that knows the scale says so. Shares of a whole always run to
     # 100, and letting the axis round up to 150 leaves a third of the plot
     # permanently empty and makes a full bar look like a partial one.
-    scale_max = maximum or _nice_ceiling(max(totals, default=0.0))
+    axis = round_axis(0.0, maximum or max(totals, default=0.0))
+    scale_max = axis.high
     column = PLOT_WIDTH / max(len(labels), 1)
     bar_width = min(34.0, column * 0.62)
     lefts = tuple(PLOT_LEFT + index * column + (column - bar_width) / 2 for index in range(len(labels)))
@@ -908,13 +908,7 @@ def stacked_bar_chart(
             unit=unit,
         )
     )
-    ticks = tuple(
-        ChartTick(
-            PLOT_TOP + PLOT_HEIGHT - (value / scale_max) * PLOT_HEIGHT,
-            _format_chart_value(value),
-        )
-        for value in (0.0, scale_max / 2, scale_max)
-    )
+    ticks = axis.ticks(unit, lambda value: PLOT_TOP + PLOT_HEIGHT - (value / scale_max) * PLOT_HEIGHT)
     rows = tuple(
         ChartRow(label, tuple(float(item.values[index]) for item in series)) for index, label in enumerate(labels)
     )
