@@ -110,33 +110,33 @@ func keys(input Input, document connections.Document) ([]File, int, int, error) 
 		if transport := connection.SSHTransport; transport != nil {
 			identity := transport.Identity
 			if !fileName(ref) {
-				return nil, 0, 0, refuse("Connection ", ref, " has a name its identity files would collide with.")
+				return nil, 0, 0, refuseConnection(ref, " has a name its identity files would collide with.")
 			}
 			if !keyName(identity) {
-				return nil, 0, 0, refuse("Connection ", ref, " names an invalid identity item.")
+				return nil, 0, 0, refuseConnection(ref, " names an invalid identity item.")
 			}
 			if !sshHost.MatchString(transport.Host) {
-				return nil, 0, 0, refuse("Connection ", ref, " has an invalid host.")
+				return nil, 0, 0, refuseConnection(ref, " has an invalid host.")
 			}
 			if !sshUser.MatchString(transport.User) {
-				return nil, 0, 0, refuse("Connection ", ref, " has an invalid user.")
+				return nil, 0, 0, refuseConnection(ref, " has an invalid user.")
 			}
 			port, err := strconv.Atoi(transport.Port)
 			if !digits.MatchString(transport.Port) || err != nil || port < 1 || port > 65535 {
-				return nil, 0, 0, refuse("Connection ", ref, " has an invalid port.")
+				return nil, 0, 0, refuseConnection(ref, " has an invalid port.")
 			}
 			hostKey, _, _, rest, err := ssh.ParseAuthorizedKey([]byte(transport.HostKey))
 			if !strings.HasPrefix(transport.HostKey, ssh.KeyAlgoED25519+" ") || err != nil ||
 				hostKey.Type() != ssh.KeyAlgoED25519 || len(bytes.TrimSpace(rest)) != 0 {
-				return nil, 0, 0, refuse("Connection ", ref, " must pin an ssh-ed25519 host key.")
+				return nil, 0, 0, refuseConnection(ref, " must pin an ssh-ed25519 host key.")
 			}
 			raw, public, problem := pair(input.Items, identity)
 			if problem != "" {
-				return nil, 0, 0, refuse("Connection ", ref, ": the identity ", problem, ".")
+				return nil, 0, 0, refuseConnection(ref, ": the identity ", problem, ".")
 			}
 			block, err := ssh.MarshalPrivateKey(raw, "")
 			if err != nil {
-				return nil, 0, 0, refuse("Connection ", ref, ": the identity cannot be written for ssh.")
+				return nil, 0, 0, refuseConnection(ref, ": the identity cannot be written for ssh.")
 			}
 			files[ref] = File{Name: ref, Data: pem.EncodeToMemory(block), Mode: 0o400, Same: sameIdentity(public)}
 			files[ref+".pub"] = File{Name: ref + ".pub", Data: ssh.MarshalAuthorizedKey(public), Mode: 0o444}
@@ -154,19 +154,19 @@ func keys(input Input, document connections.Document) ([]File, int, int, error) 
 		if app := connection.GitHubApp; app != nil {
 			name := app.SigningKey
 			if !fileName(ref) {
-				return nil, 0, 0, refuse("Connection ", ref, " has an invalid name.")
+				return nil, 0, 0, refuseConnection(ref, " has an invalid name.")
 			}
 			if !keyName(name) {
-				return nil, 0, 0, refuse("Connection ", ref, " names an invalid signing key item.")
+				return nil, 0, 0, refuseConnection(ref, " names an invalid signing key item.")
 			}
 			raw, public, problem := pair(input.Items, name)
 			if problem != "" {
-				return nil, 0, 0, refuse("Connection ", ref, ": the signing key ", problem, ".")
+				return nil, 0, 0, refuseConnection(ref, ": the signing key ", problem, ".")
 			}
 			// PKCS#8 PEM, which the controller reads to sign the app's JWT.
 			der, err := x509.MarshalPKCS8PrivateKey(raw)
 			if err != nil {
-				return nil, 0, 0, refuse("Connection ", ref, ": the signing key cannot be written as PKCS#8.")
+				return nil, 0, 0, refuseConnection(ref, ": the signing key cannot be written as PKCS#8.")
 			}
 			files[ref+".key"] = File{Name: ref + ".key", Data: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), Mode: 0o400}
 			files[ref+".key.pub"] = File{Name: ref + ".key.pub", Data: ssh.MarshalAuthorizedKey(public), Mode: 0o444}
