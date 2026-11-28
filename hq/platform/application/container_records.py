@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, TypedDict
 
-from .answer_fields import AsRead, PageUrl
+from .answer_fields import AsRead, PageUrl, PullUrl
 from .describe import Describe, listed
 from .json_schemas import Written
 from .record_parts import ComposeProject, MeasurementPart
@@ -222,7 +222,7 @@ class AppUpdateRow(TypedDict):
     key: Annotated[str, Describe("`owner:repository:number:app`, which a read of one names it by.")]
     repository: Annotated[str, Describe("The repository the pull request is open in, as `owner/name`.")]
     number: Annotated[int, Describe("The pull request's number.")]
-    url: Annotated[str, Describe("The pull request on GitHub.")]
+    url: PullUrl
     head: Annotated[str, Describe("The pull request's head commit.")]
     app: Annotated[str, Describe("The app it updates: the directory under `compose/` its files are in.")]
     containers: Annotated[list[str], Describe("Each running container it moves, as `machine:container`.")]

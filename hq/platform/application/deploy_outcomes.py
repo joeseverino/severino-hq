@@ -9,6 +9,7 @@ from typing import Any
 
 from django.conf import settings
 
+from . import release_timeline
 from .tone import Tone
 
 OUTCOMES = Path(settings.BASE_DIR) / "deploy" / "outcomes.json"
@@ -35,14 +36,21 @@ def outcome(deployment: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return declared().get(str(deployment.get("outcome") or ""))
 
 
-def went_live(deployment: Mapping[str, Any]) -> bool:
-    """Whether production ran it once its deploy ended: its declared outcome
-    says so, or, for a deploy that declares none, its state."""
+def production(deployment: Mapping[str, Any]) -> str:
+    """What production ran once its deploy ended, in deploy/outcomes.json's
+    word: its declared outcome's, or, for a deploy that declares none, the
+    release where its state is success; "" where nothing says."""
 
     declared_outcome = outcome(deployment)
     if declared_outcome is not None:
-        return declared_outcome["production"] == "release"
-    return deployment.get("state") == "success"
+        return str(declared_outcome["production"])
+    return release_timeline.RELEASE if deployment.get("state") == "success" else ""
+
+
+def went_live(deployment: Mapping[str, Any]) -> bool:
+    """Whether production ran it once its deploy ended."""
+
+    return production(deployment) == release_timeline.RELEASE
 
 
 def said(deployment: Mapping[str, Any]) -> tuple[str, Tone]:

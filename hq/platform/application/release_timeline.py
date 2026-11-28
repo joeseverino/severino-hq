@@ -78,5 +78,23 @@ def before(deployments: Sequence[Deployed], sha: str) -> Deployed | None:
     never deployed, the newest live release. A commit deployed again is never
     its own release before."""
 
-    at = next((index for index, item in enumerate(deployments) if item.sha == sha), -1)
-    return next((item for item in deployments[at + 1 :] if item.went_live and item.sha != sha), None)
+    at = next((index for index, item in enumerate(deployments) if item.sha == sha), None)
+    if at is None:
+        return next((item for item in deployments if item.went_live), None)
+    return before_at(deployments, at)
+
+
+def redeploys(deployments: Sequence[Deployed], index: int) -> bool:
+    """Whether the deployment at ``index`` ran again the commit production
+    already ran: the live release before it is the same one."""
+
+    found = next((item for item in deployments[index + 1 :] if item.went_live), None)
+    return found is not None and found.sha == deployments[index].sha
+
+
+def before_at(deployments: Sequence[Deployed], index: int) -> Deployed | None:
+    """The release production ran before the deployment at ``index``: the
+    newest older live release of another commit."""
+
+    sha = deployments[index].sha
+    return next((item for item in deployments[index + 1 :] if item.went_live and item.sha != sha), None)

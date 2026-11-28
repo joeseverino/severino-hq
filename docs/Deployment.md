@@ -556,14 +556,21 @@ own, so its deployment says production's state is unknown.
 
 ### After a release
 
-HQ keeps each release itself. Its page under `/hq/releases/` shows the
-release beside the one production ran before it: how its deploy ended, the
-cost of each page in its rehearsal, and what HQ read of itself once it went
-live (its container's memory and CPU, the units systemd held as failed, and
-the controller, glance and drift units' last runs). A release that went live
-with a check failed, and the pages that failed with a server error since it
-went live, are findings. The rehearsal's verdict line in the Deploy job's log
-says whether each check passed.
+HQ keeps each release itself. `/hq/releases/` lists each by its commit's
+subject, with what moved since the release production ran before it (pages
+heavier or lighter in its rehearsal, more or less memory, units failing or
+recovered, server errors while it was live), or that it redeployed the release
+before it, how its deploy ended and who approved it. A release's page opens with that verdict in a sentence and its
+findings, then draws what HQ read of itself once each release went live
+(its container's memory and CPU, the controller, glance and drift units'
+last runs) across every release HQ kept, this one marked; then the pages
+whose cost moved, each with how and by how much, the unchanged ones folded
+beneath; the server errors while it was live, each linked to its error; and
+its commit, pull request and Deploy run. Each error's page and row name the
+release production ran when it failed. A release that went live with a check
+failed, the server errors since it went live, and the pages it drew heavier
+are findings. The rehearsal's verdict line in the Deploy job's log says
+whether each check passed.
 
 ### The bridge
 

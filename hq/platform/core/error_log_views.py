@@ -22,6 +22,22 @@ def _short(exception: str) -> str:
     return exception.rpartition(".")[2]
 
 
+# An error's row, wherever errors are listed: the errors page, and a release's.
+COLUMNS = (
+    TableColumn("Error", kind="prose", cell=lambda row: Cell(_short(row["exception"]), row["url"], role="data")),
+    TableColumn("Message", kind="prose", cell=lambda row: Cell(Quoted(row["message"]), cut=bool(row["message"]))),
+    TableColumn("Path", kind="prose", cell=lambda row: Cell(f"{row['method']} {row['path']}".strip(), cut=True)),
+    TableColumn("By", kind="prose", cell=lambda row: Cell(row["by"])),
+    TableColumn("When", sort="occurred_at", cell=lambda row: Cell(moment=moment(row["occurred_at"]))),
+)
+# The release production ran when it failed.
+RELEASE = TableColumn(
+    "Release",
+    kind="identifier",
+    cell=lambda row: Cell(row["release"]["short"], row["release"]["url"], readout=True) if row["release"] else Cell(),
+)
+
+
 class ServerErrorListView(ListPageMixin, TemplateView):
     """The errors kept, newest first: the ``server_errors`` list read."""
 
@@ -35,13 +51,7 @@ class ServerErrorListView(ListPageMixin, TemplateView):
     page_size = 50
     table_empty = "No errors kept."
     table_empty_remedy = False
-    table_columns = (
-        TableColumn("Error", kind="prose", cell=lambda row: Cell(_short(row["exception"]), row["url"], role="data")),
-        TableColumn("Message", kind="prose", cell=lambda row: Cell(Quoted(row["message"]), cut=bool(row["message"]))),
-        TableColumn("Path", kind="prose", cell=lambda row: Cell(f"{row['method']} {row['path']}".strip(), cut=True)),
-        TableColumn("By", kind="prose", cell=lambda row: Cell(row["by"])),
-        TableColumn("When", sort="occurred_at", cell=lambda row: Cell(moment=moment(row["occurred_at"]))),
-    )
+    table_columns = (*COLUMNS[:-1], RELEASE, COLUMNS[-1])
 
 
 class ServerErrorView(RecordPageMixin, TemplateView):

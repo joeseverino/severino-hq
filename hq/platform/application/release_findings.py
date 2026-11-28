@@ -15,12 +15,9 @@ from typing import Any
 from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
-from hq.platform.core.models import ServerError
-
 from .finding_model import Finding, FindingEstate, FindingRule, opens
 from .moments import moment, when
 from .routes import reverse
-from .thresholds import Threshold
 from .tone import Tone
 from .ui import counted, ended
 lazy from . import deploy_outcomes, release_pages, releases
@@ -30,11 +27,6 @@ SERVER_ERRORS = "release-server-errors"
 HEAVIER = "release-pages-heavier"
 # How many failed pages a finding names, each with its count, before it counts the rest.
 MOST_NAMED = 4
-# How far past the release before's a page's bytes, once or per row, grow
-# before it is heavier. Its query counts are exact, so one more is heavier.
-GROWTH = Threshold(0.10, "share")
-# The measures compared by bytes; every other is a count of queries.
-BY_BYTES = frozenset(("page_bytes", "bytes_per_row"))
 
 
 def _short(release: Mapping[str, Any]) -> str:
@@ -67,11 +59,11 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
-    went_live = moment(release.get("ended_at")) if release is not None else None
-    if release is None or went_live is None:
+    if release is None:
         return ()
+    found = releases.get_release(str(release.get("sha") or ""))
     pages = list(
-        ServerError.objects.filter(occurred_at__gt=went_live)
+        releases.errors_while_live(found)
         .values("path")
         .annotate(errors=Count("pk"), first=Min("occurred_at"))
         .order_by("-errors", "path")
@@ -94,32 +86,16 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
                 *((("Other pages", counted(others, "page")),) if others else ()),
             ),
             since=min(page["first"] for page in pages),
-            primary=opens("Open errors", reverse("errors:list")),
-            offers=(opens("Open release", _page(release)),),
+            primary=opens("Open errors", f"{_page(release)}#errors"),
             count=total,
         ),
     )
 
 
-def _grew(key: str, now: float | None, before: float | None) -> bool:
-    if now is None or before is None:
-        return False
-    return now > before * (1 + GROWTH.value) if key in BY_BYTES else now > before
-
-
 def _heavier(page: Mapping[str, Any]) -> str:
-    """Each measure the page grew by past its bar, with the release before's
-    figure; empty where none did or the release before drew no such page."""
+    """Each measure the page moved the worse way, in the release's own words."""
 
-    before = page["previous"]
-    if before is None:
-        return ""
-    grew = [
-        f"{heading} {written(page[key])} from {written(before[key])}"
-        for heading, key, written in release_pages.COMPARED
-        if _grew(key, page[key], before[key])
-    ]
-    return get_text_list(grew, "and")
+    return get_text_list([change["said"] for change in page["moved"] if change["worse"]], "and")
 
 
 def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
@@ -184,11 +160,11 @@ RULES: tuple[FindingRule, ...] = (
         bars={
             Tone.ATTENTION: (
                 "a page of the release production runs makes more queries in its rehearsal than in the release "
-                f"before's, or draws more than {GROWTH} more bytes, once or per row"
+                f"before's, or draws more than {release_pages.GROWTH} more bytes, once or per row"
             )
         },
         clears=(
-            f"no page of the release production runs makes more queries or draws more than {GROWTH} more bytes "
+            f"no page of the release production runs makes more queries or draws more than {release_pages.GROWTH} more bytes "
             "than in the release before's rehearsal, or the release before had no page measured"
         ),
         domain="hq.self",

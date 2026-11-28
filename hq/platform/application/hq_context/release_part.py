@@ -154,7 +154,10 @@ def release_tile(release: Release) -> Tile:
         "Release",
         release.short or "Not stamped",
         release.standing if release.commit else "This build does not say which commit it is.",
-        reverse("releases:list"),
+        # The release itself where it is one production deployed, else them all.
+        reverse("releases:detail", args=[release.commit])
+        if release.commit and release.commit == release.deployed
+        else reverse("releases:list"),
         release.tone if release.commit else Tone.NEUTRAL,
         "deploy",
     )

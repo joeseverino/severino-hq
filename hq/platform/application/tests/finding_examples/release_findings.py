@@ -97,6 +97,8 @@ CHECK_FAILED = deployment(LIVE, "live-check-failed", ago(hours=2), check_failed=
 # A deploy that never went live leaves production on the release before it.
 NOT_DEPLOYED = deployment(LIVE, "not-deployed", ago(hours=1), state="failure", check_failed=True)
 EARLIER_CLEAN = deployment(EARLIER, "live", ago(days=2), state="inactive")
+# The release production runs, deployed again: compared with the release before it, never itself.
+REDEPLOYED = deployment(LIVE, "live", ago(days=1), state="inactive")
 EARLIER_CHECK_FAILED = deployment(EARLIER, "live-check-failed", ago(days=2), state="inactive", check_failed=True)
 
 # The pages the release before drew, and the release production runs drawing
@@ -109,6 +111,34 @@ WITHIN = (
     drawn("/domains/example.com/"),
     drawn("/connection/", queries=90, repeated=60),
 )
+
+
+def heavier(*deployments: dict) -> Example:
+    """Production's release drawing a page a query more and another's rows more
+    than a tenth heavier than the release before it drew them."""
+
+    return hq(
+        *deployments,
+        kept={
+            LIVE: (
+                drawn("/search/", queries=21),
+                drawn("/infrastructure/topology/", row_bytes=9_200, html=41_200),
+                *WITHIN[2:],
+            ),
+            EARLIER: BEFORE,
+        },
+        raises=(
+            Raised(
+                title="2 pages heavier in release aaaaaaa than the release before",
+                evidence=(
+                    ("/search/", "Queries 17, up from 16"),
+                    ("/infrastructure/topology/", "HTML per row 920 B, up from 800 B"),
+                ),
+                primary=("Open release", f"/hq/releases/{LIVE}/"),
+            ),
+        ),
+    )
+
 
 EXAMPLES = (
     Examples(
@@ -146,7 +176,7 @@ EXAMPLES = (
                             ("/infrastructure/topology/", "2 errors"),
                             ("/domains/example.com/mail/", "1 error"),
                         ),
-                        primary=("Open errors", "/errors/"),
+                        primary=("Open errors", f"/hq/releases/{LIVE}/#errors"),
                     ),
                 ),
             ),
@@ -160,29 +190,8 @@ EXAMPLES = (
     Examples(
         "release-pages-heavier",
         fires=(
-            hq(
-                CLEAN,
-                EARLIER_CLEAN,
-                kept={
-                    LIVE: (
-                        # A page query more, and rows more than a tenth heavier.
-                        drawn("/search/", queries=21),
-                        drawn("/infrastructure/topology/", row_bytes=9_200, html=41_200),
-                        *WITHIN[2:],
-                    ),
-                    EARLIER: BEFORE,
-                },
-                raises=(
-                    Raised(
-                        title="2 pages heavier in release aaaaaaa than the release before",
-                        evidence=(
-                            ("/search/", "Page q 17 from 16"),
-                            ("/infrastructure/topology/", "B/row 920 from 800"),
-                        ),
-                        primary=("Open release", f"/hq/releases/{LIVE}/"),
-                    ),
-                ),
-            ),
+            heavier(CLEAN, EARLIER_CLEAN),
+            heavier(CLEAN, REDEPLOYED, EARLIER_CLEAN),
         ),
         # Every page within its bars, and a release before with no page measured.
         quiet=(

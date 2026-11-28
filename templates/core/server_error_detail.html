@@ -11,6 +11,7 @@ traceback its log line carries.
     {% fact "Request id" %}<code>{{ error.request_id }}</code>{% endfact %}
     {% fact "When" %}{{ error.occurred_at|when }}{% endfact %}
     {% fact "Request" %}{{ error.method }} <code>{{ error.path }}</code>{% endfact %}
+    {% if error.release %}{% fact "Release" %}<a href="{{ error.release.url }}"><code>{{ error.release.short }}</code></a>{% endfact %}{% endif %}
     {% if error.by %}{% fact "By" value=error.by %}{% endif %}
     {% fact "Exception" %}<code>{{ error.exception }}</code>{% endfact %}
     {% if error.message %}{% fact "Message" value=error.message %}{% endif %}
