@@ -10,8 +10,10 @@ same state on every run.
 """
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 from django.test import Client
 from django.urls import reverse
@@ -42,6 +44,8 @@ class Posted:
     args: tuple[str, ...] | Callable[[], tuple[str, ...]]
     data: Callable[[], Mapping[str, Any]]
     status: int = 400
+    # What stands in for an outside service the command asks, while it runs.
+    within: Callable[[], AbstractContextManager[Any]] = nullcontext
 
     def address(self) -> str:
         return reverse(self.route, args=self.args() if callable(self.args) else self.args)
@@ -50,7 +54,25 @@ class Posted:
         """The form sent once by ``client``, as production answers it, a
         redirect followed, since a browser route cannot answer with one."""
 
-        return client.post(self.address(), form_keyed(self.data()), secure=True, follow=True, **{**headers, **REQUEST})
+        with self.within():
+            return client.post(
+                self.address(), form_keyed(self.data()), secure=True, follow=True, **{**headers, **REQUEST}
+            )
+
+
+def _resolver_answering() -> AbstractContextManager[Any]:
+    """A public resolver answering a name with a record of each shape it gives."""
+
+    answer = {
+        "server": {"name": "Example Resolver"},
+        "records": [
+            {"type": "A", "name": ZONE, "data": "192.0.2.10"},
+            {"type": "AAAA", "name": ZONE, "data": "2001:db8::10"},
+            {"type": "MX", "name": ZONE, "data": {"priority": 10, "exchange": f"mail.{ZONE}"}},
+            {"type": "TXT", "name": ZONE, "data": f"v=spf1 include:_spf.{ZONE} ip4:192.0.2.0/24 ~all"},
+        ],
+    }
+    return mock.patch("hq.platform.application.lookup.resolve", return_value=answer)
 
 
 def _a_project_held() -> Mapping[str, Any]:
@@ -72,6 +94,11 @@ POSTS = {
     # its JSON. A documentation address is answered by HQ itself, so the POST
     # asks no one and writes nothing.
     "address-read": Posted("command", ("lookup.address.read",), lambda: {"address": "192.0.2.1"}, status=200),
+    # A read whose answer carries a list: its records drawn as a table, each
+    # column headed as the answer declares it, and the form holding the name asked.
+    "name-read": Posted(
+        "command", ("lookup.name.read",), lambda: {"name": ZONE}, status=200, within=_resolver_answering
+    ),
     # A record its type's own rule refuses: the rule's declared reason over the form.
     "target-vault-on-proxy": Posted(
         "command",

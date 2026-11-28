@@ -71,7 +71,8 @@ class ServiceSection:
 
     id: str
     label: str
-    columns: tuple[str, ...]
+    # Each column's heading, or the column whole where it says more (its kind, its hover).
+    columns: tuple[str | TableColumn, ...]
     records: tuple[tuple[Cell, ...], ...]
     # ``(label, text)`` shown read-only under a disclosure, for raw readouts.
     readouts: tuple[tuple[str, str], ...] = ()
@@ -134,7 +135,7 @@ class ServiceSection:
         actions = self.actions or ((),) * len(self.records)
         return DataTable(
             self.label,
-            tuple(TableColumn(name) for name in self.columns),
+            tuple(column if isinstance(column, TableColumn) else TableColumn(column) for column in self.columns),
             tuple(
                 Row(cells, actions=done, evidence=evidence)
                 for cells, evidence, done in zip(self.records, below, actions, strict=True)

@@ -27,14 +27,17 @@ from hq.platform.application.command_targets import (
 )
 from hq.platform.application.contracts import route_url
 from hq.platform.application.domains import all_domains
-from hq.platform.application.integration_specs import ON_ITS_PAGE, capability_schema, kept_by
+from hq.platform.application.integration_specs import ON_ITS_PAGE, answer_type, capability_schema, kept_by
 from hq.platform.application.integrations import held_graph
+from hq.platform.application.json_schemas import LOCAL, fields, json_schema
+from hq.platform.application.labels import field_label
 from hq.platform.application.pages import RouteNamed, page_context
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import Cell, ServiceSection
+from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.finding_runs import finding_run, run_again
@@ -53,23 +56,63 @@ def _cell(value) -> str:
     return DoesNotApply().words if value is None else value_words(value)
 
 
-def _result_projection(payload: dict) -> tuple[tuple[tuple[str, str], ...], ServiceSection | None]:
+def _result_projection(
+    payload: dict, said: dict[str, dict[str, Any]], definitions: dict[str, Any]
+) -> tuple[tuple[tuple[str, str], ...], ServiceSection | None]:
     """The facts a result states, and the one list it carries, if any.
 
     A result is a machine contract that a person reads as facts: its scalars
     become a definition list and its one list of flat records a table, the JSON
-    kept behind a disclosure. A handler describes a result only by what it
-    returns, so nothing here knows what a key means, and a shape that does not
-    fit shows the JSON alone.
+    kept behind a disclosure. Each is labeled as a form labels its field, from
+    what the command's answer type declares of it (``said``), and a shape that
+    does not fit shows the JSON alone.
     """
 
     facts = tuple(
-        (key.replace("_", " "), _cell(value))
+        (_label(key, said), _cell(value))
         for key, value in payload.items()
         if key != "ok" and isinstance(value, _SCALAR)
     )
     listed = next(((key, value) for key, value in payload.items() if _is_flat_records(value)), None)
-    return facts, _result_table(*listed) if listed else None
+    return facts, _result_table(*listed, said, definitions) if listed else None
+
+
+def _label(key: str, said: dict[str, dict[str, Any]]) -> str:
+    return field_label(key, said.get(key, {}).get("title"))
+
+
+def _answer_fields(schema: dict[str, Any], definitions: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each field an answer's schema declares, whole, by name, across every
+    shape the answer may take."""
+
+    found: dict[str, dict[str, Any]] = {}
+    for arm in schema.get("anyOf") or (schema,):
+        whole = definitions.get(arm.get("$ref", "").removeprefix(LOCAL), arm)
+        for name, field in fields({**whole, "$defs": definitions}).items():
+            found.setdefault(name, field)
+    return found
+
+
+def _answer_said(spec) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """What ``spec``'s answer type declares of each of its fields, and the
+    definitions they refer to; nothing for a handler that names no shape."""
+
+    answer = answer_type(spec)
+    if answer is None:
+        return {}, {}
+    schema = json_schema(answer, mode="serialization")
+    definitions = schema.get("$defs", {})
+    return _answer_fields(schema, definitions), definitions
+
+
+# The kind of column a field's schema makes it: a count is a figure, and a
+# value from a fixed set, a yes or no, or a moment is a state.
+def _column_kind(field: dict[str, Any]) -> str:
+    if field.get("type") in {"integer", "number"}:
+        return "numeric"
+    if field.get("type") == "boolean" or "enum" in field or "const" in field or "format" in field:
+        return "status"
+    return "identifier" if field.get("type") == "string" else ""
 
 
 # What a command that queues work answers: how it stands and whether this
@@ -98,16 +141,28 @@ def _is_flat_records(value: object) -> bool:
     )
 
 
-def _result_table(key: str, records: list[dict]) -> ServiceSection:
+def _result_table(
+    key: str, records: list[dict], said: dict[str, dict[str, Any]], definitions: dict[str, Any]
+) -> ServiceSection:
     """A list of records as a table: a column for every field any record has,
-    drawn as every registry-driven table is (partials/_page_sections.html)."""
+    each headed and kinded as the answer type declares it, drawn as every
+    registry-driven table is (partials/_page_sections.html)."""
 
-    columns = tuple(dict.fromkeys(column for item in records for column in item))
+    names = tuple(dict.fromkeys(column for item in records for column in item))
+    items = said.get(key, {}).get("items", {})
+    within = _answer_fields(items, definitions) if items else {}
     return ServiceSection(
         id="command-result-list",
-        label=key.replace("_", " ").strip() or "records",
-        columns=tuple(column.replace("_", " ") for column in columns),
-        records=tuple(tuple(Cell(_cell(item.get(column))) for column in columns) for item in records),
+        label=_label(key, said),
+        columns=tuple(
+            TableColumn(
+                _label(name, within),
+                kind=_column_kind(within.get(name, {})),
+                title=within.get(name, {}).get("description", ""),
+            )
+            for name in names
+        ),
+        records=tuple(tuple(Cell(_cell(item.get(column))) for column in names) for item in records),
     )
 
 
@@ -138,6 +193,22 @@ def _declaring_page(name: str) -> str:
         if domain.navigation and provider and any(spec.name == name for spec in provider()):
             return domain.navigation[0].route
     return ""
+
+
+def _asked(form, posted) -> dict[str, Any]:
+    """What each of a sent form's fields held, as its initial value."""
+
+    held = {name: posted.getlist(name) for name in form.fields if name in posted}
+    return {
+        name: values[0] if len(values) == 1 and not isinstance(form.fields[name], forms.MultipleChoiceField) else values
+        for name, values in held.items()
+    }
+
+
+def commands(_request):
+    """Every command, where search lists them with nothing asked."""
+
+    return redirect(f"{reverse('search')}#commands")
 
 
 class FindingChanged(Http404):
@@ -197,7 +268,7 @@ class CommandView(View):
             result = None
         resource = held_graph().resources.get(self.spec.subject_resource)
         schema = capability_schema(self.spec)
-        facts, table = _result_projection(result["payload"]) if result else ((), None)
+        facts, table = _result_projection(result["payload"], *_answer_said(self.spec)) if result else ((), None)
         resource_url = route_url(resource.web_route) if resource else ""
         # The trail names where the form lives: the records it writes, the
         # page it declares as its home, the page of the domain that declares
@@ -209,9 +280,8 @@ class CommandView(View):
         else:
             trail = (("Search", reverse("search")),)
         return {
-            # No lede: the summary is the agent's description of the command,
-            # and the page says what it changes in its fields and its button.
-            **page_context(self.spec.title, trail=trail),
+            # The summary under the title, as search shows it beside the command.
+            **page_context(self.spec.title, self.spec.summary, trail=trail),
             "command": self.spec,
             "chosen_target": self._chosen_target(form),
             "form": form,
@@ -313,8 +383,12 @@ class CommandView(View):
             initial.update(capability_target_initial(self.spec, target, principal=self.principal))
         start = self._finding_run()
         named = start or _named_records(self.form_class(initial=initial), request.GET)
-        form = self.form_class(initial={**initial, **named})
-        context = self._context(form, result=self._result())
+        result = self._result()
+        # A read's form holds what it was just asked, so the next question
+        # starts from the last.
+        asked = result.get("asked", {}) if result else {}
+        form = self.form_class(initial={**initial, **named, **asked})
+        context = self._context(form, result=result)
         # A link that named a target the form cannot offer says so, rather than
         # opening on an empty choice that looks like the link worked.
         context["unoffered_target"] = target if target and "__target" not in initial else ""
@@ -368,5 +442,7 @@ class CommandView(View):
             "command": self.spec.name,
             "payload": result,
             "replayed": replayed,
+            # Only a read's: a change asked again would be made again.
+            "asked": {} if self.spec.effect.changes else _asked(form, request.POST),
         }
         return redirect(command_url(self.spec.name, result=token, next=safe_next(request)))

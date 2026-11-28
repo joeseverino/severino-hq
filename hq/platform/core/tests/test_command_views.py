@@ -9,6 +9,7 @@ from django.urls import reverse
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import DoesNotApply
+from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import Ran, command_spec
 from hq.platform.application.command_targets import capability_target_options
 from hq.platform.application.markup_testing import elements, links, select, text, texts, with_class, within
@@ -95,15 +96,18 @@ class CommandViewTests(SignedInTestCase):
         for built in ("Handler", "Preview"):
             self.assertNotIn(built, text(response))
 
-    def test_no_command_page_draws_the_agents_summary(self):
-        """A summary is the agent's description: MCP, the API and the CLI
-        carry it, and the page says the command by its title and fields."""
-
-        for name in ("project.create", "certificate.renew"):
+    def test_a_command_page_says_what_the_command_does_as_search_does(self):
+        for name in ("project.create", "lookup.name.read"):
             with self.subTest(command=name):
-                page = self.client.get(f"/commands/{name}/")
-                self.assertFalse(with_class(page, "page-lede"))
-                self.assertNotIn(command_spec(name).summary, text(page))
+                (lede,) = with_class(self.client.get(f"/commands/{name}/"), "page-lede")
+                self.assertEqual(lede.words, command_spec(name).summary)
+
+    def test_the_commands_address_opens_the_list_of_every_command(self):
+        response = self.client.get("/commands/")
+
+        self.assertRedirects(response, f"{reverse('search')}#commands")
+        listed = within(self.client.get(reverse("search")), "id", "commands")
+        self.assertIn(command_url("lookup.name.read"), [element.attrs.get("href") for element in listed])
 
     def test_the_trail_names_where_the_form_lives(self):
         response = self.client.get("/commands/project.create/")
@@ -232,7 +236,7 @@ class CommandViewTests(SignedInTestCase):
         response = self.client.post("/commands/project.create/", self._create_payload(), follow=True)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(result_title(response), "Done")
+        self.assertEqual(result_title(response), "Result")
         self.assertTrue(Project.objects.filter(slug="browser-command").exists())
         audit = AuditLog.objects.get(object_type="Project")
         self.assertEqual(audit.metadata["interface"], "web")
@@ -294,7 +298,7 @@ class CommandViewTests(SignedInTestCase):
         shown = self.client.get("/commands/project.create/", {"result": query["result"][0]})
 
         self.assertIsNone(result_title(hidden))
-        self.assertEqual(result_title(shown), "Done")
+        self.assertEqual(result_title(shown), "Result")
 
 
 class CommandResultProjectionTests(SignedInTestCase):
@@ -326,16 +330,25 @@ class CommandResultProjectionTests(SignedInTestCase):
         response = self._run("lookup.name.read", payload, {"name": "example.test"})
 
         self.assertEqual(response.status_code, 200)
+        # Each is labeled as a form labels its field, from the answer's declaration.
         self.assertEqual(
             dict(response.context["result_facts"]),
-            {"name": "example.test", "resolver": "Example", "resolves": "yes"},
+            {"Name": "example.test", "Resolver": "Example", "Resolves": "yes"},
         )
-        # Each heading is its column's name, then the sort control's mark.
-        self.assertIn("type", [heading.split()[0] for heading in texts(response, "th")])
+        # Each heading is its column's label, then the sort control's mark,
+        # its hover what the answer says of the field.
+        (column,) = [
+            column for column in response.context["result_sections"][0].table.columns if column.label == "Type"
+        ]
+        self.assertIn("record's type", column.title)
+        self.assertIn("Type", [heading.split()[0] for heading in texts(response, "th")])
         # The list is a section of the result's own, named for it with its count.
         (heading,) = select(response, "id", "command-result-list-heading")
-        self.assertEqual(heading.words.split(), ["answers", "2"])
-        self.assertEqual(result_title(response), "Done")
+        self.assertEqual(heading.words.split(), ["Answers", "2"])
+        self.assertEqual(result_title(response), "Result")
+        # The form holds the name just asked, so the next lookup starts from it.
+        (field,) = select(response, "name", "name")
+        self.assertEqual(field.attrs.get("value"), "example.test")
         # The JSON is still there for anyone checking HQ against another tool,
         # closed because the answer is already on the page.
         (raw,) = select(response, "id", "command-result-json")
@@ -367,10 +380,12 @@ class CommandResultProjectionTests(SignedInTestCase):
         from hq.platform.core.command_views import _result_projection
 
         missing = DoesNotApply().words
-        facts, table = _result_projection({"ok": True, "count": 2, "note": None, "rows": [{"b": 1, "a": 2}, {"c": 3}]})
+        facts, table = _result_projection(
+            {"ok": True, "count": 2, "note": None, "rows": [{"b": 1, "a": 2}, {"c": 3}]}, {}, {}
+        )
 
-        self.assertEqual(facts, (("count", "2"), ("note", missing)))
-        self.assertEqual(table.columns, ("b", "a", "c"))
+        self.assertEqual(facts, (("Count", "2"), ("Note", missing)))
+        self.assertEqual(tuple(column.label for column in table.columns), ("B", "A", "C"))
         self.assertEqual(cells(table), (("1", "2", missing), (missing, missing, "3")))
 
     def test_the_table_is_the_first_list_of_flat_records(self):
@@ -386,7 +401,12 @@ class CommandResultProjectionTests(SignedInTestCase):
                 "values": [1, 2],
                 "first_rows": [{"a": 1}],
                 "later_rows": [{"b": 2}],
-            }
+            },
+            {},
+            {},
         )
 
-        self.assertEqual((table.label, table.columns, cells(table)), ("first rows", ("a",), (("1",),)))
+        self.assertEqual(
+            (table.label, tuple(column.label for column in table.columns), cells(table)),
+            ("First rows", ("A",), (("1",),)),
+        )
