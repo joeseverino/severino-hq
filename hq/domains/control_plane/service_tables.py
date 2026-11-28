@@ -61,7 +61,8 @@ def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[
     exposure = service.exposure
     by_id = {facet.id: facet for facet in service.facets}
     health = [
-        Cell(status=StatusMark(words, tone=tone, title=service.health.detail)) for tone, words in service.health.parts
+        Cell(status=StatusMark(words, tone=tone, title=service.health.detail, pill=False))
+        for tone, words in service.health.parts
     ]
     return (
         Cell.of(entity_link("service", service.hostname)),
@@ -254,11 +255,11 @@ def _part_name(part: Any) -> Cell:
 def _part_states(part: Any) -> list[Cell]:
     """Its health, each reading changed outside HQ, and its certificate where unhealthy."""
 
-    found = [Cell(status=StatusMark(part.health[0], tone=part.health[1]))] if part.health else []
+    found = [Cell(status=StatusMark(part.health[0], tone=part.health[1], pill=False))] if part.health else []
     claim = part.claim
     if claim is not None and claim.drifted:
         found += [
-            Cell(status=StatusMark("Changed outside HQ", tone="serious", tip=drift_tip(reading)))
+            Cell(status=StatusMark("Changed outside HQ", tone="serious", pill=False, tip=drift_tip(reading)))
             for reading in claim.readings
             if reading.drifted
         ]
@@ -271,6 +272,7 @@ def _part_states(part: Any) -> list[Cell]:
                     certificate.health["label"].lower(),
                     tone=certificate.health["state"],
                     title=f"Certificate {certificate.resource_key}",
+                    pill=False,
                 )
             )
         )
@@ -304,7 +306,7 @@ ALIAS_COLUMNS = (
         "State",
         kind="status",
         css="key-col",
-        cell=lambda each: Cell(each["health"]["label"], tone=each["health"]["state"]),
+        cell=lambda each: Cell(status=StatusMark(each["health"]["label"], tone=each["health"]["state"], pill=False)),
     ),
 )
 

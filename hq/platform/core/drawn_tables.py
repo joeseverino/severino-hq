@@ -21,7 +21,6 @@ from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
 from hq.platform.core.templatetags.line_breaks import breakable, code_spans
 from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
-from hq.platform.core.templatetags.status_tags import status
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
 from hq.platform.core.templatetags.value_tags import (
     absence,
@@ -286,7 +285,7 @@ def _name(cell: Cell) -> Cell:
     row's label, an identifier drawn as code, a sentence, a muted note, a
     moment, an amount or a state names nothing."""
 
-    plain = not (cell.header or cell.readout or cell.muted or cell.tone or cell.quoted or cell.role == "prose")
+    plain = not (cell.header or cell.readout or cell.muted or cell.quoted or cell.role == "prose")
     return replace(cell, name=True) if plain and (cell.text or cell.link) else cell
 
 
@@ -373,7 +372,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         if each.shows not in _OFF_LINE
     ]
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
-    tops = [bool(cell.tone or (cell.status and cell.status.pill))] + [False] * (
+    tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
     )
     facts = CellFacts(
@@ -411,7 +410,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 def _linked(value: Cell) -> bool:
     """Whether a value's words are one plain link of HQ's."""
 
-    return bool(value.url) and not (value.link or value.external or value.tone or value.cut or value.name)
+    return bool(value.url) and not (value.link or value.external or value.cut or value.name)
 
 
 def _length(cell: Cell, *, after: bool = False) -> int:
@@ -581,7 +580,7 @@ def _joined(
 def _leads(value: Cell) -> bool:
     """Whether a value is one plain word, which leads what follows it."""
 
-    plain = not (value.url or value.link or value.status or value.tone or value.piece or value.name)
+    plain = not (value.url or value.link or value.status or value.piece or value.name)
     return plain and str(value.text).isalpha() and value.moment is None and value.amount is None
 
 
@@ -632,7 +631,7 @@ def _named(value: Cell, cell: DrawnCell | None, drawing: _Drawing, *, own: bool)
     that only links, and in a span its role marks where it is one of a cell's parts."""
 
     names = ' data-cell="name"' if own and cell is not None and cell.named else ""
-    if value.name and value.url and not (value.link or value.external or value.tone or value.cut):
+    if value.name and value.url and not (value.link or value.external or value.cut):
         opened = _safe(format_html('<a href="{}"', value.url), data_attributes(value.data), ">")
         return _safe(opened, "<strong", names, ">", _text(value), "</strong></a>")
     if value.name:
@@ -656,10 +655,6 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
         return breakable(value.status)
     if value.piece is not None:
         return drawing.pieces.get(value.piece, SafeString())
-    if value.tone and value.link:
-        return _safe(entity(context, value.link, code=value.readout), " ", status(value.text, tone=value.tone))
-    if value.tone:
-        return status(value.text, tone=value.tone, href=value.url)
     if value.link:
         return entity(context, value.link, code=value.readout)
     if value.url and value.external:

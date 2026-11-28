@@ -10,7 +10,7 @@ import hashlib
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
-from .tone import Tone
+from .tone import Tone, Urgency
 lazy from .entity_links import EntityLink, web_url
 lazy from .findings import rule_origin
 lazy from .freshness import Freshness, freshness
@@ -18,7 +18,6 @@ lazy from .moments import moment
 lazy from .routes import reverse
 lazy from .ui import ended
 
-NOTICE = "Notice"
 # A next step said as a label is a link; said as a sentence it is advice.
 _LABEL_LENGTH = 40
 
@@ -154,7 +153,7 @@ def decision(item: dict[str, Any]) -> dict[str, Any]:
         "href": subject.get("url") or item.get("url") or "",
         "anchor": anchor,
         "page": _own_page(item, subject, anchor),
-        "urgency": NOTICE if item.get("notice") else Tone(item["status"]).urgency,
+        "urgency": Urgency.NOTICE if item.get("notice") else Tone(item["status"]).urgency,
         "actions": _one_primary(actions + links, links),
         "late": _late(item),
         "facts": _facts(item.get("facts", ())),

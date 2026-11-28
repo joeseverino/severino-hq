@@ -12,7 +12,7 @@
   {% section "Settings" %}{% if tailnet.settings %}
     {% facts %}
       {% for setting in tailnet.settings %}
-        {% fact setting.label %}{% if setting.addresses %}{% include "control_plane/_policy_names.html" with names=setting.addresses %}{% else %}{{ setting.value }}{% endif %}{% if setting.problem_url %} {% status "Problem" tone="attention" href=setting.problem_url %}{% endif %}{% endfact %}
+        {% fact setting.label %}{% if setting.addresses %}{% include "control_plane/_policy_names.html" with names=setting.addresses %}{% else %}{{ setting.value }}{% endif %}{% if setting.problem_url %} {% status "Problem" tone="attention" pill=False href=setting.problem_url %}{% endif %}{% endfact %}
       {% endfor %}
     {% endfacts %}
   {% endif %}{% endsection %}

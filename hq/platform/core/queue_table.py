@@ -85,7 +85,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any) -> R
     status = entry["status"]
     css = "is-mark" if status == "serious" else "is-mark visually-hidden"
     words = Tone(status).urgency
-    mark = Cell(status=StatusMark(words, tone=status, css=css, tip=words))
+    mark = Cell(status=StatusMark(words, css=css, tip=words))
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
     name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
     return Row(
@@ -168,7 +168,8 @@ def _under_way(standing: Mapping[str, Any]) -> Cell:
 
     since = Span(timedelta(seconds=standing["seconds"])) if standing["seconds"] else ""
     rest = tuple(Cell(said, dot=True) for said in (standing["note"], since) if said)
-    return Cell(standing["label"], standing["url"], tone=standing["tone"], parts=rest)
+    said = StatusMark(standing["label"], tone=standing["tone"], href=standing["url"], pill=False)
+    return Cell(status=said, parts=rest)
 
 
 def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:

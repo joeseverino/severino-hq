@@ -2,11 +2,13 @@
 their budgets (``data_table``'s rules, Opening a row moves no column)."""
 
 import re
+from dataclasses import replace
 
 from django.template import Context, Template
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
+from hq.platform.application.machines import MachineState
 from hq.platform.application.markup_testing import with_class
 from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
@@ -57,7 +59,7 @@ class RowBytesTests(SimpleTestCase):
                         parts=tuple(Cell(read) for read in reads),
                     ),
                     Cell("example-host", url="/example/host/"),
-                    Cell("Working", tone="good", lines=(Cell("Full access", muted=True, shows="more"),)),
+                    replace(Cell.state(MachineState.ONLINE), lines=(Cell("Full access", muted=True, shows="more"),)),
                 ),
                 id=f"row-{n}",
                 actions=(PageAction("Edit", f"/example/{n}/edit/"),),

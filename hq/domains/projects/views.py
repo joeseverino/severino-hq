@@ -39,7 +39,8 @@ from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
-from hq.platform.application.ui import counted, severity_tone
+from hq.platform.application.tone import Severity, Tone, Toned
+from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
@@ -105,12 +106,18 @@ def _named(row) -> Cell:
     return replace(Cell.of(link), lines=slug)
 
 
+class Updates(Toned):
+    """Whether a project's dependencies are kept up to date."""
+
+    ON = "On", Tone.GOOD
+
+
 def _updates(row) -> tuple[Cell, ...]:
     """Whether its dependencies are kept up to date, the updates open, and its open alerts."""
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(Cell("On", tone="good") if row["dependency_updates"] else Cell("Off", muted=True))
+        found.append(Cell.state(Updates.ON) if row["dependency_updates"] else Cell("Off", muted=True))
         if pulls := len(repository.update_pulls) if repository else 0:
             found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
     if repository and repository.open_alerts:
@@ -143,7 +150,7 @@ def _repository(row) -> tuple[Cell, ...]:
         found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
-        found.append(Cell(f"Checks {failed.word.lower()}", tone=failed.tone))
+        found.append(Cell(status=StatusMark(f"Checks {failed.word.lower()}", tone=failed.tone, pill=False)))
     return tuple(found)
 
 
@@ -231,7 +238,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
         # Its state beside its name, as a service shows its reach; the category
         # leads the line of facts under it.
         state = Project.Status(self.record["status"])
-        context["page_badges"] = (PageBadge(state.label, state.tone),)
+        context["page_badges"] = (PageBadge(state),)
         context["page_facts"] = self.facts()
         return context
 
@@ -319,7 +326,7 @@ def _advisories(repo) -> Cell:
     advisories = repo["advisories"]
     lines = [
         Cell(
-            status=StatusMark(item.get("severity") or "advisory", tone=severity_tone(item.get("severity"))),
+            status=StatusMark(Severity.of(item.get("severity"))),
             parts=(
                 Cell(item["id"], item["url"], external=True),
                 Cell(Quoted(Truncator(item["summary"]).chars(90))),

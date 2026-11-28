@@ -50,7 +50,7 @@ from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
 from .routes import reverse
-from .tables import Cell, DataTable, Group, Row, TableColumn
+from .tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
 from .ui import counted
 from .url_query import with_query
 lazy from .inventory import READING_AUDIT_TYPE
@@ -489,7 +489,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             if line.burst
             else Cell(moment.title, line.url, external=moment.external, role="data")
         )
-        person, outcome = Cell(moment.actor), Cell(moment.source, tone="neutral")
+        person, outcome = Cell(moment.actor), Cell(status=StatusMark(moment.source, tone="neutral", pill=False))
         said = Cell(moment.detail, muted=True, role="data")
     else:
         action = Cell(line.action_label, muted=True, dot=bool(line.type_label), shows="narrow")
@@ -506,7 +506,11 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         )
         person = line.who.cell
         state = line.state
-        outcome = Cell.state(state) if isinstance(state, AuditLog.Action) else Cell(state, tone="neutral")
+        outcome = (
+            Cell.state(state)
+            if isinstance(state, AuditLog.Action)
+            else Cell(status=StatusMark(state, tone="neutral", pill=False))
+        )
         # The row's own text as stored, which an older release may have worded.
         said = Cell(Quoted(line.message), muted=True, role="data")
     when = (

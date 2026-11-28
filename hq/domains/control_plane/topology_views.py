@@ -16,6 +16,7 @@ from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
     QUIET_KINDS,
@@ -405,7 +406,7 @@ def _link_row(edge, source, target) -> Row:
     """One link a trace shows, from one end to the other, which the map finds by its ends."""
 
     return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell(edge.status, tone=edge.status)),
+        (_end(source), Cell(edge.label), _end(target), Cell.state(Tone(edge.status).urgency)),
         data={"topology-edge": f"{edge.source} {edge.target}"},
     )
 

@@ -183,8 +183,6 @@ class Cell:
     muted: bool = False
     # An entity mention, rendered through the link builder's answer.
     link: EntityLink | None = None
-    # A state: ``text`` is its word and this its tone, drawn as a status.
-    tone: str = ""
     # In bold: a word its row stresses. The column that names each row draws
     # its value as the row's name without it (``drawn_tables``).
     name: bool = False

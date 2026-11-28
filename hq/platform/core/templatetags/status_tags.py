@@ -21,7 +21,7 @@ from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.value_tags import breakable
-lazy from hq.platform.application.ui import ended, severity_tone as _severity_tone
+lazy from hq.platform.application.ui import ended
 
 register = template.Library()
 
@@ -103,7 +103,7 @@ def status_pill(
     name in no tone and its own case.
     """
 
-    if not tone and parts and isinstance(parts[0], Toned):
+    if not tone and not chip and parts and isinstance(parts[0], Toned):
         tone = parts[0]
     _refuse_mixed(tone=tone, pill=pill, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]
@@ -133,11 +133,12 @@ def status_pill(
 
 
 @register.filter
-def severity_tone(severity):
-    """``{{ advisory.severity|severity_tone }}``: the tone of an advisory's
-    severity (``application.ui.severity_tone``)."""
+def stated(value) -> bool:
+    """``{% status badge pill=badge|stated %}``: whether a value handed to a
+    partial is a declared state, which alone a pill holds; other words are
+    drawn in their tone."""
 
-    return _severity_tone(severity)
+    return isinstance(value, Toned)
 
 
 # Each written whole, so the stylesheet's usage check finds it: the class
@@ -207,13 +208,12 @@ def status(
     shown: Annotated[bool, Describe("Its words shown; with `False`, its icon alone, the words said aloud.")] = True,
     **data: Annotated[Any, Describe("Each a `data-` attribute.")],
 ):
-    """``{% status "Blocked" tone="attention" %}``: a state as a pill in a
-    Tone, or a subject's state in its own words and tone (``{% status
-    machine.state %}``).
+    """``{% status machine.state %}``: a subject's state as a pill in its own
+    words and tone, or words in a tone (``{% status "Matches HQ's config."
+    tone="good" pill=False %}``).
 
-    ``pill``, ``dot``, ``ink``, ``icon`` and ``chip`` are ``status_pill``'s
-    (``{% status "Allowed" tone="good" dot=True %}``). Several parts are one
-    label, only the first sentence-cased.
+    ``pill``, ``dot``, ``ink``, ``icon`` and ``chip`` are ``status_pill``'s.
+    Several parts are one label, only the first sentence-cased.
     """
 
     return status_pill(
@@ -239,13 +239,15 @@ slotted(
         rules="""
         **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
         from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
-        Docker's "exited" reads "Exited" beside a model's "Done". Its color is one of the four tones
-        (`good`, `attention`, `serious`, `neutral`), never a word of its own: `tone` takes a `Tone`, and a
-        subject's state is a `Toned` member that carries its words and its tone (a machine's
-        `MachineState`, a model's stored status declared as `TonedChoices`, `ARCHIVED = "archived",
-        Tone.NEUTRAL, "Archived"`). Any other word is refused, a literal as its template compiles. Several parts are one
-        label (`{% status "HQ expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and
-        `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+        Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state: a
+        `Toned` member, which carries its words and its tone (a machine's `MachineState`, a model's stored
+        status declared as `TonedChoices`, `ARCHIVED = "archived", Tone.NEUTRAL, "Archived"`), so it is a
+        word or two and never wraps. Anything else in a pill is refused, a literal as its template
+        compiles: a phrase, a count or a state with a reason is words in a tone (`pill=False`), or its
+        state as a pill and the rest as text beside or under it. A color is one of the four tones (`good`,
+        `attention`, `serious`, `neutral`), never a word of its own, and `tone` may draw a state in
+        another. Several parts are one label (`{% status "HQ expects" desired tone="serious"
+        pill=False %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
         line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
         whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
@@ -258,8 +260,8 @@ slotted(
         color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
         mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
         to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
-        that is a state is `Cell.state(member)`, its pill one line, never wrapping: a note its state
-        needs is a line under it. *Catalog:*
+        that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
+        wraps between its words and never inside one. *Catalog:*
         `status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
         the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
         written as a class.
@@ -268,7 +270,7 @@ slotted(
         function=status,
         refuses=(_refuse_mixed,),
         public=True,
-        example='{% status "Blocked" tone="attention" %}',
+        example=part_examples.STATUS,
         states=part_examples.STATUS_STATES,
     ),
     library=register,

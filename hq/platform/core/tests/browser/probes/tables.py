@@ -2,8 +2,10 @@
 
 import json
 
+from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tone import Urgency
 from hq.platform.core import included_parts
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.probes import Check, Example, Plant
@@ -930,7 +932,7 @@ _LIFT_THE_TOGGLES = "() => document.querySelectorAll('main [data-row-toggle]').f
 def _open_lines() -> DataTable:
     item = Cell("Example item", below=(Below("", (Cell("Example note under the item."),)),))
     columns = (TableColumn("Item"), TableColumn("State", kind="status"))
-    return DataTable("Open lines", columns, (Row((item, Cell("Up", tone="good"))),))
+    return DataTable("Open lines", columns, (Row((item, Cell.state(MachineState.ONLINE))),))
 
 
 # The row's words set in further than its open line.
@@ -1176,7 +1178,7 @@ _CLAMP_TABLE = "{% data_table clamps %}"
 
 
 def _clamp_values() -> dict[str, DataTable]:
-    up = Cell("Up", tone="good")
+    up = Cell.state(MachineState.ONLINE)
     columns = (
         TableColumn("Name"),
         TableColumn("Value", css="key-col"),
@@ -1235,7 +1237,12 @@ _POPOVER_IN_A_CELL = """{% load value_tags %}{% data_table origins %}
 
 def _popover_values() -> dict[str, object]:
     columns = (TableColumn("Item"), TableColumn("Urgency"))
-    row = Row((Cell("Example item"), Cell("Urgent", tone="attention", data={"origin": "example-origin"})))
+    row = Row(
+        (
+            Cell("Example item"),
+            Cell(status=StatusMark(Urgency.URGENT, tone="attention"), data={"origin": "example-origin"}),
+        )
+    )
     return {
         "origins": DataTable("Origins", columns, (row,)),
         "key": "example.approvals:approval:d7f2b3ed-186d-402a-9c5e-1f0b2a3c4d5e",

@@ -15,7 +15,7 @@ band of page spent on the absence of news.
             {% if item.url %}<a href="{{ item.url }}"><strong>{{ item.title }}</strong></a>{% else %}<strong>{{ item.title }}</strong>{% endif %}
             {% if item.detail %}{% muted %}{{ item.detail }}{% endmuted %}{% endif %}
           </span>
-          {% if item.badge %}{% status item.badge tone=item.status %}{% endif %}
+          {% if item.badge %}{% status item.badge tone=item.status pill=item.badge|stated %}{% endif %}
         </li>
       {% endfor %}
     </ol>

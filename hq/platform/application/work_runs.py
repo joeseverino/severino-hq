@@ -78,18 +78,34 @@ STANDS = {
     JobState.FAILED: FAILED,
     JobState.LOST: FAILED,
 }
-# What an operation that ended and found something wrong (a ``Degraded`` or
-# ``Drifted`` condition) says, so it never reads as done.
-PROBLEM_FOUND = "Problem found"
-PROBLEM_TONE = Tone.ATTENTION
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
 # (``Ending.UNKNOWN``).
 STOPPED_REPORTING = "Stopped reporting"
-# What a run or scan that waits says while no worker will take it, in the
-# tone of something to look at: it is neither under way nor waiting its turn.
-NOT_STARTED = "Not started"
-NOT_STARTED_TONE = Tone.ATTENTION
+
+
+class RunWord(Toned):
+    """A job's or a run's state as every list of work says it: its
+    ``JobState``, or one only an operation has."""
+
+    QUEUED = JobState.QUEUED.label, JobState.QUEUED.tone
+    RUNNING = JobState.RUNNING.label, JobState.RUNNING.tone
+    SUCCEEDED = JobState.SUCCEEDED.label, JobState.SUCCEEDED.tone
+    FAILED = JobState.FAILED.label, JobState.FAILED.tone
+    LOST = JobState.LOST.label, JobState.LOST.tone
+    # It ended and found something wrong (a ``Degraded`` or ``Drifted``
+    # condition), so it never reads as done.
+    PROBLEM_FOUND = "Problem found", Tone.ATTENTION
+    # It waits while no worker will take it: neither under way nor waiting its turn.
+    NOT_STARTED = "Not started", Tone.ATTENTION
+
+    @classmethod
+    def of(cls, state: JobState) -> RunWord:
+        return cls(state.label)
+
+
+PROBLEM_FOUND = RunWord.PROBLEM_FOUND
+NOT_STARTED = RunWord.NOT_STARTED
 # What a run or scan waiting its turn says it waits on, where it is followed.
 WORKER_DUE = "HQ's playbook worker has not taken it yet."
 # The states of a run that has no outcome to say yet.
@@ -280,10 +296,9 @@ class WorkRun:
     # or the command a run's procedure is run through.
     title: str
     kind: str
-    # Its state as seen (``JobState``'s value), in words and as a tone.
+    # Its state as seen (``JobState``'s value), and in words.
     state: str
-    word: str
-    tone: Tone
+    word: RunWord
     # What it is doing or how it ended, in a sentence.
     note: str
     # Who asked for it, through which door, and who approved it, from its audit row.
@@ -301,6 +316,10 @@ class WorkRun:
     effect: str = ""
     # What its reader may do to it where it is listed (``automation_runs.listed_with_actions``).
     actions: tuple[Any, ...] = ()
+
+    @property
+    def tone(self) -> Tone:
+        return self.word.tone
 
     @property
     def stopped(self) -> tuple[str, str]:
@@ -634,8 +653,7 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         title=title or job.kind,
         kind=job.kind,
         state=seen.value,
-        word=seen.label,
-        tone=seen.tone,
+        word=RunWord.of(seen),
         note=Quoted(job.seen_error if seen in ENDED_BADLY else job.note),
         by=by,
         created_at=job.created_at,
@@ -667,12 +685,6 @@ def standing_tone(state: str, word: str) -> str:
     seen = next((seen for seen in JobState if seen.label == word), None)
     seen = seen or next((seen for seen, stands in STANDS.items() if stands == state), None)
     return seen.tone if seen else ""
-
-
-def outcome_tone(outcome: str) -> str:
-    """A task outcome's tone; "" for one the bridge names that HQ does not."""
-
-    return next((each.tone for each in TaskOutcome if each == outcome), "")
 
 
 def standing_word(state: str) -> str:
@@ -738,13 +750,7 @@ def _run_row(
     lapsed = seen == JobState.LOST and claimed
     stuck = seen == JobState.QUEUED and bool(untaken)
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
-    word, tone = (
-        (NOT_STARTED, NOT_STARTED_TONE)
-        if stuck
-        else (PROBLEM_FOUND, PROBLEM_TONE)
-        if problem
-        else (seen.label, seen.tone)
-    )
+    word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else RunWord.of(seen)
     started, finished = operation.claimed_at, operation.completed_at
     held = claimed and HANDOFF in result
     evidence = RunEvidence(
@@ -770,7 +776,6 @@ def _run_row(
         kind=_kind_of(operation.action, str(asked.get("operation") or "")),
         state=seen.value,
         word=word,
-        tone=tone,
         # A run not yet ended says only its state, in the State column, unless
         # it will not start or waits on a unit it handed off to.
         note=untaken
@@ -868,15 +873,19 @@ def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
 
 
 def run_event(reported: Mapping[str, Any]) -> dict[str, Any]:
-    """One task as a page draws it, in its outcome's tone: what it said as the
-    playbook's own words, and what it said as data as code."""
+    """One task as a page draws it: its outcome as HQ declares it
+    (``TaskOutcome``), or as the bridge named it where HQ does not, what it
+    said as the playbook's own words, and what it said as data as code."""
 
+    outcome = reported.get("outcome") or ""
+    outcome = next((each for each in TaskOutcome if each == outcome), outcome)
     return {
         **reported,
         "message": Quoted(reported.get("message") or ""),
         "data": Code(reported.get("data") or ""),
         "warnings": list(reported.get("warnings") or ()),
-        "tone": outcome_tone(reported.get("outcome", "")),
+        "outcome": outcome,
+        "tone": outcome.tone if isinstance(outcome, TaskOutcome) else "",
     }
 
 

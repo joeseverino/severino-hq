@@ -20,6 +20,7 @@ from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone, Toned
 from ..unit_findings import UnitAbsence
+from ..work_runs import RunWord
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
 lazy from ..freshness import Freshness, freshness
@@ -45,6 +46,22 @@ class UnitResult(Toned):
     LOST = JobState.LOST.label, JobState.LOST.tone
     WAITING = "Waiting", Tone.GOOD
     NOT_RUN = "Not run", Tone.NEUTRAL
+
+
+class Refresh(Toned):
+    """How a credentials renderer's last run went."""
+
+    NOT_READ = "Not read", Tone.ATTENTION
+    FAILED = JobState.FAILED.label, JobState.FAILED.tone
+    REFRESHED = "Refreshed", Tone.GOOD
+    CURRENT = "Current", Tone.GOOD
+
+
+class Cadenced(Toned):
+    """How work done on a cadence stands where no run of it is recent."""
+
+    NOT_RUN_LATELY = "Not run lately", Tone.ATTENTION
+    NOT_DONE_YET = "Not done yet", Tone.NEUTRAL
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,10 +90,11 @@ class Renderer:
     """One credentials renderer's account of its own runs."""
 
     name: str
-    result: str
-    tone: Tone
+    result: Refresh
     attempted: datetime | None = None
     succeeded: datetime | None = None
+    # Why it was not read, or how it failed.
+    note: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +106,7 @@ class Scheduled:
     label: str
     every: str
     last_run: datetime | None
-    result: str
-    tone: Tone
+    result: RunWord | Cadenced
     # When it is next due; None while it is due now.
     next_due: datetime | None
     # Its recent runs, oldest first: filled for each that succeeded.
@@ -151,17 +168,17 @@ def _unit(job: WorkUnit) -> Cell:
     return Cell(lines=(Cell(job.title), name)) if job.title else name
 
 
-def _unit_result(job: WorkUnit) -> Cell:
+def _result_cell(item: WorkUnit | Renderer) -> Cell:
     """Its result's state, and under it what that needs."""
 
-    return replace(Cell.state(job.result), lines=(Cell(job.note, muted=True),) if job.note else ())
+    return replace(Cell.state(item.result), lines=(Cell(item.note, muted=True),) if item.note else ())
 
 
 _JOB_COLUMNS = (
     TableColumn("Unit", kind="identifier", cell=_unit),
     TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
     TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn("Result", kind="status", css="key-col", cell=_unit_result),
+    TableColumn("Result", kind="status", css="key-col", cell=_result_cell),
     TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
 )
 
@@ -178,7 +195,7 @@ _SCHEDULED_COLUMNS = (
     TableColumn("Scheduled work", cell=lambda item: Cell(item.label)),
     TableColumn("Schedule", kind="status", css="optional-col", drop=2, cell=lambda item: Cell(item.every)),
     TableColumn("Recent runs", kind="status", drop=3, cell=_runs),
-    TableColumn("Last result", kind="status", css="key-col", cell=lambda item: Cell(item.result, tone=str(item.tone))),
+    TableColumn("Last result", kind="status", css="key-col", cell=lambda item: Cell.state(item.result)),
     TableColumn(
         "Next due",
         kind="status",
@@ -189,7 +206,7 @@ _SCHEDULED_COLUMNS = (
 )
 _RENDERER_COLUMNS = (
     TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell(item.result, tone=str(item.tone))),
+    TableColumn("Result", kind="status", css="key-col", cell=_result_cell),
     TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
     TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )
@@ -344,12 +361,12 @@ def _renderers(snapshot: Any) -> tuple[tuple[Renderer, ...], str]:
             continue
         run = rendering(record, snapshot.observed_at)
         if run.reason:
-            result, tone = UNREAD_REASONS.get(run.reason, run.reason), Tone.ATTENTION
+            result, note = Refresh.NOT_READ, UNREAD_REASONS.get(run.reason, run.reason)
         elif run.failed:
-            result, tone = f"Failed: {FAILURE_CLASSES.get(run.failure, UNKNOWN_FAILURE)}", Tone.SERIOUS
+            result, note = Refresh.FAILED, FAILURE_CLASSES.get(run.failure, UNKNOWN_FAILURE)
         else:
-            result, tone = ("Refreshed" if run.outcome == "rendered" else "Already current"), Tone.GOOD
-        found.append(Renderer(run.name, result, tone, moment(run.attempted_at), moment(run.confirmed_at)))
+            result, note = (Refresh.REFRESHED if run.outcome == "rendered" else Refresh.CURRENT), ""
+        found.append(Renderer(run.name, result, moment(run.attempted_at), moment(run.confirmed_at), note))
     return tuple(found), ""
 
 
@@ -412,11 +429,9 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
     found = []
     for name, label, every in declared:
         runs = recent.get(name, [])[:RECENT]
-        if runs:
-            latest = job_run(runs[0])
-            result, tone = latest.word, latest.tone
-        else:
-            result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
+        result = (
+            job_run(runs[0]).word if runs else Cadenced.NOT_RUN_LATELY if name in last_seen else Cadenced.NOT_DONE_YET
+        )
         last = succeeded.get(name)
         found.append(
             Scheduled(
@@ -425,7 +440,6 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
                 every=_every(every),
                 last_run=(runs[0].started_at or runs[0].created_at) if runs else last_seen.get(name),
                 result=result,
-                tone=tone,
                 next_due=last + every if last is not None else None,
                 runs=Dots(tuple(_run_dot(job) for job in reversed(runs)), ordered=True) if runs else None,
             )

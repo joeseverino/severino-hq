@@ -540,7 +540,7 @@ def _sections():
         tuple(
             (
                 Cell(f"example-run-{at}", f"/example/runs/{at}/"),
-                Cell("Done", tone="good"),
+                Cell.state(JobState.SUCCEEDED),
                 Cell("2 hours ago"),
                 Cell("40 s"),
                 Cell("example-host-01"),

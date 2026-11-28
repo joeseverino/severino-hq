@@ -9,7 +9,7 @@ from django.utils.text import slugify
 from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Tone, Toned
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, slotted
 lazy from hq.platform.application.approval_review import ChangeGroup, ChangePreview
@@ -17,24 +17,34 @@ lazy from hq.platform.application.approval_review import ChangeGroup, ChangePrev
 register = template.Library()
 
 
+class Change(Toned):
+    """A row's kind of change, said as a change made, or as what one held for
+    approval would do. What comes is good news, what moves asks attention,
+    what goes is serious."""
+
+    NEW = "New", Tone.GOOD
+    WOULD_ADD = "Would add", Tone.GOOD
+    CHANGED = "Changed", Tone.ATTENTION
+    PENDING = "Pending", Tone.ATTENTION
+    REMOVED = "Removed", Tone.SERIOUS
+    WOULD_REMOVE = "Would remove", Tone.SERIOUS
+
+
 class _Kind(NamedTuple):
-    made: str
-    held: str
-    tone: Tone
+    made: Change
+    held: Change
 
 
-# What a row's kind of change is called: as a change made says it, and as one
-# held for approval says what it would do (a changed row is pending). Its tone: what comes is good news,
-# what moves asks attention, what goes is serious. A record that comes or goes
-# whole with no summary of its own says the same on its row.
+# What a row's kind of change is called, made and held. A record that comes
+# or goes whole with no summary of its own says the same on its row.
 _KINDS = {
-    "added": _Kind("New", "Would add", Tone.GOOD),
-    "changed": _Kind("Changed", "Pending", Tone.ATTENTION),
-    "removed": _Kind("Removed", "Would remove", Tone.SERIOUS),
+    "added": _Kind(Change.NEW, Change.WOULD_ADD),
+    "changed": _Kind(Change.CHANGED, Change.PENDING),
+    "removed": _Kind(Change.REMOVED, Change.WOULD_REMOVE),
 }
 
 
-def _words(kind: str, preview: ChangePreview | None) -> str:
+def _words(kind: str, preview: ChangePreview | None) -> Change:
     """What ``kind`` is called in ``preview``: what it did once made, else
     what approving it would do, as a table of no preview is held too."""
 
@@ -57,7 +67,7 @@ def change_mark(kind: str, preview: ChangePreview | None = None) -> StatusMark |
 
     if kind not in _KINDS:
         return None
-    return StatusMark(_words(kind, preview), tone=_KINDS[kind].tone)
+    return StatusMark(_words(kind, preview))
 
 
 slotted(

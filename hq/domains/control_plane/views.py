@@ -21,9 +21,7 @@ from hq.platform.application.entity_links import entity_link, kind_label, page_u
 from hq.platform.application.finding_model import CONTAINERS_CARD
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
-from hq.platform.application.infrastructure import (
-    serialize_resource,
-)
+from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
@@ -58,6 +56,7 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tone import Tone, Toned
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
@@ -324,7 +323,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
         Cell(
-            status=StatusMark(standing["label"], tone=standing["tone"], title=standing.get("detail", "")),
+            status=StatusMark(RecordState(standing["state"]), title=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
@@ -339,7 +338,7 @@ def _change_cells(change: dict) -> tuple[Cell, ...]:
     return (
         Cell.of(entity_link("resource", change["resource"])),
         Cell(asked.title),
-        Cell(status=StatusMark(asked.word, tone=asked.tone), parts=(Cell(note),) if note else ()),
+        Cell(status=StatusMark(asked.word), parts=(Cell(note),) if note else ()),
         Cell(asked.by.words),
         Cell(moment=asked.created_at, muted=True),
     )
@@ -555,18 +554,26 @@ def _consumer(consumer: dict) -> Cell:
     )
 
 
+class Saved(Toned):
+    """Whether the last reconcile saved a certificate's facts to its item."""
+
+    NOT_SAVED = "Not saved", Tone.SERIOUS
+    CURRENT = "Up to date", Tone.GOOD
+    SAVED = "Saved", Tone.GOOD
+
+
 def _saved(publication: dict) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
     if publication.get("detail"):
-        return Cell("Not saved", tone="serious", lines=(Cell(publication["detail"], muted=True),))
+        return replace(Cell.state(Saved.NOT_SAVED), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
-        return Cell("Already up to date", tone="good")
+        return Cell.state(Saved.CURRENT)
     fields = [
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return Cell("Saved", tone="good", lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return replace(Cell.state(Saved.SAVED), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
 CONSUMER_COLUMNS = (

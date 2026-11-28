@@ -106,12 +106,34 @@ class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):
 
 
 class Urgency(Toned):
-    """How urgent a thing is, each tone's word."""
+    """How urgent a thing is, each tone's word, and a notice's, which is news
+    rather than urgency, declared first so a neutral tone's word is a note."""
 
+    NOTICE = "Notice", Tone.NEUTRAL
     URGENT = "Urgent", Tone.SERIOUS
     NEEDS_ATTENTION = "Needs attention", Tone.ATTENTION
     NOTE = "Note", Tone.NEUTRAL
     FINE = "Fine", Tone.GOOD
+
+
+class Severity(Toned):
+    """How severe an advisory or an alert says it is, in its source's word."""
+
+    CRITICAL = "Critical", Tone.SERIOUS
+    EXTREME = "Extreme", Tone.SERIOUS
+    HIGH = "High", Tone.SERIOUS
+    SEVERE = "Severe", Tone.SERIOUS
+    MEDIUM = "Medium", Tone.ATTENTION
+    MODERATE = "Moderate", Tone.ATTENTION
+    LOW = "Low", Tone.NEUTRAL
+    MINOR = "Minor", Tone.NEUTRAL
+    UNRATED = "Unrated", Tone.NEUTRAL
+
+    @classmethod
+    def of(cls, word: object) -> Severity:
+        """The severity a source's word names, in any case; unrated for any other."""
+
+        return next((each for each in cls if each.lower() == str(word or "").lower()), cls.UNRATED)
 
 
 _ORDER = tuple(Tone)

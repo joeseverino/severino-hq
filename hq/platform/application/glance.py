@@ -34,8 +34,8 @@ from .labels import dotted, human_bytes
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal
-from .tone import Tone
-from .ui import counted, measured, severity_tone
+from .tone import Severity, Tone
+from .ui import counted, measured
 lazy from .facts import kept_by, record_read_at
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
@@ -474,7 +474,7 @@ def _degrees(hour: Hour) -> str:
 def _alert_tone(weather: Weather) -> Tone:
     """The most severe tone among the alerts in force."""
 
-    return Tone.worst((severity_tone(alert.severity.lower()) for alert in weather.alerts), default=Tone.NEUTRAL)
+    return Tone.worst((Severity.of(alert.severity).tone for alert in weather.alerts), default=Tone.NEUTRAL)
 
 
 def weather_words(weather: Weather) -> dict[str, Any]:

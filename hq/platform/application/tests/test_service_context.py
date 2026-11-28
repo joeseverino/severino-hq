@@ -12,6 +12,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
+from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import all_elements, select, with_class, within
 from hq.platform.core.models import AuditLog
@@ -476,7 +477,7 @@ class SectionPartTests(SimpleTestCase):
                 id="example",
                 label="Example",
                 columns=("Run", "State"),
-                records=((Cell("Nightly"), Cell("Failed", tone="serious")),),
+                records=((Cell("Nightly"), Cell.state(JobState.FAILED)),),
             )
         )
 
@@ -512,7 +513,10 @@ class SectionPartTests(SimpleTestCase):
                 id="example",
                 label="Example",
                 columns=("Run", "State"),
-                records=((Cell("Nightly"), Cell("Done", tone="good")), (Cell("Weekly"), Cell("Done", tone="good"))),
+                records=(
+                    (Cell("Nightly"), Cell.state(JobState.SUCCEEDED)),
+                    (Cell("Weekly"), Cell.state(JobState.SUCCEEDED)),
+                ),
                 below=(evidence, None),
             )
         )

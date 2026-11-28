@@ -25,6 +25,7 @@ lazy from hq.platform.application.credential_mint import CredentialFix
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
@@ -221,20 +222,23 @@ MUTED_STATES = {
 
 def _states_in_a_cell() -> DataTable:
     """Each urgency as a pill in a table's state column, the longest over
-    the note its state needs, as a narrow box draws them."""
+    the note its state needs and a short one over a hyphenated word, as a
+    narrow box draws them."""
 
+    notes = {
+        Urgency.NEEDS_ATTENTION: "since the example machine started",
+        Urgency.URGENT: "exit-code 2",
+    }
     return DataTable.of(
         "Example states",
         (
-            TableColumn("Check", cell=lambda urgency: Cell(f"Example check of {urgency.tone}")),
+            TableColumn("Check", cell=lambda urgency: Cell(f"Example {urgency.lower()} check")),
             TableColumn(
                 "State",
                 kind="status",
                 cell=lambda urgency: replace(
                     Cell.state(urgency),
-                    lines=(Cell("since the example machine started", muted=True),)
-                    if urgency == Urgency.NEEDS_ATTENTION
-                    else (),
+                    lines=(Cell(notes[urgency], muted=True),) if urgency in notes else (),
                 ),
             ),
         ),
@@ -242,6 +246,8 @@ def _states_in_a_cell() -> DataTable:
     )
 
 
+# A state as its subject declares it, in the tone it carries.
+STATUS = Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION})
 STATUS_STATES = {
     # A pill holds one declared state on one line, the longest of them, and
     # under it the note its state needs, in a table's state column.
@@ -713,7 +719,7 @@ def _hosts(note: str = "") -> DataTable:
         "Example hosts",
         (
             TableColumn("Host", cell=lambda name: Cell(name, f"/example/{name}/")),
-            TableColumn("State", cell=lambda name: Cell("Online", tone="good")),
+            TableColumn("State", cell=lambda name: Cell.state(MachineState.ONLINE)),
             TableColumn("Cost", kind="numeric", cell=lambda name: Cell(amount=Decimal(len(name)))),
         ),
         ("example-host-01", "example-host-two"),
@@ -756,7 +762,7 @@ ROW_SELECT = Example(
         "table": DataTable(
             "Example selections",
             (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
-            (tables.Row((Cell("example-01"), Cell("Online", tone="good")), key=1),),
+            (tables.Row((Cell("example-01"), Cell.state(MachineState.ONLINE)), key=1),),
             selectable=True,
         )
     },
@@ -780,7 +786,7 @@ def _every_kind() -> DataTable:
                 Cell("example-operator, on the web", cut=True),
                 Cell(moment=DRAWN_AT - timedelta(hours=2), muted=True),
                 Cell(amount=Decimal(12)),
-                Cell("Online", tone="good"),
+                Cell.state(MachineState.ONLINE),
                 Cell("an example note that wraps wherever it must", muted=True, role="data"),
             ),
             **options,

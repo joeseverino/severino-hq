@@ -10,6 +10,7 @@ from django.utils.text import capfirst
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tone import Tone, Toned
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
 
@@ -42,10 +43,16 @@ def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
     return DataTable("Agents", _AGENT_COLUMNS, tuple(_agent(standing, actions) for standing, actions in found))
 
 
+class Stopped(Toned):
+    """An agent its operator has stopped."""
+
+    BLOCKED = "Blocked", Tone.ATTENTION
+
+
 def _agent(standing: AgentStanding, actions: Any) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id}
-    blocked = (Cell(status=StatusMark("Blocked", tone="attention")),) if identity.blocked_at else ()
+    blocked = (Cell.state(Stopped.BLOCKED),) if identity.blocked_at else ()
     if identity.blocked_at:
         data["blocked"] = ""
     name = Cell(

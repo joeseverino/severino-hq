@@ -10,7 +10,7 @@ from django.template.loader import render_to_string
 from hq.platform.application import asks
 from hq.platform.application.asks import Ask, Standing
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
 from hq.platform.application.ui import ActivityCalendar, CalendarDay, ChartSeries, line_chart
 from hq.platform.core.stylesheets import DIRECTORY, stylesheet
 from hq.platform.core.test_runner import browser_engine
@@ -108,7 +108,9 @@ _HELD_BENEATH = "(row, selector) => Boolean(row.nextElementSibling?.querySelecto
 # one-line twin it puts in place and takes away.
 def _answering() -> str:
     state = DataTable(
-        "Answering", (TableColumn("State", kind="status"),), (Row((Cell("Example running", tone="good"),)),)
+        "Answering",
+        (TableColumn("State", kind="status"),),
+        (Row((Cell(status=StatusMark("Example running", tone="good", pill=False)),)),),
     )
     return probe("{% data_table table %}", table=state)
 

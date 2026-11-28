@@ -25,7 +25,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from .absence import Absent
 from .asks import Ask
 from .fragments import FragmentMixin
-from .tone import Tone
+from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
 from .url_query import with_query
 lazy from .action_links import command_url
@@ -352,9 +352,10 @@ def _pressed(label: str, url: str, *, title: str, sends: Mapping[str, str] | Non
 
 @dataclass(frozen=True, slots=True)
 class PageBadge:
-    """A short fact beside a page's title: its reach, that it is read-only."""
+    """A short fact beside a page's title: its state, a pill; or its reach,
+    that it is read-only, words in a tone."""
 
-    label: str
+    state: Toned | str
     tone: Tone | None = None
     title: str = ""
 

@@ -256,7 +256,7 @@ def _run_cells(run: WorkRun, *, shows: bool) -> tuple[Cell, ...]:
     how long it took, how it ended, and who asked where its reader ``shows`` that."""
 
     return (
-        Cell(run.word, tone=run.tone),
+        Cell.state(run.word),
         Cell(when(run.created_at), muted=True),
         Cell(Span(timedelta(seconds=run.duration)) if run.duration is not None else ""),
         Cell(run.note),

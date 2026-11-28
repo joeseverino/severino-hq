@@ -46,7 +46,7 @@ GONE = "That message was not found."
 def submission_state(submission: dict) -> SubmissionStatus | str:
     """A stored message's status as the member its pill is drawn from, unread
     when it has none; a word the table holds that HQ does not know stays a
-    word, drawn in no tone."""
+    word, drawn as words in no tone."""
 
     status = str(submission.get("status") or SubmissionStatus.UNREAD)
     return SubmissionStatus(status) if status in SubmissionStatus.values else status
@@ -112,8 +112,10 @@ def _sender(submission: dict) -> Cell:
 def _status(submission: dict) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
-    waiting = (Cell("Waiting", tone="attention"),) if submission.get("pending") else ()
-    return Cell(status=StatusMark(submission_state(submission)), parts=waiting)
+    waiting = (Cell(status=StatusMark(WAITING, tone="attention", pill=False), dot=True),)
+    state = submission_state(submission)
+    known = isinstance(state, SubmissionStatus)
+    return Cell(status=StatusMark(state, pill=known), parts=waiting if submission.get("pending") else ())
 
 
 _MESSAGE_COLUMNS = (

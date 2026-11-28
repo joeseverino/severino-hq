@@ -41,7 +41,7 @@ from hq.platform.application.resources import every_item
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Tone, Toned
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.zone_findings import MAIL_CARD
@@ -384,7 +384,7 @@ def records_table(
 def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cell, ...]:
     summary = record.get("summary")
     name = Cell.of(entity_link("service", record["service"])) if record.get("service") else Cell(record["name"])
-    proxied = (Cell(status=StatusMark("Proxied", tone="neutral")),) if record.get("proxied") else ()
+    proxied = (Cell(status=StatusMark("Proxied", tone="neutral", pill=False)),) if record.get("proxied") else ()
     return (
         replace(name, lines=(Cell(summary, muted=True, role="data", shows="narrow"),) if summary else ()),
         Cell(record["record_type"], readout=True),
@@ -394,16 +394,25 @@ def _record_cells(record: Mapping, *, ttl_set: bool, managed: bool) -> tuple[Cel
     )
 
 
+class RecordStanding(Toned):
+    """Where a zone's record stands with HQ before its health is read."""
+
+    UNMODELED = "Outside HQ", Tone.NEUTRAL
+    NEW = "New", Tone.ATTENTION
+
+
 def _record_state(record: Mapping) -> Cell:
     """A type HQ does not model is still a real record in the zone, so it is
     shown, and said to be outside HQ's reach, rather than labeled New."""
 
     if not record.get("manageable"):
-        return Cell(status=StatusMark(record["record_type"], Tone.NEUTRAL))
+        return Cell.state(RecordStanding.UNMODELED)
     if not record.get("declaration"):
-        return Cell("New", tone="attention")
+        return Cell.state(RecordStanding.NEW)
     health = record["health"]
-    return Cell(health["label"], tone=health["state"]) if health["state"] != "healthy" else Cell()
+    if health["state"] == "healthy":
+        return Cell()
+    return Cell(status=StatusMark(health["label"], tone=health["state"], pill=False))
 
 
 def _record_actions(record, here: str) -> tuple[PageAction, ...]:

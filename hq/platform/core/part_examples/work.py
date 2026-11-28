@@ -31,8 +31,7 @@ def _example_runs():
     return (
         (
             "Run example.clear_cache",
-            "Running",
-            JobState.RUNNING.tone,
+            JobState.RUNNING,
             "Applying the example playbook.",
             RunEvidence(
                 hosts=("example-01", "example-02"),
@@ -67,11 +66,10 @@ def _example_runs():
                 ),
             ),
         ),
-        ("Scan playbooks", "Queued", JobState.QUEUED.tone, "Waiting for HQ to start it.", RunEvidence()),
+        ("Scan playbooks", JobState.QUEUED, "Waiting for HQ to start it.", RunEvidence()),
         (
             "Run example.upgrade_packages",
-            "Failed",
-            JobState.FAILED.tone,
+            JobState.FAILED,
             "The example upgrade failed on one machine.",
             RunEvidence(
                 hosts=(_LONG_HOST,),
@@ -89,8 +87,7 @@ def _example_runs():
         ),
         (
             "Run example.report_disks",
-            "Done",
-            JobState.SUCCEEDED.tone,
+            JobState.SUCCEEDED,
             "Reported every example disk.",
             RunEvidence(
                 hosts=("example-01",),
@@ -141,7 +138,7 @@ def _example_runs():
 # A run's own page: its evidence as its facts.
 RUN_EVIDENCE = Example(
     '{% facts %}{% run_evidence evidence layout="facts" %}{% endfacts %}',
-    context=lambda: {"evidence": _example_runs()[0][4]},
+    context=lambda: {"evidence": _example_runs()[0][3]},
 )
 # In each run's row of a declared table, its open line.
 RUN_EVIDENCE_IN_ROWS = Example(
@@ -151,8 +148,8 @@ RUN_EVIDENCE_IN_ROWS = Example(
             "Example runs",
             (TableColumn("Playbook"), TableColumn("State", kind="status"), TableColumn("Result")),
             tuple(
-                tables.Row((Cell(title), Cell(word, tone=tone), Cell(note)), evidence=evidence)
-                for title, word, tone, note, evidence in _example_runs()
+                tables.Row((Cell(title), Cell.state(state), Cell(note)), evidence=evidence)
+                for title, state, note, evidence in _example_runs()
             ),
         )
     },

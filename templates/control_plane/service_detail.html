@@ -58,7 +58,7 @@ template learning anything about it. Each branch is one fact; the lines its
 readings add (one per reading kind, named unless the headline already is it)
 close every one.
 {% endcomment %}
-{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}expires {{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" %}{% endif %}</small>{% endfor %}{% endpartialdef %}
+{% partialdef reading_lines %}{% for line in facet.reading_lines %}<small>{% if facet.present or facet.observed or not forloop.first %}{{ line.label }} {% endif %}{% if line.issued %}{{ line.detail }}{% else %}{% listed line.entities kind="words" %}{% endif %}{% if line.expiry %}{% dot %}expires {{ line.expiry }}{% endif %}{% if line.stale %} {% status "Out of date" tone="attention" pill=False %}{% endif %}</small>{% endfor %}{% endpartialdef %}
 {% if missing_facets %}{% card element="div" %}{% facts layout="band" label="Missing parts" %}
   {% for facet in missing_facets %}
     {% comment %}
@@ -93,12 +93,12 @@ close every one.
         {% for claim in facet.claims %}
           {% for reading in claim.readings %}
             {% if forloop.parentloop.first and forloop.first %}
-              {% if reading.drifted %}<small>{% status "Changed outside HQ: HQ expects" reading.desired tone="serious" %}</small>{% endif %}
+              {% if reading.drifted %}<small>{% status "Changed outside HQ: HQ expects" reading.desired tone="serious" pill=False %}</small>{% endif %}
             {% else %}
-              <small>{{ reading.label }} {{ reading.value }}{% if reading.drifted %} {% status "HQ expects" reading.desired tone="serious" %}{% endif %}</small>
+              <small>{{ reading.label }} {{ reading.value }}{% if reading.drifted %} {% status "HQ expects" reading.desired tone="serious" pill=False %}{% endif %}</small>
             {% endif %}
           {% endfor %}
-          <small>{% entity claim.within_service code=True %} {% status claim.health.label tone=claim.health.state %}{% with edit=claim.edit %}{% if edit %} <a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}</small>
+          <small>{% entity claim.within_service code=True %} {% status claim.health.label tone=claim.health.state pill=False %}{% with edit=claim.edit %}{% if edit %} <a class="subtle-link" href="{{ edit.url|returning_to:request.get_full_path }}">{{ edit.label }}</a>{% endif %}{% endwith %}</small>
         {% endfor %}
         {% if facet.machine %}<small>On {% entity facet.machine.link %}</small>{% endif %}
         {% partial reading_lines %}

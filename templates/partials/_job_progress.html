@@ -17,7 +17,7 @@ waiting its turn says its state's word alone, which the head already holds.
 {% partialdef progress %}
   <div class="job-progress-head">
     <strong>{{ job.label }}</strong>
-    {% status run.word tone=run.tone data_ask_label=True %}
+    {% status run.word data_ask_label=True %}
   </div>
   {% comment %}
   A determinate bar where the work knows how far along it is and an

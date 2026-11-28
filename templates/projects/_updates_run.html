@@ -8,7 +8,7 @@ in. The page's Update dependencies control refreshes this fact.
 {% list %}{% if run %}
   <li><span data-updates-run="{{ run.outcome }}">
   {% if run.outcome == "ok" %}Last ran {{ run.started_at|when }}
-  {% else %}{% if run.outcome == "handed_off" %}Started{% else %}Last run{% endif %} {{ run.started_at|when }} {% status run.seen.label tone=run.tone %}{% endif %}</span></li>
+  {% else %}{% if run.outcome == "handed_off" %}Started{% else %}Last run{% endif %} {{ run.started_at|when }} {% status run.seen %}{% endif %}</span></li>
 {% elif project.dependency_updates %}
   <li><span data-updates-run="">Not run yet</span></li>
 {% endif %}

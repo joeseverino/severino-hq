@@ -4,8 +4,9 @@ from datetime import date
 
 from django import forms
 
+from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, StatusMark, TableColumn
 from hq.platform.core import included_parts
 from hq.platform.core.part_examples import runs, table
 from hq.platform.core.template_parts import Example
@@ -25,17 +26,17 @@ def _sectioned(**tables: str) -> str:
     )
 
 
-def _hosts(label: str, *rows: tuple[str, str, str], actions: bool = False) -> DataTable:
+def _hosts(label: str, *rows: tuple[str, MachineState], actions: bool = False) -> DataTable:
     columns = (TableColumn("Name"), TableColumn("State", kind="status"))
     return DataTable(
         label,
         columns,
         tuple(
             Row(
-                (Cell(name), Cell(state, tone=tone)),
+                (Cell(name), Cell.state(state)),
                 actions=(PageAction("Open", f"/example/{name}/"),) if actions else (),
             )
-            for name, state, tone in rows
+            for name, state in rows
         ),
     )
 
@@ -120,7 +121,7 @@ def _controls_per_row() -> DataTable:
 
 def _identifiers() -> dict[str, DataTable]:
     address = "203.0.113.214:8000"
-    up = Cell("Up", tone="good")
+    up = Cell.state(MachineState.ONLINE)
     steps = table(
         "Example steps",
         (
@@ -190,7 +191,7 @@ def _crowded() -> DataTable:
                 chip("wildcard-example-com"),
                 "example-host-01 · example-app",
                 "Served through the proxy with a certificate from the example authority.",
-                Cell("Health check passing", tone="good"),
+                Cell(status=StatusMark("Health check passing", tone="good", pill=False)),
                 "1 day",
             )
             for name, address, port in (
@@ -279,11 +280,11 @@ ENTRIES = {
         lambda: {
             "hosts": _hosts(
                 "Example hosts 5",
-                ("example-01", "Online", "good"),
-                ("example-02", "Offline", "attention"),
+                ("example-01", MachineState.ONLINE),
+                ("example-02", MachineState.OFFLINE),
                 actions=True,
             ),
-            "host": _hosts("Example host 3", ("example-01", "Online", "good")),
+            "host": _hosts("Example host 3", ("example-01", MachineState.ONLINE)),
         },
     ),
     # Tables that hold no row: what is missing and what fills it, then a list
@@ -352,7 +353,7 @@ ENTRIES = {
                 "Example assets",
                 (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
                 tuple(
-                    Row((Cell(name), Cell("Online", tone="good")), key=key)
+                    Row((Cell(name), Cell.state(MachineState.ONLINE)), key=key)
                     for key, name in ((1, "example-01"), (2, "example-02"), (None, "example-03"))
                 ),
                 selectable=True,
