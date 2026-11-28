@@ -19,7 +19,7 @@ from html import unescape
 from itertools import pairwise
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, cast, override
+from typing import TYPE_CHECKING, Any, cast, final, override
 from unittest import TestResult, mock
 from urllib.parse import urlsplit
 
@@ -646,7 +646,7 @@ class BrowserGate(SimpleTestCase):
             self.context.expose_binding("hqRefused", self.refused_by_policy)
             self.context.add_init_script(_REPORT_REFUSALS)
             self.context.add_init_script(DEAF_WHILE_PROBED)
-        self.context.route("**/*", self.respond)
+        self.context.route("**/*", self.route_each)
         self.page = self.context.new_page()
         # The selectors a page has held, which no page is asked again (`css`).
         self.held_here: set[str] = set()
@@ -772,6 +772,17 @@ class BrowserGate(SimpleTestCase):
 
         return [taken(outcome) for outcome in self.outcomes(probes)]
 
+    @final
+    def route_each(self, route):
+        """Every request a page makes. Its live stream is ``stream``'s before
+        any ``respond`` sees it: the stream's view is async, which an
+        in-process client cannot run from inside Playwright's event loop."""
+
+        if route.request.resource_type == "eventsource":
+            self.stream(route)
+        else:
+            self.respond(route)
+
     def respond(self, route):
         if not self.holds(route):
             self.serve(route)
@@ -792,9 +803,7 @@ class BrowserGate(SimpleTestCase):
         """What every page asks for, or what this class answers."""
 
         path = urlsplit(route.request.url).path
-        if route.request.resource_type == "eventsource":
-            self.stream(route)
-        elif (served := self.served.get(path)) is not None:
+        if (served := self.served.get(path)) is not None:
             self.fulfill(route, served)
         elif (sheet := _LIFTED_SHEETS.get(path)) is not None:
             route.fulfill(content_type="text/css", body=sheet)
