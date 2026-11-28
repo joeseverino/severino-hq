@@ -270,6 +270,10 @@ func TestTheRunResultIsReadOnceItIsNews(t *testing.T) {
 	if _, err := h.read(t); !errors.Is(err, errCarried) {
 		t.Fatalf("a result HQ holds is carried: %v", err)
 	}
+	h.r.Env.DependencyRun = writeResult(t, strings.ReplaceAll(dependencyResult, `"branches":[]`, `"log":"x"`))
+	if _, err := h.read(t); !errors.Is(err, errCarried) {
+		t.Fatalf("a result HQ holds is carried in a shape this release does not write: %v", err)
+	}
 	h.r.Env.DependencyRun = filepath.Join(t.TempDir(), "absent.json")
 	if _, err := h.read(t); !errors.Is(err, errCarried) {
 		t.Fatalf("no result yet is nothing to say: %v", err)
@@ -282,7 +286,6 @@ func TestAMalformedRunResultIsRefused(t *testing.T) {
 		"not json":       `{`,
 		"another shape":  `{"version":2,"started_at":"2030-01-02T03:00:00Z","finished_at":"2030-01-02T03:20:00Z","runs":[]}`,
 		"unknown field":  strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"ok","log":"secret-log-line"`, 1),
-		"no exit code":   strings.Replace(dependencyResult, `"exit_code":0,`, ``, 1),
 		"not finished":   strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"handed_off"`, 1),
 		"unknown end":    strings.Replace(dependencyResult, `"outcome":"ok"`, `"outcome":"great"`, 1),
 		"foreign repo":   strings.Replace(dependencyResult, `["example/app"]`, `["example-org/app"]`, 1),
@@ -303,6 +306,21 @@ func TestAMalformedRunResultIsRefused(t *testing.T) {
 		if err == nil || errors.Is(err, errCarried) || strings.Contains(err.Error(), "secret-log-line") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// A refused result still lets a due run be handed off, since only root's
+// next run replaces it; the result is refused beside the run.
+func TestARefusedRunResultStillHandsOffADueRun(t *testing.T) {
+	out := t.TempDir()
+	h := newDependencyRunHarness(t, duePlan(owner("example", "example/app")), runtime.Environment{Out: out, DependencyRun: writeResult(t, `{`)})
+
+	records, err := h.read(t)
+	if err != nil || len(records) != 1 || records[0].(GitHubDependencyRunRecord).Outcome != dependencyHandedOff {
+		t.Fatalf("%+v: %v", records, err)
+	}
+	if len(h.ledger.entries) != 1 || h.ledger.entries[0].Part != runtime.PartWhole {
+		t.Fatalf("refused %+v", h.ledger.entries)
 	}
 }
 

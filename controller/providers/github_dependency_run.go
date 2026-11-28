@@ -28,7 +28,6 @@ import (
 var DependencyHandoffName = host.DependencyUpdates.HandoffName()
 
 const (
-	dependencyRunVersion = 1
 	// dependencyRunMaxBytes bounds the result root gives: a run per owner,
 	// each naming repositories, is far smaller.
 	dependencyRunMaxBytes = 1 << 20
@@ -50,39 +49,13 @@ var (
 // reported it, with each branch its report names. ExitCode is null until the
 // run has finished.
 type GitHubDependencyRunRecord struct {
-	Owner        string                      `json:"owner"`
-	Repositories []string                    `json:"repositories"`
-	Outcome      string                      `json:"outcome"`
-	ExitCode     *int                        `json:"exit_code"`
-	StartedAt    string                      `json:"started_at"`
-	FinishedAt   string                      `json:"finished_at"`
-	Branches     []DependencyRunResultBranch `json:"branches"`
-}
-
-// DependencyRunResult is what root reports of the last run.
-type DependencyRunResult struct {
-	Version    int                      `json:"version"`
-	StartedAt  string                   `json:"started_at"`
-	FinishedAt string                   `json:"finished_at"`
-	Runs       []DependencyRunResultRun `json:"runs"`
-}
-
-type DependencyRunResultRun struct {
-	Owner        string                      `json:"owner"`
-	Repositories []string                    `json:"repositories"`
-	ExitCode     *int                        `json:"exit_code"`
-	Outcome      string                      `json:"outcome"`
-	Branches     []DependencyRunResultBranch `json:"branches"`
-}
-
-// DependencyRunResultBranch is one branch as root reported the run's report
-// says it ended (host.BranchReport).
-type DependencyRunResultBranch struct {
-	Repository  string   `json:"repository"`
-	Branch      string   `json:"branch"`
-	Result      string   `json:"result"`
-	PullRequest *int     `json:"pull_request"`
-	Files       []string `json:"files"`
+	Owner        string              `json:"owner"`
+	Repositories []string            `json:"repositories"`
+	Outcome      string              `json:"outcome"`
+	ExitCode     *int                `json:"exit_code"`
+	StartedAt    string              `json:"started_at"`
+	FinishedAt   string              `json:"finished_at"`
+	Branches     []host.BranchReport `json:"branches"`
 }
 
 func (r *Registry) admitGitHubDependencyRun() {
@@ -96,26 +69,32 @@ func (r *Registry) admitGitHubDependencyRun() {
 
 // githubDependencyRuns reports root's result when it is newer than the
 // latest run HQ holds, and hands off a run when the plan says one is due.
-// With neither, HQ keeps what it holds.
+// With neither, HQ keeps what it holds. A due run is handed off even past a
+// result refused, since only root's next run replaces that result.
 func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 	plan := r.Updates
 	if err := checkDependencyPlan(plan); err != nil {
 		return nil, err
 	}
+	due := plan.Due && len(plan.Owners) > 0
 	records := []any{}
-	result, err := readDependencyRunResult(r.Env.DependencyRun)
-	if err != nil {
+	result, err := readDependencyRunResult(r.Env.DependencyRun, plan.LastStartedAt)
+	if err != nil && !due {
 		return nil, err
 	}
-	if result != nil && newerThan(result.StartedAt, plan.LastStartedAt) {
+	if err != nil {
+		refuse(ctx, runtime.PartWhole, "", "", err)
+	}
+	if result != nil {
+		started, finished := result.StartedAt.UTC().Format(time.RFC3339), result.FinishedAt.UTC().Format(time.RFC3339)
 		for _, run := range result.Runs {
 			records = append(records, GitHubDependencyRunRecord{
-				Owner: run.Owner, Repositories: run.Repositories, Outcome: run.Outcome, ExitCode: run.ExitCode,
-				StartedAt: result.StartedAt, FinishedAt: result.FinishedAt, Branches: run.Branches,
+				Owner: run.Owner, Repositories: run.Repositories, Outcome: run.Outcome, ExitCode: &run.ExitCode,
+				StartedAt: started, FinishedAt: finished, Branches: run.Branches,
 			})
 		}
 	}
-	if plan.Due && len(plan.Owners) > 0 {
+	if due {
 		handed, err := r.handOffDependencyRuns(ctx, plan)
 		if err != nil {
 			return nil, err
@@ -131,13 +110,12 @@ func (r *Registry) githubDependencyRuns(ctx context.Context) ([]any, error) {
 }
 
 // newerThan is whether started is after held; nothing held is older than any run.
-func newerThan(started, held string) bool {
+func newerThan(started time.Time, held string) bool {
 	if held == "" {
 		return true
 	}
-	at, _ := time.Parse(time.RFC3339, started)
 	before, err := time.Parse(time.RFC3339Nano, held)
-	return err != nil || at.After(before)
+	return err != nil || started.After(before)
 }
 
 // checkDependencyPlan refuses a plan naming an owner or a repository that is
@@ -200,7 +178,7 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 	}
 	records := make([]GitHubDependencyRunRecord, len(handed))
 	for i, owner := range handed {
-		records[i] = GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []DependencyRunResultBranch{}}
+		records[i] = GitHubDependencyRunRecord{Owner: owner.Owner, Repositories: owner.Repositories, Outcome: dependencyHandedOff, StartedAt: started, Branches: []host.BranchReport{}}
 	}
 	return records, nil
 }
@@ -209,8 +187,11 @@ func (r *Registry) handOffDependencyRuns(ctx context.Context, plan runtime.Depen
 var errDependencyResult = &ProviderError{Message: "the dependency update result is not a run's result"}
 
 // readDependencyRunResult is root's result at path, or nil when root gave
-// none. Anything but the exact shape is refused, naming no line of it.
-func readDependencyRunResult(path string) (*DependencyRunResult, error) {
+// none or HQ holds a run as new. A new one in anything but the shape root
+// writes (host.DependencyRun) is refused, naming no line of it; one HQ holds
+// is never judged again, so a release that changes the shape is not refused
+// the result an earlier release wrote.
+func readDependencyRunResult(path, held string) (*host.DependencyRun, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -229,35 +210,31 @@ func readDependencyRunResult(path string) (*DependencyRunResult, error) {
 	if len(data) > dependencyRunMaxBytes {
 		return nil, errDependencyResult
 	}
-	return parseDependencyRunResult(data)
-}
-
-func parseDependencyRunResult(data []byte) (*DependencyRunResult, error) {
-	var result DependencyRunResult
-	if err := jsonv2.Unmarshal(data, &result, jsonv2.RejectUnknownMembers(true)); err != nil || result.Version != dependencyRunVersion {
+	var begun struct {
+		StartedAt time.Time `json:"started_at"`
+	}
+	if err := jsonv2.Unmarshal(data, &begun); err != nil {
 		return nil, errDependencyResult
 	}
-	started, err := time.Parse(time.RFC3339, result.StartedAt)
-	if err != nil {
-		return nil, errDependencyResult
+	if !newerThan(begun.StartedAt, held) {
+		return nil, nil
 	}
-	finished, err := time.Parse(time.RFC3339, result.FinishedAt)
-	if err != nil || finished.Before(started) {
+	var result host.DependencyRun
+	if err := jsonv2.Unmarshal(data, &result, jsonv2.RejectUnknownMembers(true)); err != nil || result.Version != host.DependencyRunV1 || result.FinishedAt.Before(result.StartedAt) {
 		return nil, errDependencyResult
 	}
 	for _, run := range result.Runs {
 		finishedRun := run.Outcome != dependencyHandedOff && githubRunOutcome.MatchString(run.Outcome)
-		if checkRunRepositories(run.Owner, run.Repositories) != nil || run.ExitCode == nil || !finishedRun || !reportedBranches(run) {
+		if checkRunRepositories(run.Owner, run.Repositories) != nil || !finishedRun || !reportedBranches(run) {
 			return nil, errDependencyResult
 		}
 	}
-	result.StartedAt, result.FinishedAt = started.UTC().Format(time.RFC3339), finished.UTC().Format(time.RFC3339)
 	return &result, nil
 }
 
 // reportedBranches is whether each branch run reports is one of its
 // repositories', in the shape the record holds, within the record's bounds.
-func reportedBranches(run DependencyRunResultRun) bool {
+func reportedBranches(run host.OwnerRun) bool {
 	if run.Branches == nil || len(run.Branches) > githubRunBranches {
 		return false
 	}
