@@ -74,7 +74,7 @@ class PageReadCapabilityTests(TestCase):
         (``authorizes_itself``: sign-in, sign-out) has nobody to run a command
         as, so it is no page this holds."""
 
-        from hq.platform.application.pages import declares_runs
+        from hq.platform.application.pages import _declared
         from tests.fixtures.example_hq_plugin.plugin import plugin as example
 
         example_pages = [
@@ -85,6 +85,6 @@ class PageReadCapabilityTests(TestCase):
         silent = [
             f"{each.path} {each.view.__module__}.{each.view.__qualname__}"
             for each in (*self._pages(), *example_pages)
-            if _takes_post(each.pattern.callback) and not declares_runs(each.pattern.callback)
+            if _takes_post(each.pattern.callback) and not _declared(each.pattern.callback)
         ]
         self.assertEqual(silent, [], "these take a POST and name no command they run")

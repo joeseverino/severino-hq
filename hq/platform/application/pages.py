@@ -854,12 +854,6 @@ def declared_runs(view: Callable[..., Any]) -> tuple[tuple[str, str], ...]:
     return tuple((each, "") if isinstance(each, str) else each for each in declared)
 
 
-def declares_runs(view: Callable[..., Any]) -> bool:
-    """Whether the routed ``view`` says what it runs: its commands, or the one its route names."""
-
-    return bool(_declared(view))
-
-
 def _declared(view: Callable[..., Any]) -> Runs:
     """``runs`` as the routed ``view`` declares it. A class view's is read from
     it as its route builds it (``as_view``'s arguments), so one class can run a
