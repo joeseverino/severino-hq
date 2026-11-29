@@ -14,7 +14,7 @@ from pydantic import (
 )
 from pydantic_core import to_json
 
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion, WebRoute
+from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
 from .contracts import Closed
 from .describe import Describe
 from .field_masks import FieldMaskRefusal, Fields, asks_whole, field_paths, selected
@@ -276,14 +276,13 @@ class ResourceDescription(TypedDict):
     name: Annotated[str, Describe("The resource's name, which `list_resource` and `get_resource` take.")]
     label: Annotated[str, Describe("The name a page gives the resource.")]
     summary: Annotated[str, Describe("What the resource holds, in a sentence.")]
-    web_route: WebRoute
     required_capabilities: RequiredPermissions
     operations: ResourceOperations
     permitted: NotRequired[Permitted]
 
 
 # The shape describe_resources answers in; it moves when that shape does.
-RESOURCES_SCHEMA_VERSION = 4
+RESOURCES_SCHEMA_VERSION = 5
 
 
 class ResourceCatalog(TypedDict):
@@ -341,7 +340,6 @@ def _described(spec: ResourceSpec, principal: Principal | None, *, whole: bool) 
         "name": spec.name,
         "label": spec.label,
         "summary": spec.summary,
-        "web_route": spec.web_route or None,
         "required_capabilities": list(required_capability_names(spec)),
         "operations": {
             "list": _listing(spec, whole=whole),

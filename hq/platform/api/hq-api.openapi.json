@@ -29226,7 +29226,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 4
+            "const": 5
           }
         },
         "required": [
@@ -29330,16 +29330,12 @@
           "summary": {
             "description": "What the resource holds, in a sentence.",
             "type": "string"
-          },
-          "web_route": {
-            "$ref": "#/components/schemas/WebRoute"
           }
         },
         "required": [
           "name",
           "label",
           "summary",
-          "web_route",
           "required_capabilities",
           "operations"
         ],
