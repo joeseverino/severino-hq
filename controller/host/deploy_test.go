@@ -46,7 +46,7 @@ func newDeployer(f *fakeHost) (*Deployer, *handover) {
 		Rehearsal: Rehearsal{
 			SecretDir: secrets, ACME: filepath.Join(f.root, "acme"),
 			LookPath: func(string) (string, error) { return "", exec.ErrNotFound },
-			Poll:     time.Millisecond,
+			Poll:     time.Millisecond, Ready: 50 * time.Millisecond,
 		},
 		Lock: filepath.Join(f.root, "deploy.lock"),
 	}, handed

@@ -57,8 +57,9 @@ type Rehearsal struct {
 	SecretDir, ACME string
 	// LookPath finds a host program to lend the controller, as a pass has.
 	LookPath func(name string) (string, error)
-	// Poll is how often the web process is asked whether it is ready.
-	Poll time.Duration
+	// Poll is how often the web process is asked whether it is ready, and
+	// Ready how long it has to answer (RehearsalReady on a host).
+	Poll, Ready time.Duration
 }
 
 const (
@@ -69,9 +70,9 @@ const (
 	rehearsalPlan   = rehearsalName + "-plan"
 	rehearsalData   = rehearsalName + "-data"
 	rehearsalBridge = rehearsalName + "-bridge"
-	// rehearsalReady bounds the wait for the web process to answer ready:
+	// RehearsalReady bounds the wait for the web process to answer ready:
 	// twice what the live start is given, since the copy boots beside it.
-	rehearsalReady = 2 * HealthStartPeriod
+	RehearsalReady = 2 * HealthStartPeriod
 	// rehearsalBound bounds the whole rehearsal, the controller's plan in it;
 	// the Deploy job's timeout allows for it.
 	rehearsalBound    = 10 * time.Minute
@@ -97,6 +98,10 @@ source.close()`
 	socketScript = `import os, stat, sys
 info = os.stat("` + BridgeSocket + `")
 sys.exit(0 if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else 1)`
+	// stacksScript has each of the web container's processes print every
+	// thread's stack (the image's PYTHONFAULTHANDLER): the boot's while it
+	// runs under the entrypoint's shell, and the server's once it is PID 1.
+	stacksScript    = "kill -s ABRT 1 -1"
 	integrityScript = `import sqlite3
 print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("pragma integrity_check").fetchone()[0])`
 )
@@ -459,24 +464,41 @@ func (r *rehearsing) startWeb(ctx context.Context) bool {
 		r.own.label(), r.image); err != nil {
 		return false
 	}
-	ready := false
-	for deadline := time.Now().Add(rehearsalReady); time.Now().Before(deadline); {
+	ready, running := false, true
+	for deadline := time.Now().Add(r.Rehearsal.Ready); time.Now().Before(deadline); {
 		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", rehearsalReadyURL); err == nil {
 			r.ready = r.sinceStart(ctx, time.Now())
 			ready = true
 			break
 		}
-		if running, _ := r.exec(ctx, "docker", "inspect", "--format", "{{.State.Running}}", rehearsalName); strings.TrimSpace(running) != "true" {
+		if state, _ := r.exec(ctx, "docker", "inspect", "--format", "{{.State.Running}}", rehearsalName); strings.TrimSpace(state) != "true" {
+			running = false
 			break
 		}
-		select {
-		case <-ctx.Done():
+		if !r.wait(ctx) {
 			return false
-		case <-time.After(r.Rehearsal.Poll):
+		}
+	}
+	// Still starting at the deadline: the log keeps where it stood, the
+	// stacks written within a poll of the signal.
+	if !ready && running {
+		_, _ = r.exec(ctx, "docker", "exec", rehearsalName, "sh", "-c", stacksScript)
+		if !r.wait(ctx) {
+			return false
 		}
 	}
 	_, _ = r.exec(ctx, "docker", "logs", "--tail", "200", rehearsalName)
 	return ready
+}
+
+// wait waits one poll; false when the rehearsal ran out of time first.
+func (r *rehearsing) wait(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(r.Rehearsal.Poll):
+		return true
+	}
 }
 
 // sinceStart is how long before at the web container started, as the daemon
