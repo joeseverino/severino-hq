@@ -30,7 +30,7 @@ from .plugins import (
     ordered_attention,
     source_cards,
 )
-from .record_declaration import Records
+from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
 lazy from .github_public import repository_key

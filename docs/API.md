@@ -340,7 +340,7 @@ the record as a caller would send it, which `capabilities.validate_command`
 lays the payload over and validates as one command, so a rule across two
 fields reads the record as it will be. The runner hands a handler the names
 of the fields the payload held when it declares `sent` (`capabilities._run`),
-as it hands `expected_updated_at`, and `record_saves.written` is the one
+as it hands `expected_updated_at`, and `records.saves.written` is the one
 place a write reads them.
 
 The optional `resource` field names the `ResourceSpec` the operation acts on,

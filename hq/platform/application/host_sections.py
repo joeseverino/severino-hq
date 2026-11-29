@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
 from .plugins import NavigationItem, PluginIntegration
-from .record_declaration import Records
+from .records.declaration import Records
 lazy from .security import Principal
 
 # Order bands. Below HOST_ORDER_FLOOR is reserved for extension-supplied

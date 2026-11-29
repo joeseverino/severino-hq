@@ -14,7 +14,7 @@ from typing import Annotated, Any, Literal
 from django.db.models import BigIntegerField
 from pydantic import Field
 
-from .command_fields import Day, Describe
+from ..command_fields import Day, Describe
 
 # A record's id, as every input that names one takes it: from 1 to the most a
 # BigAutoField holds, which is SQLite's integer, so one past it is refused as

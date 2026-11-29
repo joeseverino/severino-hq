@@ -214,7 +214,7 @@ the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors.
 
 A host section puts an item on "Needs you" only as a finding of a rule that
-names it (`FindingRule.domain`, as `record_findings` and `repository_findings`
+names it (`FindingRule.domain`, as `records.findings` and `repository_findings`
 do for their records), or, under Approvals, as a held request. A rule with no
 section raises under Infrastructure. Its findings are gated by what the
 section's resources need to be read, and `attention.raised(domain)` is what

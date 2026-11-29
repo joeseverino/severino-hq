@@ -15,7 +15,7 @@ from .integration_specs import CommandFact, DetailRead, ListRead, ResourceSpec
 from .playbook_reach import reachable
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resources import EmptyQuery
 from .security import Capability, Principal
 

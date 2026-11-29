@@ -27,7 +27,7 @@ from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD
 from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.read_models import SystemHealth
-from hq.platform.application.record_fields import MOST_INTEGER, RecordId
+from hq.platform.application.records.fields import MOST_INTEGER, RecordId
 from hq.platform.application.registry import RegistryAudit, audit_registry as audit_application_registry
 from hq.platform.application.resources import (
     PAGING,

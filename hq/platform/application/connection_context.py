@@ -19,7 +19,6 @@ from hq.platform.core.models import AuditLog
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
 
-from . import record_saves
 from .action_links import read_now_link
 from .connection_catalog import (
     CONTROLLER_CONNECTIONS,
@@ -49,6 +48,7 @@ from .problems import problem_counts
 from .projection import iso, page_of, projection_scope, read_once
 from .read_requests import forced_reads
 from .record_errors import RecordNotFound
+from .records import saves as record_saves
 from .request.path import request_path
 from .security import Principal
 from .standards import Measurement

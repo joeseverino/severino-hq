@@ -44,7 +44,7 @@ from .integration_specs import CapabilitySpec
 from .projection import read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .security import Capability, Principal
 lazy from . import agent_registry
 lazy from .approval_review import SUMMARY

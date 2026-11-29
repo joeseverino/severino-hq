@@ -28,7 +28,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
 from .policy_fixes import request_empty_groups_removal
-from .records import EDIT, KEPT
+from .records.commands import EDIT, KEPT
 from .resource_capabilities import MACHINE_DETAILS
 from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of

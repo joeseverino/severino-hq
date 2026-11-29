@@ -35,9 +35,9 @@ from hq.platform.application.github_public import repository_key
 from hq.platform.application.outbound_work import OutboundWork
 from hq.platform.application.projection import addressable, iso, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
-from hq.platform.application.record_fields import Notes, PublishedUrl, Slug, one_of
-from hq.platform.application.record_links import linked
-from hq.platform.application.record_saves import Held, held, linked_saver, row
+from hq.platform.application.records.fields import Notes, PublishedUrl, Slug, one_of
+from hq.platform.application.records.links import linked
+from hq.platform.application.records.saves import Held, held, linked_saver, row
 from hq.platform.application.refusal_codes import Code
 from hq.platform.application.refusal_status import RefusalEnvelope, refusal_of, refuse
 from hq.platform.application.security import Principal

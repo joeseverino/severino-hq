@@ -549,7 +549,7 @@ files = [
     "hq/platform/application/sensitivity.py",
     "hq/platform/application/domains.py",
     "hq/platform/application/host_sections.py",
-    "hq/platform/application/records.py",
+    "hq/platform/application/records/commands.py",
     "hq/domains/control_plane/bridge_actions.py",
     "hq/domains/control_plane/bridge_application.py",
     "hq/domains/control_plane/bridge_contract.py",

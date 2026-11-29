@@ -23,8 +23,8 @@ from .describe import listed
 from .domains import records_of
 from .host_sections import load
 from .integration_specs import command_adapter
-from .record_declaration import Records
 from .record_errors import RecordConflict, RecordNotFound
+from .records.declaration import Records
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import Principal

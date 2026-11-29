@@ -23,7 +23,7 @@ from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand, delete_calendar_entry
 from hq.platform.application.describe import Describe, listed
 from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
-from hq.platform.application.records import EDIT, KEPT
+from hq.platform.application.records.commands import EDIT, KEPT
 from hq.platform.application.resources import BoundedQuery, limit_words
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability

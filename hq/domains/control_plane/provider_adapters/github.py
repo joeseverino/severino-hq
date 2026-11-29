@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
-from hq.platform.application.record_fields import RecordId
+from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP

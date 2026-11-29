@@ -11,7 +11,7 @@ from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
 from .projection import guarded, iso, page_of
 from .record_errors import RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
 from .search_contracts import SearchDefinition
 from .security import Capability

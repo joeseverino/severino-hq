@@ -33,21 +33,21 @@ from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.db.models import Model
 
-from .absence import Absent
-from .answer_fields import CallMessage
-from .command_fields import Names, names_of
-from .contracts import pascal
-from .describe import Describe
-from .domains import records_of
-from .host_sections import load
-from .integration_specs import TARGET_KINDS, Kept, keeps
-from .json_schemas import Written, as_written
-from .record_declaration import Records
-from .record_errors import RecordConflict, RecordNotFound, Sentence
-from .security import Principal
-lazy from .projection import iso
-lazy from .resources import masked_kind, resource_registry
-lazy from .ui import ended
+from ..absence import Absent
+from ..answer_fields import CallMessage
+from ..command_fields import Names, names_of
+from ..contracts import pascal
+from ..describe import Describe
+from ..domains import records_of
+from ..host_sections import load
+from ..integration_specs import TARGET_KINDS, Kept, keeps
+from ..json_schemas import Written, as_written
+from ..record_errors import RecordConflict, RecordNotFound, Sentence
+from ..security import Principal
+from .declaration import Records
+lazy from ..projection import iso
+lazy from ..resources import masked_kind, resource_registry
+lazy from ..ui import ended
 
 Save = Callable[..., dict[str, Any]]
 

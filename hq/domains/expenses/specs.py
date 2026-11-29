@@ -13,7 +13,7 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.projection import years_of
-from hq.platform.application.record_fields import RecordId
+from hq.platform.application.records.fields import RecordId
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability

@@ -20,7 +20,7 @@ lazy from django.http import HttpResponse
 from hq.platform.application.contracts import route_url
 from hq.platform.application.host_sections import load
 from hq.platform.application.labels import SAVE_CHANGES
-from hq.platform.application.records import records_for
+from hq.platform.application.records.commands import records_for
 from hq.platform.application.routes import reverse
 from hq.platform.application.web_writes import form_payload, posted_answer, run_posted, said
 from hq.platform.core.web_refusals import refused
@@ -31,7 +31,7 @@ lazy from hq.platform.application.command_targets import record_options
 lazy from hq.platform.application.integration_specs import capability_schema, kept_by
 lazy from hq.platform.application.integrations import held_graph
 lazy from hq.platform.application.pages import PageAction
-lazy from hq.platform.application.record_declaration import Records
+lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.security import web_principal
 

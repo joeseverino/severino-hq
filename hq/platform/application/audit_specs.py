@@ -16,14 +16,14 @@ from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ListToggle, ResourceSpec
 from .projection import day_span, guarded, iso, page_of
 from .record_errors import RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
 from .routes import reverse
 from .search_contracts import SearchDefinition
 from .security import Capability
 from .ui import ended
 lazy from .approvals import AUDIT_LABEL, awaiting_ids
-lazy from .record_timeline import record_timeline
+lazy from .records.timeline import record_timeline
 
 
 class AuditQuery(BoundedQuery):

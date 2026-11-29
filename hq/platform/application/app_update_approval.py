@@ -31,7 +31,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
 from .security import Capability, PolicyDenied
 from .tone import Tone

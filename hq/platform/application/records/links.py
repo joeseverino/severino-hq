@@ -10,7 +10,7 @@ from typing import Any
 
 from django.db.models import QuerySet
 
-from .sensitivity import safe_doc_ids
+from ..sensitivity import safe_doc_ids
 
 
 def _slugs(related: QuerySet) -> list[str]:

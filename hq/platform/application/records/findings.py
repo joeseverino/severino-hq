@@ -24,12 +24,12 @@ from hq.domains.receipts.specs import UNLINKED
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
 
-from . import sections
-from .entity_links import EntityLink, entity_link
-from .finding_model import Finding, FindingEstate, FindingRule, Notice, opens
-from .references import naming_nothing
-from .tone import Tone
-from .ui import counted, ended
+from .. import sections
+from ..entity_links import EntityLink, entity_link
+from ..finding_model import Finding, FindingEstate, FindingRule, Notice, opens
+from ..references import naming_nothing
+from ..tone import Tone
+from ..ui import counted, ended
 
 # How many of a backlog's things a finding says by name before it counts the rest.
 MOST_NAMED = 3

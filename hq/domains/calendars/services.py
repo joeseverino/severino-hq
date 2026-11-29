@@ -27,8 +27,8 @@ from hq.platform.application.labels import dotted
 from hq.platform.application.moments import clock, in_units, weekday, when_day, when_range
 from hq.platform.application.projection import iso, page_of
 from hq.platform.application.record_errors import RecordNotFound
-from hq.platform.application.record_fields import Notes
-from hq.platform.application.record_saves import Created, Held, as_sent, found, held, row, written
+from hq.platform.application.records.fields import Notes
+from hq.platform.application.records.saves import Created, Held, as_sent, found, held, row, written
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Principal, person
 from hq.platform.application.ui import ended

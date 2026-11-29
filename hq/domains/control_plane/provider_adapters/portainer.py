@@ -11,7 +11,7 @@ from pydantic import Field, field_validator
 from hq.platform.application.command_fields import RequiredText, checked
 from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.github_public import GitHubRepositoryURL
-from hq.platform.application.record_fields import one_of
+from hq.platform.application.records.fields import one_of
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..observations import portainer as readings

@@ -131,12 +131,12 @@ class ThingView:
 # declared service, a record saved by hand); beside them host views writing
 # outside the runner, by hand and through those ways.
 PLANTED_FORMS = {
-    "hq/platform/application/records.py": """
+    "hq/platform/application/records/commands.py": """
 def save_record(form, *, principal):
     return form.save()
 """,
     "hq/platform/core/writes.py": """
-from hq.platform.application.records import save_record
+from hq.platform.application.records.commands import save_record
 from hq.platform.application.web_writes import execute_posted, write_once
 
 
@@ -171,7 +171,7 @@ class BareRecord:
 """,
     "hq/example/forms.py": """
 from hq.example.services import save_thing
-from hq.platform.application.records import deleter
+from hq.platform.application.records.commands import deleter
 from hq.platform.application.web_writes import write_once
 from hq.platform.core.writes import KeyedCommand
 
@@ -301,7 +301,7 @@ class ViewWriteTests(SimpleTestCase):
                 (
                     "hq.platform.core.writes",
                     "BareRecord.form_valid",
-                    "hq.platform.application.records.save_record",
+                    "hq.platform.application.records.commands.save_record",
                 ),
                 ("hq.platform.core.writes", "KeyedCommand.run", DECLARED_SERVICE),
                 # The way around the runner is a write of its own.

@@ -41,7 +41,7 @@ lazy from .pages import PageBadge, principal_opens
 lazy from .path_dependencies import consequence_of
 lazy from .path_model import Route
 lazy from .reach import network_of
-lazy from .record_timeline import record_timeline
+lazy from .records.timeline import record_timeline
 lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET

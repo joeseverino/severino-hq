@@ -18,7 +18,7 @@ from ..resources import BoundedQuery
 from ..security import Capability
 lazy from ..app_updates import app_updates, update_state
 lazy from ..derived_reads import serialize_measurement
-lazy from ..record_saves import row
+lazy from ..records.saves import row
 lazy from ..upgrades import plans
 lazy from .answers import (
     AppUpdateRecord,

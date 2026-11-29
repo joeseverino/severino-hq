@@ -36,8 +36,8 @@ from hq.platform.application.entity_links import entity_link
 from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.projection import listing
 from hq.platform.application.record_errors import RecordNotFound
-from hq.platform.application.record_fields import Notes, RecordId
-from hq.platform.application.record_saves import Created, Held, as_sent, found, held, row, written
+from hq.platform.application.records.fields import Notes, RecordId
+from hq.platform.application.records.saves import Created, Held, as_sent, found, held, row, written
 from hq.platform.application.references import Kind
 from hq.platform.application.security import Principal
 from hq.platform.application.ui import ended

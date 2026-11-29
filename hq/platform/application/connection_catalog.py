@@ -39,7 +39,7 @@ lazy from .connection_records import AbilityPart
 lazy from .connections import connection_standings
 lazy from .credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, read_through
 lazy from .entity_links import entity_link, link_url
-lazy from .record_saves import row
+lazy from .records.saves import row
 
 # The family the controller observes on HQ's behalf. It leads every inventory
 # because it is the one the page is about; the gateways beside it are the

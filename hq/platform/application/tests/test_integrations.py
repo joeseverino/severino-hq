@@ -79,7 +79,7 @@ class IntegrationGraphTests(TestCase):
         from dataclasses import replace
         from unittest.mock import patch
 
-        from ..records import capability_specs
+        from ..records.commands import capability_specs
 
         specs = capability_specs()
         squatter = replace(specs[0], name="automation.example.check.run")

@@ -8,8 +8,8 @@ from hq.domains.calendars.models import Entry
 from hq.domains.content.models import ContentItem
 from hq.domains.receipts.models import Receipt
 
-from ..test_references import an_expense
-from . import AT, Example, Examples, Raised
+from ...test_references import an_expense
+from .. import AT, Example, Examples, Raised
 
 PRICED = {"purchase_date": date(2026, 3, 1), "total_cost": Decimal("120.00")}
 

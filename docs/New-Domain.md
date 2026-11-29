@@ -32,7 +32,7 @@ A `records` declaration yields:
   `<noun>.delete`;
 - the `write_<resource>` and `delete_<resource>` permissions, which operators
   hold, and MCP under its write and delete switches;
-- deletion itself (`hq.platform.application.records.deleter`) and its count on
+- deletion itself (`hq.platform.application.records.commands.deleter`) and its count on
   the health reading.
 
 Its web views take `RecordFormMixin` (create, update) and `RecordDeleteMixin`

@@ -37,7 +37,7 @@ ESTATE_READS: tuple[str, ...] = (
 )
 
 # The findings: the estate, and each record section a finding rule reads
-# (``record_findings``).
+# (``records.findings``).
 FINDINGS_READS: tuple[str, ...] = (
     *ESTATE_READS,
     # The latest scan says which machines a playbook investigation can reach.

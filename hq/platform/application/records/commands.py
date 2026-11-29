@@ -12,19 +12,19 @@ from typing import Any
 
 from django.utils.text import capfirst
 
-from .contracts import Effect
-from .deletion import DeleteCommand, RecordDeleted, delete_record
-from .domains import host_records, records_of
-from .host_sections import load
-from .integration_specs import TARGET_KINDS, CapabilitySpec
-from .labels import adding, one
-from .record_declaration import Records
-from .security import Principal
-from .ui import ended
+from ..contracts import Effect
+from ..deletion import DeleteCommand, RecordDeleted, delete_record
+from ..domains import host_records, records_of
+from ..host_sections import load
+from ..integration_specs import TARGET_KINDS, CapabilitySpec
+from ..labels import adding, one
+from ..security import Principal
+from ..ui import ended
+from .declaration import Records
 
 # What a person calls the target, by kind.
 _TARGET_NAMES = {"slug": "slug", "integer": "ID", "doc_id": "ID", "key": "key"}
-# What an update says of a field its caller leaves out (``record_saves.written``).
+# What an update says of a field its caller leaves out (``records.saves.written``).
 KEPT = "A field left out keeps its value."
 # What opens every record's form, and so what its update is called: "Edit an asset".
 EDIT = "Edit"

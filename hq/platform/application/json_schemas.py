@@ -161,7 +161,7 @@ class PublishedSchema(GenerateJsonSchema):
 class SentSchema(PublishedSchema):
     """The same, for what a caller sends, which never builds with an integer
     that names no ceiling: one past the database's integer would reach it
-    unrefused. A record's id is ``record_fields.RecordId``."""
+    unrefused. A record's id is ``records.fields.RecordId``."""
 
     @override
     def generate(self, schema: core_schema.CoreSchema, mode: JsonSchemaMode = "validation") -> JsonSchemaValue:
