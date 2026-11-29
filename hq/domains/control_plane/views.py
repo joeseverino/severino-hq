@@ -534,6 +534,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
         context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)
+        # The readout row that says where it sends traffic names the machine
+        # there, in place of a line of its own saying the same.
+        context["origin_row"] = (
+            next((row[0] for row in context["readout_rows"] if row[0] == context["origin_phrase"]), "")
+            if record.get("origin_machine")
+            else ""
+        )
         # The readings joined to it are raw data beside its own, in one fold.
         context["relationships"] = replace(self.relationships, readouts=())
         context["readouts"] = self.relationships.readouts

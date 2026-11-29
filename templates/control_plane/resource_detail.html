@@ -110,7 +110,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     {% if resource.provider_machine %}
       {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% listed managing_connections kind="words" %}{% endif %}{% endmuted %}
     {% endif %}
-    {% if resource.origin_machine %}
+    {% if resource.origin_machine and not origin_row %}
       {% muted element="p" %}{{ origin_phrase }} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endmuted %}
     {% endif %}
     {% if service_links %}
@@ -153,7 +153,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     {% if readout_rows %}
       {% facts %}
         {% for row_label, desired, observed, links in readout_rows %}
-          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
+          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if row_label == origin_row %} {% muted %}on{% endmuted %} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
         {% endfor %}
       {% endfacts %}
     {% endif %}
