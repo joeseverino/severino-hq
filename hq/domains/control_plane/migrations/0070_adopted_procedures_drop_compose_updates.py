@@ -1,20 +1,9 @@
 from django.db import migrations
 
+from hq.domains.control_plane.procedure_fields import RetireProcedureFields
+
 # The fields a Compose deploy procedure carried before apps were released by
-# their own repository's pull. AdoptedProcedure forbids a field it does not
-# declare, so a catalog that still holds them cannot be read.
-RETIRED = ("compose_updates", "compose_images")
-
-
-def drop_retired_fields(apps, schema_editor):
-    Catalog = apps.get_model("control_plane", "AdoptedCatalog")
-    for catalog in Catalog.objects.all():
-        procedures = [
-            {key: value for key, value in procedure.items() if key not in RETIRED} for procedure in catalog.procedures
-        ]
-        if procedures != catalog.procedures:
-            catalog.procedures = procedures
-            catalog.save(update_fields=["procedures"])
+# their own repository's pull.
 
 
 class Migration(migrations.Migration):
@@ -23,5 +12,5 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RunPython(drop_retired_fields, migrations.RunPython.noop),
+        RetireProcedureFields("compose_updates", "compose_images"),
     ]
