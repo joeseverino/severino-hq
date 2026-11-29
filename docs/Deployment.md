@@ -751,6 +751,9 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `UVICORN_HOST` | development | the address a development server listens on; the scratch sign-in link is routed only on loopback |
 | `UVICORN_PORT` | development | the port a development server listens on, which its sign-in link names; set by `tools/dev/serve.py` once it has bound it |
 | `HQ_DEV_SEED` | development | the data set the scratch database was seeded with; `empty` adds a line to the server's log naming the command that fills it; set by `tools/dev/dev.sh` |
+| `HQ_WATCH_URL` | development | the HQ address `mise run watch` signs in to and streams from ([Watching a resource](Development.md#watching-a-resource)) |
+| `HQ_WATCH_CLIENT` | development | the identity provider client `mise run watch` signs in as, a person's own device |
+| `XDG_STATE_HOME` | development | where `mise run watch` keeps the device's tokens, under `hq-watch`; `~/.local/state` when unset |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | development | the OTLP/HTTP collector spans are sent to ([Tracing](Development.md#tracing)); unset, as in every image, nothing is traced |
 | `SEVERINO_CONTROLLER_HEARTBEAT` | development | where HQ records that the controller reached it; beside the database when unset |
 | `SEVERINO_ACTIVITY_MARKER` | development | where HQ marks itself in use; beside the database when unset |

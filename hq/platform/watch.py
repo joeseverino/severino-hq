@@ -124,8 +124,7 @@ class Kept(TokenStorage):
         return self._client
 
     async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
-        # The client is registered by hand, so nothing the flow learns replaces it.
-        del client_info
+        """Keep the client as registered by hand: nothing the flow learns replaces it."""
 
 
 async def _signed_in(authorization: str) -> None:
