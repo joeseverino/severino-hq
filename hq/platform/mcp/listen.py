@@ -55,7 +55,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from hq.platform.application import agent_access, agent_admission, derivations
 from hq.platform.application.agent_limits import StreamSlot
 from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANGED, Aimed
-from hq.platform.application.figured import Figure
+from hq.platform.application.figured import Figure, Joined
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resource_refusals import ResourceError
 from hq.platform.application.security import AuthorizationError, Principal
@@ -112,11 +112,13 @@ _ANSWER = TypeAdapter(Any)
 
 def _said(value: Any) -> Any:
     """``value`` as what it says, never when it was said: a figure is its
-    number, so a moment ``when`` words as "5 minutes ago" and later as "Nov 3,
-    3:04 PM" is the one moment it names."""
+    number and a joined sentence its parts, so a moment ``when`` words as "5
+    minutes ago" and later as "Nov 3, 3:04 PM" is the one moment it names."""
 
     if isinstance(value, Figure):
         return {"figure": str(value.figure)}
+    if isinstance(value, Joined):
+        return {"joined": [_said(part) for part in value.parts]}
     if isinstance(value, dict):
         return {key: _said(item) for key, item in value.items()}
     if isinstance(value, list | tuple):

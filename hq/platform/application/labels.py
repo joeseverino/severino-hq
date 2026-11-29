@@ -7,6 +7,8 @@ lazy from django.utils.html import conditional_escape
 lazy from django.utils.safestring import SafeString, mark_safe
 lazy from django.utils.text import capfirst
 
+from .figured import joined
+
 if TYPE_CHECKING:
     from .record_errors import Sentence
 
@@ -134,7 +136,7 @@ def _drawn(part: object) -> bool:
 def dotted(*parts: object) -> str:
     """Parts of one line of text joined by ``DOT``, leaving out an empty one."""
 
-    return DOT.join(str(part) for part in parts if _drawn(part))
+    return joined(tuple(part if isinstance(part, str) else str(part) for part in parts if _drawn(part)), DOT)
 
 
 def dotted_html(*parts: object) -> SafeString:

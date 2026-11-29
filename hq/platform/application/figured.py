@@ -6,6 +6,7 @@ words by what they say, never by reading them back.
 """
 
 from decimal import Decimal
+from string.templatelib import Interpolation, Template
 from typing import Self
 
 # The units a length is said in, for one and for many. ``counted`` refuses
@@ -34,3 +35,41 @@ class Figure(str):
     # A derived read is cached pickled, and str's own arguments would leave the number out.
     def __getnewargs__(self) -> tuple[str, Decimal | float | int]:  # type: ignore[override]  # str declares one argument
         return str(self), self.figure
+
+
+class Joined(str):
+    """Words joined from parts, keeping each part that says a number (a
+    ``Figure``, or a ``Joined`` of one), so what the words say is read from
+    the parts: a moment worded "5 minutes ago", later "Nov 3, 3:04 PM", is
+    the one moment either way."""
+
+    parts: tuple[str, ...]
+
+    def __new__(cls, words: str, parts: tuple[str, ...]) -> Self:
+        said = super().__new__(cls, words)
+        said.parts = parts
+        return said
+
+    def __getnewargs__(self) -> tuple[str, tuple[str, ...]]:  # type: ignore[override]  # str declares one argument
+        return str(self), self.parts
+
+
+def joined(parts: tuple[str, ...], between: str = "") -> str:
+    """``parts`` joined by ``between``: a ``Joined`` keeping them when one says a number, else plain words."""
+
+    words = between.join(parts)
+    return Joined(words, parts) if any(isinstance(part, Figure | Joined) for part in parts) else words
+
+
+def told(template: Template) -> str:
+    """A t-string's words, keeping each value that says a number, as ``joined`` keeps it."""
+
+    return joined(tuple(part if isinstance(part, str) else _said(part) for part in template))
+
+
+def _said(part: Interpolation) -> str:
+    value = part.value
+    if isinstance(value, Figure | Joined) and not part.conversion and not part.format_spec:
+        return value
+    converted = {"r": repr, "s": str, "a": ascii}[part.conversion](value) if part.conversion else value
+    return format(converted, part.format_spec)
