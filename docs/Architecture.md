@@ -495,11 +495,14 @@ minutes while HQ is in use, and every report moves a revision the estate reads.
 The first request after each would otherwise derive while a person waits.
 
 So every top-level question a request asks is remembered, with its arguments,
-context and seeded projection. One thread, `hq.platform.core.ahead`, looks
-four times a second at SQLite's `PRAGMA data_version`, which moves when any
-other connection commits, in this process or another. Once it moves, the
-thread reads the table revisions and finds the tables written since its last
-pass. When a remembered question reads one, `derive_ahead` asks again whatever
+context and seeded projection. One thread, `hq.platform.core.ahead`, sleeps
+on a kernel file watch of the database's write-ahead log (inotify on Linux,
+kqueue on the Mac, `core.wal_watch`). In WAL mode every commit writes that
+log, from any connection in this process or another, so the watch needs
+nothing from the writer; it is the wake alone. Woken, the thread reads
+SQLite's `PRAGMA data_version`, which moves when any other connection
+commits. Once it moves, the thread reads the table revisions and finds the
+tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
@@ -508,7 +511,9 @@ thread wakes when the earliest remembered answer's moment comes.
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
 | A rolled-back write | says nothing: its revisions never moved |
-| A writer in another process (`manage.py hq_call`) | heard as one in this process is |
+| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is |
+| A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
+| Nothing written and nothing due | the thread sleeps, with no timer |
 | Writes that land together | one pass, which starts once none has landed for 50 ms and no later than 0.5 s after the first |
 | Writes during a pass | answered by one more |
 | How often a question is derived | at most once per state of its tables, and by one thread when two want it |

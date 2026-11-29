@@ -1,12 +1,10 @@
 """Derived answers asked again as their inputs change, ahead of the next request."""
 
 import itertools
-import sqlite3
 import tempfile
 import threading
 import time
 from collections.abc import Callable
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -429,7 +427,9 @@ class KeeperThreadTests(TransactionTestCase):
         derivations.forget()
         self.addCleanup(derivations.forget)
 
-    def test_a_commit_by_any_writer_wakes_the_thread_and_the_answer_is_stored_off_the_request(self):
+    def test_a_commit_by_another_process_wakes_the_thread_and_the_answer_is_stored_off_the_request(self):
+        from hq.platform.core.tests.test_wal_watch import committed_elsewhere
+
         # The keeper's pass is the second call, after the request's.
         readings, recomputed = signaling(_readings, calls=2)
         with declared("test.keeper.thread", reads=(READING,)) as (register, calls):
@@ -437,12 +437,11 @@ class KeeperThreadTests(TransactionTestCase):
             with projection_scope():
                 read()
             with ahead.keeping():
-                # Through a connection HQ never opened, as another process writes.
-                with closing(sqlite3.connect(connection.settings_dict["NAME"])) as other, other:
-                    other.execute(
-                        "INSERT INTO core_upstreamreading (key, value, observed_at) VALUES ('one', '{}', ?)",
-                        [MOMENT.isoformat()],
-                    )
+                committed_elsewhere(
+                    connection.settings_dict["NAME"],
+                    "INSERT INTO core_upstreamreading (key, value, observed_at)"
+                    f" VALUES ('one', '{{}}', '{MOMENT.isoformat()}')",
+                )
                 self.assertTrue(recomputed.wait(10))
                 thread = ahead.KEEPER._thread
 
@@ -454,11 +453,9 @@ class KeeperThreadTests(TransactionTestCase):
             self.assertEqual(dict(ran), {})
 
     def test_writes_that_land_together_are_one_pass(self):
-        keeper = ahead.Keeper()
-        # A second commit lands while the first window is open, then none.
-        landing = iter((2, 3, 3))
-        with mock.patch.object(ahead, "SETTLES", 0.01), mock.patch.object(ahead, "_version", lambda: next(landing)):
-            self.assertEqual(keeper._settle(1), 3)
+        # Two more commits land while the window is open, then none.
+        landing = iter((True, True, False))
+        ahead.Keeper()._settle(mock.Mock(wait=lambda _timeout: next(landing)))
 
         self.assertIsNone(next(landing, None))
 
