@@ -865,12 +865,13 @@ class DemoSiteTests(unittest.TestCase):
             self.assertTrue(all(row["lines"] == 1 for row in rows), rows)
 
     def test_a_dismissal_is_kept_until_the_demo_is_reset(self):
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import expect, sync_playwright
 
         with sync_playwright() as playwright:
             browser = _engine(playwright).launch()
             page = browser.new_page()
             page.goto(self.origin + "/action-items/", wait_until="load")
+            waiting = int(page.locator("[data-action-count]").first.text_content())
             # A queue row's own Dismiss (action_tags.triage), pressed as a
             # reader finds it: the button by that name the row shows.
             dismiss = page.get_by_role("button", name="Dismiss", exact=True)
@@ -880,6 +881,17 @@ class DemoSiteTests(unittest.TestCase):
             page.reload(wait_until="load")
             kept = page.locator(f'[data-attention-item]:has(button[value="{key}"])').first
             self.assertIsNotNone(kept.get_attribute("data-dismissed"))
+            self.assertEqual(kept.locator(f'button[value="{key}"]').text_content().strip(), "Restore")
+            self.assertEqual(page.locator("[data-action-count]").first.text_content(), str(waiting - 1))
+            # Every other page counts the queue less it, the dashboard's line too.
+            page.goto(self.origin + "/", wait_until="load")
+            expect(page.locator("[data-action-count]").first).to_have_text(str(waiting - 1))
+            expect(page.locator(".page-facts").first).to_contain_text(str(waiting - 1))
+            # Dismiss all dismisses each row it stands over, kept as one row's is.
+            page.goto(self.origin + "/action-items/", wait_until="load")
+            page.get_by_role("button", name="Dismiss all").click()
+            page.reload(wait_until="load")
+            self.assertEqual(page.locator('[data-attention-item] button[formaction*="set-aside"]').count(), 0)
             with page.expect_navigation(wait_until="load"):
                 page.evaluate("document.querySelector('.demo-reset').click()")
             page.goto(self.origin + "/action-items/", wait_until="load")

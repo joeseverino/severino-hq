@@ -7,7 +7,7 @@
 // - says so, by kind (a sort, a page, a filter), on a page whose query the demo
 //   has no copy of;
 // - answers the connection panel's header read with the headers HQ sent at build;
-// - saves dismissals in localStorage and shows "Demo only: nothing was saved"
+// - saves dismissals in localStorage, pressed again on each page load, and shows "Demo only: nothing was saved"
 //   for any other form that posts;
 // - keeps the chosen theme in localStorage, as HQ keeps it on the account;
 // - locks the Demo data switch on;
@@ -193,14 +193,21 @@
     if (demo.unanswered) unanswered();
     if (demo.answeredAs) answeredAs();
 
-    // Re-apply saved dismissals.
-    const state = read();
+    // Each saved dismissal pressed again on its row, which app.js answers as
+    // it answered the first press: the row moves under its quiet line with
+    // Restore, and the counts over it and the header's follow.
+    const { dismissed } = read();
+    let pressed = 0;
     document.querySelectorAll("[data-attention-item]").forEach((row) => {
-      const key = row.querySelector(':scope > .row-actions button[name="key"]')?.value;
-      if (key && state.dismissed.includes(key)) {
-        row.dataset.dismissed = `Dismissed: ${row.querySelector("[data-attention-title]")?.textContent.trim() || ""}`;
-      }
+      if (row.closest("[data-set-aside]") || !dismissed.includes(dismissing(row)?.value)) return;
+      dismissing(row).click();
+      pressed += 1;
     });
+    // Every other count is the build's, less what was dismissed, and a badge
+    // drawn with the page less only what no row here was pressed for.
+    const drawn = new Set(document.querySelectorAll("[data-action-count]"));
+    hqFragment.each("[data-action-count]", (badge) => lessDismissed(badge, drawn.has(badge) ? pressed : 0));
+    hqFragment.each('.page-facts a[href="/action-items/"] strong', (line) => lessDismissed(line, 0));
 
     // Demo data is always on here.
     const demoSwitch = document.querySelector('form[action="/demo/"] [role="switch"]');
@@ -219,6 +226,21 @@
     if (places) places.insertBefore(reset, places.querySelector(":scope > form"));
     else document.querySelector(".site-header")?.append(reset);
   });
+
+  // A row's own Dismiss, while it is not dismissed.
+  const dismissing = (row) => row.querySelector(':scope > .row-actions button[name="key"][formaction*="set-aside"]');
+  // A count the build saved, less the dismissals kept here, in its own words.
+  const lessDismissed = (count, pressed) => {
+    const saved = Number(count.textContent.match(/\d+/)?.[0]);
+    if (!count.textContent.trim() || Number.isNaN(saved)) return;
+    const left = Math.max(0, saved - read().dismissed.length + pressed);
+    if (count.matches("[data-action-count]")) {
+      count.textContent = String(left);
+      count.hidden = left === 0;
+    } else {
+      count.textContent = left ? `${left} ${left === 1 ? "thing needs" : "things need"} you` : "Nothing needs you";
+    }
+  };
 
   // Save dismissals and un-dismissals.
   document.addEventListener("click", (event) => {
@@ -245,6 +267,17 @@
     // A button's formAction is the page's own address when it names none.
     const button = event.submitter?.hasAttribute("formaction") ? event.submitter : null;
     const action = new URL(button?.formAction || event.target.action, location.href).pathname;
+    // A family's Dismiss, or Dismiss all over a part of the queue: each row
+    // it covers dismissed as its own button would.
+    const routes = document.querySelector("[data-triage-routes]")?.dataset;
+    if (button && action === routes?.dismiss) {
+      const fold = button.closest("tr[id]");
+      const rows = fold
+        ? document.querySelectorAll(`[data-folded="${fold.id}"]`)
+        : button.closest("section")?.querySelectorAll("[data-attention-item]") || [];
+      rows.forEach((row) => { if (!row.closest("[data-set-aside]")) dismissing(row)?.click(); });
+      return;
+    }
     const [saved, found] = await Promise.all([answers(), demo.routes()]);
     if (Object.keys(saved).some((address) => address.split(/[?|]/)[0] === action)) say(READ_AGAIN);
     else if (found.reads.includes(action)) say("The demo can't run a read: it holds only the answers saved with it.");
