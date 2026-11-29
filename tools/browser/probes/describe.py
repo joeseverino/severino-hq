@@ -31,6 +31,14 @@ const inFlow = (parent) => {
   walk(parent);
   return found;
 };
+// The layer an element lies in: the nearest box around it that `floating`
+// names and the stylesheet lifts out of flow, or null for the page.
+const layerOf = (el, floating) => {
+  for (let up = el.closest(floating); up; up = up.parentElement?.closest(floating)) {
+    if (['absolute', 'fixed'].includes(getComputedStyle(up).position)) return up;
+  }
+  return null;
+};
 """
 
 # The part of a rect held by `el` that a reader sees: cut by `el` and every

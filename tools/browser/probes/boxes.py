@@ -167,19 +167,13 @@ SMALL_TARGETS = (
   // makes the rest of the document inert. No pointer reaches it.
   const modal = document.querySelector('dialog:modal');
   const inert = (el) => Boolean(el.closest('[inert]')) || Boolean(modal && !modal.contains(el));
-  // The layer a target lies in: the floating panel out of flow that holds it
-  // (a menu's, a popover, a dialog), or the page. A panel shown over the page
+  // The layer a target lies in (`layerOf`): the floating panel out of flow
+  // that holds it (a menu's, a popover, a dialog), or the page. A panel shown over the page
   // is dismissed by the next press beside it, so what lies beneath is out of
   // reach while it shows and back in reach once it is gone: a target in one
   // layer is never a neighbor of one in another (WCAG 2.5.8 leaves out a
   // target "while obscured by content displayed as a result of a user
   // interaction" and measures the new content's own).
-  const layer = (el) => {
-    for (let up = el.closest(floating); up; up = up.parentElement?.closest(floating)) {
-      if (['absolute', 'fixed'].includes(getComputedStyle(up).position)) return up;
-    }
-    return null;
-  };
   try {
     const targets = [];
     // Under a panel shown over the page: out of reach until it is dismissed,
@@ -194,7 +188,7 @@ SMALL_TARGETS = (
       // no room for): no pointer reaches it until what holds it shows it.
       if (clippedAway(el, drawn)) continue;
       if (covered(el, drawn)) beneath.push(el);
-      else targets.push({el, drawn, r: area(el), layer: layer(el)});
+      else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating)});
     }
     // Neither's neighbor: one holds the other, or they lie in different layers.
     const apart = (a, b) => a.el.contains(b.el) || b.el.contains(a.el) || a.layer !== b.layer;
@@ -258,7 +252,7 @@ OVERLAPS = (
   // popover it holds is drawn in the top layer, over the page by design, so
   // none of what that shows is the item's.
   const pressed = 'img, svg, canvas, video, iframe, input, select, textarea, button, a.btn, .pill';
-  const own = (el, part) => { const layer = part.closest(floating); return !layer || layer === el || !el.contains(layer); };
+  const own = (el, part) => { const layer = layerOf(part, floating); return !layer || layer === el || !el.contains(layer); };
   const drawn = (el) => {
     const rects = [];
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);

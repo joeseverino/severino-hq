@@ -298,8 +298,10 @@ _DECLARED = {
     "broken_paragraph": _S("main p:empty:not([hidden])", optional=True),
     # A share's bar, a <meter> behind its row's words (analytics).
     "share_bar": _S("main .bar-row > .meter", "partials/_share_list.html"),
-    # What an open menu or a dialog draws over the page.
-    "floating": _S("dialog, [popover]", optional=True),
+    # What an open menu or a dialog may draw over the page: a dialog, a
+    # popover, or what an open disclosure holds, each a layer of its own
+    # where the stylesheet lifts it out of flow (`layerOf`).
+    "floating": _S("dialog, [popover], details[open] > :not(summary)", optional=True),
     # Where the contrast check samples text: the page and the header over it.
     "contrast_scope": _S("main, .site-header", optional=True),
     # A disclosure in the page.

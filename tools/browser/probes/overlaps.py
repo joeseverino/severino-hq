@@ -22,7 +22,7 @@ OVERLAPPING_TEXT = (
     range.selectNodeContents(node);
     for (const line of range.getClientRects()) {
       const r = painted(node.parentElement, line);
-      if (r && r.width > 2 && r.height > 2) rects.push([node, r, node.parentElement.closest(floating)]);
+      if (r && r.width > 2 && r.height > 2) rects.push([node, r, layerOf(node.parentElement, floating)]);
     }
   }
   rects.sort((a, b) => a[1].top - b[1].top);
@@ -112,7 +112,7 @@ TOUCHING_TEXT = (
     const lines = [...range.getClientRects()].map((line) => painted(node.parentElement, line)).filter((r) => r && r.width > 1 && r.height > 2);
     if (!lines.length) continue;
     const el = node.parentElement;
-    const run = {node, el, block: blockOf(el), layer: el.closest(floating), token: el.closest(identifier)};
+    const run = {node, el, block: blockOf(el), layer: layerOf(el, floating), token: el.closest(identifier)};
     ends.push({...run, rect: lines.at(-1), ch: node.data[last - 1], at: last});
     starts.push({...run, rect: lines[0], ch: node.data[first], at: first});
   }
