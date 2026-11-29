@@ -49,11 +49,23 @@ STOPS_WITHIN = 5.0
 
 
 def _version() -> int:
-    """What this thread's connection last saw committed by any other."""
+    """What this thread's connection last saw committed by any other, once
+    every write in progress has ended.
+
+    A commit's last write to the log, which wakes the thread, comes before
+    the commit is visible: the writer syncs the log and only then publishes
+    the commit in the log's index, which no file event reports. The write
+    lock is held until then, so taking it and letting it go at once, writing
+    nothing, waits for the writer that woke the thread.
+    """
 
     with connection.cursor() as cursor:
-        cursor.execute("PRAGMA data_version")
-        (version,) = cursor.fetchone()
+        cursor.execute("BEGIN IMMEDIATE")
+        try:
+            cursor.execute("PRAGMA data_version")
+            (version,) = cursor.fetchone()
+        finally:
+            cursor.execute("ROLLBACK")
     return int(version)
 
 

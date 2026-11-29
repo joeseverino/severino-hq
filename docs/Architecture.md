@@ -500,9 +500,10 @@ context and seeded projection. One thread, `hq.platform.core.ahead`, sleeps
 on a kernel file watch of the database's write-ahead log (inotify on Linux,
 kqueue on the Mac, `core.wal_watch`). In WAL mode every commit writes that
 log, from any connection in this process or another, so the watch needs
-nothing from the writer; it is the wake alone. Woken, the thread reads
-SQLite's `PRAGMA data_version`, which moves when any other connection
-commits. Once it moves, the thread reads the table revisions and finds the
+nothing from the writer; it is the wake alone. Woken, the thread takes the
+write lock and lets it go, which waits out the writer: the log's last write
+comes before its commit is visible. It then reads SQLite's
+`PRAGMA data_version`, which moves when any other connection commits. Once it moves, the thread reads the table revisions and finds the
 tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
@@ -512,8 +513,7 @@ thread wakes when the earliest remembered answer's moment comes.
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
 | A rolled-back write | says nothing: its revisions never moved |
-| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is |
-| A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
+| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is || A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
 | Nothing written and nothing due | the thread sleeps, with no timer |
 | Writes that land together | one pass, which starts once none has landed for 50 ms and no later than 0.5 s after the first |
 | Writes during a pass | answered by one more |
