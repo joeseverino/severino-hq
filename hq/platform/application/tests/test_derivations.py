@@ -31,6 +31,7 @@ from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
 from hq.platform.core import revisions
 from hq.platform.core.bench import seed
+from hq.platform.core.example_estate.names import HQ
 from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
 from hq.platform.core.testing import operator
 
@@ -563,6 +564,9 @@ def _clock_read_directly():
     return derivations.clock()
 
 
+# Served at a name, as production is, so HQ's own service is listed and each
+# derivation that reaches its health reads HQ's own findings.
+@override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ])
 class DeclaredDerivationTests(TestCase):
     """Every host derivation, held to what it declared."""
 
