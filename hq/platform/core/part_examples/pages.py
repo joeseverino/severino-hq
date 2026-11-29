@@ -25,10 +25,12 @@ lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
-def _asked(label, ask):
-    """A table named ``label`` of one connection, its read asked from its row."""
+def _asked(label, *asks):
+    """A table named ``label`` of a connection for each ask, its read asked from its row."""
 
-    rows = (Row((Cell("example-main"),), asks=(ask,)),)
+    rows = tuple(
+        Row((Cell(name),), asks=(ask,)) for name, ask in zip(("example-main", "example-backup"), asks, strict=False)
+    )
     return {"table": DataTable(label, (TableColumn("Name", kind="identifier"),), rows)}
 
 
@@ -342,6 +344,21 @@ ASK_STATES = {
                     note="The example provider refused the credential, so nothing was read this time.",
                     since=DRAWN_AT - timedelta(minutes=8),
                 ),
+                compact=True,
+            ),
+        ),
+    ),
+    # In rows: one never pressed, which holds no line under its button, beside
+    # one whose press is answered, whose line opens with the answer.
+    "in-rows-idle-and-answered": Example(
+        '{% section "Example connections 2" %}{% data_table table %}{% endsection %}',
+        lambda: _asked(
+            "Example connections 2",
+            Ask("Example read", "/example/read/", title="Reads example-main again.", compact=True),
+            Ask(
+                "Example read",
+                "/example/read-backup/",
+                standing=Standing(DONE, note="Read 12 example records.", since=DRAWN_AT - timedelta(minutes=3)),
                 compact=True,
             ),
         ),
