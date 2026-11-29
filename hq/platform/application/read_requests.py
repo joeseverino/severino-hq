@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
 
 lazy from .cadence import every_sweep
-lazy from .credential_sight import fed_kinds
+lazy from .connections.credential_sight import fed_kinds
 lazy from .projection import iso
 
 

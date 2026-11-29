@@ -18,7 +18,7 @@ from .moments import moment
 from .projection import read_once
 from .service_declarations import Claim
 from .tone import Tone
-lazy from .connections import connection_rows
+lazy from .connections.rows import connection_rows
 lazy from .naming import public_zones_declared
 
 

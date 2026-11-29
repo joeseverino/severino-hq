@@ -3,7 +3,7 @@ from datetime import timedelta
 from hq.domains.analytics.models import AnalyticsSite, RumDaily
 from hq.platform.core.testing import connection
 
-from ...connections import ConnectionInstance, ConnectionLink, ConnectionSpec
+from ...connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ...plugin_testing import offering
 from ...security import Capability
 from . import AT, Example, Examples, Says, on

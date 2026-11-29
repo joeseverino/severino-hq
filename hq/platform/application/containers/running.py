@@ -44,7 +44,7 @@ from .image_findings import SERIOUS, ImageFindings, ranked
 from .standard import STANDARD, posture_of, runtime_path
 from .state import ContainerState, HealthCheck, uptime_of
 from .words import UP_TO_DATE, ImageStandingWords
-lazy from .. import connections, domains
+lazy from .. import domains, machines
 lazy from ..app_updates import builds
 lazy from ..attestations import github_source, module_repository
 lazy from ..entity_links import EntityLink, container_link, entity_link
@@ -549,7 +549,7 @@ def containers() -> list[Container]:
 def _containers() -> list[Container]:
     serves = served_by()
     found = []
-    for machine in connections.machines_once():
+    for machine in machines.machines_once():
         found.extend(
             Container(
                 running=running,

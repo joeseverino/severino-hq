@@ -18,8 +18,8 @@ from hq.domains.control_plane.observations.contract import READERS, READING_FACE
 from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
 
 from ..answer_fields import AsRead, ObservedAt
+from ..connections.credential_sight import SightState
 from ..contracts import Closed
-from ..credential_sight import SightState
 from ..describe import Describe, listed
 from ..input_errors import misnamed
 from ..reasons import Checked, Reason

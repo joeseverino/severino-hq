@@ -6,14 +6,14 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ProviderInventory
 from hq.platform.core.tests.forwarding import arrived
 
-from ..connection_catalog import ConnectionAbilityState, ConnectionGroup, ConnectionView
-from ..connection_security import connection_security_posture
-from ..connections import (
+from ..connections.catalog import ConnectionAbilityState, ConnectionGroup, ConnectionView
+from ..connections.reachable import (
     ConnectionAbility,
     ConnectionInstance,
     ConnectionLink,
     ConnectionSpec,
 )
+from ..connections.security import connection_security_posture
 from ..posture import Inputs, posture
 from ..request.connection import connection
 from ..security import Capability
@@ -23,13 +23,13 @@ from ..standards import Reading, Standing
 # The readings are imported where they are read, so this module imports at a
 # base that names them otherwise (`mise run test --at`).
 def observed_edge(hostname):
-    from ..connection_security import request_readings
+    from ..connections.security import request_readings
 
     return request_readings(hostname)[0]
 
 
 def observed_firewall():
-    from ..connection_security import request_readings
+    from ..connections.security import request_readings
 
     return request_readings("hq.example.test")[1]
 
@@ -139,7 +139,7 @@ class TailnetPolicyTests(TestCase):
         )
 
     def reading(self):
-        from ..connection_security import tailnet_policy_reading
+        from ..connections.security import tailnet_policy_reading
 
         return tailnet_policy_reading()
 

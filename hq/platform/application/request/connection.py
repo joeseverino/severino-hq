@@ -22,7 +22,7 @@ from ..ui import counted
 from .channel import Channel, encryption, forwarding_of
 from .identity import Identity, identity_of
 from .standard import RequestFacts, ServingDeviceResolution, measure_request
-lazy from .. import connections
+lazy from .. import machines
 lazy from ..entity_links import entity_link
 lazy from ..hq_self import hq_machine, hq_service, own_addresses, served_at
 lazy from ..infrastructure import declared_machines
@@ -371,7 +371,7 @@ def request_facts(request, *, edge=None, firewall=None, principal=None) -> Reque
     reported_address = forwarding.reported if untrusted_forwarding else ""
     reported_device = tailnet.device_at(reported_address, known)
     declared = declared_machines()
-    own = hq_service(request, catalog=connections.machines_once())
+    own = hq_service(request, catalog=machines.machines_once())
     peer_device = reported_device if untrusted_forwarding else device
     name, _port = split_host_port(request.get_host())
     return RequestFacts(

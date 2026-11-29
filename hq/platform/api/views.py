@@ -45,7 +45,7 @@ from hq.platform.application.capabilities import (
     key_required,
     run_capability,
 )
-from hq.platform.application.connections import ConnectionCatalog, describe_connections
+from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
 from hq.platform.application.findings import Findings, FindingsQuery, findings as application_findings

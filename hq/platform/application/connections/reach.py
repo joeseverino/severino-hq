@@ -8,16 +8,18 @@ probed and nothing is resolved live.
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.names import normalized_hostname
 
-from .entity_links import EntityLink, entity_link
-from .reach import network_of
-lazy from . import connections
-lazy from .connection_records import ReachPart
-lazy from .locate import Machines, host_of, machines_index, observed_answers
-lazy from .machines import Machine
+from ..entity_links import EntityLink, entity_link
+from ..reach import network_of
+lazy from .. import machines
+lazy from ..locate import Machines, host_of, machines_index, observed_answers
+lazy from ..machines import Machine
+
+if TYPE_CHECKING:
+    from .answers import ReachPart
 
 NETWORK_LABELS = {
     "loopback": "Reached locally",
@@ -109,7 +111,7 @@ def _named_network(host: str) -> str:
 def connection_reach(endpoints: Iterable[tuple[str, str]]) -> dict[str, ConnectionReach]:
     """``connection_ref -> ConnectionReach`` for each ``(ref, endpoint)`` with a host."""
 
-    known = connections.machines_by_name(connections.machines_once())
+    known = machines_by_name(machines.machines_once())
     index = machines_index()
     answers = observed_answers()
     found: dict[str, ConnectionReach] = {}
@@ -152,3 +154,18 @@ def _reach(host: str, address: str, machine: Machine | None) -> ConnectionReach:
         machine=entity_link("machine", machine.name) if machine else None,
         presence=machine.presence if machine else None,
     )
+
+
+def machines_by_name(catalog: tuple[machines.Machine, ...]) -> dict[str, machines.Machine]:
+    """Every name the board has for a machine, lowercased: its own and the
+    ones it folded in, so a credential named after an alias still links to
+    the machine."""
+
+    known = {item.name.lower(): item for item in catalog}
+    # A kept name is never displaced by somebody else's alias: the board chose
+    # the kept name deliberately, and an alias that happens to collide with one
+    # would otherwise send that machine's row to a different page.
+    for item in catalog:
+        for alias in item.aliases:
+            known.setdefault(alias.lower(), item)
+    return known

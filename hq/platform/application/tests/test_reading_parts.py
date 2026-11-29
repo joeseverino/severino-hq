@@ -15,8 +15,8 @@ from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.core.testing import connection, declare
 
-from ..connection_context import connections_context
-from ..credential_mint import credential_fixes
+from ..connections.context import connections_context
+from ..connections.credential_mint import credential_fixes
 from ..inventory import record_inventory
 from ..projection import projection_scope
 from ..report_testing import refused_part

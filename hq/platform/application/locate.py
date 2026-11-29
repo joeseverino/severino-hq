@@ -18,7 +18,7 @@ from hq.platform.core.network import split_host_port
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS, read_record
 
-lazy from .connections import connection_rows
+lazy from .connections.rows import connection_rows
 lazy from .facts import every_snapshot, snapshots_of
 lazy from .infrastructure import declared_machines
 lazy from .tailnet_presence import tailnet_presence

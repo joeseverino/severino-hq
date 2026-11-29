@@ -20,7 +20,7 @@ from .record_errors import RecordNotFound, one_of
 from .references import Kind
 from .security import Principal
 from .standards import CheckResult, Measurement
-lazy from . import connections, dashboard, estate, machines
+lazy from . import dashboard, estate, machines
 lazy from .action_items import filter_items
 lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
@@ -29,8 +29,8 @@ lazy from .answers.path import HopRow, ObservedPart, PathRecord, RoutePart
 lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, record_filter
 lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
 lazy from .command_center import estate_search
-lazy from .connection_records import CredentialRecord, TallyPart
-lazy from .credential_sight import credential_sight, standing
+lazy from .connections.answers import CredentialRecord, TallyPart
+lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .glance import machine_metrics
@@ -145,7 +145,7 @@ def list_machines(*, limit: int = 50) -> dict[str, Any]:
     """Every machine anything reported, as the machine list shows them."""
 
     with projection_scope():
-        return page_of(connections.machines_once(), limit, each=serialize_machine)
+        return page_of(machines.machines_once(), limit, each=serialize_machine)
 
 
 def get_machine(name: str) -> MachineRecord:

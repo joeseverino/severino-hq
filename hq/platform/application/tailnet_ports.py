@@ -16,7 +16,8 @@ lazy from hq.config.serve import LISTENS_AT
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 
 from .projection import projection_scope, read_once
-lazy from . import connections
+lazy from . import machines
+lazy from .connections.rows import connection_rows
 lazy from .containers.running import containers
 lazy from .entity_links import provider_label
 lazy from .hq_self import own_container, site_label
@@ -114,7 +115,7 @@ def port_on(device: str, number: int) -> Port | None:
 
 def _machine_of(device: str) -> str:
     return next(
-        (item.name for item in connections.machines_once() if item.presence and item.presence.tailnet_name == device),
+        (item.name for item in machines.machines_once() if item.presence and item.presence.tailnet_name == device),
         "",
     )
 
@@ -129,9 +130,7 @@ def grant_machines(names) -> tuple:
         if any(name == "*" or name in device.principals or name in device.addresses for name in names)
     }
     return tuple(
-        item
-        for item in connections.machines_once()
-        if item.presence is not None and item.presence.tailnet_name in wanted
+        item for item in machines.machines_once() if item.presence is not None and item.presence.tailnet_name in wanted
     )
 
 
@@ -162,7 +161,7 @@ def port_order(entry) -> tuple[int, str]:
 
 def _ports() -> dict[tuple[str, int], Port]:
     found = policy()
-    catalog = connections.machines_once()
+    catalog = machines.machines_once()
     by_device = {item.presence.tailnet_name: item for item in catalog if item.presence is not None}
     admitted: dict[tuple[str, int], list[str]] = {}
     # The sweep's answer is Tailscale's own; a grant's word stands only for a
@@ -197,7 +196,7 @@ class _Evidence:
     def __init__(self):
         own = own_container()
         self.held = [item for item in containers() if own is None or item.address != own.address]
-        rows = connections.connection_rows()
+        rows = connection_rows()
         self.shells = [row for row in rows if points_at_host(row.endpoint)]
         self.services = [row for row in rows if row.provider in CONNECTION_KINDS and not points_at_host(row.endpoint)]
 

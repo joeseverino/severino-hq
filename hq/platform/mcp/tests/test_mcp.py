@@ -293,7 +293,7 @@ class ServiceTests(SentinelMixin, TestCase):
         self.assertIn("truncated", found["summary"])
 
     def test_connection_state_is_filtered_by_the_agents_grant(self):
-        from hq.platform.application.connections import ConnectionInstance, ConnectionSpec
+        from hq.platform.application.connections.reachable import ConnectionInstance, ConnectionSpec
         from hq.platform.application.security import agent_principal
 
         from ..identity import set_principal

@@ -26,11 +26,12 @@ from .answer_fields import CallMessage
 from .asks import FAILED, REFRESHING, RUNNING, Standing
 from .card_items import Kpi
 from .command_fields import Checked, Describe, Reason, stored_in
-from .connections import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec, machines_once
+from .connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec
 from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
 from .labels import dotted, human_bytes
+from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal

@@ -428,7 +428,7 @@ class ContainerHopTests(TestCase):
             containers=[SimpleNamespace(name="example-hq", id=listed)] if listed is not None else []
         )
         with (
-            mock.patch("hq.platform.application.connections.machines_once", return_value=(machine,)),
+            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
             mock.patch("hq.platform.application.request.path.own_container_id", return_value=here),
         ):
             # Built as paths.py builds it: step, kind label, then the name.

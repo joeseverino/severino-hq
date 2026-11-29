@@ -23,11 +23,11 @@ from .standards import Check, Measurement, Reading, Standing, measure
 from .tone import Tone
 from .ui import counted
 lazy from . import cadence, page_reads, tailnet
-lazy from .connection_catalog import connection_catalog
-lazy from .connection_security import estate_readings, ingress_kinds, tailnet_policy_reading
-lazy from .connection_setup import docs_url, setups
-lazy from .connections import connection_rows
-lazy from .credential_sight import standing as reading_standing
+lazy from .connections.catalog import connection_catalog
+lazy from .connections.credential_sight import standing as reading_standing
+lazy from .connections.rows import connection_rows
+lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
+lazy from .connections.setup import docs_url, setups
 lazy from .derivations import present
 lazy from .facts import stored_snapshots
 lazy from .github_estate import REPOSITORY_KIND
@@ -243,7 +243,7 @@ FIREWALL = Check(
     mechanism="The host firewall's rule for HQ's port",
     breaks=({"firewall": Reading.unmet("By address")},),
 )
-# Of HQ's standard, and of the connections standard (``connection_security``).
+# Of HQ's standard, and of the connections standard (``connections.security``).
 SCOPE = Check(
     "scope",
     "Tokens hold the permissions HQ uses, and no more",
@@ -254,7 +254,7 @@ SCOPE = Check(
     holds="Each token holds what HQ uses, so a stolen one reaches only that.",
     boundary="Credentials",
     mechanism="Each connection's permission check",
-    # Changes to the connections standard's kept connection (``connection_security``).
+    # Changes to the connections standard's kept connection (``connections.security``).
     breaks=({"evidence": ["coarse"]}, {"evidence": ["verified", "missing"]}),
     # A login whose service offers nothing narrower is met, though not cleanly.
     keeps=tuple(

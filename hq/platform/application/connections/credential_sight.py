@@ -6,6 +6,7 @@ record that names its ``connection_ref`` belongs to that connection alone, so
 two connections of one provider never show each other's readings.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -21,12 +22,12 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
-from .projection import read_once
-from .tone import Tone, TonedChoices
-lazy from .connections import connection_rows
-lazy from .facts import records_through, stored_snapshots
-lazy from .freshness import STALE, Freshness, freshness
-lazy from .ui import counted
+from ..projection import read_once
+from ..tone import Tone, TonedChoices
+lazy from ..facts import records_through, stored_snapshots
+lazy from ..freshness import STALE, Freshness, freshness
+lazy from ..ui import counted
+lazy from .rows import connection_rows
 
 
 class SightState(TonedChoices):
@@ -514,3 +515,12 @@ def sight_by_connection() -> tuple[dict[str, ProviderSight], tuple[ProviderSight
         )
 
     return read_once("credential_sight.by_connection", load)
+
+
+def credential_refusals() -> Mapping[str, str]:
+    """Each provider whose service refused its credential, with the service's reason."""
+
+    return read_once(
+        "connections.refusals",
+        lambda: {found.provider: found.credential_refusal for found in credential_sight() if found.credential_refusal},
+    )

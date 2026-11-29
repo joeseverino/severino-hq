@@ -29,7 +29,7 @@ from .plugins import (
 )
 from .ui import DomainOverview
 lazy from . import pages, plugins
-lazy from .connection_contracts import ConnectionSpec
+lazy from .connections.contracts import ConnectionSpec
 lazy from .derivation_testing import frozen
 lazy from .derivations import UNSEEN, counting
 lazy from .projection import projection_scope, read_once

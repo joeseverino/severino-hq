@@ -8,7 +8,7 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import ValidationError
 
-from .connection_contracts import ConnectionSpec
+from .connections.contracts import ConnectionSpec
 from .contracts import DOTTED_NAME
 from .integration_specs import CapabilitySpec, ResourceSpec
 from .integration_validation import (

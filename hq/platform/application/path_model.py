@@ -20,7 +20,7 @@ from .json_schemas import ObservedMoment
 from .labels import dotted, lower_first
 from .standards import Standing
 from .tone import Tone
-lazy from . import connection_tables
+lazy from .connections import tables as connection_tables
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
 

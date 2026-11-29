@@ -13,7 +13,7 @@ from typing import Any, is_typeddict
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, PydanticUndefinedAnnotation, PydanticUserError, ValidationError
 
-from .connection_contracts import ConnectionAbility, ConnectionSpec
+from .connections.contracts import ConnectionAbility, ConnectionSpec
 from .contracts import DJANGO_ROUTE, DOTTED_NAME, SCOPE_NAME
 from .integration_specs import (
     CONSENT_KEYWORD,

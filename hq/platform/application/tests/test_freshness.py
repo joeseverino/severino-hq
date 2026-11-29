@@ -126,8 +126,8 @@ class ExtensionCadenceTests(TestCase):
             self.assertEqual(stale_after(EXAMPLE_KIND), timedelta(days=4))
 
     def test_its_connections_go_stale_on_its_own_cadence(self):
-        from ..connection_catalog import instance_standing
-        from ..connections import ConnectionInstance
+        from ..connections.catalog import instance_standing
+        from ..connections.reachable import ConnectionInstance
 
         now = timezone.now()
 
@@ -202,7 +202,7 @@ class CarriedConnectionTests(TestCase):
         self.assertGreater(row.reported_at, earlier + timedelta(minutes=47))
         self.assertTrue(row.probed)
 
-        from ..connections import connection_readings
+        from ..connections.reachable import connection_readings
 
         (reading,) = connection_readings()
         self.assertEqual(reading.observed_at, row.reported_at)
@@ -211,7 +211,7 @@ class CarriedConnectionTests(TestCase):
     def test_a_probed_connection_has_no_separate_probe_time(self):
         report_connections([ssh_report()], controller_id="c")
 
-        from ..connections import connection_readings
+        from ..connections.reachable import connection_readings
 
         (reading,) = connection_readings()
         self.assertIsNone(reading.probed_at)

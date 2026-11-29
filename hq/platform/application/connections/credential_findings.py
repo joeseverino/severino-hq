@@ -16,15 +16,15 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 )
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
-from .connection_lifecycle import UNREPORTED_FACT
-from .derivations import reached
-from .finding_model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
-from .finding_steps import ByHand, Do, Why, told
-from .moments import moment
-from .tone import Tone
-from .ui import counted, ended
-lazy from .credential_mint import address_fields
-lazy from .moments import expiry_words
+from ..derivations import reached
+from ..finding_model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
+from ..finding_steps import ByHand, Do
+from ..moments import moment
+from ..tone import Tone
+from ..ui import counted, ended
+from .lifecycle import UNREPORTED_FACT
+lazy from ..moments import expiry_words
+lazy from .credential_mint import address_fields, operator_steps
 
 # Fact keys a connection node carries; ``topology`` writes them.
 FAILURE = "connection-failure"
@@ -54,26 +54,6 @@ def credential_facts(fix: Any) -> tuple[tuple[str, str], ...]:
     if fix.by_hand:
         found.append((BY_HAND, fix.by_hand))
     return tuple(found)
-
-
-def operator_steps(
-    command: str, notes: tuple[str, ...], by_hand: str, missing: tuple[str, ...]
-) -> tuple[ByHand | Do, ...]:
-    """The mint step for one credential, or none when there is nothing to offer."""
-
-    if not command and not notes and not by_hand:
-        return ()
-    if by_hand:
-        notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
-    return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)
-
-
-def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
-    """The mint step a ``CredentialFix`` offers, for a page that holds the fix."""
-
-    if fix is None or not fix.needed:
-        return ()
-    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing)
 
 
 def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:

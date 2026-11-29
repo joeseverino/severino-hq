@@ -20,8 +20,8 @@ lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangeP
 lazy from hq.platform.application.approvals import DECISIONS, NO_OFFER, Offer, _decision_link
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
+lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
-lazy from hq.platform.application.credential_mint import CredentialFix
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.finding_steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import dotted

@@ -24,12 +24,13 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.connection_shapes import projections
 lazy from hq.domains.control_plane.provider_spec import Minter, expiry_phrase
 
-from .moments import moment
-from .projection import read_once
-lazy from .connections import connection_rows
-lazy from .credential_findings import fix_steps
+from ..finding_steps import ByHand, Do, Why, told
+from ..moments import moment
+from ..projection import read_once
+from ..ui import ended
+lazy from ..facts import snapshots_of
 lazy from .credential_sight import sight_by_connection
-lazy from .facts import snapshots_of
+lazy from .rows import connection_rows
 
 # How far ahead of expiry a credential is replaced.
 RENEWAL_WINDOW = timedelta(days=30)
@@ -254,3 +255,23 @@ def credential_fixes() -> dict[str, CredentialFix]:
         return {row.connection_ref: _fix(row, sights.get(row.connection_ref)) for row in connection_rows()}
 
     return read_once("credential_fixes", load)
+
+
+def operator_steps(
+    command: str, notes: tuple[str, ...], by_hand: str, missing: tuple[str, ...]
+) -> tuple[ByHand | Do, ...]:
+    """The mint step for one credential, or none when there is nothing to offer."""
+
+    if not command and not notes and not by_hand:
+        return ()
+    if by_hand:
+        notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
+    return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)
+
+
+def fix_steps(fix: Any) -> tuple[ByHand | Do, ...]:
+    """The mint step a ``CredentialFix`` offers, for a page that holds the fix."""
+
+    if fix is None or not fix.needed:
+        return ()
+    return operator_steps(fix.command, fix.gaps, fix.by_hand, fix.missing)

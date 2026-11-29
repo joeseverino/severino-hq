@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
 
-from ..connection_reach import connection_reach
+from ..connections.reach import connection_reach
 from .test_hq_self import machine_at
 
 

@@ -4,7 +4,7 @@ from typing import override
 from django.conf import settings
 
 from hq.platform.core.management.derived import DerivedFileCommand
-lazy from hq.platform.application.connection_setup import reference_markdown
+lazy from hq.platform.application.connections.setup import reference_markdown
 
 
 def reference_path() -> Path:

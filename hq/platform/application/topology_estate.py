@@ -20,12 +20,12 @@ lazy from hq.domains.control_plane.observations.contract import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
 from .action_links import open_link
-from .connection_lifecycle import UNREPORTED_NODE, Lifecycle
-from .connections import machines_once
+from .connections.lifecycle import UNREPORTED_NODE, Lifecycle
 from .entity_links import entity_link
 from .facts import Joined, Subject, inventory_records, readings
 from .inventory import record_identity
 from .locate import Machines, index_of
+from .machines import machines_once
 from .paths import path_to
 from .projection import iso, read_once
 from .references import Kind

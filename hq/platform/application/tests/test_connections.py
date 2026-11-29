@@ -25,9 +25,9 @@ from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import SignedInTestCase, declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
-from ..connection_catalog import AUTHORITY_LABELS, CONTROLLER_CONNECTIONS, connection_catalog
-from ..connection_lifecycle import Lifecycle
-from ..connections import connections_for, reachable_through
+from ..connections.catalog import AUTHORITY_LABELS, CONTROLLER_CONNECTIONS, connection_catalog
+from ..connections.lifecycle import Lifecycle
+from ..connections.reachable import connections_for, reachable_through
 from ..derivation_testing import frozen
 from ..derivations import counting
 from ..provider_choices import container, zone
@@ -784,7 +784,7 @@ class StepFailureRecordingTests(TestCase):
         sweep({**A_PORTAINER, **overrides}, controller_id="a-host")
 
     def test_failures_land_on_the_connection_that_carried_them(self):
-        from hq.platform.application.connections import connection_readings
+        from hq.platform.application.connections.reachable import connection_readings
 
         self._connection()
 
@@ -809,7 +809,7 @@ class StepFailureRecordingTests(TestCase):
     def test_a_pass_that_finished_everything_clears_the_last_one(self):
         """Only writing failures would leave the last one standing forever."""
 
-        from hq.platform.application.connections import connection_readings
+        from hq.platform.application.connections.reachable import connection_readings
 
         self._connection()
         bridged(
@@ -829,7 +829,7 @@ class StepFailureRecordingTests(TestCase):
         self.assertEqual(connection_readings()[0].failing_steps, ())
 
     def test_a_failure_for_something_this_controller_does_not_carry_is_dropped(self):
-        from hq.platform.application.connections import connection_readings
+        from hq.platform.application.connections.reachable import connection_readings
 
         self._connection()
 

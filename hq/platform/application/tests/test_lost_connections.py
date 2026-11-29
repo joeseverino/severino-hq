@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from ..connection_context import connections_context
+from ..connections.context import connections_context
 from ..report_testing import report_connections
 from ..security import cli_principal
 

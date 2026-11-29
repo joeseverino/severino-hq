@@ -22,7 +22,7 @@ from .moments import when
 from .references import Kind
 from .tone import Tone
 from .topology_model import TopologyNode, derived_id
-lazy from .credential_sight import standing
+lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
 lazy from .topology_estate import machine_nodes

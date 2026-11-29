@@ -6,7 +6,7 @@ from operator import attrgetter
 from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.connection_lifecycle import Lifecycle
+from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.entity_links import connection_anchor, declared_link
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when

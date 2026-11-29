@@ -32,10 +32,10 @@ from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
 from .tone import Tone
-lazy from .connection_catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
-lazy from .connection_contracts import ConnectionAbility, ConnectionInstance
-lazy from .connection_setup import MANAGES_FIELD
-lazy from .connections import connection_rows
+lazy from .connections.catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
+lazy from .connections.contracts import ConnectionAbility, ConnectionInstance
+lazy from .connections.rows import connection_rows
+lazy from .connections.setup import MANAGES_FIELD
 lazy from .facts import every_snapshot
 lazy from .infrastructure import (
     save_adopted,

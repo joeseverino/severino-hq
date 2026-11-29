@@ -40,7 +40,7 @@ from .services import (
     service_catalog,
 )
 from .tone import Tone
-lazy from . import connections, zones
+lazy from . import machines, zones
 lazy from .derived_reads import get_path, serialize_path
 lazy from .facts import readings
 lazy from .hq_self import hq_service
@@ -61,7 +61,7 @@ def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
 
 def _listed(favorites: tuple[str, ...]) -> tuple[Service, ...]:
     catalog = service_catalog()
-    own = hq_service(catalog=connections.machines_once())
+    own = hq_service(catalog=machines.machines_once())
     own_names = frozenset(own.hostnames) if own is not None else frozenset()
     declared = {service.hostname for service in catalog}
     folded = {alias for service in catalog for alias in service.aliases}
@@ -84,9 +84,7 @@ def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
 
 
 def _served_from() -> dict[tuple[str, str], tuple[str, ...]]:
-    named = {
-        alias: machine.name for machine in connections.machines_once() for alias in (machine.name, *machine.aliases)
-    }
+    named = {alias: machine.name for machine in machines.machines_once() for alias in (machine.name, *machine.aliases)}
     found: dict[tuple[str, str], list[str]] = {}
     for service in listed_services():
         answers = service.answers

@@ -9,7 +9,7 @@ a view of the vault with no second list to drift from it.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, NotRequired, TypedDict
+from typing import Annotated, NotRequired, TypedDict
 
 from pydantic import Field, create_model
 
@@ -19,14 +19,26 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS, registry_label, resource_home
 lazy from hq.domains.control_plane.names import normalized_hostname
 
-from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion, WebRoute
-from .cadence import CONTROLLER_REFRESH
-from .connection_catalog import CONTROLLER_CONNECTIONS
+from ..answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion, WebRoute
+from ..cadence import CONTROLLER_REFRESH
+from ..contracts import Effect
+from ..describe import Describe, listed
+from ..entity_links import entity_link, record_names
+from ..integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
+from ..integration_validation import required_capability_names
+from ..integrations import held_graph
+from ..moments import when
+from ..record_errors import RecordNotFound
+from ..resources import BoundedQuery, EmptyQuery, one_of
+from ..security import Capability, Principal
+from ..ui import ended
+from ..visit_refresh import VISIT_REFRESH, VisitRefreshCommand, request_visit_refresh
+from .catalog import CONTROLLER_CONNECTIONS
 
 # Declared next to the domains that emit them, so a gateway can import the
 # record without importing this reader. Re-exported here as the one name
 # callers already use.
-from .connection_contracts import (
+from .contracts import (
     GRANT_MODELS,
     ConnectionAbility,
     ConnectionFact,
@@ -34,30 +46,21 @@ from .connection_contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
-from .connection_lifecycle import WORKING, Lifecycle, probed, standing
-from .connection_setup import guide_url
-from .contracts import Effect
-from .describe import Describe, listed
-from .entity_links import entity_link, record_names
-from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
-from .integration_validation import required_capability_names
-from .integrations import held_graph
-from .moments import when
-from .record_errors import RecordNotFound
-from .resources import BoundedQuery, EmptyQuery, one_of
-from .security import Capability, Principal
-from .ui import ended
-from .visit_refresh import VISIT_REFRESH, VisitRefreshCommand, request_visit_refresh
-lazy from . import connection_context, derived_reads, machines
-lazy from .answers.path import HopRow
-lazy from .answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
-lazy from .connection_records import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
-lazy from .credential_sight import credential_sight, fed_kinds, sight_by_connection
-lazy from .freshness import freshness
-lazy from .infrastructure import enabled_resources
-lazy from .locate import index_of
-lazy from .projection import read_once
-lazy from .resource_refusals import READINGS
+from .lifecycle import WORKING, connection_standing, probed
+from .setup import guide_url
+lazy from .. import derived_reads
+lazy from ..answers.path import HopRow
+lazy from ..answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
+lazy from ..infrastructure import enabled_resources
+lazy from ..locate import index_of
+lazy from ..machines import machines_once
+lazy from ..projection import read_once
+lazy from ..resource_refusals import READINGS
+lazy from . import context as connection_context
+lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
+lazy from .credential_sight import fed_kinds, sight_by_connection
+lazy from .reach import machines_by_name
+lazy from .rows import connection_rows
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,70 +178,6 @@ def _depends(reading: ConnectionReading) -> tuple[tuple[ConnectionLink, ...], tu
         if key not in folded
     )
     return tuple(merged), dependencies
-
-
-def machines_once() -> tuple:
-    """The machine catalog, read once per projection and shared."""
-
-    return read_once("machines.catalog", machines.machine_catalog)
-
-
-def machines_by_name(catalog: tuple[machines.Machine, ...]) -> dict[str, machines.Machine]:
-    """Every name the board has for a machine, lowercased: its own and the
-    ones it folded in, so a credential named after an alias still links to
-    the machine."""
-
-    known = {item.name.lower(): item for item in catalog}
-    # A kept name is never displaced by somebody else's alias: the board chose
-    # the kept name deliberately, and an alias that happens to collide with one
-    # would otherwise send that machine's row to a different page.
-    for item in catalog:
-        for alias in item.aliases:
-            known.setdefault(alias.lower(), item)
-    return known
-
-
-def connection_rows() -> tuple:
-    """Every reported connection row, read once per projection and shared."""
-
-    return read_once("connections.rows", lambda: tuple(ProviderConnection.objects.all()))
-
-
-def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
-    """How each reported connection stands, by ``(controller id, connection ref)``,
-    read once per projection. A permission it lacks is said beside its state,
-    since the credential still reads the rest."""
-
-    def build() -> dict[tuple[str, str], Lifecycle]:
-        refused = credential_refusals()
-        return {
-            (row.controller_id, row.connection_ref): standing(
-                probed(reachable=row.reachable, was_probed=row.probed),
-                stale=freshness(row.provider, row.reported_at or row.observed_at).stale,
-                unreported=row.unreported_at is not None,
-                refused=row.provider in refused,
-            )
-            for row in connection_rows()
-        }
-
-    return read_once("connections.standings", build)
-
-
-def connection_standing(connection: Any) -> Lifecycle:
-    """How a reported connection stands: the one state every page, count,
-    finding and answer says it in. ``connection`` is anything naming one by
-    ``controller_id`` and ``connection_ref``: its row, instance or topology node."""
-
-    return connection_standings().get((connection.controller_id, connection.connection_ref), Lifecycle.CONFIGURED)
-
-
-def credential_refusals() -> Mapping[str, str]:
-    """Each provider whose service refused its credential, with the service's reason."""
-
-    return read_once(
-        "connections.refusals",
-        lambda: {found.provider: found.credential_refusal for found in credential_sight() if found.credential_refusal},
-    )
 
 
 def connection_names() -> Mapping[str, str]:

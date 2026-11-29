@@ -7,7 +7,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ProviderInventory
 from hq.platform.core.testing import connection
 
-from ..connection_catalog import connection_catalog
+from ..connections.catalog import connection_catalog
 from ..inventory_testing import store
 from ..posture import estate_posture
 from ..security import cli_principal

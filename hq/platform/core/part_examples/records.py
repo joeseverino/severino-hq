@@ -16,8 +16,8 @@ lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
-lazy from hq.platform.application.connection_context import Read
-lazy from hq.platform.application.credential_sight import Sight
+lazy from hq.platform.application.connections.context import Read
+lazy from hq.platform.application.connections.credential_sight import Sight
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code

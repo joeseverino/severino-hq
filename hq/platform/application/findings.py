@@ -30,10 +30,8 @@ from . import (
     automation_findings,
     backup_findings,
     certificate_expiry,
-    connection_findings,
     contradiction_findings,
     controller_findings,
-    credential_findings,
     delivery_findings,
     dns_findings,
     docker_estate,
@@ -65,6 +63,7 @@ from .action_links import (
     topology_investigation_links,
 )
 from .answer_fields import Pinned, SchemaVersion
+from .connections import credential_findings, findings as connection_findings
 from .containers import findings as container_findings
 from .contracts import Effect
 from .derivations import derivation, present

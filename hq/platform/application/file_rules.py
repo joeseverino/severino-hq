@@ -279,7 +279,7 @@ def _lifecycle_restated(text: str) -> Iterator[tuple[int, str]]:
     dictionary's keys, or a string, f-string parts and joined literals
     whole, that spells the unreported marker."""
 
-    from hq.platform.application.connection_lifecycle import UNREPORTED_FACT, UNREPORTED_NODE, Lifecycle
+    from hq.platform.application.connections.lifecycle import UNREPORTED_FACT, UNREPORTED_NODE, Lifecycle
 
     states = {str(state) for state in Lifecycle}
     label = Lifecycle.UNREPORTED.label.lower()
@@ -551,7 +551,7 @@ RULES: dict[str, Rule] = {
         skips=(*_HOST_LEFT_OUT, "hq/platform/core/example_estate/**"),
     ),
     "lifecycle-vocabulary": Rule(
-        "A connection's lifecycle is said in connection_lifecycle.py: read its states and marker there",
+        "A connection's lifecycle is said in connections/lifecycle.py: read its states and marker there",
         _HOST_MODULES,
         _lifecycle_restated,
         refuses=(
@@ -562,7 +562,7 @@ RULES: dict[str, Rule] = {
             'NODE = "conne" "ction:unreported:"',
         ),
         passes=('ONE = ("reachable", "other")', "STATE = Lifecycle.REACHABLE"),
-        skips=(*_HOST_LEFT_OUT, "hq/platform/application/connection_lifecycle.py"),
+        skips=(*_HOST_LEFT_OUT, "hq/platform/application/connections/lifecycle.py"),
     ),
 }
 

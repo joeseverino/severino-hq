@@ -10,7 +10,7 @@ from hq.domains.control_plane.providers import PROVIDERS, unswept
 
 from .absence import NotRead
 from .cadence import CONTROLLER_REFRESH, sweep_interval
-from .credential_findings import UNREPORTED
+from .connections.credential_findings import UNREPORTED
 from .delivery_progress import LABELS as DEPLOYING_LABELS
 from .derivations import since
 from .entity_links import kind_label, node_link, node_name

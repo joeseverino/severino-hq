@@ -95,7 +95,7 @@ class RequestFacts:
     # What HQ was told about its machines.
     declared: tuple = ()
     # The proxy's reading for HQ's name, and the host firewall's for its port
-    # (``connection_security``); None where nothing asked for them.
+    # (``connections.security``); None where nothing asked for them.
     edge: Reading | None = None
     firewall: Reading | None = None
 

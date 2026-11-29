@@ -124,7 +124,7 @@ class TrustedNetworksWidthTests(TestCase):
         machine = SimpleNamespace(runs_hq=True, addresses=("100.64.0.5",))
         device = SimpleNamespace(addresses=("100.64.0.5",), reach=reach)
         with (
-            mock.patch("hq.platform.application.connections.machines_once", return_value=(machine,)),
+            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
             mock.patch("hq.platform.application.tailnet.devices", return_value={"hq-box": device}),
         ):
             return tailnet._policy_admits_only_named()

@@ -22,7 +22,7 @@ lazy from hq.domains.control_plane.names import in_zone
 from .action_links import read_link
 from .card_items import Counted, Kpi
 from .certificate_expiry import serving
-from .connection_lifecycle import Lifecycle
+from .connections.lifecycle import Lifecycle
 from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import DEFAULT_RENEWAL_WINDOW_DAYS, days_until, renewal_window
@@ -34,10 +34,12 @@ from .security import Capability, Principal
 from .tone import Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
-lazy from . import connections, derived_reads, services, zones
+lazy from . import derived_reads, machines, services, zones
 lazy from .answers.estate import EstateFigure
-lazy from .connection_catalog import connection_total
-lazy from .connections import connection_rows, connection_standing, credential_refusals
+lazy from .connections.catalog import connection_total
+lazy from .connections.credential_sight import credential_refusals
+lazy from .connections.lifecycle import connection_standing
+lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .infrastructure import enabled_resources
 lazy from .machines import MachineState, in_states
@@ -148,7 +150,7 @@ def _estate() -> Estate:
     domains = zones.zone_names()
     hostnames = {service.hostname for service in catalog}
     return Estate(
-        machines=connections.machines_once(),
+        machines=machines.machines_once(),
         services=catalog,
         domains=domains,
         connections=connection_states(),

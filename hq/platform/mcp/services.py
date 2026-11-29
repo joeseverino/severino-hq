@@ -16,7 +16,7 @@ from hq.platform.application.capabilities import (
     Performed,
     execute_capability as execute_application_capability,
 )
-from hq.platform.application.connections import (
+from hq.platform.application.connections.reachable import (
     ConnectionCatalog,
     describe_connections as describe_application_connections,
 )

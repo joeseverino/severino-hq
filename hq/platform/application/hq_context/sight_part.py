@@ -19,8 +19,7 @@ from ..tone import Tone
 from ..ui import counted
 from .band import Tile
 lazy from ..cadence import every_sweep, swept
-lazy from ..connections import connection_rows
-lazy from ..credential_sight import (
+lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
     NOT_CONNECTED,
     READABLE,
@@ -28,6 +27,7 @@ lazy from ..credential_sight import (
     asked_when,
     sight as sight_of,
 )
+lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
 lazy from ..routes import reverse

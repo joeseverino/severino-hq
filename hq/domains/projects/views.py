@@ -44,7 +44,7 @@ from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
-lazy from hq.platform.application.connection_setup import docs_url
+lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures

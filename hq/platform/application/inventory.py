@@ -42,10 +42,10 @@ from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
 from .conditions import DEGRADED, DRIFTED, READY, stamped
+from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
-from .credential_mint import parse_expiry, store_references
 from .ui import counted, ended
-lazy from .credential_sight import READABLE, standing
+lazy from .connections.credential_sight import READABLE, standing
 lazy from .facts import inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso

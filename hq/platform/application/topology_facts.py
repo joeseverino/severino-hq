@@ -11,14 +11,17 @@ from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 lazy from hq.platform.core.network import parse_ip
 
-from .connection_lifecycle import Lifecycle
+from .connections.lifecycle import Lifecycle
 from .references import Kind
 from .topology_model import TopologyNode
 lazy from . import tailnet
 lazy from .conditions import DRIFTED, held_since
-lazy from .connections import connection_rows, connection_standing, credential_refusals, unfinished_work
-lazy from .credential_findings import ENDPOINT, FAILURE, UNREPORTED, credential_facts
-lazy from .credential_mint import credential_fixes
+lazy from .connections.credential_findings import ENDPOINT, FAILURE, UNREPORTED, credential_facts
+lazy from .connections.credential_mint import credential_fixes
+lazy from .connections.credential_sight import credential_refusals
+lazy from .connections.lifecycle import connection_standing
+lazy from .connections.reachable import unfinished_work
+lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, connection_facts, inventory_about, snapshots_of
 lazy from .history import near
 lazy from .moments import when
@@ -26,7 +29,7 @@ lazy from .tailnet import device_at, may_reach, observer, posture_facts
 lazy from .zones import ZONE_KIND
 
 # The facts a node carries for a path a sweep could not take, which
-# ``connection_findings`` reads back: a consumer it could not reach, and the
+# ``connections.findings`` reads back: a consumer it could not reach, and the
 # tailnet policy refusing the way there.
 UNREACHABLE = "unreachable"
 PATH_DENIED = "path-denied"

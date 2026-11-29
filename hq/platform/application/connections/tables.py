@@ -3,9 +3,9 @@ each side, the headers each way, and what a hop's request carried."""
 
 from typing import Any
 
-from .pieces import Partial
-from .tables import Cell, DataTable, Piece, Row, TableColumn
-from .ui import ended
+from ..pieces import Partial
+from ..tables import Cell, DataTable, Piece, Row, TableColumn
+from ..ui import ended
 
 
 def _unread(result: Any) -> Row:

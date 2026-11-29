@@ -27,12 +27,12 @@ from .moments import moment
 from .projection import read_once
 from .record_errors import worded
 lazy from .cadence import WorkerStanding, WorkerState
-lazy from .connection_setup import docs_url
-lazy from .credential_sight import standing
+lazy from .connections.credential_sight import standing
+lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshots
 
 if TYPE_CHECKING:
-    from .credential_sight import Standing
+    from .connections.credential_sight import Standing
 
 # What each channel's reader is called in a sentence about it, as its
 # channel's label (``InboundSource``) says it at the head of one.

@@ -46,9 +46,9 @@ from hq.platform.application.ui import PageNavigation, PageSection
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted, run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application import connection_tables
 lazy from hq.platform.application.approvals import awaiting_ids, entry_event
-lazy from hq.platform.application.connection_catalog import connection_catalog
+lazy from hq.platform.application.connections import tables as connection_tables
+lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.hq_context import hq_context
 lazy from hq.platform.application.posture import estate_posture
 lazy from hq.platform.application.request.path import request_path

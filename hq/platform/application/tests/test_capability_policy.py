@@ -484,8 +484,8 @@ class CommandTitleTests(TestCase):
             validate_capability_spec(replace(spec("project.create"), command_type=Unschemable))
 
     def test_a_connection_offers_the_command_by_its_title_and_marks_destruction(self):
-        from ..connection_catalog import _ability_state
-        from ..connection_contracts import ConnectionAbility, ConnectionInstance
+        from ..connections.catalog import _ability_state
+        from ..connections.contracts import ConnectionAbility, ConnectionInstance
         from ..security import Capability, Principal
 
         ability = ConnectionAbility(

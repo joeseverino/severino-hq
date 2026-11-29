@@ -22,7 +22,7 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
 from .command_fields import Describe
 from .labels import human_label
 from .references import Kind
-lazy from .connections import connection_names
+lazy from .connections.reachable import connection_names
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of
 lazy from .projection import read_once

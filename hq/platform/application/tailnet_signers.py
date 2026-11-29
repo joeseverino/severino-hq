@@ -13,7 +13,7 @@ from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 
 from .facts import readings
 from .projection import read_once
-lazy from .connections import machines_once
+lazy from .machines import machines_once
 lazy from .tailnet import policy
 
 # What a key no machine HQ knows holds is called.

@@ -9,8 +9,8 @@ from hq.platform.application.url_query import with_query
 from .action_links import command_url
 from .capabilities import CapabilitySpec, capability_registry
 from .command_targets import starting_page
-from .connection_catalog import connection_catalog
-from .connections import ConnectionAbility, ConnectionSpec
+from .connections.catalog import connection_catalog
+from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
 from .entity_links import entity_link
 from .facts import in_zone

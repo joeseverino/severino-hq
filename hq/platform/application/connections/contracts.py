@@ -11,16 +11,16 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Literal, get_args
 
-from .contracts import Effect
-from .describe import Describe
-from .display_words import as_members
-from .security import Requires
-from .tone import Tone
+from ..contracts import Effect
+from ..describe import Describe
+from ..display_words import as_members
+from ..security import Requires
+from ..tone import Tone
 
 # Named for annotations alone: a class's annotations can be read as it is made
 # (a dataclass's are), which would load a lazy import at once.
 if TYPE_CHECKING:
-    from .security import Capability
+    from ..security import Capability
 
 # How authority for an ability is proven, declared once per ability.
 #
@@ -43,7 +43,7 @@ GRANT_MODELS: tuple[str, ...] = get_args(GrantModel)
 UNKNOWN_CREDENTIAL = "unknown"
 # Every value an instance may say: how its credential was observed, from the
 # grant vocabulary, or unknown. Whether its service refused it is the
-# connection's state (``connections.connection_standing``).
+# connection's state (``connections.lifecycle.connection_standing``).
 INSTANCE_CREDENTIAL_MODELS = (*GRANT_MODELS, UNKNOWN_CREDENTIAL)
 
 

@@ -41,7 +41,7 @@ lazy from . import machines
 lazy from .answers.managed import ManagedResourceListed, ManagedResourceRecord
 lazy from .approvals import pending
 lazy from .conditions import DEGRADED, DRIFTED, held_since
-lazy from .connections import connection_readings
+lazy from .connections.reachable import connection_readings
 lazy from .projection import iso, page_of, read_once
 lazy from .security import internal_principal
 lazy from .services import certificate_use

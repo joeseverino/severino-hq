@@ -29,7 +29,7 @@ from .moments import Span
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
-lazy from . import connections, services
+lazy from . import machines, services
 lazy from .containers.running import container_watchers, standing_of, started_at, up_for
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
@@ -578,7 +578,7 @@ def _machine(address: str) -> Hop | None:
 def _machine_source(name: str) -> HopSource | None:
     """Where HQ knows a machine from: its tailnet reading, else its declaration."""
 
-    machine = next((item for item in connections.machines_once() if item.name == name), None)
+    machine = next((item for item in machines.machines_once() if item.name == name), None)
     if machine is None:
         return None
     presence = machine.presence
@@ -789,7 +789,7 @@ def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     every page that draws a request's path draws the one it reads.
     """
 
-    own = hq_service(request, catalog=connections.machines_once())
+    own = hq_service(request, catalog=machines.machines_once())
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
@@ -813,7 +813,7 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
     """Routes to one of HQ's own names, each ending at HQ; one via HQ's machine
     when no DNS answer leads there."""
 
-    own = hq_service(catalog=connections.machines_once())
+    own = hq_service(catalog=machines.machines_once())
     if own is None or name not in own.hostnames:
         return routes
     if not routes:

@@ -7,7 +7,6 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application.connections import machines_once
 from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
@@ -17,7 +16,7 @@ from hq.platform.application.machine_context import (
     sections_for as machine_sections,
     serves_links,
 )
-from hq.platform.application.machines import Machine, MachineState, in_states, machine
+from hq.platform.application.machines import Machine, MachineState, in_states, machine, machines_once
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (

@@ -2,11 +2,8 @@
 
 from hq.domains.control_plane.provider_adapters.contracts import ADDRESS_FAILURE
 
-from . import credential_findings
-from .connection_lifecycle import STATE_FACT, Lifecycle
-from .credential_findings import mint_steps
-from .entity_links import entity_link
-from .finding_model import (
+from ..entity_links import entity_link
+from ..finding_model import (
     Finding,
     FindingEstate,
     FindingRule,
@@ -14,10 +11,13 @@ from .finding_model import (
     open_the_path,
     reconcile_remedy,
 )
-from .moments import when
-from .tone import Tone
-from .ui import agreed, ended
-lazy from .topology_facts import PATH_DENIED, UNREACHABLE
+from ..moments import when
+from ..tone import Tone
+from ..ui import agreed, ended
+from . import credential_findings
+from .credential_findings import mint_steps
+from .lifecycle import STATE_FACT, Lifecycle
+lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
 
 
 def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:

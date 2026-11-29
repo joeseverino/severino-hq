@@ -10,7 +10,7 @@ lazy from django.template.loader import render_to_string
 from hq.domains.control_plane.observations.host import SECRETS_UNIT
 from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_payload
 from hq.platform.application.asks import Ask, AskMixin, read_now_standing
-from hq.platform.application.connection_context import connections_context
+from hq.platform.application.connections.context import connections_context
 from hq.platform.application.finding_steps import ByHand, Why
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse

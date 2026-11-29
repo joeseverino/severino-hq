@@ -10,13 +10,13 @@ from django.views.generic import TemplateView
 
 from hq.platform.application.absence import NOT_SET_UP
 from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE, unmanaged_services
-from hq.platform.application.connections import machines_once
 from hq.platform.application.entity_links import entity_link, page_url
 from hq.platform.application.exposure import OPEN
 from hq.platform.application.exposure_fixes import gate_links
 from hq.platform.application.hq_self import LABEL as HQ_LABEL, hq_service
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.labels import sentence
+from hq.platform.application.machines import machines_once
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin, RowMark, RowOrder, page_context
 from hq.platform.application.pins import FAVORITES, MOVE, PIN, SERVICE, ordered
 from hq.platform.application.references import Kind

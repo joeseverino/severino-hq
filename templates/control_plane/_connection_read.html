@@ -1,6 +1,6 @@
 {% comment %}
-One thing a connection reads (application.connection_context.Read), a part
-of its row's Reads (`connection_tables`), given the `read` and its
+One thing a connection reads (application.connections.context.Read), a part
+of its row's Reads (`connections.tables`), given the `read` and its
 `connection`. Opened, its state word stands beside it in the state's tone when it was
 not read cleanly, its record count when it was, and why it was not read. A
 reading whose records join no subject names its newest record there too,

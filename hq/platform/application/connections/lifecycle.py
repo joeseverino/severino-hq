@@ -1,13 +1,19 @@
 """Where a connection is in its life: the one vocabulary every view says it in.
 
 Every surface that says how a connection stands reads it from
-``connections.connection_standing``, which composes the evidence through
-``standing`` here, once per projection.
+``connection_standing`` here, which composes the evidence through
+``standing``, once per projection.
 """
 
-from .freshness import OUT_OF_DATE
-from .references import Kind
-from .tone import Tone, TonedChoices
+from collections.abc import Mapping
+from typing import Any
+
+from ..freshness import OUT_OF_DATE, freshness
+from ..projection import read_once
+from ..references import Kind
+from ..tone import Tone, TonedChoices
+lazy from .credential_sight import credential_refusals
+lazy from .rows import connection_rows
 
 
 class Lifecycle(TonedChoices):
@@ -66,7 +72,7 @@ def standing(
     reading at all, and a credential the service refused is refused whatever a
     probe found. An old observation is stale before it is anything else,
     because every later claim rests on it, and missing access
-    (``connection_catalog.connection_authority``) fails closed ahead of
+    (``connections.catalog.connection_authority``) fails closed ahead of
     reachability.
     """
 
@@ -79,3 +85,31 @@ def standing(
     if stale:
         return Lifecycle.STALE
     return Lifecycle.UNAUTHORIZED if authority == "missing" else found
+
+
+def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
+    """How each reported connection stands, by ``(controller id, connection ref)``,
+    read once per projection. A permission it lacks is said beside its state,
+    since the credential still reads the rest."""
+
+    def build() -> dict[tuple[str, str], Lifecycle]:
+        refused = credential_refusals()
+        return {
+            (row.controller_id, row.connection_ref): standing(
+                probed(reachable=row.reachable, was_probed=row.probed),
+                stale=freshness(row.provider, row.reported_at or row.observed_at).stale,
+                unreported=row.unreported_at is not None,
+                refused=row.provider in refused,
+            )
+            for row in connection_rows()
+        }
+
+    return read_once("connections.standings", build)
+
+
+def connection_standing(connection: Any) -> Lifecycle:
+    """How a reported connection stands: the one state every page, count,
+    finding and answer says it in. ``connection`` is anything naming one by
+    ``controller_id`` and ``connection_ref``: its row, instance or topology node."""
+
+    return connection_standings().get((connection.controller_id, connection.connection_ref), Lifecycle.CONFIGURED)

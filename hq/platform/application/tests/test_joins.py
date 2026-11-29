@@ -568,7 +568,7 @@ class ZoneFactsTests(TestCase):
 class ConnectionSpecFixture:
     @staticmethod
     def spec():
-        from ..connections import ConnectionInstance, ConnectionLink, ConnectionSpec
+        from ..connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 
         return ConnectionSpec(
             "example.finance",

@@ -9,37 +9,34 @@ from dataclasses import KW_ONLY, dataclass, replace
 
 from django.core.exceptions import ImproperlyConfigured
 
-from .action_links import (
+from ..action_links import (
     ActionLink,
     capability_action_link,
     connection_action_links,
     connection_relationship_link,
     recommend_connection_action,
 )
+from ..contracts import SCOPE_NAME, endpoint_has_private_parts
+from ..freshness import freshness, last_read
+from ..integrations import held_graph
+from ..moments import when
+from ..projection import read_once
+from ..security import Principal
+from ..tone import Tone
+from ..ui import counted
 
 # Declared next to the domains that emit them, so a gateway can import the
 # record without importing this reader. Re-exported here as the one name
 # callers already use.
-from .connection_contracts import (
+from .contracts import (
     ConnectionAbility,
     ConnectionInstance,
     ConnectionLink,
     ConnectionSpec,
 )
-from .connection_lifecycle import WORKING, Lifecycle, probed, standing
-from .contracts import SCOPE_NAME, endpoint_has_private_parts
-from .freshness import freshness, last_read
-from .integrations import held_graph
-from .moments import when
-from .projection import read_once
-from .security import Principal
-from .tone import Tone
-from .ui import counted
-lazy from .connection_records import AbilityPart
-lazy from .connections import connection_standings
+from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standing
+lazy from ..entity_links import entity_link, link_url
 lazy from .credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, read_through
-lazy from .entity_links import entity_link, link_url
-lazy from .records.saves import row
 
 # The family the controller observes on HQ's behalf. It leads every inventory
 # because it is the one the page is about; the gateways beside it are the
@@ -488,8 +485,3 @@ def _read_through(instance: ConnectionInstance) -> ConnectionInstance:
     if not failed and not read:
         return instance
     return replace(instance, status=Tone.SERIOUS if failed else Tone.GOOD, observed_at=max(read or failed))
-
-
-def serialize_ability(state: ConnectionAbilityState) -> AbilityPart:
-    given = {"evidence": state.evidence, "available": state.available, "action": state.action}
-    return row(state.ability, AbilityPart, missing_scopes=state.missing_scopes, **given)

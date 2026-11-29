@@ -19,43 +19,43 @@ from hq.platform.core.models import AuditLog
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.application.url_query import with_query
 
-from .action_links import read_now_link
-from .connection_catalog import (
+from ..action_links import read_now_link
+from ..derived_reads import serialize_check, serialize_measurement, serialize_path, tally
+from ..entity_links import EntityLink, entity_link
+from ..facts import records_for_connection
+from ..freshness import Freshness, freshness
+from ..json_schemas import as_written
+from ..moments import moment
+from ..path_model import ServicePath
+from ..paths import hq_path
+from ..posture import estate_inputs, guide, posture
+from ..problems import problem_counts
+from ..projection import iso, page_of, projection_scope, read_once
+from ..read_requests import forced_reads
+from ..record_errors import RecordNotFound
+from ..records import saves as record_saves
+from ..request.path import request_path
+from ..security import Principal
+from ..standards import Measurement
+from ..tone import Tone
+from ..workflow_contracts import ActionLink
+from .catalog import (
     CONTROLLER_CONNECTIONS,
     ConnectionAbilityState,
     ConnectionGroup,
     ConnectionView,
     connection_catalog,
-    serialize_ability,
 )
-from .connection_contracts import UNKNOWN_CREDENTIAL, ConnectionInstance
-from .connection_lifecycle import Lifecycle
-from .connection_reach import ConnectionReach, connection_reach
-from .connection_security import ConnectionSecurityPosture, connection_security_posture
-from .connection_setup import ProviderSetup, guide_url, setups
+from .contracts import UNKNOWN_CREDENTIAL, ConnectionInstance
 from .credential_mint import CredentialFix, credential_fixes
 from .credential_sight import ProviderSight, Sight, Standing, fed_kinds, read_through, sight_by_connection
-from .derived_reads import serialize_check, serialize_measurement, serialize_path, tally
-from .entity_links import EntityLink, entity_link
-from .facts import records_for_connection
-from .freshness import Freshness, freshness
-from .json_schemas import as_written
-from .moments import moment
-from .path_model import ServicePath
-from .paths import hq_path
-from .posture import estate_inputs, guide, posture
-from .problems import problem_counts
-from .projection import iso, page_of, projection_scope, read_once
-from .read_requests import forced_reads
-from .record_errors import RecordNotFound
-from .records import saves as record_saves
-from .request.path import request_path
-from .security import Principal
-from .standards import Measurement
-from .tone import Tone
-from .workflow_contracts import ActionLink
-lazy from . import domains
-lazy from .connection_records import (
+from .lifecycle import Lifecycle
+from .reach import ConnectionReach, connection_reach
+from .security import ConnectionSecurityPosture, connection_security_posture
+from .setup import ProviderSetup, guide_url, setups
+lazy from .. import domains
+lazy from .answers import (
+    AbilityPart,
     ConnectionStandingRecord,
     CredentialRow,
     LastActivityPart,
@@ -559,3 +559,8 @@ def get_connection_standing(connection_ref: str, *, principal: Principal) -> Con
     if found is None:
         raise RecordNotFound("No connection has that reference.")
     return found
+
+
+def serialize_ability(state: ConnectionAbilityState) -> AbilityPart:
+    given = {"evidence": state.evidence, "available": state.available, "action": state.action}
+    return record_saves.row(state.ability, AbilityPart, missing_scopes=state.missing_scopes, **given)

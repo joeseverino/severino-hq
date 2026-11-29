@@ -34,9 +34,9 @@ from .action_links import (
     topology_url,
 )
 from .conditions import DRIFTED, holding
-from .connection_catalog import CONTROLLER_CONNECTIONS, ConnectionGroup, connection_catalog
-from .connection_lifecycle import STATE_FACT
-from .connections import ConnectionLink, ConnectionSpec
+from .connections.catalog import CONTROLLER_CONNECTIONS, ConnectionGroup, connection_catalog
+from .connections.lifecycle import STATE_FACT
+from .connections.reachable import ConnectionLink, ConnectionSpec
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import entity_link, kind_label, node_name, provider_label, record_name

@@ -22,7 +22,7 @@ from .moments import span
 from .projection import read_once
 from .tone import Tone
 from .ui import ended
-lazy from . import connections
+lazy from . import machines
 lazy from .facts import inventory_records
 lazy from .infrastructure import enabled_resources
 lazy from .tailnet_ports import port_on, port_order
@@ -606,7 +606,7 @@ def _policy_admits_only_named() -> bool:
     policy read), so an unknown never silences the finding.
     """
 
-    machine = next((item for item in connections.machines_once() if item.runs_hq), None)
+    machine = next((item for item in machines.machines_once() if item.runs_hq), None)
     if machine is None or not machine.addresses:
         return False
     addresses = set(machine.addresses)

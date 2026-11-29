@@ -19,7 +19,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.core.network import is_address
 
 from .locate import Machines, host_of
-lazy from . import connections, machines
+lazy from . import machines
 lazy from .containers.running import containers
 lazy from .entity_links import entity_link
 lazy from .projection import read_once
@@ -250,7 +250,7 @@ def hq_service(request: Any = None, *, catalog: Iterable[Any] | None = None) -> 
 def own_machine() -> Any | None:
     """The catalog's machine HQ runs on, or None where no address names one."""
 
-    return next((item for item in connections.machines_once() if item.runs_hq), None)
+    return next((item for item in machines.machines_once() if item.runs_hq), None)
 
 
 def own_container() -> Any | None:

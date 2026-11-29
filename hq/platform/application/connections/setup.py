@@ -16,9 +16,9 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.provider_spec import ConnectionShape, Setting
 
+lazy from ..entity_links import web_url
+lazy from ..page_reads import need
 lazy from .credential_sight import credential_sight
-lazy from .entity_links import web_url
-lazy from .page_reads import need
 
 # 1Password's own names for the built-in fields a setting can come from.
 # The item's field that lets HQ make changes through a connection, not only read.

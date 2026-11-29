@@ -100,7 +100,7 @@ hooks {
           "hq/platform/application/ui.py",
           "hq/platform/application/tone.py",
           "hq/platform/application/infrastructure.py",
-          "hq/platform/application/connection_lifecycle.py",
+          "hq/platform/application/connections/lifecycle.py",
           "hq/platform/application/table_layout.py",
           "hq/platform/application/interface_text.py",
           "hq/platform/core/example_estate/automation.py"

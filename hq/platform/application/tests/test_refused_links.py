@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from django.urls import reverse
 
 from hq.domains.jobs.models import Job
-from hq.platform.application.connections import ConnectionAbility, ConnectionInstance, ConnectionSpec
+from hq.platform.application.connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from hq.platform.application.markup_testing import within
 from hq.platform.application.plugin_testing import form_keyed, offering
 from hq_sdk.testing import held_jobs

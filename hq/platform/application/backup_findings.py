@@ -21,7 +21,7 @@ from .moments import Span, moment, when
 from .projection import read_once
 from .tone import Tone
 from .ui import counted
-lazy from .connections import connection_rows
+lazy from .connections.rows import connection_rows
 lazy from .derivations import passed
 lazy from .entity_links import entity_link
 lazy from .facts import stored_snapshots

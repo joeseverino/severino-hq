@@ -4,8 +4,8 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
 from hq.platform.core.testing import connection
 
-from ...tone import Tone
-from . import AT, Example, Examples, Raised, Says, on, stored
+from ....tone import Tone
+from .. import AT, Example, Examples, Raised, Says, on, stored
 
 PAGES = "cloudflare.pages_project"
 READ = {PAGES: ({"name": "example", "account_id": "0123abcd"},)}

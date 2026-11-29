@@ -19,7 +19,7 @@ from hq.domains.control_plane.models import InboundSource, OperationRequest
 from hq.domains.jobs.models import JobState
 
 from .cadence import WorkerStanding, controller_standing, every_sweep, sweep_due
-from .credential_sight import Standing
+from .connections.credential_sight import Standing
 from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
 from .moments import Span

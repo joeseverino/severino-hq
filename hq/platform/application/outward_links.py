@@ -12,7 +12,7 @@ lazy from django.conf import settings
 lazy from hq.platform.application.routes import reverse
 
 from .derivations import derivation
-lazy from .connections import connection_rows
+lazy from .connections.rows import connection_rows
 lazy from .entity_links import provider_label, web_url
 lazy from .pins import DASHBOARD_LINK, pinned
 lazy from .published_sites import public_sites

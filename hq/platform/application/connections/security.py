@@ -26,19 +26,19 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
 lazy from hq.domains.control_plane.models import ProviderInventory
 
-from .absence import NotRead
-from .connection_lifecycle import ATTENTION, WORKING, Lifecycle
-from .freshness import OUT_OF_DATE, never_read
-from .posture import SCOPE, STANDARD, Inputs, advanced
-from .reach import TAILNET
-from .request.standard import ADMISSION
-from .standards import Check, CheckResult, Examples, Measurement, Reading, Standing, measure
-from .tone import Tone
-from .ui import counted, ended
-lazy from . import tailnet
-lazy from .connection_catalog import ConnectionView, connection_authority
-lazy from .facts import stored_snapshots
-lazy from .moments import when
+from ..absence import NotRead
+from ..freshness import OUT_OF_DATE, never_read
+from ..posture import SCOPE, STANDARD, Inputs, advanced
+from ..reach import TAILNET
+from ..request.standard import ADMISSION
+from ..standards import Check, CheckResult, Examples, Measurement, Reading, Standing, measure
+from ..tone import Tone
+from ..ui import counted, ended
+from .lifecycle import ATTENTION, WORKING, Lifecycle
+lazy from .. import tailnet
+lazy from ..facts import stored_snapshots
+lazy from ..moments import when
+lazy from .catalog import ConnectionView, connection_authority
 
 # ----- The readings ------------------------------------------------------------------
 

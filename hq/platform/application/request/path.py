@@ -31,8 +31,8 @@ from .channel import UNTRUSTED_FORWARDER, Forwarding
 from .connection import Connection, connection
 from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
-lazy from .. import connections
-lazy from ..connection_security import request_readings
+lazy from .. import machines
+lazy from ..connections.security import request_readings
 lazy from ..dashboard import finding_rows
 lazy from ..derived_reads import serialize_hop
 lazy from ..facts import Subject, readings
@@ -117,7 +117,7 @@ def _catalogd(addresses) -> str:
     """
 
     wanted = set(addresses)
-    return next((machine.name for machine in connections.machines_once() if wanted & set(machine.addresses)), "")
+    return next((machine.name for machine in machines.machines_once() if wanted & set(machine.addresses)), "")
 
 
 def _proxy_hop(found: Connection) -> Hop | None:
@@ -489,7 +489,7 @@ def _container(hop: Hop, _context: _Context):
         running.id
         # The container's name, not the hop's label ("Container"), which
         # matches nothing.
-        for machine in connections.machines_once()
+        for machine in machines.machines_once()
         for running in machine.containers
         if running.name == hop.name and running.id
     }

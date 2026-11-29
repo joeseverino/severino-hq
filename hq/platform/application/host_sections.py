@@ -578,9 +578,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             ),
         ),
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.connections:capabilities"),
-            resources=_provider("hq.platform.application.connections:resources"),
-            connections=_provider("hq.platform.application.connections:connection_specs"),
+            capabilities=_provider("hq.platform.application.connections.reachable:capabilities"),
+            resources=_provider("hq.platform.application.connections.reachable:resources"),
+            connections=_provider("hq.platform.application.connections.reachable:connection_specs"),
         ),
     ),
     DomainDescriptor(

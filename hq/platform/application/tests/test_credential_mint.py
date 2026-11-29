@@ -17,7 +17,7 @@ from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFU
 from hq.platform.core.testing import operator
 from tests.mise_tasks import body, mise_tasks
 
-from ..credential_mint import (
+from ..connections.credential_mint import (
     projection_field,
 )
 from ..report_testing import report_connections

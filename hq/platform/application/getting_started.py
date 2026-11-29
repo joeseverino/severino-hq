@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from .projection import read_once
 from .routes import reverse
 lazy from . import cadence
-lazy from .connections import connection_rows
+lazy from .connections.rows import connection_rows
 lazy from .glance import dashboard_machines
 
 

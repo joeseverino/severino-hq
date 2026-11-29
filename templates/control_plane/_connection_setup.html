@@ -1,14 +1,14 @@
 {% comment %}
 How to connect each provider that has no connection yet
-(application/connection_setup.py): what to create at the provider and where,
+(application/connections/setup.py): what to create at the provider and where,
 the permissions it needs, the 1Password item the controller reads it from, and
 what happens next. Every line is derived from the provider's own declaration,
-and the list is in the order to connect them (`connection_setup.setups`). An
+and the list is in the order to connect them (`connections.setup.setups`). An
 empty page links to one row as `?setup=<provider>#setup-<provider>`, which
 opens it. With ``again``, once every provider has a connection, the same steps
 make a second one: another account of a service already connected.
 `rows` is every row the list holds, and `fields` each provider's item fields
-(`connection_tables.setup_fields`).
+(`connections.tables.setup_fields`).
 A connection family with a setup of its own (``others``) is a row of the same
 list, with what it says and where it is set up, so everything not yet
 connected is in one place.

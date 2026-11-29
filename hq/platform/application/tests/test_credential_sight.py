@@ -22,9 +22,8 @@ from hq.platform.application.markup_testing import text
 from hq.platform.core.testing import connection, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
-from ..connection_catalog import CONTROLLER_CONNECTIONS
-from ..connections import _controller_contract, describe_connections
-from ..credential_sight import (
+from ..connections.catalog import CONTROLLER_CONNECTIONS
+from ..connections.credential_sight import (
     NEVER_SWEPT,
     NOT_CONNECTED,
     READABLE,
@@ -33,6 +32,7 @@ from ..credential_sight import (
     credential_sight,
     sight_by_connection,
 )
+from ..connections.reachable import _controller_contract, describe_connections
 from ..inventory import record_inventory
 
 
@@ -456,7 +456,7 @@ class PartReasonTests(SimpleTestCase):
         from hq.domains.control_plane.observations import ReadingPart
         from hq.domains.control_plane.reading_parts import RefusedPart
 
-        from ..credential_sight import PARTIAL, Sight
+        from ..connections.credential_sight import PARTIAL, Sight
 
         upgrade = "Upgrade to GitHub Pro or make this repository public to enable this feature."
         scanning, rules = ReadingPart("scanning", "Code scanning alerts"), ReadingPart("rules", "Branch rules")
@@ -485,7 +485,7 @@ class PartReasonTests(SimpleTestCase):
         from hq.domains.control_plane.observations import ReadingPart
         from hq.domains.control_plane.reading_parts import RefusedPart
 
-        from ..credential_sight import PARTIAL, Sight, Standing
+        from ..connections.credential_sight import PARTIAL, Sight, Standing
         from ..hq_context.sight_part import HqSight
 
         scanning, rules = ReadingPart("scanning", "Code scanning alerts"), ReadingPart("rules", "Branch rules")
@@ -507,7 +507,7 @@ class PartReasonTests(SimpleTestCase):
         self.assertEqual([row.cells[0].text for row in folded], list(sight.part_reasons))
 
     def test_a_reading_nobody_has_asked_for_says_what_asks_and_is_owed_nothing(self):
-        from ..credential_sight import Sight, Standing
+        from ..connections.credential_sight import Sight, Standing
         from ..hq_context.sight_part import HqSight
 
         asked, owed = (

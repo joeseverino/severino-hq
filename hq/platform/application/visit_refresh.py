@@ -32,8 +32,8 @@ from .read_requests import forced_reads
 from .record_errors import RecordNotFound
 from .security import Principal
 lazy from . import machines
-lazy from .connection_security import ingress_kinds
-lazy from .credential_sight import fed_kinds
+lazy from .connections.credential_sight import fed_kinds
+lazy from .connections.security import ingress_kinds
 lazy from .entity_links import entity_link
 lazy from .inbound_events import covers
 lazy from .service_list import listed_service

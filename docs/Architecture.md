@@ -81,9 +81,9 @@ every adapter:
 | Dashboard snapshot: KPIs, priority work, recent records, upstream state, activity | `dashboard.py` | MCP `dashboard_snapshot` |
 | A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
-| The connections page | `connection_context.py` | the `connections` resource |
+| The connections page | `connections/context.py` | the `connections` resource |
 | HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release_part.py`, `work_part.py`, `sight_part.py`, composed in `__init__.py`) | the `hq` resource |
-| How HQ reaches a connection: network, machine, tailnet peering | `connection_reach.py` | inside `connections` |
+| How HQ reaches a connection: network, machine, tailnet peering | `connections/reach.py` | inside `connections` |
 | Days left on anything | `expiry.py` | every page that says it |
 
 Each view renders its projection object and nothing beside it. Infrastructure
@@ -725,10 +725,10 @@ proven, and an instance reports the credential observed. HQ derives
 per-ability evidence and a per-connection lifecycle from the two. It fails
 closed on a missing grant, and names an undeclared one rather than counting it
 as authorized. Every page, count, finding and answer says a connection's state
-through one function: `connections.connection_standing` for a connection a
+through one function: `connections.lifecycle.connection_standing` for a connection a
 controller reports (its probe, its age, a credential its service refused, and
-whether it is still reported), `connection_catalog.instance_standing` for an
-extension's instance, both composed by `connection_lifecycle.standing`.
+whether it is still reported), `connections.catalog.instance_standing` for an
+extension's instance, both composed by `connections.lifecycle.standing`.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The

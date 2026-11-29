@@ -1060,12 +1060,12 @@ sweeps is not listed. Each kind is one of:
 A connection HQ reaches itself with no credential (a public registry, the
 weather service) folds in the same way what came through it: each reading
 whose `ObservationSpec.provider` names its kind, taken on HQ's clock or when
-a page opens (`providers.keyless_reads`, `credential_sight.read_through`). Its state and age are those readings', and
+a page opens (`providers.keyless_reads`, `connections.credential_sight.read_through`). Its state and age are those readings', and
 its cadence the slowest of theirs read on a clock.
 
 A readable kind older than its cadence allows reads **Out of date**
 (`hq.platform.application.freshness`). The services page's provider readings
-use the same words, through `credential_sight.standing`.
+use the same words, through `connections.credential_sight.standing`.
 
 A kind no sweep reads is read by the controller applying it. One whose
 provider declares `rechecked_every` (a certificate, whose installs change

@@ -1,9 +1,9 @@
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
 from hq.platform.core.testing import connection, declare
 
-from ...finding_steps import Do
-from ...report_testing import report_connections
-from . import Example, Examples, Raised, Says, on, stored
+from ....finding_steps import Do
+from ....report_testing import report_connections
+from .. import Example, Examples, Raised, Says, on, stored
 
 OPERATOR = "someone@example.test"
 # HQ's machine, which took the reading, and an edge that admits it on 80 alone.

@@ -16,8 +16,8 @@ from hq.platform.core.testing import NOBODY, READER, connection, declare, operat
 
 from ..action_links import topology_investigation_links, topology_url
 from ..command_center import command_center
-from ..connection_catalog import CONTROLLER_CONNECTIONS
-from ..connections import ConnectionAbility, ConnectionInstance, ConnectionSpec
+from ..connections.catalog import CONTROLLER_CONNECTIONS
+from ..connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionSpec
 from ..plugin_testing import offering
 from ..references import Kind
 from ..security import Capability

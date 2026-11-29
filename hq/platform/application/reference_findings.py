@@ -14,7 +14,7 @@ from hq.domains.control_plane.models import REFERENCE_COLUMNS
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 
-from .connection_lifecycle import UNREPORTED_NODE
+from .connections.lifecycle import UNREPORTED_NODE
 from .entity_links import entity_link
 from .finding_model import Finding, FindingEstate, FindingRule
 from .finding_steps import Does

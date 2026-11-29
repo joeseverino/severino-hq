@@ -56,7 +56,7 @@ class OfferedReachTests(TestCase):
         self.assertFalse(refused["ok"], refused)
 
     def test_a_connection_changes_only_what_its_own_sweep_reads_of_its_provider(self):
-        from ..connection_context import get_connection_standing
+        from ..connections.context import get_connection_standing
 
         def changes(ref: str) -> set[str]:
             return {each["name"] for each in get_connection_standing(ref, principal=OPERATOR)["changes"]}

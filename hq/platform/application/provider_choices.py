@@ -30,8 +30,8 @@ from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.labels import dotted
 
 from .absence import NOT_MANAGED
-from .connection_lifecycle import WORKING
-from .connections import connection_standing, connections_for, reachable_through
+from .connections.lifecycle import WORKING, connection_standing
+from .connections.reachable import connections_for, reachable_through
 lazy from .tailnet_presence import observed_addresses
 
 
