@@ -58,6 +58,7 @@ lazy from .. import cadence
 lazy from ..estate import estate_reading
 lazy from ..moments import when
 lazy from ..routes import reverse
+lazy from ..service_list import listed_services
 lazy from ..ui import counted
 
 # Every module that raises findings declares its rules beside its detectors.
@@ -176,8 +177,10 @@ class Coverage:
 
 
 def coverage() -> Coverage:
+    """The checks counted over the machines and services their pages list."""
+
     estate = estate_reading()
-    return Coverage(len(RULES), len(estate.machines), len(estate.services), cadence.controller_standing().seen_at)
+    return Coverage(len(RULES), len(estate.machines), len(listed_services()), cadence.controller_standing().seen_at)
 
 
 def rule_for(name: str) -> FindingRule | None:
