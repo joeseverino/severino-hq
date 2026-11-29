@@ -27,6 +27,7 @@ from hq.domains.control_plane.observations.host import (
 from hq.domains.control_plane.observations.portainer import MEMORY_BASES
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots
@@ -367,10 +368,13 @@ def readings_aged():
     failing on its last try, and code scanning closed to the App on every
     repository but HQ's: each standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
-    page says its Updates are out of date."""
+    page says its Updates are out of date, and the certificate's last reading,
+    so it could not be checked."""
 
     late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
+    certificate_late = cadence(CERTIFICATE_KIND).stale_after + timedelta(hours=3)
+    ManagedResource.objects.filter(kind=CERTIFICATE_KIND).update(last_observed_at=timezone.now() - certificate_late)
     images = ProviderInventory.objects.get(kind=IMAGE_KIND)
     aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
     images.records = [{**record, "read_at": aged} for record in images.records]

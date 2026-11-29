@@ -1,6 +1,7 @@
 """Findings about the controller's own work: kinds it stopped sweeping, records it skipped or never saw, and changes it keeps applying without effect."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 
@@ -11,7 +12,6 @@ from hq.domains.control_plane.providers import PROVIDERS, unswept
 from ..absence import NotRead
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
-from ..delivery_progress import LABELS as DEPLOYING_LABELS
 from ..derivations import since
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
@@ -373,6 +373,17 @@ def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
     )
 
 
+def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple[TopologyNode, str, str]]:
+    """Each record HQ manages whose own condition says it is wrong, with what
+    it says as a claim and a reason (``_fault_said``). Only a fault is drawn
+    serious; a reading out of date, a change on its way and a deploy held for
+    a reviewer say none, so their words never title a finding."""
+
+    for node in estate.nodes():
+        if node.kind == "resource" and node.managed and node.status == Tone.SERIOUS:
+            yield node, *_fault_said(node, otherwise)
+
+
 def _fault_said(node: TopologyNode, otherwise: tuple[str, str]) -> tuple[str, str]:
     """What the resource itself says is wrong, as a claim as far as its first
     sentence and what it says after that; a resource that says nothing, or
@@ -454,25 +465,16 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             rule="reporting-a-fault",
             subject=node.id,
             claim=claim,
-            severity=Tone.SERIOUS if node.status == Tone.SERIOUS else Tone.ATTENTION,
+            severity=Tone.SERIOUS,
             explanation=explanation,
             evidence=_fault_evidence(node),
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for node in estate.nodes()
-        if node.kind == "resource"
-        and node.managed
-        and node.status in {Tone.ATTENTION, Tone.SERIOUS}
-        # A deploy on its way, or held for a reviewer, is no fault: the
-        # delivery's own findings and github-waiting say it.
-        and node.status_label not in DEPLOYING_LABELS.values()
-        # The other rule owns the converged case and says something sharper
-        # about it, so this one takes what is left rather than doubling it.
-        and (node.declared_revision != node.observed_revision or _reports_itself(node))
-        for claim, explanation in (
-            _fault_said(node, ("Reports an error", "Your last change to it is not applied yet.")),
+        for node, claim, explanation in _faults(
+            estate, ("Reports an error", "Your last change to it is not applied yet.")
         )
+        if node.declared_revision != node.observed_revision or _reports_itself(node)
     )
 
 
@@ -505,16 +507,10 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
                 else ()
             ),
         )
-        for node in estate.nodes()
-        if node.kind == "resource"
-        and node.managed
-        and node.status in {Tone.ATTENTION, Tone.SERIOUS}
-        and node.declared_revision == node.observed_revision
-        and node.declared_revision > 0
-        and not _reports_itself(node)
-        for claim, explanation in (
-            _fault_said(node, ("Still differs after HQ applied it", "Applying again will not help.")),
+        for node, claim, explanation in _faults(
+            estate, ("Still differs after HQ applied it", "Applying again will not help.")
         )
+        if node.declared_revision == node.observed_revision and node.declared_revision > 0 and not _reports_itself(node)
     )
 
 
@@ -813,10 +809,7 @@ RULES: tuple[FindingRule, ...] = (
         _reporting_a_fault,
         operator_action="Open it, fix the error, then apply again.",
         no_help_reason="HQ cannot tell what to change from the error.",
-        bars={
-            Tone.SERIOUS: "the service reports a serious error",
-            Tone.ATTENTION: "the service reports an error",
-        },
+        bars={Tone.SERIOUS: "the service reports an error"},
     ),
     FindingRule(
         "reconciled-but-still-wrong",

@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 
 from hq.domains.control_plane.models import ManagedResource
@@ -87,6 +88,8 @@ def offering(line: str | tuple[str, str], press: str = RECONCILE) -> tuple[Raise
 
 HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
+# A certificate found as declared, on a reading older than its kind's cadence allows.
+OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}))
 SKIPPED = on("skipped", "Missing from HQ's last read")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 
@@ -209,13 +212,14 @@ EXAMPLES = (
                 ),
             ),
         ),
-        # A deploy on its way, or waiting on a reviewer, is not one.
-        quiet=(HEALTHY, delivery_findings.RUNNING, delivery_findings.WAITING),
+        # A deploy on its way, or waiting on a reviewer, is not one, nor is a change waiting to apply.
+        quiet=(HEALTHY, delivery_findings.RUNNING, delivery_findings.WAITING, estate(held("pending", generation=2))),
     ),
     Examples(
         "reconciled-but-still-wrong",
         fires=(estate(held("broken", conditions=DEGRADED), raises=(on("broken", "The provider refused it"),)),),
-        quiet=(HEALTHY, estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF))),
+        # A reading out of date is one that could not be checked, never one that differs.
+        quiet=(HEALTHY, estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF)), OUT_OF_DATE),
     ),
     Examples(
         "weakly-verified",
@@ -245,10 +249,7 @@ EXAMPLES = (
         "resource-unchecked",
         fires=(
             estate(held("silent", conditions=[]), raises=offering(on("silent", "Could not be checked"))),
-            estate(
-                held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}),
-                raises=offering(on("wildcard", "Could not be checked")),
-            ),
+            replace(OUT_OF_DATE, raises=offering(on("wildcard", "Could not be checked"))),
         ),
         quiet=(HEALTHY,),
     ),
