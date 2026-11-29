@@ -10,7 +10,7 @@ import re
 from html import unescape
 
 from django.utils.html import conditional_escape
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.core.held_values import format_html
 
@@ -261,7 +261,7 @@ _TAIL = re.compile(r"\w*[^\W\d_]\w*[.,;:!?]?")
 # ("Deployed"), and the boxes that name opens with, a token and its first
 # hyphenated part.
 _LEAD = re.compile(r"[^\W\d_]+")
-_BOXES = re.compile(r'<span class="token">(?:<span class="whole">)?')
+_BOXES = re.compile(r'<span class="token"(?: data-(?:sole|led))?>(?:<span class="whole">)?')
 # A dot between two parts, ``labels.DOT`` or one typed between two spaces, so
 # a value that holds one draws it held to the part before it either way.
 _SEPARATOR = re.compile(r"\s·\s")
@@ -286,8 +286,7 @@ def _line(value, *, sole: bool | None = None) -> list[str]:
             # Inside the name's first box, before the text a cell cuts there:
             # held whole, the name could only drop to the next line and leave
             # the word alone. The name then opens the value (`data-led`).
-            boxes = opens.group().replace('"token"', '"token" data-led', 1)
-            words = [f"{boxes}{words[0]}\xa0{words[2][opens.end() :]}", *words[3:]]
+            words = [led(words[0], words[2]), *words[3:]]
         if len(words) >= 3 and 'class="token"' in words[-3] and _TAIL.fullmatch(words[-1]) and words[-2] == " ":
             # In the token's own box, after the parts a cell cuts; in a
             # phrase whose last part is a box of its own (`.whole`), inside
@@ -303,6 +302,22 @@ def _line(value, *, sole: bool | None = None) -> list[str]:
             words = [*_inside_last(words, DOT_MARKUP.rstrip()), " "] if part else [DOT_MARKUP]
         drawn.extend(words)
     return drawn
+
+
+def led(lead: str, words: str) -> SafeString:
+    """``words`` as ``breakable`` drew them, opened by ``lead`` (a word, a
+    mark): inside the boxes a name they open with starts with, before the text
+    a cell cuts there, since a name held whole could only drop to the next line
+    and leave the lead alone; the name then opens with it (`data-led`). Before
+    any other words, a space between."""
+
+    opens = _BOXES.match(words)
+    if not opens:
+        return mark_safe(f"{lead} {words}")  # noqa: S308 - both drawn already
+    boxes = opens.group()
+    if "data-led" not in boxes:
+        boxes = boxes.replace('"token"', '"token" data-led', 1)
+    return mark_safe(f"{boxes}{lead}\xa0{words[opens.end() :]}")  # noqa: S308 - both drawn already
 
 
 # What a figure counts or measures, which the line never leaves alone below

@@ -155,11 +155,13 @@
 .toned-dot::before { content: "" / ""; background: var(--tone-mark); }
 /* A state led by its mark (`icon=`) in place of the dot: inline, so a cell
    still cuts its words beside it, set on the words' baseline, and in the
-   state's tone even where the words take the ink around them. */
-.toned > .icon { vertical-align: -0.15em; color: var(--tone-mark); }
+   state's tone even where the words take the ink around them. Before a name
+   it stands inside the name's box (line_breaks.led), so the name never
+   drops to the next line and leaves it alone. */
+.toned .icon { vertical-align: -0.15em; color: var(--tone-mark); }
 /* Its words are a state or a name, never a figure in a column of figures, so
    they keep the face's own digits and the cell no wider than they need. */
-.toned:has(> .icon) { font-variant-numeric: normal; }
+.toned:has(.icon) { font-variant-numeric: normal; }
 
 /* A path in its own coordinate system. An ordered band uses the same color
    for its stroke and its legend, and retraced paths remain visible. */

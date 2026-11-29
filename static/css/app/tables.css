@@ -246,7 +246,7 @@ a:hover > .scope-chip { color: var(--ink); border-color: var(--muted-2); text-de
 /* A pill sits at the top of the cell's line, so a row holding one is no taller than one without. */
 .data-table td .pill { vertical-align: top; }
 /* A state told by an icon and a value holds both on one line, so its column is as wide as the two and the icon never stands alone above what it marks. */
-.data-table > tbody > tr > [data-kind="status"] .toned:has(> .icon) { white-space: nowrap; }
+.data-table > tbody > tr > [data-kind="status"] .toned:has(.icon) { white-space: nowrap; }
 /* An identifier the row is read by, among many columns, wraps at its seams with a chip on each line. */
 .data-table td code.cell-whole { display: inline; white-space: normal; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .data-table td code.cell-whole :is(.token, .whole) { display: inline; }

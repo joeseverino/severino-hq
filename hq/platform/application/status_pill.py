@@ -12,7 +12,7 @@ from django.utils.safestring import SafeString, mark_safe
 from hq.platform.core.held_values import format_html
 
 from .labels import sentence
-from .line_breaks import breakable
+from .line_breaks import breakable, led
 from .page_parts import html_attributes
 from .tone import Phrase, Tone, Toned, tone_of
 
@@ -123,7 +123,7 @@ def status_pill(
         label = format_html('<span class="visually-hidden">{}</span>', label)
     if icon:
         mark = render_to_string("partials/_icon.html", {"name": icon}).strip()
-        label = mark_safe(f"{mark} {label}")  # noqa: S308 - the icon part's own markup, and the escaped words
+        label = led(mark, label)
     classes = _form(tone_of(tone), pill=pill, chip=chip, dot=dot, ink=ink)
     if not shown:
         classes = f"{classes} toned-alone"
