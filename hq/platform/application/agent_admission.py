@@ -161,6 +161,17 @@ def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str
     return held
 
 
+def spend(principal: Principal, *, source: str = "") -> Limited | None:
+    """One of ``principal``'s calls spent on work HQ does for it outside a
+    request (a watched resource read again), or the refusal, counted as a
+    call's is, when it is past its rate."""
+
+    limited = agent_limits.limits().take(agent_subject(principal))
+    if limited is not None:
+        _count(principal, limited, source)
+    return limited
+
+
 def _count(principal: Principal, limited: Limited, source: str) -> None:
     """``limited`` counted against ``principal``, as the Agents page reads its refusals for asking too much."""
 

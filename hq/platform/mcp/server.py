@@ -262,12 +262,13 @@ class ToolServer:
             on_list_resource_templates=self._list_templates,
             on_read_resource=self._read_resource,
             on_completion=self._complete,
-            on_subscriptions_listen=self._listen,
         )
         self._listener = ListenHandler(listen.STREAMS)
         # Registered by method, as the SDK registers a tools/call an extension
         # wraps: a task is a result outside what on_call_tool is typed to return.
         self.server.add_request_handler("tools/call", types.CallToolRequestParams, self._call)
+        # Registered by method, as tools/call is, so the SDK validates its params against HQ's bound.
+        self.server.add_request_handler("subscriptions/listen", listen.Listening, self._listen)
         # The lowlevel server's way to serve an extension: its methods, and the
         # identifier advertised in the server's capabilities.
         self.server.extensions[tasks.IDENTIFIER] = {}
@@ -365,9 +366,7 @@ class ToolServer:
         )
         return types.CompleteResult(completion=completion)
 
-    async def _listen(
-        self, context: Any, params: types.SubscriptionsListenRequestParams
-    ) -> types.SubscriptionsListenResult:
+    async def _listen(self, context: Any, params: listen.Listening) -> types.SubscriptionsListenResult:
         """One listen stream, opened under the brake a tool call is under and
         within its agent's streams, carrying only what HQ publishes, until its
         token expires."""
@@ -375,9 +374,9 @@ class ToolServer:
         asked = params.notifications
         watching = tuple(dict.fromkeys(asked.resource_subscriptions or ()))
 
-        def opened(principal: Principal) -> tuple[StreamSlot, dict[str, str]]:
+        def opened(principal: Principal) -> tuple[StreamSlot, dict[str, listen.Reading]]:
             # Every resource is read before a slot is taken, so a refused one holds none.
-            watched = listen.digests(watching, principal)
+            watched = listen.readings(watching, principal)
             return _stream_slot(principal, watching), watched
 
         slot, watched = await _read("subscriptions/listen", opened, pooled=True)

@@ -822,6 +822,18 @@ def asked_of(table: str) -> bool:
     return any((declared := DERIVATIONS.get(name)) is not None and declared.reads_table(table) for name in asked)
 
 
+@contextmanager
+def tables_read() -> Iterator[set[str]]:
+    """The tables the block reads, as a learning derivation learns them: each
+    statement it runs, and every derivation it asks, answered from the cache
+    or not. Filled as the block runs, so a write to none of them leaves what
+    it read standing."""
+
+    frame = _Frame(frozenset(), learns=True)
+    with _FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(frame.note):
+        yield frame.undeclared
+
+
 def next_due() -> datetime | None:
     """The earliest moment a remembered answer stops standing; None when none does."""
 

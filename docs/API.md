@@ -1043,10 +1043,15 @@ keep them for ten minutes, privately, since only a caller that signed in
 reaches them. A client that holds a `subscriptions/listen` stream hears sooner:
 HQ sends it `notifications/tools/list_changed` when its tools change, through a
 grant change at its admission or its person's role change. A stream that names
-resources (`resourceSubscriptions`, each an `hq://` address below) is sent
-`notifications/resources/updated` for each whose answer moved, as soon as the
-change that moved it is stored: HQ reads each again, as the caller, on every
-change the pages hear (`hq/platform/mcp/listen.py`). Each is read once as the
+resources (`resourceSubscriptions`, each an `hq://` address below, at most 16,
+`WATCHES_AT_MOST` in `hq/platform/mcp/listen.py`; more is refused with
+`-32602`) is sent `notifications/resources/updated` for each whose answer
+moved, as soon as the change that moved it is stored. HQ reads one again, as
+the caller, only when a change writes a table its last read read, and each
+such read spends one of the agent's calls: past its rate, the read waits for
+`retry_after` and counts as a refused call. An answer moves when what it says
+moves, so a moment worded "5 minutes ago" and later "7 minutes ago" is no
+change. Each is read once as the
 stream opens, so one the caller may not read refuses the listen with that
 read's refusal, and one it can no longer read later is dropped from its stream.
 The ack honors `toolsListChanged` and those resources, since prompts and the

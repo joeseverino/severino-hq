@@ -6,12 +6,25 @@ reaches only a caller ``agent_access.refusal`` lets act now; a braked one keeps
 its stream and is owed the event. An open stream holds no thread or connection
 and ends when its token expires.
 
-A stream may watch resources (``resourceSubscriptions``, each an ``hq://``
-address). It hears the tables each change wrote from the hub the pages hear
-(``core.live``), reads each resource it watches again as its caller, and is
-told ``notifications/resources/updated`` for each whose answer moved.
+A stream may watch up to ``WATCHES_AT_MOST`` resources
+(``resourceSubscriptions``, each an ``hq://`` address). Each reading keeps the
+tables its read read (``derivations.tables_read``). The stream hears the tables
+each change wrote from the hub the pages hear (``core.live``), reads again as
+its caller only each resource that read one of them, and is told
+``notifications/resources/updated`` for each whose answer moved: what it says,
+with a moment as the moment, never its words that move with the clock. The
+spec leaves bounding this to the server: an update is a hint the client
+answers with ``resources/read``, so one per change is enough, and a filter is
+params like any other, refused with ``-32602`` when HQ will not take it.
 
 Security:
+
+- One agent's work is bounded inside the limits its calls meet: at most
+  ``SEVERINO_AGENT_STREAMS_AT_ONCE`` streams of ``WATCHES_AT_MOST`` resources,
+  each read again only when a table its read read was written, and each such
+  read spending one of its agent's calls. A read its rate holds back waits for
+  the rate, counted as a refused call is. A loop runs one pass at a time, and a
+  change heard while one runs is read by that pass before it ends.
 
 - Each resource is read as the stream's caller when it opens, through the read
   ``resources/read`` answers with, so one the caller may not read refuses the
@@ -30,17 +43,19 @@ from collections.abc import Callable, Coroutine, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
 from asgiref.sync import sync_to_async
 from django.dispatch import receiver
+from mcp import types
 from mcp.server.subscriptions import InMemorySubscriptionBus, ResourceUpdated, ServerEvent, ToolsListChanged
 from mcp.shared.exceptions import MCPError
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
-from hq.platform.application import agent_access
+from hq.platform.application import agent_access, agent_admission, derivations
 from hq.platform.application.agent_limits import StreamSlot
 from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANGED, Aimed
+from hq.platform.application.figured import Figure
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resource_refusals import ResourceError
 from hq.platform.application.security import AuthorizationError, Principal
@@ -51,6 +66,27 @@ from . import resources
 from .identity import caller_address, current_principal
 
 logger = logging.getLogger("severino.mcp")
+
+# The most resources one stream watches: a change that moves every one is read
+# again inside its agent's burst of calls (SEVERINO_AGENT_CALL_BURST).
+WATCHES_AT_MOST = 16
+
+
+class Watching(types.SubscriptionFilter):
+    """What a stream asks to hear, as HQ takes it: a list of resources past
+    ``WATCHES_AT_MOST`` is refused as invalid params, before anything is read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # The spec's list, as the SDK types it; the model is frozen, so it is never reassigned.
+    resource_subscriptions: Annotated[list[str], Field(max_length=WATCHES_AT_MOST)] | None = None
+
+
+class Listening(types.SubscriptionsListenRequestParams):
+    """A ``subscriptions/listen`` request's params, its filter held to ``Watching``."""
+
+    notifications: Watching
+
 
 # When the listen stream this request opens must end: its token's expiry, as
 # MCPBoundary read it from the token it admitted.
@@ -74,32 +110,57 @@ def ends_at() -> float | None:
 _ANSWER = TypeAdapter(Any)
 
 
-def digest(uri: str, principal: Principal) -> str:
-    """What ``uri`` answers ``principal`` now, hashed: the read ``resources/read`` answers with, or its refusal."""
+def _said(value: Any) -> Any:
+    """``value`` as what it says, never when it was said: a figure is its
+    number, so a moment ``when`` words as "5 minutes ago" and later as "Nov 3,
+    3:04 PM" is the one moment it names."""
 
-    found = resources.read(uri, principal)
-    return hashlib.sha256(_ANSWER.dump_json(found, by_alias=True, fallback=str)).hexdigest()
+    if isinstance(value, Figure):
+        return {"figure": str(value.figure)}
+    if isinstance(value, dict):
+        return {key: _said(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_said(item) for item in value]
+    return value
 
 
-def digests(uris: Iterable[str], principal: Principal) -> dict[str, str]:
-    """Each of ``uris`` as ``principal`` reads it now, hashed; the first one it may not read raises its refusal."""
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """What one resource answered its stream's caller when last read, hashed,
+    and the tables that read read: a write to none of them leaves it standing."""
 
-    return {uri: digest(uri, principal) for uri in uris}
+    said: str
+    reads: frozenset[str]
+
+
+def reading(uri: str, principal: Principal) -> Reading:
+    """What ``uri`` answers ``principal`` now: the read ``resources/read`` answers with, or its refusal."""
+
+    with derivations.tables_read() as tables:
+        found = _ANSWER.dump_python(resources.read(uri, principal), by_alias=True, fallback=str)
+    said = hashlib.sha256(_ANSWER.dump_json(_said(found), fallback=str)).hexdigest()
+    return Reading(said, frozenset(tables))
+
+
+def readings(uris: Iterable[str], principal: Principal) -> dict[str, Reading]:
+    """Each of ``uris`` as ``principal`` reads it now; the first one it may not read raises its refusal."""
+
+    return {uri: reading(uri, principal) for uri in uris}
 
 
 @dataclass(frozen=True, slots=True)
 class Opening:
-    """What the stream this request opens watches: its slot, and each resource's answer as it opened."""
+    """What the stream this request opens watches: its slot, and each resource's reading as it opened."""
 
     slot: StreamSlot
-    watched: dict[str, str]
+    watched: dict[str, Reading]
 
 
 _opening: ContextVar[Opening | None] = ContextVar("hq_mcp_listen_opening", default=None)
 
 
 @contextmanager
-def opening(slot: StreamSlot, watched: dict[str, str]) -> Iterator[None]:
+def opening(slot: StreamSlot, watched: dict[str, Reading]) -> Iterator[None]:
     """A listen stream opened in the block holds ``slot`` and watches ``watched``."""
 
     with _opening.set(Opening(slot, watched)):
@@ -113,14 +174,16 @@ def everyone(_principal: Principal) -> bool:
 @dataclass(eq=False, slots=True)
 class Stream:
     """One open stream: who opened it, from where, the loop serving it, what
-    it is owed, its slot, and each resource it watches with its answer as last read."""
+    it is owed, its slot, each resource it watches with its reading as last
+    read, and those a write to a table they read owes a read."""
 
     principal: Principal
     source: str
     loop: asyncio.AbstractEventLoop
     owed: set[ServerEvent] = field(default_factory=set)
     slot: StreamSlot | None = None
-    watched: dict[str, str] = field(default_factory=dict)
+    watched: dict[str, Reading] = field(default_factory=dict)
+    due: set[str] = field(default_factory=set)
 
 
 class Streams:
@@ -134,6 +197,9 @@ class Streams:
         # SDK's bus calls its listeners, which it does before its first await,
         # so each publish reads its own.
         self._reaching: frozenset[Stream] = frozenset()
+        # The loops with a pass under way. Each is touched only from its own
+        # loop, so a pass's last look at what is due and its leaving are one step.
+        self._passing: set[asyncio.AbstractEventLoop] = set()
 
     def subscribe(self, listener: Callable[[ServerEvent], None]) -> Callable[[], None]:
         """Register one stream's ``listener`` for the caller of this request."""
@@ -179,17 +245,91 @@ class Streams:
         for event in {event for stream in owing for event in stream.owed}:
             await self._deliver(event, [stream for stream in owing if event in stream.owed])
 
+    def heard(self, written: frozenset[str]) -> None:
+        """Owe each stream a read of each resource it watches that read one of
+        the tables ``written``, and start a pass on each loop serving one."""
+
+        loops = set()
+        with self._lock:
+            for stream in self._open:
+                due = {uri for uri, was in stream.watched.items() if was.reads & written}
+                if due:
+                    stream.due |= due
+                    loops.add(stream.loop)
+        for loop in loops:
+            asyncio.run_coroutine_threadsafe(self.read_again(), loop)
+
     async def read_again(self) -> None:
-        """Read each resource each stream on this loop watches again, as its
-        caller, and tell each stream of each whose answer moved."""
+        """Read each resource due on this loop's streams again, as its caller,
+        and tell each stream of each whose answer moved: one pass at a time,
+        which reads what came due while it ran before it ends."""
 
         loop = asyncio.get_running_loop()
-        watching = [stream for stream in self.open_streams() if stream.loop is loop and stream.watched]
-        if not watching:
+        if loop in self._passing:
             return
-        moved = await sync_to_async(_moved, thread_sensitive=False)(watching)
-        for uri in {uri for uris in moved.values() for uri in uris}:
-            await self._deliver(ResourceUpdated(uri), [stream for stream, uris in moved.items() if uri in uris])
+        self._passing.add(loop)
+        try:
+            while True:
+                with self._lock:
+                    due = {stream: stream.due for stream in self._open if stream.loop is loop and stream.due}
+                    for stream in due:
+                        stream.due = set()
+                if not due:
+                    return
+                moved, held = await sync_to_async(self._moved, thread_sensitive=False)(due)
+                for stream, (wait, uris) in held.items():
+                    loop.call_later(wait, self._owe, stream, uris)
+                for uri in {uri for uris in moved.values() for uri in uris}:
+                    await self._deliver(ResourceUpdated(uri), [stream for stream, uris in moved.items() if uri in uris])
+        finally:
+            self._passing.discard(loop)
+
+    def _owe(self, stream: Stream, uris: set[str]) -> None:
+        """Owe ``stream`` a read of ``uris`` its rate held back, now it may spend again."""
+
+        with self._lock:
+            if stream not in self._open:
+                return
+            stream.due |= uris & stream.watched.keys()
+        asyncio.run_coroutine_threadsafe(self.read_again(), stream.loop)
+
+    def _moved(self, due: dict[Stream, set[str]]) -> tuple[dict[Stream, set[str]], dict[Stream, tuple[int, set[str]]]]:
+        """Each stream's due resources whose answer moved, each read again as
+        its caller for one of its calls; one it may no longer read is dropped,
+        and those its rate holds back, with how long until it may spend again."""
+
+        moved: dict[Stream, set[str]] = {}
+        held: dict[Stream, tuple[int, set[str]]] = {}
+        with connections_of_its_own():
+            for stream, uris in due.items():
+                ordered = sorted(uris)
+                for at, uri in enumerate(ordered):
+                    limited = agent_admission.spend(stream.principal, source=stream.source)
+                    if limited is not None:
+                        held[stream] = (limited.retry_after, set(ordered[at:]))
+                        break
+                    if self._read(stream, uri):
+                        moved.setdefault(stream, set()).add(uri)
+        return moved, held
+
+    def _read(self, stream: Stream, uri: str) -> bool:
+        """``uri`` read again as ``stream``'s caller and kept as its last reading; whether its answer moved."""
+
+        try:
+            now = reading(uri, stream.principal)
+        except REFUSED:
+            with self._lock:
+                stream.watched.pop(uri, None)
+            return False
+        except Exception:  # the next write to what it reads reads it again
+            logger.exception("listen.read_again_failed")
+            return False
+        with self._lock:
+            was = stream.watched.get(uri)
+            if was is None:
+                return False
+            stream.watched[uri] = now
+        return now.said != was.said
 
     async def _deliver(self, event: ServerEvent, streams: list[Stream]) -> None:
         if not streams:
@@ -221,28 +361,6 @@ def _refused(streams: list[Stream]) -> frozenset[Stream]:
 REFUSED = (AuthorizationError, HostRefusal, ResourceError, MCPError)
 
 
-def _moved(streams: list[Stream]) -> dict[Stream, set[str]]:
-    """Each stream's resources whose answer moved since it last read them,
-    each read again as its caller; one it may no longer read is dropped."""
-
-    moved: dict[Stream, set[str]] = {}
-    with connections_of_its_own():
-        for stream in streams:
-            for uri, was in list(stream.watched.items()):
-                try:
-                    now = digest(uri, stream.principal)
-                except REFUSED:
-                    stream.watched.pop(uri, None)
-                    continue
-                except Exception:  # the next change reads it again
-                    logger.exception("listen.read_again_failed")
-                    continue
-                if now != was:
-                    stream.watched[uri] = now
-                    moved.setdefault(stream, set()).add(uri)
-    return moved
-
-
 # The one bus every server in this process publishes to, as every stream it
 # serves is in this process's memory.
 STREAMS = Streams()
@@ -258,8 +376,4 @@ def _standing_changed(**_: object) -> None:
     STREAMS.soon(lambda streams: streams.settle_owed())
 
 
-def _heard(_tables: frozenset[str]) -> None:
-    STREAMS.soon(lambda streams: streams.read_again())
-
-
-live.HUB.hear(_heard)
+live.HUB.hear(STREAMS.heard)
