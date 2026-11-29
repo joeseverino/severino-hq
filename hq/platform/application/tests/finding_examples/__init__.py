@@ -1,7 +1,7 @@
 """Each finding rule shown at work, as every Part shows itself in its example.
 
-A rule module's examples live in the module of the same name here, as
-``EXAMPLES``: for each of its rules, the estates it raises something in and
+A rule module's examples live here at the path it has under the application,
+as ``EXAMPLES``: for each of its rules, the estates it raises something in and
 what it raises there, and those it stays quiet in. One test walks them all
 (``test_finding_examples``) and holds every raised finding to the
 promises every finding keeps, so a new rule needs its examples and no test.

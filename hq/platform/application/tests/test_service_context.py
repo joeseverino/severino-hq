@@ -101,7 +101,7 @@ class HealthDetailTests(SimpleTestCase):
         )
 
     def test_each_part_is_a_line_of_its_own(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         self.assertEqual(
             self.health(HealthCheck.UNHEALTHY, "Down", "Nothing answers at the proxy."),
@@ -110,7 +110,7 @@ class HealthDetailTests(SimpleTestCase):
         self.assertEqual(self.health(None, "Down", "Nothing answers at the proxy."), ("Nothing answers at the proxy.",))
 
     def test_a_check_its_sentence_already_says_is_said_once(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         detail = "Health check passing when last read."
 
@@ -376,7 +376,7 @@ class ObservedHealthTests(SimpleTestCase):
     def test_a_forward_and_its_container_read_the_running_container(self):
         from types import SimpleNamespace
 
-        from ..container_state import ContainerState
+        from ..containers.state import ContainerState
 
         app = SimpleNamespace(name="app", state=ContainerState.RUNNING)
         sick = SimpleNamespace(name="app", state=ContainerState.RESTARTING)

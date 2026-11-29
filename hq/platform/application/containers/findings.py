@@ -12,16 +12,14 @@ from typing import Any
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
+from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.platform.application.routes import reverse
 
-from .container_standard import STANDARD
-from .containers import VULNERABLE, Container, ImageStanding, containers
-from .display_words import Code
-from .entity_links import declared_link, entity_link
-from .exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
-from .finding_model import (
+from ..display_words import Code
+from ..entity_links import declared_link, entity_link
+from ..exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
+from ..finding_model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Fact,
@@ -32,19 +30,22 @@ from .finding_model import (
     distinct,
     opens,
 )
-from .finding_steps import Advice, ByHand, Do, Does, Why
-from .images import fixed_in
-from .projection import read_once
-from .references import Kind
-from .standard_findings import Help, Measured, Per, Standard
-from .standards import Check
-from .tone import Tone
-from .ui import agreed, ended
-from .workflow_contracts import ActionLink
-lazy from .app_updates import UpdateKind, UpdateState, plan_for, update_state
-lazy from .asks import FAILED
-lazy from .topology_estate import machine_nodes
-lazy from .upgrades import HIGH, MAJOR, Plan
+from ..finding_steps import Advice, ByHand, Do, Why
+from ..images import fixed_in
+from ..projection import read_once
+from ..references import Kind
+from ..standard_findings import Help, Measured, Per, Standard
+from ..standards import Check
+from ..tone import Tone
+from ..ui import agreed, ended
+from ..workflow_contracts import ActionLink
+from .hardening import help_for
+from .running import VULNERABLE, Container, ImageStanding, containers
+from .standard import STANDARD
+lazy from ..app_updates import UpdateKind, UpdateState, plan_for, update_state
+lazy from ..asks import FAILED
+lazy from ..topology_estate import machine_nodes
+lazy from ..upgrades import HIGH, MAJOR, Plan
 
 # The files a stack's override is read from, beside its compose file.
 OVERRIDES = (
@@ -56,7 +57,6 @@ OVERRIDES = (
 # Why an update is a person's to apply: no repository holds the container's
 # Compose files, so no pull request will move it.
 BY_HAND = "No repository HQ reads holds its Compose files."
-UPDATE_CAPABILITY = "infrastructure.resource.update"
 ADVISORY = "container-image-advisory"
 UPDATE = "container-image-update"
 UNPINNED = "container-image-unpinned"
@@ -403,18 +403,6 @@ def _sets_image(files: tuple[str, ...]) -> str:
     return next((path for path in files if path.rsplit("/", 1)[-1] in OVERRIDES), files[0])
 
 
-def _adopt(item: Container, intent: str) -> Does:
-    """Take the container on: HQ plans and hardens only what it watches."""
-
-    return Does(
-        "infrastructure.resource.create",
-        item.running.name,
-        intent=intent,
-        url=reverse("control_plane:adopt_record", kwargs={"kind": CONTAINER_KIND, "token": item.running.token}),
-        method="POST",
-    )
-
-
 def _on_machines(estate: FindingEstate) -> Iterator[Measured]:
     """Each container on a machine the estate holds, measured."""
 
@@ -447,27 +435,9 @@ def _reach(running: list[Container]) -> tuple[str, str]:
     return exposure.level, ended(exposure.sentence)
 
 
-def help_for(item: Container, check: Check) -> Help:
-    """What a finding that ``item`` fails ``check`` offers, on its page and on
-    Needs you alike: the compose change that meets it, and the update that
-    adopts it or marks it as holding the socket."""
-
-    if not item.running.watcher:
-        remedies: tuple[Does, ...] = (_adopt(item, "Adopt it"),)
-    elif check.id == "no-docker-socket":
-        remedies = (Does(UPDATE_CAPABILITY, item.running.watcher, intent=SOCKET_HOLDER_INTENT),)
-    else:
-        remedies = ()
-    step = item.hardening.step(check)
-    return Help(fixes=(*remedies, *((step,) if step else ())))
-
-
 def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     helps = [help_for(about.measurement.subject, check) for about in subjects]
     return Help(fixes=tuple(fix for help in helps for fix in help.fixes))
-
-
-SOCKET_HOLDER_INTENT = "Mark as intended"
 
 
 # Only its serious checks are raised; the rest wait on the container's page.

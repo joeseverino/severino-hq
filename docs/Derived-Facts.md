@@ -602,7 +602,7 @@ Findings from these readings:
 An image's findings (`container-image-advisory`, `container-image-update`,
 `container-image-unpinned`) are one per image version per machine, naming each
 container that runs it, with one step for each compose project
-(`hq/platform/application/container_findings.py`). A version with a move to
+(`hq/platform/application/containers/findings.py`). A version with a move to
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where no move fixes it. A finding's id is the hash
@@ -680,7 +680,7 @@ token challenge, a redirect to a CDN). So each request is HTTPS to a name
 resolving only to public addresses, a token never follows a redirect to
 another host, and a response is size-capped.
 
-`hq.platform.application.containers` joins them per running container:
+`hq.platform.application.containers.running` joins them per running container:
 
 - the version it runs (the tag, or the tag its digest was pulled as);
 - newer tags of the same shape (`1.31.3-alpine` is compared only with
@@ -776,7 +776,7 @@ The glance takes its share the same way, across two samples of each container
 200 ms apart. The container page shows both against its limits, and the
 `containers` resource carries them as `usage`.
 
-`hq.platform.application.container_standard` holds each container to a
+`hq.platform.application.containers.standard` holds each container to a
 standard over it (`hq.platform.application.standards`, the primitive the
 GitHub posture uses too):
 

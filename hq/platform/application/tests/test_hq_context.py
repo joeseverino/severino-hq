@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
-from ..container_words import UP_TO_DATE, UPDATE_AVAILABLE
+from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..hq_context import hq_context
 from ..inventory_testing import store
 

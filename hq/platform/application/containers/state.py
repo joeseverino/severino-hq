@@ -9,8 +9,8 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .tone import Tone, Toned
-lazy from .ui import measured
+from ..tone import Tone, Toned
+lazy from ..ui import measured
 
 # Docker's status ends with its health check's verdict: "Up 11 hours (healthy)".
 _CHECK = re.compile(r"\s*\((healthy|unhealthy|health: [^)]*)\)\s*$")

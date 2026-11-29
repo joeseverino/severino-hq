@@ -12,9 +12,9 @@ from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, disti
 from hq_sdk.testing import plain
 
 from ..attention import infrastructure
-from ..container_findings import ADVISORY, UPDATE
-from ..container_tally import Tally, tally
-from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
+from ..containers.findings import ADVISORY, UPDATE
+from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
+from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
 from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
 from ..finding_steps import ByHand, Do, Why
@@ -27,7 +27,7 @@ def exposed(level):
     """Every container reached at ``level``, through one synthetic name."""
 
     return mock.patch(
-        "hq.platform.application.container_findings.exposure_of_container",
+        "hq.platform.application.containers.findings.exposure_of_container",
         return_value=Exposure((RouteExposure("app.example.com", level, "", ""),)),
     )
 
@@ -318,7 +318,7 @@ class ToneTests(TestCase):
         self.assertEqual(tones, ["good", "serious", "serious"])
 
     def test_a_health_check_is_its_verdict_at_the_end_of_dockers_status(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         record = running("web", "example/web:1.0.0")
         said = {
@@ -359,7 +359,7 @@ class ToneTests(TestCase):
                     self.assertEqual(tally(containers()).update_available, named_by_updates)
 
     def test_a_tally_is_good_only_when_every_container_is(self):
-        from ..container_state import ContainerCount
+        from ..containers.state import ContainerCount
 
         clean = Tally(
             count=ContainerCount(running=2, total=2),
@@ -477,7 +477,7 @@ class PageTests(SignedInTestCase):
         self.assertContains(response, "All up to date")
 
     def test_a_compose_file_copied_to_start_it_is_not_where_it_is_defined(self):
-        from ..containers import _compose_files
+        from ..containers.running import _compose_files
 
         inventory(
             "portainer.compose_project",
@@ -674,7 +674,7 @@ class FrontDoorTests(TestCase):
 
 class VulnerabilityWordsTests(TestCase):
     def standing(self, **fields):
-        from ..containers import ImageStanding
+        from ..containers.running import ImageStanding
         from ..images import ImageRef
 
         return ImageStanding(image=ImageRef("ghcr.io/example/app", "v1.2.0"), tag="v1.2.0", pinned=False, **fields)

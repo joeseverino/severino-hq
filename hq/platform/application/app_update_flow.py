@@ -19,7 +19,7 @@ from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS,
 from .app_update_open import OPEN as OPEN_PRESS
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .containers import Container, containers
+from .containers.running import Container, containers
 from .github_estate import check_state, check_step
 from .labels import dotted, lower_first
 from .moments import when

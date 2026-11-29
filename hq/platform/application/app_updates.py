@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Any
 from django.utils.text import capfirst
 
 from .card_items import Answer
-from .container_words import named
-from .containers import Container, containers, published_digest, standing_of
+from .containers.image_findings import ranked
+from .containers.running import Container, containers, published_digest, standing_of
+from .containers.words import named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_checks, repositories
-from .image_findings import ranked
 from .images import ImageRef
 from .projection import projection_scope, read_once
 from .tone import Tone
@@ -41,7 +41,7 @@ lazy from .app_update_approval import (
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing, open_target
 lazy from .asks import FAILED, IDLE, Standing
-lazy from .container_findings import BY_HAND
+lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .finding_model import Fact
 lazy from .finding_steps import Does

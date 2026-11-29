@@ -10,7 +10,7 @@ from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .absence import NOT_SET_UP, Absent
-from .containers import Running
+from .containers.running import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
 from .facts import Joined
 from .labels import dotted, lower_first

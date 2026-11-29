@@ -3,7 +3,7 @@
 from hq.domains.control_plane.providers import PROVIDERS
 
 from .action_links import command_action
-from .container_findings import UPDATE_CAPABILITY
+from .resource_capabilities import UPDATE_CAPABILITY
 from .workflow_contracts import ActionLink
 
 

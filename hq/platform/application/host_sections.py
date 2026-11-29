@@ -539,7 +539,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             ),
         ),
         integration=PluginIntegration(
-            resources=_provider("hq.platform.application.container_reads:resources"),
+            resources=_provider("hq.platform.application.containers.reads:resources"),
             sequences=_provider("hq.platform.application.app_update_flow:sequences"),
         ),
     ),

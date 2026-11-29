@@ -30,7 +30,7 @@ from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_lab
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
 lazy from . import connections, request_path, services
-lazy from .containers import container_watchers, standing_of, started_at, up_for
+lazy from .containers.running import container_watchers, standing_of, started_at, up_for
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
 lazy from .inventory import record_identity

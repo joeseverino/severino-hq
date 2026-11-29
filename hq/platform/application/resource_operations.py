@@ -65,7 +65,7 @@ from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import tailnet, uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
-lazy from .containers import Running
+lazy from .containers.running import Running
 lazy from .history import asked_by
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context

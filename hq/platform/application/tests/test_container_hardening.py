@@ -3,8 +3,8 @@ every container action item: a button, the exact config, or a stated reason."""
 
 from django.test import TestCase
 
-from ..container_standard import STANDARD
-from ..containers import containers
+from ..containers.running import containers
+from ..containers.standard import STANDARD
 from .test_container_standard import KEPT, on_the_host_network, runtime
 from .test_containers import container, estate, inventory
 

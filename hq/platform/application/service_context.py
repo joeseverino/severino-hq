@@ -31,7 +31,7 @@ from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
-lazy from .containers import standings_on
+lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
 lazy from .history import HistoryGroup

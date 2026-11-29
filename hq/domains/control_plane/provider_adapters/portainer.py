@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from pydantic import Field, field_validator
 
 from hq.platform.application.command_fields import RequiredText, checked
-from hq.platform.application.container_standard import CHECK_IDS
+from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.github_public import GitHubRepositoryURL
 from hq.platform.application.record_fields import one_of
 

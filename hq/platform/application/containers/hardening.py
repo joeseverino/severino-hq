@@ -9,11 +9,19 @@ not read, gets no change; one that can break the container carries its
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.utils.text import get_text_list
 
-from .container_standard import (
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.platform.application.routes import reverse
+
+from ..finding_steps import Do, Does
+from ..resource_capabilities import UPDATE_CAPABILITY
+from ..standard_findings import Help
+from ..standards import INTENDED, Check, Standing
+from ..ui import ended
+from .standard import (
     POWERFUL_CAPABILITIES,
     ROOT_POSTURE,
     holds_socket,
@@ -21,10 +29,10 @@ from .container_standard import (
     root_ports,
     writable_system_binds,
 )
-from .finding_steps import Do
-from .standards import INTENDED, Check, Standing
-from .ui import ended
-lazy from .upgrades import data_of
+lazy from ..upgrades import data_of
+
+if TYPE_CHECKING:
+    from .running import Container
 
 # Where HQ has no reading of what it uses: enough for most small services,
 # said as a starting point rather than a measurement.
@@ -370,3 +378,33 @@ _BUILDERS = (
     _memory,
     _health,
 )
+
+
+def _adopt(item: Container, intent: str) -> Does:
+    """Take the container on: HQ plans and hardens only what it watches."""
+
+    return Does(
+        "infrastructure.resource.create",
+        item.running.name,
+        intent=intent,
+        url=reverse("control_plane:adopt_record", kwargs={"kind": CONTAINER_KIND, "token": item.running.token}),
+        method="POST",
+    )
+
+
+def help_for(item: Container, check: Check) -> Help:
+    """What a finding that ``item`` fails ``check`` offers, on its page and on
+    Needs you alike: the compose change that meets it, and the update that
+    adopts it or marks it as holding the socket."""
+
+    if not item.running.watcher:
+        remedies: tuple[Does, ...] = (_adopt(item, "Adopt it"),)
+    elif check.id == "no-docker-socket":
+        remedies = (Does(UPDATE_CAPABILITY, item.running.watcher, intent=SOCKET_HOLDER_INTENT),)
+    else:
+        remedies = ()
+    step = item.hardening.step(check)
+    return Help(fixes=(*remedies, *((step,) if step else ())))
+
+
+SOCKET_HOLDER_INTENT = "Mark as intended"

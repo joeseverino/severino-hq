@@ -31,7 +31,6 @@ from . import (
     backup_findings,
     certificate_expiry,
     connection_findings,
-    container_findings,
     contradiction_findings,
     controller_findings,
     credential_findings,
@@ -67,6 +66,7 @@ from .action_links import (
     topology_investigation_links,
 )
 from .answer_fields import Pinned, SchemaVersion
+from .containers import findings as container_findings
 from .contracts import Effect
 from .derivations import derivation, present
 from .derived_inputs import FINDINGS_READS, estate_variant

@@ -6,22 +6,18 @@ Nothing here is a verdict on intent: a socket proxy exists to hold the Docker
 socket, and the page says so as plainly as for anything else.
 """
 
-from collections.abc import Mapping
-from functools import partial
-from types import SimpleNamespace as Row
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from django.utils.text import get_text_list
 
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
-from .standards import Check, Examples, Measurement, Reading, measure
-lazy from .container_findings import help_for
-lazy from .container_hardening import hardening_of
-lazy from .containers import Container, ImageStanding, by_design, socket_holders
-lazy from .exposure import listening_ports
-lazy from .images import ImageRef
-lazy from .ui import ended
+from ..standards import Check, Measurement, Reading, measure
+lazy from ..exposure import listening_ports
+lazy from ..infrastructure import enabled_resources
+lazy from ..projection import read_once
+lazy from ..ui import ended
 
 # Host paths whose write access is the machine's, not the container's: the
 # path and everything under it.
@@ -292,13 +288,13 @@ STANDARD: tuple[Check, ...] = (
 )
 
 
-def posture_of(container: Any) -> Measurement:
+def posture_of(container: Any, *, helps: Callable[[Check], Any]) -> Measurement:
     declared = by_design().get((container.machine.name, container.running.name)) or {}
     return measure(
         container,
         STANDARD,
         {**_required(container, declared), **declared},
-        helps=partial(help_for, container),
+        helps=helps,
         reads=CONTAINER_KIND,
     )
 
@@ -360,40 +356,28 @@ def holds_root_posture(runtime: Mapping[str, Any]) -> bool:
 CHECK_IDS = frozenset(check.id for check in STANDARD)
 
 
-def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
-    """A container on example-box run as ``runtime`` says (``serves`` the
-    names HQ requests of it), nothing read of how when it is empty, and its
-    image as ``standing`` says."""
+def socket_holders() -> frozenset[tuple[str, str]]:
+    """``(machine, container)`` for each container declared to hold the Docker socket."""
 
-    record = dict(runtime or {})
-    serves = tuple(record.pop("serves", ()))
-    return Container(
-        running=Row(name="web", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()),
-        machine=Row(name="example-box", roles=()),
-        standing=ImageStanding(
-            **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
-        ),
-        serves=serves,
-        runtime=record or None,
-    )
+    def load() -> frozenset[tuple[str, str]]:
+        return frozenset(
+            (str(resource.spec.get("host", "")), str(resource.spec.get("name", "")))
+            for resource in enabled_resources()
+            if resource.kind == CONTAINER_KIND and resource.spec.get("holds_docker_socket")
+        )
+
+    return read_once("containers.socket_holders", load)
 
 
-def _fixed(container: Any, check: Check) -> bool:
-    hardening = hardening_of(container)
-    return hardening.covers(check.id) or any(gap.check == check.id and gap.reason for gap in hardening.unwritten)
+def by_design() -> dict[tuple[str, str], dict[str, str]]:
+    """``(machine, container)`` to the checks its declaration says its job
+    requires it to fail, each with why."""
 
+    def load() -> dict[tuple[str, str], dict[str, str]]:
+        return {
+            (str(resource.spec.get("host", "")), str(resource.spec.get("name", ""))): dict(resource.spec["by_design"])
+            for resource in enabled_resources()
+            if resource.kind == CONTAINER_KIND and resource.spec.get("by_design")
+        }
 
-# How a well-run container reads: a user, no-new-privileges, a limit, a check.
-EXAMPLES = Examples(
-    checks=STANDARD,
-    subject=example,
-    kept={
-        "user": "1000",
-        "security_opt": ["no-new-privileges:true"],
-        "memory_limit": 268435456,
-        "healthcheck": True,
-        "network_mode": "bridge",
-        "port_bindings": [{"container_port": "80/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}],
-    },
-    fixed=_fixed,
-)
+    return read_once("containers.by_design", load)

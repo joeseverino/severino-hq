@@ -17,8 +17,8 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMET
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
-from .container_state import ContainerCount
-from .containers import Running, container_watchers
+from .containers.running import Running, container_watchers
+from .containers.state import ContainerCount
 from .hq_self import hq_hostnames, hq_machine, scoped_served_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import host_of, machines_index, observed_answers, points_at_host

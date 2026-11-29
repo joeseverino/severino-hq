@@ -36,12 +36,12 @@ from hq.platform.application.labels import dotted
 from . import asks, deploy_outcomes
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
+from .containers.image_findings import SERIOUS
 from .derivations import whole
 from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
 from .github_public import repository_key
-from .image_findings import SERIOUS
 from .inbound_events import told
 from .moments import Span, moment, when
 from .projection import read_once

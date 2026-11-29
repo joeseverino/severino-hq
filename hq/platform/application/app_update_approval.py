@@ -55,8 +55,8 @@ lazy from .automation_runs import (
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
-lazy from .container_findings import UPDATE
-lazy from .containers import Container
+lazy from .containers.findings import UPDATE
+lazy from .containers.running import Container
 lazy from .entity_links import web_url
 lazy from .github_estate import repositories
 lazy from .images import ImageRef

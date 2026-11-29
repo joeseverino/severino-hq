@@ -33,7 +33,7 @@ from .references import Kind
 from .tone import Tone
 from .ui import agreed, counted
 lazy from . import exposure, zones
-lazy from .containers import container_watchers, containers
+lazy from .containers.running import container_watchers, containers
 lazy from .facts import inventory_records
 lazy from .infrastructure import enabled_resources
 lazy from .path_model import Route

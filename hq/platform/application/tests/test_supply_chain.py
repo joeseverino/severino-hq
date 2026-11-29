@@ -10,7 +10,7 @@ from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.public_registry import DIGEST_KIND as DIGEST
 from hq.platform.core.testing import operator
 
-from ..containers import DECLARED, LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
+from ..containers.running import DECLARED, LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers
 from ..report_testing import bridged
 from ..security import cli_principal
 from .network import Response, answering

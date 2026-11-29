@@ -163,11 +163,12 @@ class ExamplesTests(TestCase):
     def test_every_example_of_every_standard(self):
         from django.test import override_settings
 
-        from .. import connection_security, container_standard, github_posture, request_standard, supply_chain
+        from .. import connection_security, github_posture, request_standard, supply_chain
+        from ..containers import running as containers_running
         from ..standards import Break
 
         for examples in (
-            container_standard.EXAMPLES,
+            containers_running.EXAMPLES,
             github_posture.EXAMPLES,
             supply_chain.EXAMPLES,
             connection_security.EXAMPLES,

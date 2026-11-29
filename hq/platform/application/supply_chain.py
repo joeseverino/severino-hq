@@ -15,7 +15,7 @@ from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
 from .standards import Check, Examples, Measurement, Reading, measure
 from .ui import counted
-lazy from .container_standard import example
+lazy from .containers.running import example
 
 IMAGE_UNREAD = "Its image has not been read"
 

@@ -11,6 +11,8 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
+from types import SimpleNamespace as Row
 from typing import Any
 
 lazy from django.utils import timezone
@@ -29,32 +31,33 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 
-from .container_state import ContainerState, HealthCheck, uptime_of
-from .container_words import UP_TO_DATE, ImageStandingWords
-from .display_words import as_members
-from .figured import Figure
-from .github_public import github_repository, repository_key
+from ..display_words import as_members
+from ..figured import Figure
+from ..github_public import github_repository, repository_key
+from ..images import ImageRef, affected, compare, newer, version
+from ..moments import Span, moment
+from ..projection import projection_scope, read_once
+from ..standards import Check, Examples
+from ..tone import Tone
+from ..ui import counted
 from .image_findings import SERIOUS, ImageFindings, ranked
-from .images import ImageRef, affected, compare, newer, version
-from .moments import Span, moment
-from .projection import projection_scope, read_once
-from .tone import Tone
-from .ui import counted
-lazy from . import connections, domains
-lazy from .app_updates import builds
-lazy from .attestations import github_source, module_repository
-lazy from .container_hardening import hardening_of
-lazy from .container_standard import posture_of, runtime_path
-lazy from .container_usage import usage_of
-lazy from .entity_links import EntityLink, container_link, entity_link
-lazy from .facts import inventory_records
-lazy from .freshness import Freshness, freshness
-lazy from .github_estate import build_of, repositories
-lazy from .infrastructure import enabled_resources
-lazy from .inventory import record_token
-lazy from .machines import Serving, machine as machine_named, served_by
-lazy from .osv import grouped
-lazy from .supply_chain import supply_chain_of
+from .standard import STANDARD, posture_of, runtime_path
+from .state import ContainerState, HealthCheck, uptime_of
+from .words import UP_TO_DATE, ImageStandingWords
+lazy from .. import connections, domains
+lazy from ..app_updates import builds
+lazy from ..attestations import github_source, module_repository
+lazy from ..entity_links import EntityLink, container_link, entity_link
+lazy from ..facts import inventory_records
+lazy from ..freshness import Freshness, freshness
+lazy from ..github_estate import build_of, repositories
+lazy from ..infrastructure import enabled_resources
+lazy from ..inventory import record_token
+lazy from ..machines import Serving, machine as machine_named, served_by
+lazy from ..osv import grouped
+lazy from ..supply_chain import supply_chain_of
+lazy from .hardening import hardening_of, help_for
+lazy from .usage import usage_of
 
 VULNERABLE = "vulnerable"
 BEHIND = "behind"
@@ -223,33 +226,6 @@ class Running:
             return self.image
         _, _, hexadecimal = digest.partition(":")
         return f"{repository}@{hexadecimal[:12]}"
-
-
-def socket_holders() -> frozenset[tuple[str, str]]:
-    """``(machine, container)`` for each container declared to hold the Docker socket."""
-
-    def load() -> frozenset[tuple[str, str]]:
-        return frozenset(
-            (str(resource.spec.get("host", "")), str(resource.spec.get("name", "")))
-            for resource in enabled_resources()
-            if resource.kind == CONTAINER_KIND and resource.spec.get("holds_docker_socket")
-        )
-
-    return read_once("containers.socket_holders", load)
-
-
-def by_design() -> dict[tuple[str, str], dict[str, str]]:
-    """``(machine, container)`` to the checks its declaration says its job
-    requires it to fail, each with why."""
-
-    def load() -> dict[tuple[str, str], dict[str, str]]:
-        return {
-            (str(resource.spec.get("host", "")), str(resource.spec.get("name", ""))): dict(resource.spec["by_design"])
-            for resource in enabled_resources()
-            if resource.kind == CONTAINER_KIND and resource.spec.get("by_design")
-        }
-
-    return read_once("containers.by_design", load)
 
 
 def container_watchers() -> dict[tuple[str, str], tuple[str, bool]]:
@@ -501,7 +477,7 @@ class Container:
 
     @property
     def posture(self):
-        return posture_of(self)
+        return posture_of(self, helps=partial(help_for, self))
 
     @property
     def hardening(self):
@@ -886,3 +862,42 @@ def _declared_sources() -> dict[tuple[str, str], str]:
 
 def _by(kind: str, key: str) -> dict[str, Mapping[str, Any]]:
     return {str(record.get(key, "")): record for _snapshot, record in inventory_records(kind) if record.get(key)}
+
+
+def example(runtime: Mapping[str, Any] | None = None, **standing: Any) -> Any:
+    """A container on example-box run as ``runtime`` says (``serves`` the
+    names HQ requests of it), nothing read of how when it is empty, and its
+    image as ``standing`` says."""
+
+    record = dict(runtime or {})
+    serves = tuple(record.pop("serves", ()))
+    return Container(
+        running=Row(name="web", check=None, watcher="", network_mode=record.get("network_mode", ""), ports=()),
+        machine=Row(name="example-box", roles=()),
+        standing=ImageStanding(
+            **{"image": ImageRef("ghcr.io", "example/web", "1.0"), "tag": "1.0", "pinned": True, **standing}
+        ),
+        serves=serves,
+        runtime=record or None,
+    )
+
+
+def _fixed(container: Any, check: Check) -> bool:
+    hardening = hardening_of(container)
+    return hardening.covers(check.id) or any(gap.check == check.id and gap.reason for gap in hardening.unwritten)
+
+
+# How a well-run container reads: a user, no-new-privileges, a limit, a check.
+EXAMPLES = Examples(
+    checks=STANDARD,
+    subject=example,
+    kept={
+        "user": "1000",
+        "security_opt": ["no-new-privileges:true"],
+        "memory_limit": 268435456,
+        "healthcheck": True,
+        "network_mode": "bridge",
+        "port_bindings": [{"container_port": "80/tcp", "host_ip": "127.0.0.1", "host_port": "8080"}],
+    },
+    fixed=_fixed,
+)

@@ -17,7 +17,7 @@ lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 
 from .projection import projection_scope, read_once
 lazy from . import connections
-lazy from .containers import containers
+lazy from .containers.running import containers
 lazy from .entity_links import provider_label
 lazy from .hq_self import own_container, site_label
 lazy from .locate import host_of, points_at_host, split_endpoint

@@ -263,7 +263,7 @@ class PathTests(TestCase):
 
         from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 
-        from ..containers import up_for
+        from ..containers.running import up_for
         from ..paths import _running_facts
 
         started = (timezone.now() - timedelta(days=12)).isoformat()

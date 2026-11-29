@@ -45,8 +45,8 @@ LOOPBACK = ("127.0.0.1", "::1")
 
 
 def examples_of(module: Any) -> tuple[Examples, ...]:
-    short = module.__name__.rsplit(".", 1)[1]
-    return import_module(f"hq.platform.application.tests.finding_examples.{short}").EXAMPLES
+    path = module.__name__.removeprefix("hq.platform.application.")
+    return import_module(f"hq.platform.application.tests.finding_examples.{path}").EXAMPLES
 
 
 def _written(value: Any) -> Any:

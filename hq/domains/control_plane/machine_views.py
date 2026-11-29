@@ -8,7 +8,7 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.connections import machines_once
-from hq.platform.application.container_state import ContainerCount
+from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.machine_context import (
@@ -35,7 +35,7 @@ from hq.platform.application.tailnet_context import TailnetContext, tailnet_cont
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
-lazy from hq.platform.application.container_tally import on_machine
+lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import grouped, problems_by_part

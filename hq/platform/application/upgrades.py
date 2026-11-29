@@ -13,17 +13,17 @@ from typing import Annotated, Any
 from django.utils.text import capfirst, get_text_list
 
 from .card_items import Answer
-from .container_words import named
-from .containers import BEHIND, VULNERABLE, Container, containers, published_digest, standing_of
+from .containers.image_findings import SERIOUS, ranked
+from .containers.running import BEHIND, VULNERABLE, Container, containers, published_digest, standing_of
+from .containers.words import named
 from .describe import Describe
 from .display_words import Code
-from .image_findings import SERIOUS, ranked
 from .images import affected, version
 from .tone import Tone
 from .ui import counted, ended
 lazy from . import exposure
 lazy from .app_updates import plan_for
-lazy from .container_standard import DOCKER_SOCKETS, runtime_path, system_path
+lazy from .containers.standard import DOCKER_SOCKETS, runtime_path, system_path
 lazy from .exposure import LEVELS
 
 PATCH = "patch"

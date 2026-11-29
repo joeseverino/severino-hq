@@ -5,18 +5,18 @@ from django.utils import timezone
 
 from hq.platform.core.testing import declare
 
-from ...exposure import OPEN, PRIVATE
-from ...finding_model import LookInto
-from ...finding_steps import Do
-from ...machines import Machine
-from ...tone import Tone
-from ..test_app_update_approval import applies
-from ..test_app_updates import UPDATER, arranged, moved, pull
-from ..test_container_standard import KEPT, runtime
-from ..test_containers import HIGH, built, estate, exposed, inventory, running
-from ..test_github_estate import store
-from ..test_upgrades import TARGET
-from . import Example, Examples, Raised, on
+from ....exposure import OPEN, PRIVATE
+from ....finding_model import LookInto
+from ....finding_steps import Do
+from ....machines import Machine
+from ....tone import Tone
+from ...test_app_update_approval import applies
+from ...test_app_updates import UPDATER, arranged, moved, pull
+from ...test_container_standard import KEPT, runtime
+from ...test_containers import HIGH, built, estate, exposed, inventory, running
+from ...test_github_estate import store
+from ...test_upgrades import TARGET
+from .. import Example, Examples, Raised, on
 
 PROXY = "example/socket-proxy"
 DIGEST, OTHER = "sha256:" + "e" * 64, "sha256:" + "f" * 64

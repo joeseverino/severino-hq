@@ -177,7 +177,7 @@ class ApproveUpdateTests(TestCase):
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         self.assertNotIn("then", claimed["input"])
         # An API or MCP reader sees what the page shows.
-        from ..container_reads import get_app_update
+        from ..containers.reads import get_app_update
 
         steps = {step["title"]: step["standing"] for step in get_app_update("example:alpha:7:app")["steps"]}
         self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))

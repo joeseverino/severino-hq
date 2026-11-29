@@ -11,12 +11,12 @@ from typing import Any
 
 from django.utils.text import capfirst, get_text_list
 
-from .absence import NotRead
-from .card_items import Answer
-from .entity_links import EntityLink, declared_link
-from .images import version
-from .ui import agreed, counted, ended
-lazy from .upgrades import weigh
+from ..absence import NotRead
+from ..card_items import Answer
+from ..entity_links import EntityLink, declared_link
+from ..images import version
+from ..ui import agreed, counted, ended
+lazy from ..upgrades import weigh
 
 # Whether a newer version is published, apart from what is known against it,
 # and whether moving to it is worth doing (``ImageStandingWords.held_back``).

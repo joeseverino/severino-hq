@@ -20,7 +20,7 @@ from hq.platform.core.network import is_address
 
 from .locate import Machines, host_of
 lazy from . import connections, machines, request_path
-lazy from .containers import containers
+lazy from .containers.running import containers
 lazy from .entity_links import entity_link
 lazy from .projection import read_once
 lazy from .reach import TAILNET

@@ -27,7 +27,7 @@ from .asks import FAILED, REFRESHING, RUNNING, Standing
 from .card_items import Kpi
 from .command_fields import Checked, Describe, Reason, stored_in
 from .connections import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec, machines_once
-from .container_state import ContainerCount
+from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
 from .labels import dotted, human_bytes
