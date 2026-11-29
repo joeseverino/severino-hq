@@ -60,6 +60,8 @@ class TaskOutcome(Toned):
     SKIPPED = "skipped", Tone.NEUTRAL
     FAILED = "failed", Tone.SERIOUS
     UNREACHABLE = "unreachable", Tone.SERIOUS
+    # The machine answered and refused the login's key.
+    REFUSED = "refused", Tone.SERIOUS
 
 
 # Where a run's result holds its tasks so far, each a ``RunEvent``: written
@@ -223,21 +225,26 @@ class RunEvidence:
 
     @property
     def amiss(self) -> tuple[tuple[str, Tone], ...]:
-        """Each record of its readings whose kind says it in a tone to act on,
-        then each task's warnings, listed in a line, with that tone."""
+        """Each record of its readings whose kind says it in a tone to act on, with that tone."""
+
+        return self._toned(Tone.ATTENTION, Tone.SERIOUS)
+
+    @property
+    def warned(self) -> tuple[tuple[str, Tone], ...]:
+        """Each task's warnings, listed in a line, in the tone to act on."""
 
         # The task and what Ansible warned of it are the playbook's own words.
-        warned = tuple(
+        return tuple(
             (Quoted(dotted(str(event.get("task") or ""), get_text_list(event["warnings"], "and"))), Tone.ATTENTION)
             for event in self.events
             if event.get("warnings")
         )
-        return self._toned(Tone.ATTENTION, Tone.SERIOUS) + warned
 
     @property
     def told(self) -> str:
         """What its readings say it did, in a line: each record to act on,
-        else each its kind says in a good tone; "" where none says either."""
+        else each its kind says in a good tone; "" where none says either.
+        A task's warnings stand beside the task, never in what the run did."""
 
         return "; ".join(line for line, _tone in self.amiss or self._toned(Tone.GOOD))
 
@@ -324,7 +331,7 @@ class WorkRun:
             (
                 event
                 for event in self.evidence.events
-                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE)
+                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE, TaskOutcome.REFUSED)
             ),
             None,
         )
@@ -828,6 +835,8 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
             said = f"{task} failed on {host}"
         case Ending.UNREACHABLE:
             said = f"{host} could not be reached"
+        case Ending.KEY_REFUSED:
+            said = f"{host} refused the key for {found['message']}"
         case Ending.ERRORED | Ending.REFUSED:
             said = message
         case Ending.TIMED_OUT:

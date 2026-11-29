@@ -515,10 +515,22 @@ FAILED = Ended(
     Ending.TASK_FAILED,
     events=(("Read what it holds", "ok", ""), ("Empty it", "failed", "The service did not answer.")),
 )
-# One whose machine could not be reached, and one cancelled in HQ while it ran.
+# One whose machine could not be reached, one that refused its login's key,
+# and one cancelled in HQ while it ran.
 UNREACHABLE = Ended(
     Ending.UNREACHABLE,
     events=(("Read what it holds", "unreachable", "Failed to connect to the host via ssh: Connection timed out"),),
+)
+KEY_REFUSED = Ended(
+    Ending.KEY_REFUSED,
+    message="example-cache-admin",
+    events=(
+        (
+            "Read what it holds",
+            "refused",
+            "Task failed: Failed to connect to the host via ssh: example-cache-admin@192.0.2.20: Permission denied (publickey).",
+        ),
+    ),
 )
 CANCELLED = Ended(
     Ending.CANCELLED,
@@ -627,6 +639,7 @@ def runs(
         (person, _called_off(person), ""),
         (person, _outlived, ""),
         (person, _reported(UNREACHABLE), ""),
+        (person, _reported(KEY_REFUSED), ""),
         (agent, _reported(CANCELLED), ""),
     )
     count = len(endings) if past is None else past
@@ -776,7 +789,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
             outcome=ended_as(
                 ended.ending,
                 task=failed if ended.ending == Ending.TASK_FAILED else "",
-                host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE) else "",
+                host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE, Ending.KEY_REFUSED) else "",
                 message=ended.message,
             ),
             stated={"readings": {host: ended.readings}} if ended.readings else None,

@@ -9,6 +9,7 @@ class Ending(StrEnum):
     SUCCEEDED = "succeeded"
     TASK_FAILED = "task_failed"
     UNREACHABLE = "unreachable"
+    KEY_REFUSED = "key_refused"
     ERRORED = "errored"
     TIMED_OUT = "timed_out"
     CANCELLED = "cancelled"

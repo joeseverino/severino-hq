@@ -1108,6 +1108,7 @@ const (
 	RunEventOutcomeChanged     RunEventOutcome = "changed"
 	RunEventOutcomeFailed      RunEventOutcome = "failed"
 	RunEventOutcomeOK          RunEventOutcome = "ok"
+	RunEventOutcomeRefused     RunEventOutcome = "refused"
 	RunEventOutcomeSkipped     RunEventOutcome = "skipped"
 	RunEventOutcomeStarted     RunEventOutcome = "started"
 	RunEventOutcomeUnreachable RunEventOutcome = "unreachable"
@@ -1121,6 +1122,8 @@ func (e RunEventOutcome) Valid() bool {
 	case RunEventOutcomeFailed:
 		return true
 	case RunEventOutcomeOK:
+		return true
+	case RunEventOutcomeRefused:
 		return true
 	case RunEventOutcomeSkipped:
 		return true
@@ -1137,6 +1140,7 @@ func (e RunEventOutcome) Valid() bool {
 const (
 	RunOutcomeEndingCancelled   RunOutcomeEnding = "cancelled"
 	RunOutcomeEndingErrored     RunOutcomeEnding = "errored"
+	RunOutcomeEndingKeyRefused  RunOutcomeEnding = "key_refused"
 	RunOutcomeEndingLeaseLost   RunOutcomeEnding = "lease_lost"
 	RunOutcomeEndingPaused      RunOutcomeEnding = "paused"
 	RunOutcomeEndingRefused     RunOutcomeEnding = "refused"
@@ -1153,6 +1157,8 @@ func (e RunOutcomeEnding) Valid() bool {
 	case RunOutcomeEndingCancelled:
 		return true
 	case RunOutcomeEndingErrored:
+		return true
+	case RunOutcomeEndingKeyRefused:
 		return true
 	case RunOutcomeEndingLeaseLost:
 		return true
@@ -3324,9 +3330,11 @@ type ResourceKind string
 // RunEvent One task on one machine: started while it is under way, else how it ended.
 type RunEvent struct {
 	// Data The task's message as JSON when it said data rather than words, with message empty; empty when it said words or nothing.
-	Data    string          `json:"data"`
-	Host    string          `json:"host"`
-	Message string          `json:"message"`
+	Data    string `json:"data"`
+	Host    string `json:"host"`
+	Message string `json:"message"`
+
+	// Outcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 	Outcome RunEventOutcome `json:"outcome"`
 	Task    string          `json:"task"`
 
@@ -3334,7 +3342,7 @@ type RunEvent struct {
 	Warnings []string `json:"warnings"`
 }
 
-// RunEventOutcome defines model for RunEvent.Outcome.
+// RunEventOutcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 type RunEventOutcome string
 
 // RunInput What a claimed run binds to, as it was asked for and approved.
@@ -3366,20 +3374,20 @@ type RunInput struct {
 
 // RunOutcome How a run ended, as its worker saw it, which HQ words its result from.
 type RunOutcome struct {
-	// Ending How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
+	// Ending How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 	Ending RunOutcomeEnding `json:"ending"`
 
-	// Host The machine it failed on or could not reach; empty unless a task failed or a machine could not be reached.
+	// Host The machine it failed on, could not reach or that refused its login's key; empty for any other ending.
 	Host string `json:"host"`
 
-	// Message The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start or why its lease was lost; empty for any other ending.
+	// Message The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start, why its lease was lost or the login whose key was refused; empty for any other ending.
 	Message string `json:"message"`
 
 	// Task The task that failed first; empty unless a task failed.
 	Task string `json:"task"`
 }
 
-// RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
+// RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 type RunOutcomeEnding string
 
 // RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.

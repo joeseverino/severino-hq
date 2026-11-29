@@ -37,6 +37,12 @@ _OUTCOMES = {
     "runner_on_skipped": "skipped",
     "runner_on_unreachable": "unreachable",
 }
+# A machine Ansible could not reach that answered and refused the login's key:
+# its unreachable result's msg carries OpenSSH's own words for that
+# (``sshconnect2.c``), as Ansible's ssh connection passes them on
+# (``ansible/plugins/connection/ssh.py``, ``_handle_failure``).
+LOGIN_REFUSED = "refused"
+_KEY_REFUSED = "Permission denied ("
 
 # The action of Ansible's own check of a role's arguments, which it runs
 # before every role that declares an argument spec. It is no task of the
@@ -133,6 +139,8 @@ def from_ansible(event: Mapping[str, Any], secrets: Collection[str] = ()) -> Eve
     # "censored" is Ansible's own stand-in for the result of a task marked no_log.
     hidden = "censored" in result
     said = result.get("msg", "")
+    if outcome == "unreachable" and isinstance(said, str) and _KEY_REFUSED in said:
+        outcome = LOGIN_REFUSED
     message = HIDDEN if hidden else strike(_one_line(said), secrets) if isinstance(said, str) else ""
     returned = "" if hidden or isinstance(said, str) else strike(json.dumps(said, sort_keys=True, default=str), secrets)
     host = strike(_one_line(data.get("host", "")), secrets)
@@ -395,7 +403,7 @@ def _result(result: Any, secrets: Collection[str]) -> str | None:
 
 # The tasks a run's progress keeps first when it has more than it can carry:
 # what is under way, and what changed a machine or went wrong; and any that warned.
-_KEPT_FIRST = frozenset({STARTED, "changed", "failed", "unreachable"})
+_KEPT_FIRST = frozenset({STARTED, "changed", "failed", "unreachable", LOGIN_REFUSED})
 
 
 class Tasks:

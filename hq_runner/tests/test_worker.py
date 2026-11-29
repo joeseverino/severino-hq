@@ -373,6 +373,24 @@ class FailedRunTests(PassTestCase):
             {"ending": "task_failed", "task": "Fail", "host": "localhost"},
         )
 
+    def test_a_machine_that_refused_the_login_s_key_is_told_apart_from_one_not_reached(self):
+        cases = {
+            "unreachable": (fakes.UNREACHED, "unreachable", ""),
+            "key refused": (fakes.KEY_REFUSED, "key_refused", "example-change"),
+        }
+        for name, (event, ending, login) in cases.items():
+            with self.subTest(name):
+                bridge = fakes.Bridge(fakes.pending())
+
+                self.work(bridge, fakes.Runner([event], status="failed"))
+
+                report = self.only_report(bridge)
+                self.assertEqual(
+                    {key: report["outcome"][key] for key in ("ending", "host", "message")},
+                    {"ending": ending, "host": fakes.APP, "message": login},
+                )
+                self.assertEqual([e["outcome"] for e in bridge.events], ["refused" if login else "unreachable"])
+
 
 class StoppedRunTests(PassTestCase):
     """A run Ansible stops before its first task says the error it stopped

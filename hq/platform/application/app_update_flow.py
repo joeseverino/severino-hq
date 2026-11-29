@@ -96,7 +96,9 @@ def _ran(operation: OperationRequest, *, ended: str = "") -> Standing:
         return standing
     task, said = run.stopped
     # A note worded from its readings says their records to act on already.
-    amiss = () if said == run.evidence.told else run.evidence.amiss
+    # A task's warning says where a run that failed went wrong; one that ended well stands beside its task.
+    evidence = run.evidence
+    amiss = () if said == evidence.told else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
     stated = Quoted(dotted(*(line for line in lines if isinstance(line, Quoted))))
