@@ -315,6 +315,17 @@ allowed_importers = [
 ]
 broken_contract_guidance = "A request answers from what HQ holds: ask the controller for a reading or start a job. A new place to wait is an entry in outbound_allowed.ALLOWED and an importer here."
 
+# A package under the application is a family named for its owner, so its
+# modules have a direction among them. The wildcard holds every package as it
+# is made; a flat module has no children and nothing to check. A package's
+# __init__ holds only its docstring: the contract cannot see a package's
+# imports of its own children.
+[[tool.importlinter.contracts]]
+name = "The modules of each package under the application import one another without a cycle"
+type = "acyclic_siblings"
+ancestors = ["hq.platform.application.*"]
+broken_contract_guidance = "Move what both modules need into the one beneath them, or pass it in, so the import runs one way."
+
 # audit:dead: a read in a test does not keep a name alive, unless a
 # test-support module (testing.py, *_testing.py) defines it. A function a
 # decorator hands to a caller outside HQ is called: a signal receiver, a system
