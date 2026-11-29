@@ -37,12 +37,12 @@ from ..cadence import (
     recently_used,
     request_boot_reads,
     request_controller_sweep,
-    sweep_due,
     sweep_interval,
 )
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
 from ..security import cli_principal
+from ..sweep_verdict import sweep_due
 
 
 def markers():
@@ -172,23 +172,26 @@ class SweepPolicyTests(TestCase):
 
     @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=60)
     def test_the_oldest_sweep_decides(self):
-        """A provider swept an hour ago is due even if another was swept now.
+        """A provider swept an hour ago is due even if another was swept now,
+        and that pass reads it alone; one nearly due too makes it the whole
+        sweep.
 
         Taking the newest, one cheap provider refreshing often would report the
         whole estate as current while an expensive one went stale for a day.
+        Reading everything again, a kind a sweep carried would cost every
+        provider a second sweep.
         """
 
         swept(age_seconds=3600)
-        ProviderInventory.objects.update_or_create(
-            kind="npm.proxy_host",
-            defaults={
-                "records": [],
-                "reachable": True,
-                "observed_at": timezone.now(),
-            },
-        )
+        swept(age_seconds=0, kind="npm.proxy_host")
 
-        self.assertTrue(sweep_due()["due"])
+        verdict = sweep_due()
+        self.assertTrue(verdict["due"])
+        self.assertIn("adguard.rewrite", verdict["only_kinds"])
+        self.assertNotIn("npm.proxy_host", verdict["only_kinds"])
+
+        swept(age_seconds=45, kind="npm.proxy_host")
+        self.assertEqual(sweep_due()["only_kinds"], [], "a kind due within half an interval joins the whole sweep")
 
 
 class DoorbellTests(TestCase):
@@ -617,7 +620,7 @@ class PassDueTests(TestCase):
         sweep = cadence.next_due()
         for moment, due in ((sweep - timedelta(seconds=1), False), (sweep, True)):
             with self.subTest(due=due), mock.patch("django.utils.timezone.now", return_value=moment):
-                self.assertIs(cadence.sweep_due()["due"], due)
+                self.assertIs(sweep_due()["due"], due)
 
     def test_a_dashboard_reading_asked_for_belongs_to_the_glance_pass_alone(self):
         from hq.domains.control_plane.models import DashboardRefreshRequest

@@ -57,18 +57,18 @@ from .derivations import asked_ahead, holds_until, passed, present, since
 from .integration_specs import CapabilitySpec, requested
 from .moments import Span
 from .projection import read_once
-from .read_requests import ForcedRead, connection_providers, forced_kinds, forced_reads
+from .read_requests import connection_providers, forced_kinds
 from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability, Principal
 from .tone import Tone, Toned
-from .ui import ended
 lazy from . import outbound_work
 lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .facts import stored_snapshots
-lazy from .freshness import CONTROLLER, Freshness, freshness, unswept
+lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
+lazy from .sweep_verdict import sweep_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
 # the command loads no registry.
@@ -515,53 +515,9 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-def sweep_due(controller_id: str = "") -> dict[str, object]:
-    """Whether the controller should sweep now, and why.
-
-    The oldest sweep decides, unless a pending ``ReadRequest`` makes it due
-    whatever the cadence says. The reason rides along because a controller
-    that stopped sweeping and one told not to look are the same from outside,
-    and only one of them is a fault.
-    """
-
-    forced = forced_reads()
-    interval = sweep_interval()
-    oldest = _oldest_sweep()
-    verdict: dict[str, object] = {
-        "ok": True,
-        "interval_seconds": int(interval.total_seconds()),
-        # Connections the sweep reports as they last were rather than probes.
-        "carry": _carry(controller_id, forced),
-        "forced": [read.as_dict() for read in forced],
-        # When not empty, every kind the sweep reads: set when the cadence is
-        # not due and every pending request names its kinds.
-        "only_kinds": [],
-        "carry_kinds": _carry_kinds(forced),
-    }
-    if oldest is None:
-        return {**verdict, "due": True, "reason": ended(unswept().words)}
-    age = timezone.now() - oldest
-    due = age >= interval
-    reason = (
-        f"The oldest reading is {Span(age)} old and everything is read "
-        f"every {Span(interval)}: {'due' if due else 'not due'}."
-    )
-    if not due and forced:
-        reason += ended(f" A refresh was asked for {', '.join(read.label for read in forced)}")
-        # Due only because somebody asked: SSH is left as it was last found,
-        # working or not, unless it is what they asked for.
-        verdict["carry"] = _carry(controller_id, forced, failing=True)
-        verdict["only_kinds"] = _asked_kinds(forced)
-    return {
-        **verdict,
-        "due": due or bool(forced),
-        "reason": reason,
-        "age_seconds": int(age.total_seconds()),
-    }
-
-
-def _oldest_sweep() -> datetime | None:
-    """Of what the sweep reads, when the kind it tried longest ago was tried.
+def oldest_sweep(held: Iterable[tuple[str, datetime]] | None = None) -> datetime | None:
+    """Of what the sweep reads, when the kind it tried longest ago was tried,
+    from ``held`` (each kind HQ holds and when it was read) or what HQ holds.
 
     A kind HQ reads itself (a public registry) is stored beside these and is
     not the sweep's to refresh: counted here, its age would make every run a
@@ -569,42 +525,8 @@ def _oldest_sweep() -> datetime | None:
     tried again at the next interval rather than on every run.
     """
 
-    rows = ProviderInventory.objects.values_list("kind", "read_at")
+    rows = ProviderInventory.objects.values_list("kind", "read_at") if held is None else held
     return min((read_at for kind, read_at in rows if every_sweep(kind)), default=None)
-
-
-def _carry_kinds(forced: tuple[ForcedRead, ...]) -> list[str]:
-    """The kinds events keep current that the sweep reports as they last
-    were: neither due on their own clock nor asked for. A controller's kind
-    with a clock of its declaration's is carried by its own plan."""
-
-    if any(read.kinds is None for read in forced):
-        return []
-    asked = {kind for read in forced for kind in read.kinds or ()}
-    return sorted(
-        kind
-        for kind, read_at in ProviderInventory.objects.values_list("kind", "read_at")
-        if kind not in asked and covers(kind) and (every := own_clock(kind)) is not None and not passed(read_at + every)
-    )
-
-
-def _carry(controller_id: str, forced: tuple[ForcedRead, ...], *, failing: bool = False) -> list[str]:
-    """The connections a controller's sweep reports as last found: none
-    without a controller, and never one somebody asked to read."""
-
-    if not controller_id:
-        return []
-    asked = {read.connection_ref for read in forced if read.connection_ref}
-    return [ref for ref in carried_connections(controller_id, failing=failing) if ref not in asked]
-
-
-def _asked_kinds(forced: tuple[ForcedRead, ...]) -> list[str]:
-    """Every kind the asked-for reads force, or none to say every kind, when
-    one of them asked for everything."""
-
-    if any(read.kinds is None for read in forced):
-        return []
-    return sorted({kind for read in forced for kind in read.kinds or ()})
 
 
 type Subjects = tuple[tuple[str, ...], tuple[str, ...]]
@@ -653,7 +575,7 @@ def next_due() -> datetime | None:
     can: the next sweep, a controller's lease running out, or a channel going
     silent, which returns what it kept current to every sweep."""
 
-    oldest = _oldest_sweep()
+    oldest = oldest_sweep()
     moments = (
         None if oldest is None else oldest + sweep_interval(),
         OPERATION_LAPSE.next(OperationRequest.objects.all(), timezone.now()),

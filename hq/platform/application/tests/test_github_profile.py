@@ -148,7 +148,7 @@ class PlanTests(TestCase):
     def test_the_profiles_own_age_never_makes_a_sweep_due(self):
         from hq.domains.control_plane.models import ProviderInventory
 
-        from ..cadence import sweep_due
+        from ..sweep_verdict import sweep_due
 
         ProviderInventory.objects.create(kind="adguard.rewrite", observed_at=timezone.now())
         hold(at=timezone.now() - PROFILE_EVERY * 2)

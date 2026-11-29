@@ -18,7 +18,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.models import InboundSource, OperationRequest
 from hq.domains.jobs.models import JobState
 
-from .cadence import WorkerStanding, controller_standing, every_sweep, sweep_due
+from .cadence import WorkerStanding, controller_standing, every_sweep
 from .card_items import Answer
 from .connections.credential_sight import Standing
 from .entity_links import EntityLink, entity_link, kind_label
@@ -26,6 +26,7 @@ from .freshness import freshness
 from .moments import Span
 from .read_requests import ForcedRead, forced_reads
 from .references import Kind
+from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
 from .ui import counted
 lazy from . import inbound_findings

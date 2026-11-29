@@ -2,7 +2,7 @@
 what each forces, and which a sweep answered.
 
 ``cadence.ask`` stores a request, and the sweep's verdict
-(``cadence.sweep_due``) reads them here. A request is answered only by
+(``sweep_verdict.sweep_due``) reads them here. A request is answered only by
 readings read after it (``answered``), whenever they were stored: a pass that
 read before an ask and stored after it never answers that ask. A burst of asks
 coalesces on the pass itself, since the controller runs one pass at a time and
