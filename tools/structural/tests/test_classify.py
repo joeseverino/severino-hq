@@ -120,18 +120,13 @@ class DeclarationTests(SimpleTestCase):
 
     def test_a_relative_import_binds_the_constructor_by_its_package(self):
         tree = ast.parse("from .integration_specs import ResourceSpec as Spec\nfrom . import search_contracts\n")
-        self.assertEqual(
-            module.constructor_bindings(tree, "hq/platform/application/example.py"),
-            {
-                "Spec": "hq.platform.application.integration_specs.ResourceSpec",
-                "search_contracts": "hq.platform.application.search_contracts",
-            },
-        )
+        bound = module.constructor_bindings(self.root, tree, "hq/platform/application/example.py")
+        self.assertEqual(set(bound), {"Spec"})
 
     def test_a_def_or_class_of_the_constructor_name_unbinds_every_name(self):
         for text in ("def ResourceSpec():\n    pass\n", "class ResourceSpec:\n    pass\n"):
             tree = ast.parse(META + text)
-            self.assertEqual(module.constructor_bindings(tree, "a.py"), {})
+            self.assertEqual(module.constructor_bindings(self.root, tree, "a.py"), {})
 
     def test_a_missing_twice_defined_or_decorated_function_is_no_declaration(self):
         self.assertFalse(self.declares(META, "other"))
@@ -167,6 +162,25 @@ class DeclarationTests(SimpleTestCase):
         for part in refused:
             with self.subTest(part=part):
                 self.assertFalse(self.declares(head + spec.format(part)))
+
+    def test_a_subclass_adding_only_instance_methods_declares_as_its_base(self):
+        """Defined beside the declaration or imported from a module of the
+        checkout; anything that could run when it is constructed is computed."""
+
+        head = META.split("def resources", 1)[0]
+        sub = "class Found(SearchDefinition):\n    @override\n    def title(self, instance):\n        return ''\n"
+        spec = 'def resources():\n    return (ResourceSpec("example", search=Found.of(Model, "id", ())),)\n'
+        (self.root / "found.py").write_text(head + sub)
+        self.assertTrue(self.declares(head + sub + spec))
+        self.assertTrue(self.declares(head + "from .found import Found\n" + spec))
+        for added in (
+            "    def __post_init__(self):\n        pass\n",
+            "    @classmethod\n    def of(cls, *args):\n        return run()\n",
+            "    label = compute()\n",
+            "Found = other\n",
+        ):
+            with self.subTest(added=added):
+                self.assertFalse(self.declares(head + sub + added + spec))
 
     def test_literals_that_call_no_constructor_declare_nothing(self):
         self.assertFalse(self.declares('def resources():\n    return ("example", Capability.READ)\n'))

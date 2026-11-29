@@ -21,23 +21,22 @@ _CHECKOUT = Path(__file__).resolve().parents[2]
 
 
 @cache
-def constructors():
-    """The dotted names a declaration may call: each frozen dataclass the
-    contract modules declare, and each classmethod one of them declares."""
+def contract_classes():
+    """Each frozen dataclass the contract modules declare, by its dotted name,
+    with the names of the classmethods it declares."""
 
-    names = set()
+    classes = {}
     for path in CONTRACTS:
         module = path.removesuffix(".py").replace("/", ".")
         for node in ast.parse((_CHECKOUT / path).read_text()).body:
             if isinstance(node, ast.ClassDef) and any(map(frozen_dataclass, node.decorator_list)):
-                names.add(f"{module}.{node.name}")
-                names |= {
-                    f"{module}.{node.name}.{method.name}"
+                classes[f"{module}.{node.name}"] = frozenset(
+                    method.name
                     for method in node.body
                     if isinstance(method, ast.FunctionDef)
                     and any(isinstance(d, ast.Name) and d.id == "classmethod" for d in method.decorator_list)
-                }
-    return frozenset(names)
+                )
+    return classes
 
 
 def frozen_dataclass(decorator):
@@ -54,16 +53,70 @@ def frozen_dataclass(decorator):
     )
 
 
-def constructor_bindings(tree, path):
-    """Each name the module's own top-level ``from`` imports bind, mapped to
-    the dotted name it imports; nothing when the module binds a constructor's
-    name a second way, since a call of it could then run anything."""
+def constructor_bindings(root, tree, path, *, follow=True):
+    """Each name the module binds to a constructor, mapped to the classmethods
+    it offers; nothing when the module binds a constructor's name a second
+    way, since a call of it could then run anything.
 
-    bindings = imported_names(tree, path)
-    constructors_bound = {name for name, target in bindings.items() if target in constructors()}
-    if any(rebinds(node, constructors_bound) for node in ast.walk(tree)):
+    A constructor is a contract's frozen dataclass, or a class built on
+    constructors alone that adds only instance methods, so constructing it is
+    still its bases' work: one the module defines, or one it imports from a
+    module of the checkout that defines it so."""
+
+    imported = imported_names(tree, path)
+    bound = {}
+    for name, target in imported.items():
+        offered = contract_classes().get(target)
+        if offered is None and follow:
+            offered = imported_constructor(root, target)
+        if offered is not None:
+            bound[name] = offered
+    defined = set()
+    for node in tree.body:
+        if (
+            isinstance(node, ast.ClassDef)
+            and node.name not in imported | bound
+            and adds_only_instance_methods(node)
+            and node.bases
+            and all(isinstance(base, ast.Name) and base.id in bound for base in node.bases)
+        ):
+            methods = {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
+            bound[node.name] = frozenset().union(*(bound[base.id] for base in node.bases)) - methods
+            defined.add(id(node))
+    if any(rebinds(node, bound) for node in ast.walk(tree) if id(node) not in defined):
         return {}
-    return bindings
+    return bound
+
+
+def imported_constructor(root, dotted):
+    """The classmethods of the constructor a module of the checkout defines
+    under ``dotted``, or None when it defines none."""
+
+    module, _, name = dotted.rpartition(".")
+    source = root / Path(*module.split(".")).with_suffix(".py")
+    if not module or not source.is_file():
+        return None
+    path = str(source.relative_to(root))
+    return constructor_bindings(root, ast.parse(source.read_text()), path, follow=False).get(name)
+
+
+def adds_only_instance_methods(node):
+    """Whether a class has no decorator or keyword, and its body is only a
+    docstring and methods, none a dunder or decorated past ``override``."""
+
+    return (
+        not node.decorator_list
+        and not node.keywords
+        and all(
+            (isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant) and isinstance(item.value.value, str))
+            or (
+                isinstance(item, ast.FunctionDef)
+                and not item.name.startswith("__")
+                and all(isinstance(d, ast.Name) and d.id == "override" for d in item.decorator_list)
+            )
+            for item in node.body
+        )
+    )
 
 
 def imported_names(tree, path):
@@ -104,7 +157,7 @@ def metadata(root: Path, path: str, name: str) -> bool:
     returned = function.body[0]
     if not isinstance(returned, ast.Return):
         return False
-    declaration = Declaration(constructor_bindings(tree, path))
+    declaration = Declaration(constructor_bindings(root, tree, path))
     return declaration.literal(returned.value) and bool(declaration.constructors)
 
 
@@ -127,8 +180,8 @@ def takes_anything(function):
 
 class Declaration:
     """Reads an expression as a declaration: only constants, names, attributes
-    of names, tuples, and calls of a constructor ``constructors`` names with
-    arguments of the same kind, noting each constructor it calls."""
+    of names, tuples, and calls of a constructor or one of its classmethods,
+    each as ``constructor_bindings`` binds them, with arguments of the same kind, noting each constructor it calls."""
 
     def __init__(self, bindings):
         self.bindings = bindings
@@ -148,15 +201,14 @@ class Declaration:
     def constructor_call(self, node):
         func = node.func
         if isinstance(func, ast.Name):
-            target = self.bindings.get(func.id)
+            declares = func.id in self.bindings
         elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-            owner = self.bindings.get(func.value.id)
-            target = f"{owner}.{func.attr}" if owner in constructors() else None
+            declares = func.attr in self.bindings.get(func.value.id, ())
         else:
-            target = None
-        if target not in constructors():
+            declares = False
+        if not declares:
             return False
-        self.constructors.append(target)
+        self.constructors.append(func)
         return all(self.literal(child) for child in node.args) and all(
             k.arg is not None and self.literal(k.value) for k in node.keywords
         )

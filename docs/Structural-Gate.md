@@ -65,8 +65,11 @@ constructor. The constructors are read from the resource contract's modules
 (`CONTRACTS` in `tools/structural/classify.py`, `integration_specs.py` and
 `search_contracts.py`): every class either declares with
 `@dataclass(frozen=True)`, and every classmethod such a class declares. A frozen
-dataclass added to either module is a constructor from then on. Relative
-imports are resolved.
+dataclass added to either module is a constructor from then on. So is a class
+built on constructors alone whose body is a docstring and instance methods (no
+dunder, no decorator but `override`), defined in the declaring module or
+imported from one that defines it: constructing it is its bases' work, and it
+offers their classmethods. Relative imports are resolved.
 
 Constructor rebinding, lists and dicts, operators, control flow, starred
 arguments and computed calls do not qualify.
