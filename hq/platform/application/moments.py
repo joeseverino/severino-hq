@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal, Self, cast
 
 lazy from django.utils import dateformat, timezone
 
-from .figured import UNITS, Figure, told
+from .figured import UNITS, Figure
 lazy from .derivations import reached, since, this_year
 lazy from .expiry import days_until
 
@@ -148,14 +148,6 @@ def when(value: date | str | None, now: datetime | None = None) -> str:
     if found is None:
         return "never"
     return Figure(_when(found, now), epoch(found))
-
-
-def labeled(label: str, value: date | str | None) -> str:
-    """``label`` and a moment as ``when`` says it ("Last read 5 minutes ago"),
-    carrying that moment as its figure, so what it says is the moment
-    whatever its words."""
-
-    return told(t"{label} {when(value)}")
 
 
 def _when(found: date, now: datetime | None) -> str:
@@ -334,8 +326,8 @@ def since_when(value: date) -> str:
     ("since 3 days ago")."""
 
     if isinstance(value, datetime) and _local(value).date() == _local(timezone.now()).date():
-        return Figure(f"since {clock(value)}", epoch(value))
-    return Figure(f"since {when_day(value)}", epoch(value))
+        return f"since {clock(value)}"
+    return f"since {when_day(value)}"
 
 
 # What the ``when`` and ``when_text`` filters can be asked for, and the words each form writes.

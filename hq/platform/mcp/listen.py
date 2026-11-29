@@ -11,9 +11,11 @@ A stream may watch up to ``WATCHES_AT_MOST`` resources
 tables its read read (``derivations.tables_read``). The stream hears the tables
 each change wrote from the hub the pages hear (``core.live``), reads again as
 its caller only each resource that read one of them, and is told
-``notifications/resources/updated`` for each whose answer moved: what it says,
-with a moment as the moment, never its words that move with the clock. The
-spec leaves bounding this to the server: an update is a hint the client
+``notifications/resources/updated`` for each whose answer moved. Moved
+is decided by reading it again with HQ's clock pinned at the moment its last
+reading was taken (``derivations.pinned``), so an answer whose words follow the
+clock alone ("5 minutes ago", an age, an expiry) is no change, whichever
+sentence says it. The spec leaves bounding this to the server: an update is a hint the client
 answers with ``resources/read``, so one per change is enough, and a filter is
 params like any other, refused with ``-32602`` when HQ will not take it.
 
@@ -43,6 +45,7 @@ from collections.abc import Callable, Coroutine, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated, Any
 
 from asgiref.sync import sync_to_async
@@ -55,7 +58,6 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from hq.platform.application import agent_access, agent_admission, derivations
 from hq.platform.application.agent_limits import StreamSlot
 from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANGED, Aimed
-from hq.platform.application.figured import Figure, Joined
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resource_refusals import ResourceError
 from hq.platform.application.security import AuthorizationError, Principal
@@ -110,38 +112,24 @@ def ends_at() -> float | None:
 _ANSWER = TypeAdapter(Any)
 
 
-def _said(value: Any) -> Any:
-    """``value`` as what it says, never when it was said: a figure is its
-    number and a joined sentence its parts, so a moment ``when`` words as "5
-    minutes ago" and later as "Nov 3, 3:04 PM" is the one moment it names."""
-
-    if isinstance(value, Figure):
-        return {"figure": str(value.figure)}
-    if isinstance(value, Joined):
-        return {"joined": [_said(part) for part in value.parts]}
-    if isinstance(value, dict):
-        return {key: _said(item) for key, item in value.items()}
-    if isinstance(value, list | tuple):
-        return [_said(item) for item in value]
-    return value
-
-
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """What one resource answered its stream's caller when last read, hashed,
-    and the tables that read read: a write to none of them leaves it standing."""
+    """What one resource answered its stream's caller at ``at``, hashed, and
+    the tables that read read: a write to none of them leaves it standing."""
 
     said: str
     reads: frozenset[str]
+    at: datetime
 
 
-def reading(uri: str, principal: Principal) -> Reading:
-    """What ``uri`` answers ``principal`` now: the read ``resources/read`` answers with, or its refusal."""
+def reading(uri: str, principal: Principal, at: datetime | None = None) -> Reading:
+    """What ``uri`` answers ``principal`` with the clock at ``at`` (now, when
+    not given): the read ``resources/read`` answers with, or its refusal."""
 
-    with derivations.tables_read() as tables:
-        found = _ANSWER.dump_python(resources.read(uri, principal), by_alias=True, fallback=str)
-    said = hashlib.sha256(_ANSWER.dump_json(_said(found), fallback=str)).hexdigest()
-    return Reading(said, frozenset(tables))
+    moment = at or derivations.clock()
+    with derivations.pinned(moment), derivations.tables_read() as tables:
+        found = _ANSWER.dump_json(resources.read(uri, principal), by_alias=True, fallback=str)
+    return Reading(hashlib.sha256(found).hexdigest(), frozenset(tables), moment)
 
 
 def readings(uris: Iterable[str], principal: Principal) -> dict[str, Reading]:
@@ -317,8 +305,15 @@ class Streams:
     def _read(self, stream: Stream, uri: str) -> bool:
         """``uri`` read again as ``stream``'s caller and kept as its last reading; whether its answer moved."""
 
+        with self._lock:
+            was = stream.watched.get(uri)
+        if was is None:
+            return False
         try:
-            now = reading(uri, stream.principal)
+            # At the last reading's moment, so only what it says can differ.
+            again = reading(uri, stream.principal, was.at)
+            moved = again.said != was.said
+            now = reading(uri, stream.principal) if moved else again
         except REFUSED:
             with self._lock:
                 stream.watched.pop(uri, None)
@@ -327,11 +322,10 @@ class Streams:
             logger.exception("listen.read_again_failed")
             return False
         with self._lock:
-            was = stream.watched.get(uri)
-            if was is None:
+            if uri not in stream.watched:
                 return False
             stream.watched[uri] = now
-        return now.said != was.said
+        return moved
 
     async def _deliver(self, event: ServerEvent, streams: list[Stream]) -> None:
         if not streams:

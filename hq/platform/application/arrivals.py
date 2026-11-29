@@ -23,7 +23,6 @@ lazy from hq.domains.control_plane.models import ProviderInventory
 lazy from hq.platform.core.network import client_ip
 
 from .derivations import passed, present
-from .figured import told
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .inventory import record_inventory
@@ -225,7 +224,7 @@ class Arrival:
     def phrase(self) -> str:
         """ "3 hours ago, directly over the tailnet"."""
 
-        return told(t"{when(self.last_seen)}, {self.how}")
+        return f"{when(self.last_seen)}, {self.how}"
 
 
 def arrivals(snapshots=()) -> dict[str, Arrival]:

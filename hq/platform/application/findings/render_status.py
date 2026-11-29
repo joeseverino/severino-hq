@@ -21,7 +21,6 @@ from hq.domains.control_plane.observations.host import (
 
 from .. import unit_timers
 from ..absence import UNREPORTED
-from ..figured import told
 from ..freshness import missed
 from ..moments import Span, moment, since_when, when
 from ..projection import iso
@@ -252,7 +251,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
                 explanation=(
-                    told(t"Changes in 1Password since {when(failed[0].confirmed_at, estate.now)} have not reached it.")
+                    f"Changes in 1Password since {when(failed[0].confirmed_at, estate.now)} have not reached it."
                     if last_good is not None
                     else "Changes in 1Password have not reached it."
                 ),
@@ -295,7 +294,7 @@ def _stale_claim(stale: tuple[Rendering, ...]) -> str:
     since = moment(stamp)
     if since is None:
         return f"Has never {did}"
-    return told(t"Has not {did} {since_when(since)}")
+    return f"Has not {did} {since_when(since)}"
 
 
 def _stale(estate: FindingEstate) -> tuple[Finding, ...]:

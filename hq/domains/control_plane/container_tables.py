@@ -10,8 +10,8 @@ from django.utils.text import capfirst, get_text_list, slugify
 
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
-from hq.platform.application.figured import Figure, told
-from hq.platform.application.moments import labeled, when
+from hq.platform.application.figured import Figure
+from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted, ended, measured
@@ -151,7 +151,7 @@ def _image(standing: Any) -> Cell:
         pinned = Cell("built on its host", dot=True)
     else:
         pinned = Cell("tag only", tip="It runs whatever the tag pointed at when it was pulled.", dot=True)
-    built = (Cell(labeled("built", standing.built), dot=True),) if standing.built else ()
+    built = (Cell(f"built {when(standing.built)}", dot=True),) if standing.built else ()
     return Cell(
         standing.image.short,
         readout=True,
@@ -232,7 +232,7 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
     else:
         said = f"{capfirst(standing.summary)}, and no newer release yet."
     if standing.release and standing.release.get("published"):
-        said = told(t"{said} Released {when(standing.release['published'])}.")
+        said += f" Released {when(standing.release['published'])}."
     moved = (
         (Cell.toned(f"Its tag {standing.tag} now names a newer build than the one running.", "attention"),)
         if standing.moved_to

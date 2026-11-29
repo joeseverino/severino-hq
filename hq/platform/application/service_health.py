@@ -13,7 +13,6 @@ from django.utils.text import capfirst, get_text_list
 
 from hq.platform.application.labels import dotted
 
-from .figured import told
 from .freshness import OUT_OF_DATE
 from .projection import read_once
 from .tone import Tone
@@ -144,7 +143,7 @@ def _as_last_read(found: Health, service: Any) -> Health:
     stale = route.stale_reading if route is not None else None
     if stale is None or found.state is None:
         return found
-    said = told(t"{found.label} when last read, {when(stale.observed_at)}.")
+    said = f"{found.label} when last read, {when(stale.observed_at)}."
     return Health(
         Tone.SERIOUS if found.state == Tone.SERIOUS else Tone.ATTENTION,
         OUT_OF_DATE,

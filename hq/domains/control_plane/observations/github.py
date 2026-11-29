@@ -15,7 +15,6 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
-from hq.platform.application.figured import told
 lazy from hq.platform.application import dependency_updates
 lazy from hq.platform.application.moments import moment, since_when, when
 lazy from hq.platform.application.ui import counted
@@ -563,12 +562,12 @@ def _allowance(record: Mapping[str, Any]) -> str:
 
     said = f"{int(record.get('remaining') or 0):,} of {int(record.get('limit') or 0):,} left"
     if (resets := moment(record.get("resets_at"))) is not None:
-        said = told(t"{said}, resets {when(resets)}")
-    said = told(t"{said}; HQ spent {int(record.get('spent') or 0):,}")
+        said += f", resets {when(resets)}"
+    said += f"; HQ spent {int(record.get('spent') or 0):,}"
     if (others := record.get("others_spent")) is not None:
-        said = told(t"{said}, others {int(others):,}")
+        said += f", others {int(others):,}"
         if (since := moment(record.get("others_since"))) is not None:
-            said = told(t"{said} {since_when(since)}")
+            said += f" {since_when(since)}"
     return said
 
 

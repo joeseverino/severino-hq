@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, op
 from .absence import Absent, NotRead
 from .derivations import reached
 from .labels import dotted
-from .moments import Span, labeled
+from .moments import Span, when
 from .pieces import Partial
 from .process_caches import kept
 from .tone import Phrase, Tone
@@ -48,7 +48,7 @@ COULD_NOT_READ = "Could not be read"
 def last_read(at: datetime | str) -> str:
     """When a reading was taken, as a sentence in plain text."""
 
-    return labeled(LAST_READ, at)
+    return f"{LAST_READ} {when(at)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +96,7 @@ def age_of(
     ``unread`` why there is none."""
 
     if reading is not None:
-        failed = labeled("tried", tried) if tried else ""
+        failed = f"tried {when(tried)}" if tried else ""
         if reading.observed_at is None:
             return Age(reading.state, note=failed, absent=reading.absent)
         wrong = COULD_NOT_READ if failed else OUT_OF_DATE * reading.stale

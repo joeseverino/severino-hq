@@ -36,7 +36,6 @@ lazy from hq.platform.core.attribution import own_operation
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
 from .command_fields import Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty
 from .contracts import Effect, pascal
-from .figured import told
 from .integration_specs import CapabilitySpec, command_adapter
 from .process_caches import kept
 from .quoted import Quoted
@@ -389,11 +388,7 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     title = run_title(playbook, automation_adoption.playbook_titles())
     state = OperationRequest.State(holding["state"])
     asked_at = moment(holding.get("created_at"))
-    since = (
-        told(t"{lower_first(state.as_job.label)} {since_when(asked_at)}")
-        if asked_at
-        else lower_first(state.as_job.label)
-    )
+    since = f"{lower_first(state.as_job.label)} {since_when(asked_at)}" if asked_at else lower_first(state.as_job.label)
     machines = [str(host) for host in details.get("machines") or ()]
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:

@@ -9,7 +9,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.entity_links import connection_anchor, declared_link
 from hq.platform.application.freshness import reading_age
-from hq.platform.application.moments import labeled
+from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
 from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
@@ -221,7 +221,7 @@ def _state(row: Any) -> Cell:
     instance = connection.instance
     line = None
     if row.read_requested_at:
-        line = Cell(labeled("Read asked", row.read_requested_at), muted=True, shows="narrow-more")
+        line = Cell(f"Read asked {when(row.read_requested_at)}", muted=True, shows="narrow-more")
     elif said := connection.state_line:
         line = replace(
             Cell.toned(said, "serious") if connection.says_missing else Cell(said),
@@ -229,7 +229,7 @@ def _state(row: Any) -> Cell:
             shows="more" if connection.state_line_quiet else "narrow-more",
         )
     elif row.changes_only and instance.observed_at:
-        line = Cell(labeled("Checked", instance.observed_at), muted=True, shows="narrow-more")
+        line = Cell(f"Checked {when(instance.observed_at)}", muted=True, shows="narrow-more")
     elif not (row.sight and row.sight.sights) and instance.observed_at:
         line = Cell(piece=reading_age(at=instance.observed_at), muted=True, shows="narrow-more")
     problems = (Cell.toned(counted(row.problems, "problem"), "attention", row.problems_url),) if row.problems else ()

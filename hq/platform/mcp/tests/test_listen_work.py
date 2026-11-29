@@ -17,8 +17,9 @@ from django.utils import timezone
 from hq.domains.projects.models import Project
 from hq.platform.application import agent_admission, agent_limits, agent_registry
 from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.derivations import since
 from hq.platform.application.freshness import Age, last_read
-from hq.platform.application.moments import when
+from hq.platform.application.moments import Span, expiry_words, when
 from hq.platform.core import ahead
 from hq.platform.core.models import AuditLog
 
@@ -89,33 +90,41 @@ class ListenWorkTests(TransactionTestCase):
         self.assertEqual(self.reads_of(NAMED), opened, "the project was not read again for a write to the people")
 
     def test_an_answer_whose_words_moved_with_the_clock_alone_is_no_change(self):
-        moment = timezone.now() - timedelta(minutes=5)
-        clock = {"now": moment + timedelta(minutes=5)}
+        opened_at = timezone.now()
+        moment = opened_at - timedelta(minutes=5)
 
         def answer(uri, principal):
             said = self.answer(uri, principal)
             if uri != NAMED:
                 return said
-            # A moment alone, a reading's last read, and its age joined with what is wrong.
-            with frozen(clock["now"]):
-                age = Age("stale", at=moment, lead="Out of date").words
-                return {**said, "seen": when(moment), "read": last_read(moment), "age": age}
+            # Every way HQ words time against the clock: a moment, a reading's
+            # last read and age, an expiry, and a length up to now.
+            return {
+                **said,
+                "seen": when(moment),
+                "read": last_read(moment),
+                "age": Age("stale", at=moment, lead="Out of date").words,
+                "expires": expiry_words(moment + timedelta(days=3)),
+                "for": str(Span(since(moment))),
+            }
 
         asked = _listen(1, resourceSubscriptions=[NAMED, COUNTED])
 
         async def steps(application):
-            async with listening(application, AGENT, asked) as reply:
-                await reply.message()
-                (stream,) = STREAMS.open_streams()
-                was = stream.watched[NAMED]
-                clock["now"] = moment + timedelta(minutes=7)
-                both = lambda: (  # noqa: E731
-                    Project.objects.filter(slug="example").update(name="Example"),
-                    get_user_model().objects.create(username="example-person"),
-                )
-                await asyncio.to_thread(_stored, self.keeper, both)
-                updated = await reply.message()
-                now = stream.watched[NAMED]
+            with frozen(opened_at):
+                async with listening(application, AGENT, asked) as reply:
+                    await reply.message()
+                    (stream,) = STREAMS.open_streams()
+                    was = stream.watched[NAMED]
+                    both = lambda: (  # noqa: E731
+                        Project.objects.filter(slug="example").update(name="Example"),
+                        get_user_model().objects.create(username="example-person"),
+                    )
+                    # Two days on, every one of those words has moved.
+                    with frozen(opened_at + timedelta(days=2)):
+                        await asyncio.to_thread(_stored, self.keeper, both)
+                        updated = await reply.message()
+                    now = stream.watched[NAMED]
             return was, now, updated
 
         with mock.patch(READ, side_effect=answer):
@@ -124,10 +133,10 @@ class ListenWorkTests(TransactionTestCase):
         self.assertGreater(self.reads_of(NAMED), 1, "read again, since a table it reads was written")
         self.assertEqual(updated["method"], UPDATED)
         self.assertEqual(updated["params"]["uri"], COUNTED, "only the count moved")
-        self.assertEqual(now, was, "'5 minutes ago' and '7 minutes ago' name one moment")
+        self.assertEqual(now, was, "the project says what it said: only the clock moved")
 
     def test_a_change_heard_while_a_pass_reads_is_read_by_that_pass_never_beside_it(self):
-        entered, release = threading.Event(), threading.Event()
+        entered, release, folded = threading.Event(), threading.Event(), threading.Event()
         reading = {"now": 0, "most": 0}
 
         def answer(uri, principal):
@@ -135,6 +144,9 @@ class ListenWorkTests(TransactionTestCase):
                 reading["now"] += 1
                 reading["most"] = max(reading["most"], reading["now"])
                 first_again = self.read.count(uri) == 1
+                # Opened, read again and found moved, read as it now is: the next is the fold.
+                if self.read.count(uri) == 3:
+                    folded.set()
             try:
                 said = self.answer(uri, principal)
                 if first_again:
@@ -157,16 +169,16 @@ class ListenWorkTests(TransactionTestCase):
                 # A pass asked for while one reads: it reads nothing beside it.
                 await STREAMS.read_again()
                 release.set()
-                # The first read saw "One"; what the second rename owed is read
-                # by the pass under way before it ends, and sees "Two".
-                first = await asyncio.wait_for(reply.message(), PATIENCE)
-                second = await asyncio.wait_for(reply.message(), PATIENCE)
-            return first, second
+                updated = await asyncio.wait_for(reply.message(), PATIENCE)
+                # What the second rename owed is read by the pass under way before it ends.
+                read_by_the_pass = await asyncio.to_thread(folded.wait, PATIENCE)
+            return updated, read_by_the_pass
 
         with mock.patch(READ, side_effect=answer):
-            first, second = _run(steps)
+            updated, read_by_the_pass = _run(steps)
 
-        self.assertEqual([first["params"]["uri"], second["params"]["uri"]], [NAMED, NAMED])
+        self.assertEqual(updated["params"]["uri"], NAMED)
+        self.assertTrue(read_by_the_pass, "the change heard during the pass was read by it")
         self.assertEqual(reading["most"], 1, "never two reads of a stream's resources at once")
 
     @override_settings(SEVERINO_AGENT_CALLS_PER_MINUTE=60, SEVERINO_AGENT_CALL_BURST=1)
