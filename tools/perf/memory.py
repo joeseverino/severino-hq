@@ -25,14 +25,14 @@ lazy from django.core.management import call_command
 lazy from django.test import override_settings
 
 from hq.platform.core.attribution import from_the_shell
-from hq.platform.core.tests.task import usage
 from tools.dev import extension_set
 from tools.perf import parse, runs
 from tools.perf.memory_probe import AFTER, BOOT, MARK, PASS, READY
 from tools.perf.report import commit_of
 from tools.perf.table import aligned
+from tools.task import usage
 lazy from hq.platform.core import seeds
-lazy from hq.platform.core.tests.browser.estate import navigation
+lazy from hq.platform.core.tests.browser.estate_pages import navigation
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "var" / "perf"

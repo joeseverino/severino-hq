@@ -21,8 +21,8 @@ from urllib.parse import urlencode
 from django.utils.text import capfirst
 lazy import django
 
-from hq.platform.core.tests.task import Usage
 from tools.credentials import Call, Refused, Send, UsageError, https
+from tools.task import Usage
 
 # Each loads once django.setup() has run, in ``catalog``.
 lazy from hq.platform.application.capabilities import capability_registry

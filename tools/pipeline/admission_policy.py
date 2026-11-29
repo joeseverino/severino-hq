@@ -9,9 +9,9 @@ lint:drift-admission-policy holds the copy to this; its fix mode writes it.
 
 import json
 
-from hq.platform.core.tests.task import usage
 from tools.derived import hold
 from tools.pipeline.plugin_identity import HOST, plugin_api_version
+from tools.task import usage
 
 PATH = HOST / "policy" / "plugin-admission-v1.json"
 

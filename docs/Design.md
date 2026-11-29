@@ -35,7 +35,7 @@ the floor has, and `mise run audit:supports` what the gates' own engines
 answer.
 
 Each rule names its gate where one enforces it. A lower-case gate without
-`test_` is a rule of `LayoutBrowserTests` (`hq/platform/core/tests/browser/layout.py`), held on
+`test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
 every page at every width it applies to, each a subtest named for the rule,
 the page and the width. The browser gate holds only what a reader would see
 break: content past its box or the page's edge, content cut or out of reach,
@@ -45,7 +45,7 @@ something moving once it is drawn. Alignment, evenness, placement and
 proportion are taste, held by review and by looking (`mise run dev:look`),
 never by a number; [Held by eye](#held-by-eye) collects the ones a gate is
 most tempted to measure. So each check of the layout survey (`CHECKS` in
-`hq/platform/core/tests/browser/probes/`) says in its `reader_sees` what a
+`tools/browser/probes/`) says in its `reader_sees` what a
 reader sees when it fails, and one whose failure is only uneven does not
 belong there (`CheckRegistryTests`).
 
@@ -172,7 +172,7 @@ refuses a measure token and a width cap in `ch`). Never make an element holding 
 restyles its contents once the container is measured and runs their
 transitions from nothing, so every button fades in on load.
 *Gates:* the overflow sweep at a phone's width (402), 820 and 1360
-(`WIDTHS` in `hq/platform/core/tests/browser/widths.py`);
+(`WIDTHS` in `tools/browser/widths.py`);
 `test_viewport_breakpoints_only_go_down`, a ceiling that only falls.
 
 Text is cut in one sheet, `css/app/cuts.css`, in one of two ways that each
@@ -621,7 +621,7 @@ measured against the page's beneath, as the criterion leaves out a target
 tick box is hit through its labels too. The stylesheet's `--target-min` is
 held to the same size.
 *Gate:* the survey's `small targets` (`SMALL_TARGETS` in
-`hq/platform/core/tests/browser/probes/boxes.py`), on every page and width the
+`tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
 A printed page's provenance belongs in its frame's `print_footer` block;

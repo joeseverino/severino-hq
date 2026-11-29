@@ -16,8 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hq.platform.core.tests.task import RefError, git, usage
 from tools.gate.verdict import Gate, Step, run
+from tools.task import RefError, git, usage
 
 ROOT = Path(__file__).resolve().parents[2]
 

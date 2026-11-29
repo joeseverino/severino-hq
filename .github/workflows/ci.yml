@@ -207,7 +207,7 @@ jobs:
         run: mise run test
 
   # Real-browser layout invariants over synthetic example.* pages
-  # (hq/platform/core/tests/browser/). Every request the page makes is answered in
+  # (tools/browser/). Every request the page makes is answered in
   # process; the browser reaches nothing. Each browser:* gate is a leg, an
   # engine's gate split into shares side by side, each its `shard` of the
   # pages and tests (hq/platform/core/tests/browser/shards.py). Named without

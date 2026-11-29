@@ -7,7 +7,7 @@ description = "Build the demo and check it in WebKit"
 hide = true
 depends = [{ task = "setup:browser", args = ["webkit"] }, "demo:build"]
 extends = "heavy"
-run = "uv run --group browser python -m unittest demo.check -v"
+run = "uv run --group browser python -m unittest tools.demo_check -v"
 
 # Every browser test but the catalog walk, in WebKit, which judges, as HQ is
 # read in Safari: the whole package, whose modules are not named test*.py so
@@ -19,7 +19,7 @@ run = "uv run --group browser python -m unittest demo.check -v"
 description = "Every real-browser test but the catalog walk, over the stress estate and the example estate, in WebKit"
 hide = true
 extends = "django-browser"
-vars.labels = "hq.platform.core.tests.browser --pattern '[!_]*.py' --exclude-tag catalog"
+vars.labels = "tools.browser --pattern '[!_]*.py' --exclude-tag catalog"
 
 # A second engine, so a break WebKit happens not to show still fails, over
 # the narrow set that says it: every shared part, the example estate at a phone
@@ -33,11 +33,11 @@ extends = "django-browser"
 env = { HQ_BROWSER_ENGINE = "chromium" }
 depends = [{ task = "setup:browser", args = ["chromium"] }, "setup:lint-tools"]
 vars.labels = """\
-  hq.platform.core.tests.browser.catalog.layout.CatalogLayoutTests \
-  hq.platform.core.tests.browser.catalog.layout.ScriptedCatalogLayoutTests \
-  hq.platform.core.tests.browser.estate.ExampleEstateBrowserTests \
-  hq.platform.core.tests.browser.plants.CheckExampleTests \
-  hq.platform.core.tests.browser.components.ComponentLayoutTests.test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock"""
+  tools.browser.catalog_layout.CatalogLayoutTests \
+  tools.browser.catalog_layout.ScriptedCatalogLayoutTests \
+  tools.browser.estate.ExampleEstateBrowserTests \
+  tools.browser.plants.CheckExampleTests \
+  tools.browser.components.ComponentLayoutTests.test_the_face_arriving_late_is_the_gates_move_under_a_fixed_clock"""
 
 # The catalog walk, every shared part, in the system faces of the machine it
 # runs on, in WebKit unless HQ_BROWSER_ENGINE names another (the test runner
@@ -50,4 +50,4 @@ description = "Every catalog entry's layout rules in this machine's fonts, in We
 hide = true
 extends = "django-browser"
 depends = ["setup:lint-tools"]
-vars.labels = "hq.platform.core.tests.browser --pattern '[!_]*.py' --tag catalog"
+vars.labels = "tools.browser --pattern '[!_]*.py' --tag catalog"

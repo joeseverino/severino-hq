@@ -5,9 +5,9 @@ reads attributes only from tracked files, so the file is committed and
 lint:drift-gitattributes holds it.
 """
 
-from hq.platform.core.tests.task import usage
 from tests.mise_tasks import ROOT, mise_tasks, writes
 from tools.derived import hold
+from tools.task import usage
 
 PATH = ROOT / ".gitattributes"
 HEADER = """\

@@ -1162,7 +1162,7 @@ it, and `search` offers the search field.
 connection includes this part. On a live HQ it renders nothing; on a saved copy
 (`SEVERINO_RENDERED_COPY`, set only in code by whatever renders the copy, as the demo does) it
 marks the line as an example connection, not the reader's. *Gate:*
-`demo/check.py` on the built demo.
+`tools/demo_check.py` on the built demo.
 
 ### partials/_form.html
 

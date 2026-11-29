@@ -19,13 +19,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from hq.platform.core.tests.task import FAST_BASE, Usage, changed_paths, usage
 from tests.mise_tasks import HEAVY_LOCK, locks, mise_tasks
 from tools.gate import chain, turn as gate_turn
 from tools.gate.chain import SENT, fast_base, record_pass
 from tools.gate.selection import python_files, selection, source_first, whole_suite
 from tools.gate.turn import ONE, in_share, weighed
 from tools.gate.verdict import Gate, Step, run
+from tools.task import FAST_BASE, Usage, changed_paths, usage
 
 # The tag of the quick gates: each declares the files it reads as its sources,
 # and mise's --affected picks those a change touched. Those selected run side

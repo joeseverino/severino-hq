@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hq.platform.core.tests import task
+from tools import task
 from tools.dev import extension_set
 from tools.perf import runs
 from tools.perf.mcp_probe import (

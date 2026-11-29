@@ -6,9 +6,9 @@ importing the other, so ``hq_runner/secret_words.py`` is
 lint:drift-secret-words holds the copy to it; its fix mode writes it.
 """
 
-from hq.platform.core.tests.task import usage
 from tests.mise_tasks import ROOT
 from tools.derived import hold
+from tools.task import usage
 
 SOURCE = ROOT / "hq" / "domains" / "control_plane" / "secret_words.py"
 COPY = ROOT / "hq_runner" / "secret_words.py"

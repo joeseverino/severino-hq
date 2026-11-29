@@ -25,7 +25,7 @@ from hq.platform.core.example_estate.names import OWNER_USERNAME
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.models import AuditLog
 from hq.platform.core.tests import crowding
-from hq.platform.core.tests.browser import estate
+from hq.platform.core.tests.browser import estate_pages
 
 
 class RegistryTests(SimpleTestCase):
@@ -94,8 +94,8 @@ class DemoTests(TestCase):
 
     def test_the_estates_record_pages_hold_each_page_an_extensions_demo_names(self):
         with plugin_testing.installed(_with_demo([], pages=("/examples/demo/7/",))):
-            self.assertIn("/examples/demo/7/", estate.records())
-            self.assertIn("/examples/demo/7/", estate.estate_pages())
+            self.assertIn("/examples/demo/7/", estate_pages.records())
+            self.assertIn("/examples/demo/7/", estate_pages.estate_pages())
 
     def test_a_record_a_demo_made_by_hand_is_the_owners_in_the_browser_when_it_says(self):
         made = timezone.now() - timedelta(days=35)

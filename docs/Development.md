@@ -517,7 +517,7 @@ component catalog entries the change reaches to every check the catalog's
 sweeps hold, in WebKit at 320 and 1280 pixels, through `mise run dev:look
 --rule survey`, once with script and once with `--no-script`. A template reaches each entry whose page draws it;
 a sheet reaches each entry whose markup holds a class or data attribute named
-by a rule a changed line lies in (`hq/platform/core/tests/look_reach.py`), and
+by a rule a changed line lies in (`tools/look/reach.py`), and
 every entry when such a rule names neither (an element, `:root`, a token).
 `tools/gate/look_entries.py` names each file's reach in the look's output,
 and leaves out a file that reaches every entry: that look is the whole
@@ -859,7 +859,7 @@ token for each such gate, and every token beside a gate that takes the lock.
 process it splits its pages among, one for each twenty pages up to what the
 machine holds, or perf's when `--base` or `--perf` runs perf after it and it
 draws more. A look that is one process however many tokens it holds (fewer
-than two processes' pages, `look_shares.alone`) with no perf after it takes
+than two processes' pages, `shares.alone`) with no perf after it takes
 none: it starts at once on the machine it was typed on, beside whatever holds
 the turn, and never goes to a second machine, since its seconds of work are
 shorter than the trip. `all`, a family or a sweep of forty pages or more, a
@@ -1043,7 +1043,7 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    worktree is still its own: each `var/gate/` verdict that names the tree
    sent (any other is left there, and said so), the logs, `var/look/` and
    `var/perf/`. A look's folder is reserved here before the run is sent
-   (`look_runs.RUN`), since runs sent at once shoot in worktrees of their own
+   (`runs.RUN`), since runs sent at once shoot in worktrees of their own
    there and land in this checkout's one `var/look/`.
    A pass fast recorded there is recorded here only then, its file naming the
    machine it ran on, and so is the record of what each test ran that
@@ -1080,7 +1080,7 @@ each pin lives. Beyond those:
 ### Browser layout
 
 `mise run browser` installs the WebKit the locked Playwright pins (HQ is read
-in Safari) and runs the package `hq.platform.core.tests.browser`. It renders
+in Safari) and runs the package `tools.browser`. It renders
 the dashboard, service, connections, machine, topology and project pages over
 a synthetic `example.*` estate at phone through desktop widths, with
 JavaScript off and on.
@@ -1097,7 +1097,7 @@ It checks what a reader would lose:
 - [axe-core](https://github.com/dequelabs/axe-core)'s WCAG A and AA rules and
   its best practices hold, text contrast in each palette, run as every probe
   is so a page's policy never meets it
-  (`hq/platform/core/tests/browser/probes/axe.py`, whose `LEFT_OUT` names each
+  (`tools/browser/probes/axe.py`, whose `LEFT_OUT` names each
   rule it does not hold, and why);
 - in the Chromium leg, each page's Cumulative Layout Shift stays within 0.1.
 
@@ -1132,12 +1132,12 @@ run prints two ledgers: each check's time in the page, and each rule's time
 per subtest, each row with where it was slowest. They fail nothing.
 
 A check is declared once, beside its probe: an entry of its probe module's
-`CHECKS` (`hq/platform/core/tests/browser/probes/__init__.py` says what an
+`CHECKS` (`tools/browser/probes/__init__.py` says what an
 entry holds), which the survey collects from every module there, so a new check lands as
 its `CHECKS` entry, never an edit to `survey.py`. The entry carries its own
 examples, markup it must find (`plants`, each with the findings it expects)
 and markup it must pass (`clear`), and one test walks them all in each engine
-(`hq/platform/core/tests/browser/plants.py`), so a check needs no test of its
+(`tools/browser/plants.py`), so a check needs no test of its
 own.
 
 A check selects markup only through `SELECTORS`, handing a selector to the
@@ -1169,7 +1169,7 @@ the day it exists (`dev:look derived/<app>/<name>` shows one).
 
 The example estate (`hq/platform/core/example_estate/`, the homelab the demo
 and `manage.py seed showcase` show) is read by
-`hq.platform.core.tests.browser.estate` on every page the navigation declares.
+`tools.browser.estate` on every page the navigation declares.
 It is read with script on and deferred parts loaded, at 402, 820 and 1360
 pixels and, on a page that draws a table, at `WIDE_TABLES`, in the light
 palette at each and the dark at 402 and 1360 (in
@@ -1324,7 +1324,7 @@ filtered list) is a name like any other.
 
 A look of many pages (`all`) is split among processes, each with its own
 browser and a copy of the test database, its pages dealt as CI deals a
-browser gate's sweep (`hq/platform/core/tests/look_shares.py`). Each says
+browser gate's sweep (`tools/look/shares.py`). Each says
 the page it is on as it starts, after its share (`share 2/4:`); every page's
 lines then follow in the order asked, as one process prints them, and a
 line names how many processes looked. A share that ends early fails the
@@ -1353,7 +1353,7 @@ for `all` or a name no other page is: a `--base` whose parts' constructors this
 checkout's catalog does not fit still looks at every other page.
 
 A form's refused state is looked at by name, `post:<name>`, one of `POSTS` in
-`hq/platform/core/tests/look_posts.py`: the estate's owner sends that form to
+`tools/look/posts.py`: the estate's owner sends that form to
 the seed's estate once, as its page sends it, and the page is what the refusal
 answers, its errors drawn. What it sends is written there or read from the
 estate, never typed, and the page must answer the refusal's status: one the
@@ -1368,7 +1368,7 @@ never holds still is cut from one reading of it, and its line says so, as is a
 `.failed.png`.
 
 A run removes the folders older than a day beyond the newest `KEPT_RUNS` of
-them (`hq/platform/core/tests/look_runs.py`) as it starts, so an earlier run's shots
+them (`tools/look/runs.py`) as it starts, so an earlier run's shots
 stay where it printed them. A page that could not be looked at (refused, no
 `main`, a rule that could not run) is shot as it stands, as
 `<page>-<width>.failed.png`.
@@ -1411,7 +1411,7 @@ what it finds on a page the gates read is what they fail on. Markup a vendored
 script draws (`data-vendored` on its mount, `SELECTORS["vendored"]`: the API
 reference's viewer) is styled by its own rules alone, and the gates read
 none of it. It reads each page as its gate does (`Judged` in
-`hq/platform/core/tests/browser/widths.py`, which the sweeps read too): at
+`tools/browser/widths.py`, which the sweeps read too): at
 its widths, `WIDE_TABLES` among them on a page that draws a table, and where
 the gate opens a page (a catalog entry, a list, a page without script),
 again with every fold open, a fold within a fold and one a region brings in
@@ -1432,7 +1432,7 @@ once the run ends; a run that fails prints each page's first finding, its
 check named first. Console errors, uncaught script errors and policy refusals
 are judged as findings are: without a base any fails the run, against one only
 a new one does. A file a page or the look can read (`SURVEY_INPUTS` in
-`hq/platform/core/tests/look.py`, with the look's own code) that changes
+`tools/look/look.py`, with the look's own code) that changes
 while the run draws is named in its last line with the tree it began on: what
 it found stands, and the gate keeps no pass of a tree that moved (`tree -`).
 
@@ -1463,7 +1463,7 @@ With `--columns`, `--eval` or `--probe`, each line the base measured otherwise
 is printed under this checkout's, marked with the ref.
 
 `--probe <module>:<NAME>` runs one probe of
-`hq/platform/core/tests/browser/probes/` on each shot, as the survey runs it,
+`tools/browser/probes/` on each shot, as the survey runs it,
 with `--arg`'s JSON as its argument (the selector the survey passes it, from
 `SELECTORS`). Its findings print a line each beside the shot and are kept as
 `.probe.txt`, so a probe is tried on a page before it is wired into the

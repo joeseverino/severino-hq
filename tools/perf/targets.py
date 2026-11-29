@@ -19,9 +19,9 @@ from pathlib import Path
 
 from hq.config import serve
 from hq.platform.application import http_read
-from hq.platform.core.tests.task import PREFIX, trusted_mise
 from tools.dev.extension_set import NAMED
 from tools.perf import parse, runs
+from tools.task import PREFIX, trusted_mise
 lazy from hq.platform.core import seeds
 lazy from tools.gate import turn
 

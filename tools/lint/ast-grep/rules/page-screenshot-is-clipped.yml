@@ -9,10 +9,10 @@ language: python
 severity: error
 message: A screenshot of the whole page is taken with no clip, outside the helper that clips it.
 note: >-
-  Call shoot_page(page, path, ...) from hq.platform.core.tests.browser.shots,
+  Call shoot_page(page, path, ...) from tools.browser.shots,
   which shoots to TALLEST at most and returns what the shot left out.
 ignores:
-  - "hq/platform/core/tests/browser/shots.py"
+  - "tools/browser/shots.py"
 rule:
   pattern: $PAGE.screenshot($$$)
   has:

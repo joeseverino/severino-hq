@@ -14,8 +14,8 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-from hq.platform.core.tests.task import usage
 from tools.derived import hold
+from tools.task import usage
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tools/fonts/InterVariable.woff2"

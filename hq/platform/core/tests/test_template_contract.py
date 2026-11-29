@@ -13,7 +13,7 @@ from django.test import RequestFactory, SimpleTestCase, tag
 
 from hq.platform.core import plugin_validation as validation, template_contract
 from hq.platform.core.plugin_validation import template_violations
-from hq.platform.core.tests import look_reach
+from hq.platform.core.tests.browser.catalog.drawings import drawings
 from hq_sdk.money import money
 from hq_sdk.pages import PageAction, PageDialog, page_context
 from hq_sdk.testing import plain
@@ -143,7 +143,7 @@ class PublicClassTests(SimpleTestCase):
         }
         for path in (ROOT / "static" / "js").rglob("*.js"):
             words |= set(re.findall(r"[\w-]*\w", path.read_text(encoding="utf-8")))
-        words |= set().union(*(drawing.words for drawing in look_reach.drawings().values()))
+        words |= set().union(*(drawing.words for drawing in drawings().values()))
         built = tuple(word[:-1] for word in words if word.endswith("*"))
 
         unwritten = {

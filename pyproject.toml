@@ -99,12 +99,6 @@ name = "Nothing outside tools/ imports it: it is development and CI code the ima
 type = "forbidden"
 source_modules = ["hq", "hq_sdk", "hq_runner", "tests", "demo"]
 forbidden_modules = ["tools"]
-# dev:look is development code like the turn it runs in: it composes the set a
-# base can load, runs perf in its share, and holds the heavy turn.
-ignore_imports = [
-  "hq.platform.core.tests.look -> tools.**",
-  "hq.platform.core.tests.look_shares -> tools.**",
-]
 
 [[tool.importlinter.contracts]]
 name = "The MCP services reach no model: they read and write through an application service or projection"
@@ -491,6 +485,10 @@ check-typed-exception = true
 # ssh), each as an argument list, and execs a known command in its own place.
 # A shell string (S602, S604, S605) stays refused here too.
 "tools/**" = ["S603", "S606", "S607"]
+# The browser gate and dev:look are tests the runner runs, each a TestCase over
+# the example estate, so they patch and resolve a route as a test does.
+"tools/browser/**" = ["TID251"]
+"tools/look/**" = ["TID251"]
 # Lint and build steps that run one tool of the toolchain by name, as an argument list.
 "hq/platform/core/plain_words.py" = ["S603", "S607"]
 "demo/build.py" = ["S607"]
@@ -561,10 +559,11 @@ files = [
     "hq_runner",
     "tools/credentials.py",
     "hq/platform/core/tests/browser",
-    "hq/platform/core/tests/look.py",
-    "hq/platform/core/tests/look_records.py",
-    "hq/platform/core/tests/look_report.py",
-    "hq/platform/core/tests/look_tables.py",
+    "tools/browser",
+    "tools/look/look.py",
+    "tools/look/records.py",
+    "tools/look/report.py",
+    "tools/look/tables.py",
 ]
 exclude = "(^|/)(tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
@@ -590,10 +589,11 @@ warn_return_any = true
 [[tool.mypy.overrides]]
 module = [
     "hq.platform.core.tests.browser.*",
-    "hq.platform.core.tests.look",
-    "hq.platform.core.tests.look_records",
-    "hq.platform.core.tests.look_report",
-    "hq.platform.core.tests.look_tables",
+    "tools.browser.*",
+    "tools.look.look",
+    "tools.look.records",
+    "tools.look.report",
+    "tools.look.tables",
 ]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false

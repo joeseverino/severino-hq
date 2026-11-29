@@ -16,10 +16,10 @@ from typing import NamedTuple
 
 import grimp
 
-from hq.platform.core.tests.task import RefError, names
 from tests.mise_tasks import run_files
 from tools.gate import chain, ran
 from tools.gate.names import Edit, at_base, changes, module_name, name_reach, outlines
+from tools.task import RefError, names
 
 # Never part of the Django suite: other languages and vendored trees.
 SKIP_PARTS = {"node_modules", "controller", ".venv", "staticfiles"}
@@ -733,7 +733,7 @@ def chosen(modules: dict[str, Path], reached: set[str], touched: set[str]) -> se
 # through. Such a test is a source check that starts no browser (the probe
 # check among them), so those selected run ahead of the rest, in fast:source,
 # and a refusal there is printed before the suite starts.
-BROWSER_MODULES = "hq.platform.core.tests.browser_modules"
+BROWSER_MODULES = "tools.tests.browser_modules"
 
 
 def source_first(labels: list[str], files: list[Path]) -> tuple[list[str], list[str]]:

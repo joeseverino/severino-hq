@@ -466,7 +466,7 @@ def shell() -> None:
 
 def main() -> int:
     # Imported here, so a pick, which every composing step asks first, loads none of HQ.
-    from hq.platform.core.tests.task import usage
+    from tools.task import usage
 
     checkouts = [Path(each).expanduser() for each in usage().repeated("checkout")]
     named = extension_set(checkouts)

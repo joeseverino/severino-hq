@@ -1,5 +1,5 @@
 # A check that drives a browser hears what a page throws through
-# hq/platform/core/tests/browser/uncaught.py, which fails on an uncaught
+# tools/browser/uncaught.py, which fails on an uncaught
 # error but WebKit's line for a failed fetch the page handled. A pageerror
 # listener of its own would answer an engine's misreport its own way, or not
 # at all. Every module is read, tests above all.
@@ -7,9 +7,9 @@ id: page-errors-heard-through-uncaught
 language: python
 severity: error
 message: A check listens for a page's errors itself.
-note: Hear them through Uncaught(page, ...) from hq.platform.core.tests.browser.uncaught.
+note: Hear them through Uncaught(page, ...) from tools.browser.uncaught.
 ignores:
-  - "hq/platform/core/tests/browser/uncaught.py"
+  - "tools/browser/uncaught.py"
 rule:
   kind: call
   all:

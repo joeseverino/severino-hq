@@ -29,8 +29,8 @@ from hq.platform.core.example_estate import REQUEST
 from hq.platform.core.example_estate.records import SERVER_ASSET, UNFILED_RECEIPT
 from hq.platform.core.models import AuditLog
 from hq.platform.core.tests import crowding
-from hq.platform.core.tests.browser.estate import ask_as_production
-from hq.platform.core.tests.browser.gate import answered
+from hq.platform.core.tests.browser.answers import answered
+from hq.platform.core.tests.browser.estate_pages import ask_as_production
 
 
 def _highlights():

@@ -30,14 +30,14 @@ from hq.platform.core.example_estate import automation
 from hq.platform.core.example_estate.agents import AGENT, NOT_CARRIED, REWRITE
 from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
-from hq.platform.core.tests.browser.estate import (
+from hq.platform.core.tests.browser.answers import answered
+from hq.platform.core.tests.browser.estate_pages import (
     ask_as_production,
     estate_pages,
     fragments_of,
     landings,
     owner_client,
 )
-from hq.platform.core.tests.browser.gate import answered
 
 
 class ExampleEstateTests(TestCase):

@@ -124,7 +124,7 @@ repository, who made it and the day the pages were saved. Without script the con
 a link to this README. The API reference names the example HQ as its server,
 so Scalar does not offer GitHub Pages as one.
 
-## What the checks hold (`demo/check.py`)
+## What the checks hold (`tools/demo_check.py`)
 
 - Every address a page links or a script reads is a file in the demo, the
   examples the Design page draws in shadow roots included, and so is every
