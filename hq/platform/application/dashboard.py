@@ -16,7 +16,7 @@ from hq.domains.contacts import inbox
 from hq.platform.application.url_query import with_query
 
 from . import sections
-from .attention import finding_why, raising_section, readable_by
+from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -112,9 +112,11 @@ def _reader(principal: Principal) -> tuple[Any, ...]:
 @derivation("attention.readable", reads=READER_QUEUE_READS, vary=_reader)
 def readable_queue(principal: Principal) -> list[QueueItem]:
     """The composed queue as ``principal`` may read it (``attention.readable_by``),
+    with each device waiting for their approval (``attention.devices_awaiting``),
     derived once per change, the one way each door reads it."""
 
-    return readable_by(principal, work_queue())
+    devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal))
+    return [*readable_by(principal, work_queue()), *devices]
 
 
 def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:
@@ -195,12 +197,14 @@ def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
     that raises it (``attention.raising_section``), so a row drawn anywhere is the
     queue's own item, by the same key."""
 
-    labels = {domain.id: domain.label for domain in host_domains()}
+    sections = [(raising_section(finding), finding) for finding in findings]
     return tuple(
-        row
-        for finding in findings
-        for row in finding_rows(raising_section(finding), labels[raising_section(finding)], (finding,))
+        row for section, finding in sections for row in finding_rows(section, _section_label(section), (finding,))
     )
+
+
+def _section_label(section: str) -> str:
+    return next(domain.label for domain in host_domains() if domain.id == section)
 
 
 def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:

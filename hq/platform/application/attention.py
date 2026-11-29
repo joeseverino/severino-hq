@@ -24,6 +24,7 @@ from .references import Kind
 from .security import cli_principal, internal_principal
 from .tone import Tone
 from .ui import counted, ended
+lazy from .agent_devices import awaiting, device_anchor
 lazy from .approval_review import asked, preview
 lazy from .approvals import Offer, offers, pending, reads_every_hold
 lazy from .domains import host_domains
@@ -170,6 +171,32 @@ def waiting_for_approval() -> tuple[Finding, ...]:
             )
         )
     return tuple(items)
+
+
+def devices_awaiting(principal) -> tuple[Finding, ...]:
+    """One item per device whose agent waits for ``principal``'s approval
+    (``agent_devices.awaiting``). Its calls do nothing until a person
+    approves or blocks it, so it is decided, never dismissed."""
+
+    page = reverse("agent_policy")
+    return tuple(
+        Finding(
+            rule=APPROVAL,
+            subject=device_anchor(device.pk),
+            severity=Tone.ATTENTION,
+            claim=f"{device.identity.client_id} wants to act from {device.name or device.node_id}",
+            explanation=DEVICE_HELD,
+            why="An agent called from a device no person has approved. " + DEVICE_HELD,
+            primary=opens("Open agents", f"{page}#{device_anchor(device.pk)}"),
+            since=device.first_seen,
+            held=True,
+        )
+        for device in awaiting(principal)
+    )
+
+
+# What a device awaiting approval means, said by its item.
+DEVICE_HELD = "Its agent's calls from it do nothing until you approve or block it."
 
 
 def readable_by[Item: Mapping[str, Any]](principal, items: list[Item]) -> list[Item]:
