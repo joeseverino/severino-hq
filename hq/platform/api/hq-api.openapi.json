@@ -47653,7 +47653,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else failing first.",
+            "description": "The order the records come in; absent, the best match first for a search, else last run failed first.",
             "explode": true,
             "in": "query",
             "name": "sort",

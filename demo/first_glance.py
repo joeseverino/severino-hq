@@ -8,13 +8,21 @@ from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
-from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import (
+    ApprovalRequest,
+    InboundSource,
+    OperationRequest,
+    OperationState,
+    ProviderInventory,
+)
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, WEBHOOK_KIND, WORKFLOW_RUN_KIND
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, FILESYSTEM_KIND, REBOOT_KIND, UNIT_KIND
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.expenses.models import Expense
+from hq.domains.jobs import runner
+from hq.domains.jobs.models import Job
 from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.services import UPDATE as RECEIPT_UPDATE, serialize_receipt
 from hq.platform.application import certificate_expiry, readings
@@ -37,7 +45,7 @@ from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import automation, doors, network
+from hq.platform.core.example_estate import automation, doors, network, work
 from hq.platform.core.example_estate.agents import ASSISTANT
 from hq.platform.core.example_estate.docker import BY_TAG
 from hq.platform.core.example_estate.infra import CERTIFICATE
@@ -69,6 +77,7 @@ def settle(owner) -> list[str]:
     automation.rescanned()
     _finish_waiting()
     _run_again_what_did_not_finish(person)
+    _ran_to_the_end()
     _swept_since()
     _file_dropped_receipts(person)
     _cost_handed_down(person)
@@ -117,9 +126,13 @@ def _report(operation_id: str) -> None:
 
 
 def _finish_waiting() -> None:
-    """The worker takes each run that waits for it and finishes it; a claim
-    also ends a run whose worker stopped reporting."""
+    """The worker finishes the run it holds, then takes each run that waits
+    for it and finishes it; a claim also ends a run whose worker stopped
+    reporting."""
 
+    held = OperationRequest.objects.filter(state=OperationState.CLAIMED, claimed_by=automation.WORKER)
+    for operation_id in held.values_list("pk", flat=True):
+        _report(str(operation_id))
     while True:
         with doors.controller("claim"):
             claimed = claim_next_operation(automation.WORKER, capabilities=automation.CLAIMS_RUNS)["operation"]
@@ -148,6 +161,15 @@ def _run_again_what_did_not_finish(person) -> None:
         with doors.request(f"/commands/{capability_name(manifest.id)}/"):
             request_run(manifest, command, principal=person, idempotency_key=key)
     _finish_waiting()
+
+
+def _ran_to_the_end() -> None:
+    """Each of HQ's own jobs under way or waiting its turn, run to its end:
+    a static copy never moves on, so a page would show it running forever."""
+
+    for job in Job.objects.filter(state__in=work.LIVE):
+        job.delete()
+        runner.run(job.kind, job.label, lambda _progress: {}, actor=job.actor, request=job.request)
 
 
 def _swept_since() -> None:

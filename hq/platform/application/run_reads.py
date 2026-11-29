@@ -327,8 +327,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                 WorkQuery,
                 WorkItem,
                 sorts=(
-                    ListSort("failed", "Failing first", ("lead", "-created_at"), _failed_first),
-                    ListSort("-failed", "Failing last", ("-lead", "-created_at")),
+                    ListSort("failed", "Last run failed first", ("lead", "-created_at"), _failed_first),
+                    ListSort("-failed", "Last run failed last", ("-lead", "-created_at")),
                     *ListSort.both("-created_at", "Newest first", "Oldest first"),
                     ListSort("title", "Job A–Z", ("title", "-created_at"), _a_to_z),
                     ListSort("-title", "Job Z–A", ("-title", "-created_at")),

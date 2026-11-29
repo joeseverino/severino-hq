@@ -40,8 +40,9 @@ controller reports HQ's own pages use. It:
 
 - adopts the commit a later Refresh reads;
 - declines the agent's held requests except its DNS change;
-- lets the worker finish what waits, and runs again each playbook whose newest
-  run did not finish;
+- lets the worker finish the run it holds and what waits, and runs again each
+  playbook whose newest run did not finish;
+- runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the
   proxy's unused certificates deleted, the events Worker deployed again with
