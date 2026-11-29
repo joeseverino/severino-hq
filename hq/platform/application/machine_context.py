@@ -55,14 +55,9 @@ def sections_for(machine, *, principal: Principal) -> tuple[ServiceSection, ...]
 
 
 def _identity(machine) -> ServiceSection | None:
-    """The declarations that constitute this machine, and what each is filed as.
-
-    A machine declared twice (as a machine, and as the device the tailnet
-    knows) files the second under a suffixed key, since keys are unique across
-    kinds, so ``x`` and ``x-2`` read as two machines to anyone who meets the
-    second first. A name that looks like a duplicate is worth one row to
-    explain and expensive to rediscover.
-    """
+    """The declarations that constitute this machine, each named with its
+    kind beneath, since two that name one machine (a machine, and the device
+    the tailnet knows) are called by the same name."""
 
     keys = list(
         dict.fromkeys(
@@ -81,23 +76,14 @@ def _identity(machine) -> ServiceSection | None:
     by_key = {r.key: r for r in ManagedResource.objects.filter(key__in=keys)}
     records = tuple(
         (
-            Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
-            Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED),
-            Cell(
-                "Its key ends in a number because the plain key was already in use"
-                if key.rpartition("-")[2].isdigit() and not key.rpartition("-")[2].startswith("0")
-                else "",
-                muted=True,
+            replace(
+                Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
+                lines=(Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED, muted=True),),
             ),
         )
         for key in keys
     )
-    return ServiceSection(
-        id="identity",
-        label="Records in HQ",
-        columns=("Record", "Type", "Note"),
-        records=records,
-    )
+    return ServiceSection(id="identity", label="Records in HQ", columns=("Record",), records=records)
 
 
 # What supplies a name, as this page heads each column.

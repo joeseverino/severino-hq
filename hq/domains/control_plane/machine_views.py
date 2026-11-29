@@ -126,7 +126,6 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             lines=tuple(
                 replace(
                     Cell.of(entity_link("connection", ref)),
-                    readout=True,
                     parts=(Cell("not answering", muted=True),) if ref in unanswered else (),
                 )
                 for ref in item["reached_by"]
