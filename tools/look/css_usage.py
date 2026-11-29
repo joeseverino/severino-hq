@@ -37,7 +37,9 @@ from hq.platform.core.stylesheets import DIRECTORY, SHEETS, STATIC
 from hq.platform.core.tests.css_blocks import Block, blocks_of, named
 from tools.browser.widths import WIDTHS, viewport
 from tools.look import shares
-from tools.look.look import _DIALOGS, Look, this_run
+from tools.look.asked import this_run
+from tools.look.look import Look
+from tools.look.states import _DIALOGS
 
 # What a forced state makes every element at once, as DevTools' :hov pane
 # forces it on one.

@@ -34,7 +34,7 @@
 #USAGE flag "--deep" help="Also every page the estate pages link to: each record and the command forms it opens"
 #USAGE flag "--composed" help="With the extension set mise.local.toml names loaded, as mise run test --composed loads it, so estate/all and the route names reach the extensions' pages; its first line names the tree each is imported from, and HQ_LOCAL_PYTHONPATH on the command line composes an extension worktree instead. The extensions bring no data of their own: their pages draw empty beside the seed's estate"
 
-# The look is tools/look/look.py; `mise run perf` measures after
+# The look is tools/look/; `mise run perf` measures after
 # it, in the same heavy turn. The docs' pictures are demo/screenshot.py's, a
 # step of its own (dev:look:docs) with the demo it draws from.
 set -eu
@@ -66,7 +66,7 @@ eval "set -- ${usage_pages:?}"
 # it is given, with no perf after it, takes none: it runs here, beside the
 # turn, one such look at a time (tools/gate/turn.py, BESIDE).
 weight="$(uv run --group browser python manage.py shell --no-imports -v 0 \
-    -c 'from tools.look.look import refuse_early; refuse_early()')"
+    -c 'from tools.look.asked import refuse_early; refuse_early()')"
 turn_share="$(printf '%s\n' "${weight}" | tail -n 1)"
 turn_bound=30m
 # shellcheck source=tools/lib/remote.sh

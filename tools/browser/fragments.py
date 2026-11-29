@@ -7,7 +7,7 @@ from typing import override
 from urllib.parse import parse_qsl, urlsplit
 
 from django.contrib.auth import get_user_model
-from django.db import connections, transaction
+from django.db import transaction
 from django.template import Context, Template
 from django.template.loader import render_to_string
 from django.test import Client
@@ -18,6 +18,7 @@ from hq.platform.application.pages import PageAction, PageVisit
 from hq.platform.application.visit_refresh import FOLLOWS
 from hq.platform.core import ahead
 from hq.platform.core.models import UpstreamReading
+from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.tests.browser.answers import answered, sent
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import NONCE, ORIGIN
@@ -99,14 +100,12 @@ def _stored():
     database while Playwright's loop runs."""
 
     def store():
-        try:
+        with connections_of_its_own():
             keeper = ahead.Keeper()
             keeper.turn()
             UpstreamReading.objects.create(key="example.live", value={}, observed_at=datetime.now(UTC))
             UpstreamReading.objects.filter(key="example.live").delete()
             keeper.turn()
-        finally:
-            connections.close_all()
 
     writer = threading.Thread(target=store)
     writer.start()

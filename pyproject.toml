@@ -560,9 +560,12 @@ files = [
     "tools/credentials.py",
     "hq/platform/core/tests/browser",
     "tools/browser",
+    "tools/look/asked.py",
+    "tools/look/base.py",
     "tools/look/look.py",
     "tools/look/records.py",
     "tools/look/report.py",
+    "tools/look/states.py",
     "tools/look/tables.py",
 ]
 exclude = "(^|/)(tests\\.py|test_[^/]*\\.py|migrations/)"
@@ -590,9 +593,12 @@ warn_return_any = true
 module = [
     "hq.platform.core.tests.browser.*",
     "tools.browser.*",
+    "tools.look.asked",
+    "tools.look.base",
     "tools.look.look",
     "tools.look.records",
     "tools.look.report",
+    "tools.look.states",
     "tools.look.tables",
 ]
 disallow_untyped_defs = false

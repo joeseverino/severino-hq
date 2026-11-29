@@ -64,44 +64,12 @@ SORTED = """() => {
 }"""
 
 
-def _sorted_fold() -> DataTable:
-    """A row heading a fold, a row and a row across the table under it, and a
-    row its sort puts first."""
-
-    columns = (TableColumn("What"), TableColumn("When"))
-    return DataTable(
-        "Events",
-        columns,
-        (
-            Row((Cell("Example second", fold=True), Cell("Nov 2")), folds="example-second"),
-            Row((Cell("Example item"), Cell("Nov 2")), folded="example-second"),
-            Row((Cell("Example rest"),), folded="example-second", across=True),
-            Row((Cell("Example first"), Cell("Nov 1"))),
-        ),
-    )
-
-
 # A reason held across the table under the row it folds beneath, far wider
 # than any table has room for on one line.
 REASON = " ".join(["Example reason, read from example.com and refused"] * 40)
 # The widths of the table's tracks past its own columns, its line names left out.
 SPARE = r"""(columns) => getComputedStyle(document.querySelector('main .data-table'))
   .gridTemplateColumns.replace(/\[[^\]]*\] */g, "").split(" ").slice(columns).map(parseFloat)"""
-
-
-def _folded_reason() -> DataTable:
-    """A row of four columns heading a fold, and a long reason across the
-    table under it."""
-
-    columns = (TableColumn("Name"), TableColumn("State"), TableColumn("Read"), TableColumn("When"))
-    return DataTable(
-        "Readings",
-        columns,
-        (
-            Row((Cell("Example connection", fold=True), Cell("Ok"), Cell("12"), Cell("Nov 1")), folds="example"),
-            Row((Cell(REASON),), folded="example", across=True),
-        ),
-    )
 
 
 class FoldBrowserTests(LayoutBrowserTests):
@@ -126,7 +94,19 @@ class FoldBrowserTests(LayoutBrowserTests):
 
     @with_script
     def test_a_sort_on_the_page_keeps_a_folds_rows_under_the_row_that_heads_them(self):
-        self.pages = {**self.pages, "sorted-probe": probe("{% data_table table %}", table=_sorted_fold())}
+        # A row heading a fold, a row and a row across the table under it, and
+        # a row its sort puts first.
+        table = DataTable(
+            "Events",
+            (TableColumn("What"), TableColumn("When")),
+            (
+                Row((Cell("Example second", fold=True), Cell("Nov 2")), folds="example-second"),
+                Row((Cell("Example item"), Cell("Nov 2")), folded="example-second"),
+                Row((Cell("Example rest"),), folded="example-second", across=True),
+                Row((Cell("Example first"), Cell("Nov 1"))),
+            ),
+        )
+        self.pages = {**self.pages, "sorted-probe": probe("{% data_table table %}", table=table)}
         self.open("sorted-probe", WIDE)
 
         self.assertEqual(
@@ -153,7 +133,12 @@ class FoldBrowserTests(LayoutBrowserTests):
         """The name column keeps the room left over, so the columns reach the
         table's end, with the fold closed and with it open."""
 
-        self.pages = {**self.pages, "reason-probe": probe("{% data_table table %}", table=_folded_reason())}
+        # A row of four columns heading a fold, and a long reason across the
+        # table under it.
+        columns = (TableColumn("Name"), TableColumn("State"), TableColumn("Read"), TableColumn("When"))
+        heads = Row((Cell("Example connection", fold=True), Cell("Ok"), Cell("12"), Cell("Nov 1")), folds="example")
+        table = DataTable("Readings", columns, (heads, Row((Cell(REASON),), folded="example", across=True)))
+        self.pages = {**self.pages, "reason-probe": probe("{% data_table table %}", table=table)}
         self.open("reason-probe", WIDE)
         self.assertEqual(set(self.page.evaluate(SPARE, 4)), {0})
 

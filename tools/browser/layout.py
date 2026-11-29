@@ -5,7 +5,8 @@ from typing import override
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.verdicts import signature
-from tools.browser.gate import RULE_COSTS, SET_ASIDE, BrowserGate
+from tools.browser.gate import RULE_COSTS, BrowserGate
+from tools.browser.popovers import SET_ASIDE
 from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
 from tools.browser.stress import stress_estate

@@ -2,8 +2,6 @@
 opens the reference on request, each tag or one operation, every entry drawn."""
 
 import difflib
-import hashlib
-import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +12,7 @@ from django.urls import reverse
 
 from hq.platform.api.tags import scalar_slug
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.core.digests import digest
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.selectors import SELECTORS, css
 
@@ -85,7 +84,7 @@ def _schema_key(document, part):
         return ""
     if "$ref" in schema:
         return schema["$ref"]
-    return hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
+    return digest(schema)
 
 
 @dataclass(frozen=True)

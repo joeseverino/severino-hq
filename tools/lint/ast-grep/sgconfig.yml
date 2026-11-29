@@ -3,8 +3,9 @@
 # under rule-tests/. A rule's scope is its own files: and ignores:, globs from
 # the repository root in which `*` crosses directories. A rule for code HQ
 # runs reads hq, hq_sdk and tools less their tests/, test_*.py and
-# migrations/; a rule for test code reads tests/, test_*.py, testing.py and
-# *_testing.py; a rule with neither reads every module.
+# migrations/; a rule for test code reads tests/, test_*.py, testing.py,
+# *_testing.py and the browser gate and look in tools/browser and tools/look,
+# which run as tests; a rule with neither reads every module.
 ruleDirs:
   - rules
 testConfigs:

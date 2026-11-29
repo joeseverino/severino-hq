@@ -20,6 +20,9 @@ files:
   - "**/test_*.py"
   - "**/testing.py"
   - "**/*_testing.py"
+  # The browser gate and the look run as tests, in tools/ since no image ships them.
+  - "tools/browser/**"
+  - "tools/look/**"
 rule:
   kind: keyword_argument
   has:

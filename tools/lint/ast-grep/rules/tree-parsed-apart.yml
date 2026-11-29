@@ -19,6 +19,9 @@ files:
   - "**/test_*.py"
   - "**/testing.py"
   - "**/*_testing.py"
+  # The browser gate and the look run as tests, in tools/ since no image ships them.
+  - "tools/browser/**"
+  - "tools/look/**"
 ignores:
   - "hq/platform/application/tests/writers.py"
   - "hq/platform/core/tests/django_printers.py"

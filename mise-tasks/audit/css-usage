@@ -13,7 +13,7 @@
 set -eu
 # What was asked is checked before the turn; the last line is the share of it the look takes.
 weight="$(uv run --group browser python manage.py shell --no-imports -v 0 \
-    -c 'from tools.look.look import refuse_early; refuse_early()')"
+    -c 'from tools.look.asked import refuse_early; refuse_early()')"
 turn_share="$(printf '%s\n' "${weight}" | tail -n 1)"
 turn_bound=30m
 # shellcheck source=tools/lib/remote.sh

@@ -1432,7 +1432,7 @@ once the run ends; a run that fails prints each page's first finding, its
 check named first. Console errors, uncaught script errors and policy refusals
 are judged as findings are: without a base any fails the run, against one only
 a new one does. A file a page or the look can read (`SURVEY_INPUTS` in
-`tools/look/look.py`, with the look's own code) that changes
+`tools/look/base.py`, with the look's own code) that changes
 while the run draws is named in its last line with the tree it began on: what
 it found stands, and the gate keeps no pass of a tree that moved (`tree -`).
 

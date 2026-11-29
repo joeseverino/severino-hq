@@ -44,6 +44,8 @@ ignores:
   - "hq/platform/application/infrastructure.py"
   - "hq/platform/application/provider_forms.py"
   - "hq/platform/application/service_facets.py"
+  # dev:look reads mise's usage spec of its own task, which no provider declares.
+  - "tools/look/asked.py"
 rule:
   kind: except_clause
   not:

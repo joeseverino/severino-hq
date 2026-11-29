@@ -22,6 +22,9 @@ ignores:
   - "**/testing.py"
   - "**/*_testing.py"
   - "hq/**/templatetags/**"
+  # The browser gate's probe pages are what its checks are proven on; no page
+  # of HQ's receives them.
+  - "tools/browser/**"
   # A part's catalog example is a template, drawing the part inside the page
   # markup around it; no page receives it.
   - "hq/platform/core/part_examples/**"

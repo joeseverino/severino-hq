@@ -9,7 +9,8 @@ import threading
 from django.test import SimpleTestCase
 
 from hq.platform.core.run_report import CompositionRemoteResult, CompositionTextResult
-from tools.browser.gate import BrowserGate, failure_name
+from tools.browser.gate import BrowserGate
+from tools.browser.watched import failure_name
 
 
 class Probe(BrowserGate):

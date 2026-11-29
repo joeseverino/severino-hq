@@ -1,10 +1,8 @@
 """The browser gate every real-browser test is built on: one browser, pages served locally, a failure saved."""
 
-import io
 import json
 import mimetypes
 import os
-import pickle
 import platform
 import re
 import shlex
@@ -13,32 +11,27 @@ import tempfile
 from collections import deque
 from collections.abc import Mapping
 from contextlib import contextmanager
-from functools import cache, partial
-from hashlib import sha256
-from html import unescape
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, ClassVar, cast, final, override
+from typing import TYPE_CHECKING, Any, cast, final, override
 from unittest import TestResult, mock
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.test import Client, RequestFactory, SimpleTestCase
+from django.test import SimpleTestCase
 from django.urls import reverse
-from django.utils.csp import CSP
 lazy from playwright.sync_api import Error as BrowserError
 
 from hq.platform.core import verdicts
-from hq.platform.core.csp_views import _blocked, _csp_violations, _directive
 from hq.platform.core.run_report import Cost, tally
-from hq.platform.core.speculation import rules_document
 from hq.platform.core.stalls import stall_watch
 from hq.platform.core.stylesheets import stylesheet
 from hq.platform.core.test_runner import browser_engine, browser_failures
-from hq.platform.core.tests.browser.answers import Sent, SentFile, answered
+from hq.platform.core.tests.browser.answers import Sent, SentFile
 from hq.platform.core.tests.browser.selectors import SELECTORS, css
-from hq.platform.core.tests.browser.serving import NONCE, ORIGIN, static_file
+from hq.platform.core.tests.browser.serving import ORIGIN, static_file
 from hq.platform.core.tests.browser.shards import share, sweeps
 from tools.browser.probes.axe import rules_read
 from tools.browser.probes.palette import (
@@ -78,107 +71,23 @@ lazy from hq.platform.core.tests.browser import catalog
 # (a dataclass's are), which would load a lazy import at once.
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Playwright
-
-
-def failure_name(params):
-    """A failed subtest's screenshot name: its page, width and rule, then
-    whatever else names it, as one file name."""
-
-    first = [key for key in ("page", "width", "rule") if key in params]
-    keys = [*first, *sorted(key for key in params if key not in first)]
-    name = "-".join(str(params[key]) for key in keys)
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-")[:150] or "subtest"
-
+from tools.browser.policy import _LIFTED_SHEETS, lifted, named_by_every_page, policy, policy_reports
+from tools.browser.popovers import HIDE_POPOVER, POPOVER_KINDS, SHOW_POPOVER
+from tools.browser.watched import _HOLDS_THE_TEST, _Watched, failure_name, pickles_beside
 
 # How long a test waits on the page for anything it asks: an action, a
 # navigation, a failure's shot of a long page.
 _ACTION_WITHIN = 30_000
+
+
 # A browser that never comes up fails its class rather than holding the heavy
 # turn for Playwright's own three minutes.
 _LAUNCH_WITHIN = 30_000
 
+
 # The system a page is drawn on, named in each finding: an engine draws in
 # that system's fonts, and macOS's monospace face is wider than Linux's.
 MACHINE = {"Darwin": "macOS"}.get(platform.system(), platform.system())
-
-# What a running test holds that holds the test itself; the parent has no use
-# for either, and Django sends them as None.
-_HOLDS_THE_TEST = ("_outcome", "_subtest")
-
-
-class _Beside(pickle.Pickler):
-    """A pickler that writes ``test`` as a reference wherever it meets it."""
-
-    def __init__(self, file, test):
-        super().__init__(file)
-        self.test = test
-
-    @override
-    def persistent_id(self, obj):
-        return "test" if obj is self.test else None
-
-
-class _Back(pickle.Unpickler):
-    def __init__(self, file, test):
-        super().__init__(file)
-        self.test = test
-
-    @override
-    def persistent_load(self, pid):
-        return self.test
-
-
-def pickles_beside(test, value):
-    """Whether ``value`` survives a pickle that carries ``test`` as well.
-
-    In that pickle a reference back to the test is the test already written,
-    so here it stands as one rather than pickling the test again.
-    """
-
-    sent = io.BytesIO()
-    try:
-        _Beside(sent, test).dump(value)
-        _Back(io.BytesIO(sent.getvalue()), test).load()
-    except Exception:  # noqa: BLE001  # any failure to pickle leaves the value out
-        return False
-    return True
-
-
-class _Watched:
-    """A test's result, marking the test ``failed`` when it fails outside a
-    subtest, having a failed subtest's page shot as it fails, and handing a
-    subtest's findings to the run, which fails once per defect
-    (`run_report.Findings`), in place of the subtest's own failure.
-
-    A parallel worker's result keeps no list of failures to look in: it
-    sends each one to the parent as it happens. The mark is a plain flag on
-    the test, which a worker pickles with a failed subtest.
-    """
-
-    def __init__(self, result, test):
-        self.result = result
-        self.test = test
-
-    def __getattr__(self, name):
-        return getattr(self.result, name)
-
-    def addError(self, test, err):
-        self.test.failed = True
-        self.result.addError(test, err)
-
-    def addFailure(self, test, err):
-        self.test.failed = True
-        self.result.addFailure(test, err)
-
-    def addSubTest(self, test, subtest, err):
-        # Shot as the subtest ends, so the page is still the one it failed on.
-        found = self.test.recorded(subtest.params, err) if hasattr(self.result, "addFindings") else None
-        if err is not None and (found is None or found[1]):
-            self.test.subtest_failed(subtest.params)
-        if found is not None:
-            self.result.addFindings(test, found[0])
-            err = None
-        self.result.addSubTest(test, subtest, err)
 
 
 def tab_key(browser):
@@ -231,111 +140,13 @@ def streamed(route, events=""):
     route.fulfill(headers={"Content-Type": "text/event-stream"}, body=f"retry: 3600000\n\n{events}")
 
 
-# HQ's policy takes a style only from a sheet of its own origin, and a page a
-# test puts together is answered under it, so the gate lifts each style
-# attribute such a page writes into a sheet it serves. Each element is named
-# by a data attribute and its declarations are written twice: unlayered, where
-# they outrank every rule of HQ's layered stylesheet as an inline style does,
-# and in a layer named before HQ's, where an !important one outranks HQ's own
-# as an inline one does. A page HQ answered is never lifted: a style it writes
-# is refused, which is the policy's point, and test_rendered holds HQ's markup
-# to writing none but the custom properties a table's layout hands its sheet,
-# which the gate leaves where HQ writes them.
-_STYLE_ATTRIBUTE = re.compile(r'(<[a-zA-Z][^>]*?)\sstyle="([^"]*)"')
-# A <style> such a page writes is lifted the same way, its rules unlayered, as
-# a sheet laid over the page (`add_css`) has them.
-_STYLE_ELEMENT = re.compile(r"<style>(.*?)</style>", re.DOTALL)
-_HEAD = re.compile(r"<head\b[^>]*>", re.IGNORECASE)
-_DOCTYPE = re.compile(r"<!doctype html>", re.IGNORECASE)
-LIFTED = "/gate-lifted-styles/"
-_LIFTED_SHEETS: dict[str, str] = {}
-
-
-def served_sheet(css):
-    """The address the gate serves ``css`` at, a sheet of the page's own
-    origin, which its policy admits."""
-
-    path = f"{LIFTED}{sha256(css.encode()).hexdigest()[:16]}.css"
-    _LIFTED_SHEETS[path] = css
-    return path
-
-
-@cache
-def lifted(body):
-    """``body`` with its style attributes moved to a sheet ``LIFTED`` serves,
-    linked ahead of every other so its layer is the first one named."""
-
-    declared = []
-    sheets = []
-
-    def named(match):
-        declared.append(unescape(match[2]))
-        return f'{match[1]} data-gate-style="{len(declared)}"'
-
-    def taken(match):
-        sheets.append(match[1])
-        return ""
-
-    body = _STYLE_ATTRIBUTE.sub(named, _STYLE_ELEMENT.sub(taken, body))
-    if not declared and not sheets:
-        return body
-    rules = "\n".join(f'[data-gate-style="{at}"] {{ {style} }}' for at, style in enumerate(declared, 1))
-    path = served_sheet(f"@layer gate-lifted {{\n{rules}\n}}\n{rules}\n" + "\n".join(sheets))
-    opening = _HEAD.search(body) or _DOCTYPE.search(body)
-    at = opening.end() if opening else 0
-    return f'{body[:at]}<link rel="stylesheet" href="{path}">{body[at:]}'
-
-
-def policy_reports(body):
-    """Each violation a report to HQ's endpoint names, as the page's path, the
-    directive and what it refused, read as the endpoint reads it."""
-
-    try:
-        violations = _csp_violations(json.loads(body))
-    except ValueError:
-        return [("", "an unreadable report", body[:80] or "nothing")]
-    return [
-        (
-            urlsplit(str(violation.get("document-uri") or violation.get("documentURL") or "")).path,
-            _directive(violation) or "a directive",
-            _blocked(violation) or "inline",
-        )
-        for violation in violations
-    ]
-
-
-# What carries the policy: Django's two headers, and the endpoint core.middleware
-# names for its reports.
-POLICY_HEADERS = (CSP.HEADER_ENFORCE, CSP.HEADER_REPORT_ONLY, "Reporting-Endpoints")
-
-
-def policy():
-    """The policy headers HQ sends with a page that took a nonce, read off a
-    real one whose nonce is ``NONCE``: what a page put together by a test is
-    answered with, so its script tags carry ``NONCE``."""
-
-    with mock.patch("django.utils.csp.generate_nonce", return_value=NONCE):
-        response = Client().get(settings.LOGIN_URL)
-    headers = {name: value for name, value in response.items() if name in POLICY_HEADERS}
-    if f"'nonce-{NONCE}'" not in headers.get(CSP.HEADER_ENFORCE, ""):
-        raise AssertionError(f"{settings.LOGIN_URL} took no nonce, so its policy admits no script.")
-    return headers
-
-
-def named_by_every_page():
-    """What a signed-in page's headers send the browser to fetch, by path, as
-    HQ's view answers it: the speculation rules."""
-
-    path = reverse("speculation_rules")
-    return {path: answered(rules_document(RequestFactory().get(path)))}
-
-
 # What the page reports of a policy's refusal, with script on: the directive and
 # what it refused. An engine also logs each refusal to the console, which names
 # them too, and is all a page with script off has.
 _REPORT_REFUSALS = """document.addEventListener('securitypolicyviolation', (event) => {
   window.hqRefused(event.effectiveDirective, event.blockedURI, event.sourceFile, event.lineNumber);
 });"""
+
 
 # The engine's line for an answer whose status says it failed: an answer the
 # gate gave, which a class holds as its own (the estate's `unanswered`).
@@ -347,6 +158,7 @@ _FAILED_ANSWER = "Failed to load resource: the server responded with a status of
 # arguments and its own output, and every call with its steps, a navigation's
 # included. It goes to a file, so a run that does not stall prints none of it.
 DRIVER_DEBUG = "pw:browser,pw:api"
+
 
 DRIVER_LOG_SHOWN = 80
 
@@ -400,78 +212,14 @@ def driver_log(path, stream):
     stream.writelines(tail)
 
 
-# Each popover's kind: its classes and the table and column it sits in. Popovers
-# of one kind are drawn by one partial in one place, so one of them stands for
-# all, and a pass over them costs a run per kind rather than per record.
-POPOVER_KINDS = """() => {
-  const tables = [...document.querySelectorAll('table')];
-  return [...document.querySelectorAll('[popover]')].map((popover) => {
-    const table = popover.closest('table');
-    return [popover.className, tables.indexOf(table), popover.closest('td, th')?.cellIndex ?? -1].join(' ');
-  });
-}"""
-# The popover at a place in the page shown as a reader shows it: the folds and
-# popovers that hold its opener opened, the opener brought to the middle of the
-# view, then the popover. A popover hung from an anchor is placed against what
-# the view leaves room for beside its opener, so one shown with its opener off
-# screen has no room on either side and is drawn where no reader sees it.
-# What names it in a finding and its shot, and whether it hangs from an anchor;
-# nothing for one no reader can show, its opener drawn nowhere.
-SHOW_POPOVER = """(place) => {
-  const popover = document.querySelectorAll('[popover]')[place];
-  const id = popover.id && CSS.escape(popover.id);
-  const opener = id && document.querySelector(
-    `[popovertarget="${id}"]:not([popovertargetaction=hide]), [commandfor="${id}"]:is([command=show-popover], [command=toggle-popover])`
-  );
-  const held = [];
-  for (let up = opener?.parentElement; up; up = up.parentElement) {
-    if (up.matches('details:not([open]), [popover]:not(:popover-open)')) held.unshift(up);
-  }
-  const was = {held: [], x: scrollX, y: scrollY};
-  const putBack = () => {
-    was.held.reverse().forEach((up) => {
-      if (up.matches('details')) up.open = false;
-      else if (up.matches(':popover-open')) up.hidePopover();
-    });
-    scrollTo(was.x, was.y);
-  };
-  try {
-    held.forEach((up) => {
-      if (up.matches('details')) up.open = true;
-      else up.showPopover();
-      was.held.push(up);
-    });
-    if (opener && !opener.getClientRects().length) throw new Error('its opener is drawn nowhere');
-    opener?.scrollIntoView({block: 'center', inline: 'nearest'});
-    popover.showPopover();
-  } catch {
-    putBack();
-    return null;
-  }
-  popover.lookPutBack = putBack;
-  const placed = getComputedStyle(popover);
-  const hung = ![undefined, 'auto', 'none', 'normal'].includes(placed.positionAnchor)
-    || ![undefined, 'none', 'normal'].includes(placed.positionArea);
-  return [popover.id ? `#${popover.id}` : `popover ${place + 1}`, popover.id || `${place + 1}`, hung];
-}"""
-# The popover SHOW_POPOVER showed hidden alone, the view and what was opened
-# to show it left as they stand, so the page beneath reads as it did with the
-# popover shown.
-SET_ASIDE = "() => [...document.querySelectorAll('[popover]')].find((p) => p.lookPutBack)?.hidePopover()"
-# The popover at a place hidden, and what was opened to show it closed again.
-HIDE_POPOVER = """(place) => {
-  const popover = document.querySelectorAll('[popover]')[place];
-  if (popover.matches(':popover-open')) popover.hidePopover();
-  popover.lookPutBack?.();
-  delete popover.lookPutBack;
-}"""
-
-
 # The ledgers a browser test keeps for the run's report (`report_costs`): each
 # check's time in the page, a probe timed where it runs (`_in_one_trip`), and
 # each rule's subtest, its probes' time in the page included (`hold`).
 CHECK_COSTS = "Browser checks, time in the page"
+
+
 RULE_COSTS = "Browser rules, time per subtest"
+
 
 # The finding of a catalog entry's page that does not draw the state it is
 # drawn to stand for (`Entry.premise`), so held nothing the checks could find.
@@ -505,7 +253,7 @@ class BrowserGate(SimpleTestCase):
     itself; ``setUp`` starts the context the test runs in.
     """
 
-    databases: ClassVar = {"default"}
+    databases = {"default"}  # noqa: RUF012 - SimpleTestCase declares it a plain attribute
     scripted = False
     # A failure says its findings whole: a reader acts on all of them.
     maxDiff = None
