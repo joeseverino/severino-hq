@@ -29,8 +29,8 @@ from ..action_items import (
     with_aside_state,
 )
 from ..dashboard import readable_queue
-from ..finding_model import Finding
-from ..findings import finding_key
+from ..findings.derived import finding_key
+from ..findings.model import Finding
 from ..projection import projection_scope
 from ..security import Capability, Principal, cli_principal
 

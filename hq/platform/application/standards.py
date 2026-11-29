@@ -15,8 +15,8 @@ from .tone import Tone, Toned
 from .ui import counted, ended
 lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
-lazy from .finding_model import Finding
-lazy from .standard_findings import worded
+lazy from .findings.model import Finding
+lazy from .findings.standard import worded
 
 
 class Standing(Toned):
@@ -230,7 +230,7 @@ class Measurement:
     results: tuple[CheckResult, ...]
     # Whether an unmet check is a fault (Advanced HQ posture, for HQ's own).
     enforced: bool = True
-    # What a finding about one check offers (``standard_findings.Help``), for
+    # What a finding about one check offers (``findings.standard.Help``), for
     # a standard whose subject has its fix written for it.
     helps: Callable[[Check], Any] | None = None
     # The kind of reading its checks are measured on, which its findings ask

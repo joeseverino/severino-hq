@@ -12,8 +12,8 @@ from django.conf import settings
 from hq.platform.core.network import parse_ip
 
 from .entity_links import EntityLink, entity_link
-from .finding_model import Finding, FindingEstate
-from .finding_steps import Do
+from .findings.model import Finding, FindingEstate
+from .findings.steps import Do
 from .reach import TAILNET
 from .tailnet import HQ_ADMITS_ONLY_NAMED
 from .tone import Tone

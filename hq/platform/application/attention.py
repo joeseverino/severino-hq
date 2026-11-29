@@ -14,8 +14,9 @@ from django.core.exceptions import ImproperlyConfigured
 
 from hq.platform.application.routes import reverse
 
-from .finding_model import Finding, FindingRule, opens, written_fact
-from .findings import estate_findings, finding_rules, rule_for
+from .findings.derived import estate_findings
+from .findings.model import Finding, FindingRule, opens, written_fact
+from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import lower_first
 from .projection import read_once

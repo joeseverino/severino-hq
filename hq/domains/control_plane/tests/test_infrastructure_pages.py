@@ -12,8 +12,8 @@ from pydantic import ValidationError
 from hq.platform.application.action_links import read_link
 from hq.platform.application.command_center import command_center
 from hq.platform.application.controller import ControllerReport, report_operation
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.findings import finding_rules
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.rules import finding_rules
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.markup_testing import actions, hrefs, select, text
 from hq.platform.application.plugin_testing import form_keyed

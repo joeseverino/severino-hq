@@ -5,8 +5,8 @@ from typing import Annotated, TypedDict
 
 from ..answer_fields import Since
 from ..describe import Describe, listed
-from ..finding_model import FindingEvidence
-from ..finding_steps import WrittenReason, WrittenSteps
+from ..findings.model import FindingEvidence
+from ..findings.steps import WrittenReason, WrittenSteps
 from ..plugins import ATTENTION_ORDER
 from ..ui import ended
 from ..workflows import WrittenAction

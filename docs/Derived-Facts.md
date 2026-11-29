@@ -74,7 +74,7 @@ Rules:
 - **A finding over a reading starts from its connection.** A spec's `facts`
   turns each record into `(key, value)` pairs on the node of the connection
   that read it, and a rule walks them with `connections_carrying(estate, key)`
-  (`finding_model.py`), as `dns_findings.py` does. The estate already holds
+  (`findings/model.py`), as `findings/dns.py` does. The estate already holds
   every connection's node, so a new finding of this kind needs no read of its
   own. A fact is one value: a rule that reads several fields of a record
   together is `gathered` and reads the record as a typed row
@@ -270,7 +270,7 @@ was read and, while the bridge refuses the controller's sweep, why
 (`reading_facts.unjudged`, held for every rule by
 `test_no_rule_measures_an_aged_reading_from_now`).
 
-`hq/platform/application/unit_findings.py` raises its rules on the same
+`hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
 its bars.
 
@@ -299,7 +299,7 @@ contract admits a mount only as printable ASCII from a slash, with no bar. The
 launcher names the file whether or not it could be taken, so a table it could
 not read is a failed read that keeps the last one.
 
-`hq/platform/application/filesystem_findings.py` raises
+`hq/platform/application/findings/filesystem.py` raises
 `filesystem-nearly-full` on the same node, one finding per machine naming
 each filesystem; the Checks page (`/infrastructure/findings/checks/`) holds
 its bars.
@@ -334,7 +334,7 @@ that does not answer, one older than version 5 included, is a refused part
 scoped to that connection, so every other edge's record still stands; the
 read fails only when no edge answered.
 
-`hq/platform/application/reboot_findings.py` raises `reboot-pending` on the
+`hq/platform/application/findings/reboot.py` raises `reboot-pending` on the
 controller's machine node for `host.reboot` and on the machine an edge's
 connection reaches for `host.edge_reboot`.
 It says since when, for which packages, and when the restart is scheduled.
@@ -515,7 +515,7 @@ config" is decided next to the deploy, recreate or edit that likely caused it.
 
 Each connection reports alone, and each report can be healthy while together
 they describe something that cannot work.
-`hq/platform/application/contradiction_findings.py` reads the walked paths and
+`hq/platform/application/findings/contradiction.py` reads the walked paths and
 stored readings for its rules, polling nothing; the Checks page
 (`/infrastructure/findings/checks/`) lists each with its bars and what
 resolves it.
@@ -606,7 +606,7 @@ container that runs it, with one step for each compose project
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where no move fixes it. A finding's id is the hash
-of its queue key (`findings.finding_id`), so two findings a page tells apart
+of its queue key (`findings.derived.finding_id`), so two findings a page tells apart
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it

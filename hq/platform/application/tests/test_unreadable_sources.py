@@ -6,11 +6,11 @@ from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
-from hq.platform.application.finding_steps import Do
+from hq.platform.application.findings.steps import Do
 
 from .. import plugins
 from ..card_items import Counted, Kpi
-from ..finding_model import Finding
+from ..findings.model import Finding
 from ..plugin_testing import installed, providers_derived_again, sibling
 from ..plugins import PLUGIN_API_VERSION, PluginIntegration, PluginManifest
 from ..ui import DomainOverview

@@ -20,7 +20,7 @@ lazy from hq.platform.application.routes import reverse
 from .display_words import Code
 from .entity_links import container_link, entity_link
 from .facts import inventory_records
-from .finding_model import (
+from .findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Finding,
@@ -29,7 +29,7 @@ from .finding_model import (
     cannot_run_commands,
     distinct,
 )
-from .finding_steps import ByHand, Do, Does, Why
+from .findings.steps import ByHand, Do, Does, Why
 from .images import ImageRef
 from .labels import human_bytes
 from .projection import read_once

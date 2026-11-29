@@ -36,8 +36,8 @@ lazy from ..connections.security import request_readings
 lazy from ..dashboard import finding_rows
 lazy from ..derived_reads import serialize_hop
 lazy from ..facts import Subject, readings
-lazy from ..finding_model import Finding
-lazy from ..finding_steps import Do
+lazy from ..findings.model import Finding
+lazy from ..findings.steps import Do
 lazy from ..hq_self import own_addresses, served_at, served_port, site_label
 lazy from ..locate import index_of
 lazy from ..projection import iso, page_of

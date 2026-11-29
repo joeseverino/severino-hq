@@ -20,11 +20,12 @@ from .band import Tile
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
 from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
-lazy from .. import automation_findings, backup_findings, hq_self, releases
+lazy from .. import automation_findings, hq_self, releases
 lazy from ..answers.estate import Problem
 lazy from ..controller_page import controller_keys
 lazy from ..entity_links import entity_link
-lazy from ..findings import estate_findings, finding_key
+lazy from ..findings import backup as backup_findings
+lazy from ..findings.derived import estate_findings, finding_key
 lazy from ..hq_self import hq_hostnames, own_machine, serving, site_label
 lazy from ..problems import About, grouped, problems_by_part
 lazy from ..request import context as request_context

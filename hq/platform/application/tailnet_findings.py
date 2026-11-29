@@ -10,14 +10,14 @@ from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
 from .action_links import command_url
-from .finding_model import (
+from .findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
     Said,
     per_connection,
 )
-from .finding_steps import Do, Does
+from .findings.steps import Do, Does
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants, moved_tests
 from .tone import Tone
 from .ui import agreed, counted, counted_forms, ended

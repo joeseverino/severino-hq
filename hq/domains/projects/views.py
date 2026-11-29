@@ -46,12 +46,12 @@ from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
 lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
 lazy from hq.platform.application.linked_accounts import GITHUB, linked_login
 lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
-lazy from hq.platform.application.repository_findings import REPOSITORY_STANDARD, repositories_measured
 
 from .models import PROJECT_CATEGORY_CHOICES, Project
 

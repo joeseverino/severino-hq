@@ -40,8 +40,8 @@ from .titled import Titled
 lazy from . import hq_self
 lazy from .cadence import ask
 lazy from .facts import stored_snapshots
+lazy from .findings.unit import unit_state
 lazy from .hq_context.release_part import release
-lazy from .unit_findings import unit_state
 
 # The operation a snapshot's audit row names, written as HQ.
 TAKE = Titled("hq.release.snapshot", "Kept what HQ read of a release")

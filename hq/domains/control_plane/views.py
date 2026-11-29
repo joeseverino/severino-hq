@@ -19,7 +19,7 @@ from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
-from hq.platform.application.finding_model import CONTAINERS_CARD
+from hq.platform.application.findings.model import CONTAINERS_CARD
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource

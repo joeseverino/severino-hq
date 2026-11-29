@@ -15,14 +15,16 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
-from .. import findings, hq_self
+from .. import hq_self
 from ..action_items import item_key
 from ..attention import finding_why
 from ..dashboard import work_queue
 from ..derivation_testing import frozen, uncached
-from ..finding_model import Finding, FindingRule
-from ..finding_steps import Press
-from ..findings import RULE_MODULES, _estate, estate_findings, finding_key, read_gate, rule_for, rule_of
+from ..findings import rules
+from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
+from ..findings.model import Finding, FindingRule
+from ..findings.rules import RULE_MODULES, rule_for
+from ..findings.steps import Press
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..projection import projection_scope
@@ -106,8 +108,8 @@ def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[objec
     def detect(_estate: object) -> tuple[Finding, ...]:
         raise error
 
-    held = tuple(replace(each, detect=detect) if each is rule else each for each in findings.RULES)
-    return mock.patch.object(findings, "RULES", held)
+    held = tuple(replace(each, detect=detect) if each is rule else each for each in rules.RULES)
+    return mock.patch.object(rules, "RULES", held)
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -212,7 +214,7 @@ class EveryRuleTests(TestCase):
 
     def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
         error = RuntimeError("An example check raised.")
-        with _raises(findings.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
+        with _raises(rules.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
             estate_findings(principal=EVERYTHING)
         self.assertIs(raised.exception, error)
 

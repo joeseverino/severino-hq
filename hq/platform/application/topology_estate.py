@@ -39,16 +39,13 @@ from .topology_model import (
     gate_covers,
     newest_stamp,
 )
-lazy from . import (
-    certificate_expiry,
-    contradiction_findings,
-    filesystem_findings,
-    reading_facts,
-    reboot_findings,
-    render_status_findings,
-    tailnet,
-    tailnet_device_findings,
-    unit_findings,
+lazy from . import certificate_expiry, reading_facts, tailnet, tailnet_device_findings
+lazy from .findings import (
+    contradiction as contradiction_findings,
+    filesystem as filesystem_findings,
+    reboot as reboot_findings,
+    render_status as render_status_findings,
+    unit as unit_findings,
 )
 lazy from .hq_self import hq_service
 lazy from .machines import declares_host

@@ -28,7 +28,7 @@ lazy from .approval_review import ChangePreview
 lazy from .automation_sources import SHORT_REVISION
 lazy from .doors import NOBODY
 lazy from .entity_links import entity_link
-lazy from .findings import rule_for
+lazy from .findings.rules import rule_for
 lazy from .history import asked_by
 lazy from .json_schemas import fields as whole_fields, json_schema
 lazy from .moments import when

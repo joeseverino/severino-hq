@@ -3,7 +3,7 @@
 from django.test import SimpleTestCase, override_settings
 
 from ..display_words import in_words
-from ..finding_model import Finding
+from ..findings.model import Finding
 from ..service_context import Cell
 from ..tone import Tone
 

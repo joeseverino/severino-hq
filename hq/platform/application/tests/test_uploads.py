@@ -32,7 +32,7 @@ EVERYTHING = Principal("test", "operator", frozenset(Capability))
 @override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ, "testserver"])
 class ProxyInFrontOfHQTests(TestCase):
     def test_a_proxy_refusing_an_upload_hq_takes_is_raised_and_its_press_lets_every_upload_through(self):
-        from ..findings import estate_findings
+        from ..findings.derived import estate_findings
 
         managing_everything()
         spec = {"domain_names": [HQ], "forward_scheme": "http", "forward_host": "192.0.2.10", "forward_port": 8000}

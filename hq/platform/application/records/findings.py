@@ -26,7 +26,7 @@ from hq.platform.application.url_query import with_query
 
 from .. import sections
 from ..entity_links import EntityLink, entity_link
-from ..finding_model import Finding, FindingEstate, FindingRule, Notice, opens
+from ..findings.model import Finding, FindingEstate, FindingRule, Notice, opens
 from ..references import naming_nothing
 from ..tone import Tone
 from ..ui import counted, ended

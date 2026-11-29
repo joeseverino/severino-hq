@@ -8,7 +8,7 @@ from django.urls import reverse
 from hq.platform.application.markup_testing import texts
 from hq.platform.core.testing import connection, declare, operator
 
-from ..findings import findings
+from ..findings.derived import findings
 from ..inventory_testing import store
 from ..security import Capability, Principal
 from ..tailnet import TAILNET_KIND

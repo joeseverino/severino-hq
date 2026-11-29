@@ -12,7 +12,7 @@ from typing import Any
 
 from .tone import Tone, Urgency
 lazy from .entity_links import EntityLink, web_url
-lazy from .findings import rule_origin
+lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
 lazy from .moments import moment
 lazy from .routes import reverse

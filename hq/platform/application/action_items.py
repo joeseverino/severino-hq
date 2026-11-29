@@ -26,7 +26,7 @@ from .security import Principal, person
 lazy from . import dashboard
 lazy from .decisions import decision
 lazy from .domains import attention_urls
-lazy from .finding_model import Finding
+lazy from .findings.model import Finding
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
 # never hides an item raised again after it (``with_aside_state``).
@@ -71,7 +71,7 @@ class RestoreCommand:
 
 
 def item_key(source_id: str, key: str) -> str:
-    # An item is identified by what it is about: its source and its finding's key (``findings.finding_key``).
+    # An item is identified by what it is about: its source and its finding's key (``findings.fold.finding_key``).
     return f"{source_id}:{key}"[:ITEM_KEY_LENGTH]
 
 

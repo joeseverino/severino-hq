@@ -77,7 +77,7 @@ upload and the pages agree because they read the same listing. An archive
 arrives on the first applying pass after the nightly run. The finding
 `offsite-backup-late` raises once two of the backup timer's runs, each up to
 its randomized delay late, pass with no newer copy, or with none at all once
-the connection has been set up that long (`backup_findings`, reading the
+the connection has been set up that long (`findings.backup`, reading the
 timer's own `OnCalendar` and `RandomizedDelaySec`).
 
 What holds:

@@ -370,7 +370,7 @@ class MailOverview:
     def insights(self) -> tuple[Insight, ...]:
         """Each stage as an insight: its answer the reading, its question
         what the reading is about and a link to where it is changed. What is
-        wrong with a stage is a finding about the domain (``zone_findings``)."""
+        wrong with a stage is a finding about the domain (``findings.zone``)."""
 
         return tuple(
             Insight(

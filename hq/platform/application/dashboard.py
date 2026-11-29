@@ -27,10 +27,11 @@ from .domains import (
     provided,
     reader_variant,
 )
-from .finding_fold import said_beneath
-from .finding_model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
-from .finding_steps import WrittenStep
-from .findings import finding_key, rule_for
+from .findings.derived import finding_key
+from .findings.fold import said_beneath
+from .findings.model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
+from .findings.rules import rule_for
+from .findings.steps import WrittenStep
 from .json_schemas import as_written
 from .plugins import source_overview
 from .projection import iso, projection_scope

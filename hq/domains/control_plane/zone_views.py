@@ -21,6 +21,7 @@ from django.views.generic import TemplateView
 from hq.domains.control_plane.forms import MailFailuresForm, MailPolicyForm, MailSendersForm
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.entity_links import entity_link, page_url
+from hq.platform.application.findings.zone import MAIL_CARD
 from hq.platform.application.inventory import inventory_state
 from hq.platform.application.mail_policy import mail_overview, parse_spf
 from hq.platform.application.moments import Span
@@ -44,7 +45,6 @@ from hq.platform.application.tables import Cell, DataTable, Group, Row, TableCol
 from hq.platform.application.tone import Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.web_writes import execute_posted
-from hq.platform.application.zone_findings import MAIL_CARD
 from hq.platform.application.zones import ADOPT_ZONE, RECORD_KIND, find_zone, zone_catalog
 from hq.platform.core.held_values import format_html
 from hq.platform.core.templatetags.value_tags import entity

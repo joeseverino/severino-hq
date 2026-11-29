@@ -22,15 +22,15 @@ from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .tone import Tone
 from .ui import DomainOverview
-lazy from . import finding_model, finding_steps
 lazy from .action_items import item_key
-lazy from .findings import finding_key
+lazy from .findings import model as finding_model, steps as finding_steps
+lazy from .findings.derived import finding_key
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .security import host_capabilities
 
 if TYPE_CHECKING:
-    from .finding_model import Finding
+    from .findings.model import Finding
     from .freshness import ReadCadence
 
 logger = logging.getLogger("severino.composition")

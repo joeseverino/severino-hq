@@ -57,7 +57,7 @@ lazy from .automation_runs import (
     resource_key,
     timeout_words,
 )
-lazy from .findings import rule_for
+lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .labels import dotted, lower_first
 lazy from .payload_words import field_words

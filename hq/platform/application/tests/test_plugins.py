@@ -23,8 +23,8 @@ from hq.platform.application.tests.links import example_command
 from ..card_items import Kpi
 from ..composed_providers import answered_by
 from ..domains import domain_navigation
-from ..finding_model import Finding, Notice
-from ..finding_steps import Do
+from ..findings.model import Finding, Notice
+from ..findings.steps import Do
 from ..pages import page_context
 from ..plugin_testing import importable
 from ..plugins import (
@@ -571,7 +571,7 @@ class AttentionContractTests(TestCase):
             return plugins.plugin_attention_items()
 
     def test_serious_items_sort_ahead_of_attention_across_extensions(self):
-        from hq.platform.application.finding_model import Finding
+        from hq.platform.application.findings.model import Finding
 
         a = self._manifest(id="example.a", name="Aaa")
         b = self._manifest(id="example.b", name="Bbb")
@@ -604,7 +604,7 @@ class AttentionContractTests(TestCase):
         self.assertEqual([e["finding"].said for e in gathered], ["B urgent", "A watch"])
 
     def test_healthy_and_neutral_items_are_not_attention(self):
-        from hq.platform.application.finding_model import Finding
+        from hq.platform.application.findings.model import Finding
 
         manifest = self._manifest()
         gathered = self._gather(
@@ -629,7 +629,7 @@ class AttentionContractTests(TestCase):
         self.assertEqual([e["finding"].said for e in gathered], ["Broken"])
 
     def test_items_carry_their_source_for_attribution(self):
-        from hq.platform.application.finding_model import Finding
+        from hq.platform.application.findings.model import Finding
 
         gathered = self._gather(
             (self._manifest(),),
@@ -777,8 +777,8 @@ class ComposedPluginTestKitTests(TestCase):
 
 class AttentionOrderTests(SimpleTestCase):
     def entry(self, title, status="attention", *, since=None, notice=None, source="Example", actions=()):
-        from ..finding_model import Finding
-        from ..finding_steps import Do, Press
+        from ..findings.model import Finding
+        from ..findings.steps import Do, Press
 
         finding = Finding(
             rule="example",

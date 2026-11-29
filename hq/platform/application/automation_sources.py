@@ -40,7 +40,7 @@ lazy from .approval_review import change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
 lazy from .cadence import ask, automation_standing
 lazy from .entity_links import entity_link
-lazy from .findings import rule_for
+lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .playbook_reach import reachable

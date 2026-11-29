@@ -11,12 +11,11 @@ from hq.domains.control_plane.observations.host import SECRETS_UNIT
 from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_payload
 from hq.platform.application.asks import Ask, AskMixin, read_now_standing
 from hq.platform.application.connections.context import connections_context
-from hq.platform.application.finding_steps import ByHand, Why
+from hq.platform.application.findings.steps import ByHand, Why, on_unit
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.unit_findings import on_unit
-lazy from hq.platform.application.findings import offered
+lazy from hq.platform.application.findings.derived import offered
 
 from .connection_tables import connections_table, setup_fields
 

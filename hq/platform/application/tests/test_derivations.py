@@ -524,7 +524,7 @@ class ClockTests(SimpleTestCase):
 SAMPLES = {
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
-    "estate.findings": lambda s: _of("findings", "estate_findings")(principal=web_principal(s.user)),
+    "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
     "attention.queue": lambda s: _of("domains", "host_attention")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
@@ -700,7 +700,7 @@ class ActionItemCountTests(TestCase):
     def test_a_queue_an_extension_reports_work_to_carries_a_validator(self):
         from hq.platform.application.composed_providers import provided
         from hq.platform.application.domains import Domain, all_domains
-        from hq.platform.application.finding_model import Finding
+        from hq.platform.application.findings.model import Finding
         from hq.platform.application.plugins import PluginIntegration
 
         item = Finding(rule="example", subject="", severity="attention", claim="Something waits", explanation="Body.")

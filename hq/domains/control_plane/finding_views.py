@@ -8,8 +8,9 @@ from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
 from hq.platform.application.dashboard import finding_rows, waiting
-from hq.platform.application.finding_checks import checks, tones
-from hq.platform.application.findings import coverage, estate_findings, finding_rules, rule_for
+from hq.platform.application.findings.checks import checks, tones
+from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal

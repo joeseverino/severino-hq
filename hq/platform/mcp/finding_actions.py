@@ -15,15 +15,15 @@ from hq.platform.application.answer_fields import Pinned, SchemaVersion
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.describe import Describe
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import ByHand, Do, Press
-from hq.platform.application.findings import (
+from hq.platform.application.findings.derived import (
     NODE_READ,
     FindingFacts,
     FindingsSummary,
     finding_facts,
     narrowed_findings,
 )
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.steps import ByHand, Do, Press
 from hq.platform.application.json_schemas import Written, as_written
 from hq.platform.application.security import Principal
 from hq.platform.application.workflow_contracts import ActionLink

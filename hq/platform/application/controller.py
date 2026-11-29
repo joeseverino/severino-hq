@@ -46,7 +46,7 @@ lazy from .cadence import ask, swept
 lazy from .dependency_updates import plan as dependency_updates
 lazy from .derivations import present
 lazy from .expiry import certificate_expiry, renewal_opens_at, renewal_window
-lazy from .findings import auto_remediable
+lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories

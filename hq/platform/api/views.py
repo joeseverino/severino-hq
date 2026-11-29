@@ -48,7 +48,7 @@ from hq.platform.application.capabilities import (
 from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
-from hq.platform.application.findings import Findings, FindingsQuery, findings as application_findings
+from hq.platform.application.findings.derived import Findings, FindingsQuery, findings as application_findings
 from hq.platform.application.held_answer import AwaitingApproval
 from hq.platform.application.integration_specs import (
     CURRENT_API_VERSION,

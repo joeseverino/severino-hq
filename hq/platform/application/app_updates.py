@@ -43,8 +43,8 @@ lazy from .app_update_open import OPEN, open_standing, open_target
 lazy from .asks import FAILED, IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
-lazy from .finding_model import Fact
-lazy from .finding_steps import Does
+lazy from .findings.model import Fact
+lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
 lazy from .sequences import PERSON, Sequence

@@ -8,7 +8,7 @@ from ... import readings
 from ...inbound_events import channel
 from ...inbound_findings import READERS
 from . import AT, Example, Examples, Raised, Says
-from .unit_findings import KIND as UNITS, failed
+from .findings.unit import KIND as UNITS, failed
 
 SILENT = "The event listener stopped reporting"
 HOST_SILENT = "The host event reader stopped reporting"

@@ -567,7 +567,7 @@ class FindingInvestigationTests(TestCase):
 
         from hq.platform.core.testing import NOBODY
 
-        from ..finding_runs import finding_run
+        from ..findings.runs import finding_run
 
         (url,) = self.offered()
         (key,) = parse_qs(urlsplit(url).query)["finding"]

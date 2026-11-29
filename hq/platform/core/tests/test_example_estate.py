@@ -19,7 +19,7 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import approval_review, approvals, github_profile
 from hq.platform.application.automation_adoption import ADOPT
-from hq.platform.application.findings import findings
+from hq.platform.application.findings.derived import findings
 from hq.platform.application.linked_accounts import GITHUB, linked_login
 from hq.platform.application.markup_testing import all_elements, elements, select, text, within
 from hq.platform.application.security import WEB_INTERFACE, cli_principal, web_principal

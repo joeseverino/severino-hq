@@ -247,8 +247,8 @@ class OneStaleLineTests(TestCase):
     has not been read draw the line in the same place."""
 
     def claimed(self, age: timedelta) -> bool:
-        from ..controller_findings import _kind_never_swept
-        from ..finding_model import FindingEstate
+        from ..findings.controller import _kind_never_swept
+        from ..findings.model import FindingEstate
         from ..topology_model import Topology
 
         now = timezone.now()

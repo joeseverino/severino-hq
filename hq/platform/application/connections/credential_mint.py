@@ -24,7 +24,7 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.connection_shapes import projections
 lazy from hq.domains.control_plane.provider_spec import Minter, expiry_phrase
 
-from ..finding_steps import ByHand, Do, Why, told
+from ..findings.steps import ByHand, Do, Why, told
 from ..moments import moment
 from ..projection import read_once
 from ..ui import ended

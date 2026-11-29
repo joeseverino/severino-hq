@@ -14,8 +14,8 @@ from .connections.reachable import ConnectionAbility, ConnectionSpec
 from .contracts import route_url
 from .entity_links import entity_link
 from .facts import in_zone
-from .finding_checks import check_url
-from .findings import finding_rules
+from .findings.checks import check_url
+from .findings.rules import finding_rules
 from .integrations import held_graph
 from .labels import dotted
 from .resources import ResourceSpec

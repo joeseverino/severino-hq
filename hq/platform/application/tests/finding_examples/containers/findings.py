@@ -6,8 +6,8 @@ from django.utils import timezone
 from hq.platform.core.testing import declare
 
 from ....exposure import OPEN, PRIVATE
-from ....finding_model import LookInto
-from ....finding_steps import Do
+from ....findings.model import LookInto
+from ....findings.steps import Do
 from ....machines import Machine
 from ....tone import Tone
 from ...test_app_update_approval import applies

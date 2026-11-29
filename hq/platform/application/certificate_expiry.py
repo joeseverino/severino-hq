@@ -19,8 +19,8 @@ from .action_links import command_url
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
-from .finding_model import Finding, FindingEstate, FindingRule, opens
-from .finding_steps import Does
+from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import Does
 from .labels import lower_first
 from .moments import expiry_words, moment
 from .references import Kind

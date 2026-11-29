@@ -33,8 +33,9 @@ from .service_declarations import Claim, declarations, runtime_claim
 from .service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET, ServiceFacet
 from .tone import Tone
 from .whereabouts import Origin, Whereabouts, locate, machine_for, whereabouts
-lazy from . import contradiction_findings, dashboard
+lazy from . import dashboard
 lazy from .exposure import exposure_of_name
+lazy from .findings import contradiction as contradiction_findings
 lazy from .paths import path_to
 lazy from .service_health import service_health
 

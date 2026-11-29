@@ -12,9 +12,10 @@ from django.utils import timezone
 from mcp import Client
 
 from hq.platform.application.capabilities import command_spec
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import Press
-from hq.platform.application.findings import RULES, derive_findings
+from hq.platform.application.findings.derived import derive_findings
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.rules import RULES
+from hq.platform.application.findings.steps import Press
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.inventory_records import kind_read
 from hq.platform.application.tests.links import example_command
@@ -78,7 +79,7 @@ def session(*asked):
 
 class FindingsChoicesTests(TestCase):
     def test_the_answer_carries_no_field_its_schema_does_not_name(self):
-        with mock.patch("hq.platform.application.findings.estate_findings", return_value=(RAISED,)):
+        with mock.patch("hq.platform.application.findings.derived.estate_findings", return_value=(RAISED,)):
             listed, (answer,) = session(("get_findings", {"rule": RAISED.rule}))
 
         self.assertFalse(answer.is_error)
@@ -237,7 +238,7 @@ CONTROLLER_STALE = Topology(
 class FindingPlanTests(TestCase):
     def test_a_plan_acts_through_its_command_and_checks_by_reading_again_then_asking_again(self):
         raised = derive_findings(CONTROLLER_STALE, principal=READER)
-        with mock.patch("hq.platform.application.findings.estate_findings", return_value=raised):
+        with mock.patch("hq.platform.application.findings.derived.estate_findings", return_value=raised):
             _, (answer,) = session(("get_findings", {}))
 
         (finding,) = answer.structured_content["findings"]
@@ -262,7 +263,7 @@ class FindingPlanTests(TestCase):
 class FindingsPageTests(TestCase):
     def test_an_estate_raising_more_than_the_first_few_is_answered_those_and_counted_whole(self):
         raised = tuple(replace(RAISED, subject=f"example-{n}") for n in range(FIRST_FINDINGS + 3))
-        with mock.patch("hq.platform.application.findings.estate_findings", return_value=raised):
+        with mock.patch("hq.platform.application.findings.derived.estate_findings", return_value=raised):
             _, (first, every) = session(("get_findings", {}), ("get_findings", {"limit": len(raised)}))
 
         self.assertEqual(len(first.structured_content["findings"]), FIRST_FINDINGS)

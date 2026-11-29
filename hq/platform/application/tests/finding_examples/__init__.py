@@ -13,8 +13,8 @@ from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ...finding_model import LookInto
-from ...finding_steps import ByHand, Do
+from ...findings.model import LookInto
+from ...findings.steps import ByHand, Do
 from ...tone import Tone
 
 # The instant every example is walked at, the clock held there, so what a

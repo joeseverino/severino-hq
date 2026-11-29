@@ -12,8 +12,8 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_
 lazy from hq.domains.jobs.models import Job as JobRow
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
-from ..backup_findings import OffSiteCopy, off_site_copies
 from ..drawings import Dot, Dots
+from ..findings.backup import OffSiteCopy, off_site_copies
 from ..moments import Span, moment, when_at
 from ..pieces import Partial
 from ..projection import iso, read_once
@@ -21,10 +21,10 @@ from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
+lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
+lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
-lazy from ..render_status_findings import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..routes import reverse
-lazy from ..unit_findings import unit_state
 lazy from ..work_runs import job_run
 
 

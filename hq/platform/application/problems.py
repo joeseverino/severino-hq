@@ -14,7 +14,8 @@ from .first_seen import look_due, note_open
 lazy from . import domains
 lazy from .attention import readable_by
 lazy from .dashboard import gathered_rows
-lazy from .findings import finding_key, rule_for, rule_of
+lazy from .findings.derived import finding_key, rule_of
+lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
 lazy from .security import Principal
 lazy from .tone import Tone

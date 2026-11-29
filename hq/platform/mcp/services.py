@@ -21,7 +21,7 @@ from hq.platform.application.connections.reachable import (
     describe_connections as describe_application_connections,
 )
 from hq.platform.application.contracts import effect_glossary
-from hq.platform.application.findings import FindingsQuery
+from hq.platform.application.findings.derived import FindingsQuery
 from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD

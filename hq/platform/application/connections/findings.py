@@ -3,7 +3,7 @@
 from hq.domains.control_plane.provider_adapters.contracts import ADDRESS_FAILURE
 
 from ..entity_links import entity_link
-from ..finding_model import (
+from ..findings.model import (
     Finding,
     FindingEstate,
     FindingRule,

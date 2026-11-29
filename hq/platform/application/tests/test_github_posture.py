@@ -14,10 +14,10 @@ from hq.platform.core.testing import SignedInTestCase
 
 from ..absence import NotRead
 from ..attention import raised
-from ..finding_steps import ByHand, Do
-from ..findings import finding_key
+from ..findings.derived import finding_key
+from ..findings.repository import PROJECTS
+from ..findings.steps import ByHand, Do
 from ..github_posture import EXAMPLES, PINS_CALLED, PINS_UNREAD, STANDARD, postures
-from ..repository_findings import PROJECTS
 from ..standards import INTENDED, Standing
 from .test_github_estate import store
 

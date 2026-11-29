@@ -23,8 +23,8 @@ lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.finding_model import Finding, opens
-lazy from hq.platform.application.finding_steps import ByHand, Do, Why
+lazy from hq.platform.application.findings.model import Finding, opens
+lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction

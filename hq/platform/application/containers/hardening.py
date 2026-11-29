@@ -16,9 +16,9 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.routes import reverse
 
-from ..finding_steps import Do, Does
+from ..findings.standard import Help
+from ..findings.steps import Do, Does
 from ..resource_capabilities import UPDATE_CAPABILITY
-from ..standard_findings import Help
 from ..standards import INTENDED, Check, Standing
 from ..ui import ended
 from .standard import (

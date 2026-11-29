@@ -40,7 +40,7 @@ from hq.platform.application.service_context import Cell, ServiceSection
 from hq.platform.application.tables import TableColumn
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.finding_runs import finding_run, run_again
+lazy from hq.platform.application.findings.runs import finding_run, run_again
 
 
 def _json_value(value):

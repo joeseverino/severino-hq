@@ -19,7 +19,7 @@ from hq.platform.application.routes import reverse
 from ..display_words import Code
 from ..entity_links import declared_link, entity_link
 from ..exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
-from ..finding_model import (
+from ..findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Fact,
@@ -30,11 +30,11 @@ from ..finding_model import (
     distinct,
     opens,
 )
-from ..finding_steps import Advice, ByHand, Do, Why
+from ..findings.standard import Help, Measured, Per, Standard
+from ..findings.steps import Advice, ByHand, Do, Why
 from ..images import fixed_in
 from ..projection import read_once
 from ..references import Kind
-from ..standard_findings import Help, Measured, Per, Standard
 from ..standards import Check
 from ..tone import Tone
 from ..ui import agreed, ended

@@ -23,7 +23,7 @@ lazy from hq.platform.application.capability_policy import Column, Group, Policy
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.finding_steps import ByHand, Do, Why
+lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import dotted
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder

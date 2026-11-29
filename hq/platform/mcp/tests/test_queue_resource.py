@@ -4,8 +4,8 @@ page of the queue is its own, larger than the one the MCP tools answer."""
 
 from django.test import TestCase
 
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import Do
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import installed, sibling
 from hq.platform.application.resources import BoundedQuery, list_resource, resource_registry
 from hq.platform.application.security import Capability, Principal

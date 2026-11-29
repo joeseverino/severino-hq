@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
 from .cadence import CONTROLLER_REFRESH
-from .finding_model import Finding, FindingEstate, LookInto, cannot_run_commands
-from .finding_steps import Advice, Does
+from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
+from .findings.steps import Advice, Does
 from .freshness import LAST_READ, freshness
 from .moments import when
 from .references import Kind

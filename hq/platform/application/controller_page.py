@@ -29,7 +29,7 @@ from .tone import Tone
 from .ui import counted
 lazy from . import inbound_findings
 lazy from .capabilities import capability_words
-lazy from .findings import estate_findings, finding_key
+lazy from .findings.derived import estate_findings, finding_key
 lazy from .hq_context.sight_part import sight
 lazy from .problems import About, problems_of
 lazy from .security import Principal

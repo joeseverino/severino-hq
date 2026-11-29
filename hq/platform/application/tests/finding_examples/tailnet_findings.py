@@ -2,7 +2,7 @@ import json
 
 from hq.platform.core.testing import connection, declare
 
-from ...finding_steps import Do
+from ...findings.steps import Do
 from . import Example, Examples, Raised, on
 
 POLICY = "tailscale.policy"

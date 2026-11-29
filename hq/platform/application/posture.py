@@ -16,9 +16,9 @@ lazy from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILN
 lazy from hq.domains.control_plane.providers import registry_label
 
 from .action_links import ActionLink
-from .finding_model import opens
+from .findings.model import opens
+from .findings.standard import Measured, Per, Standard
 from .labels import dotted
-from .standard_findings import Measured, Per, Standard
 from .standards import Check, Measurement, Reading, Standing, measure
 from .tone import Tone
 from .ui import counted

@@ -90,7 +90,7 @@ class RaisesTests(SimpleTestCase):
     def test_each_way_a_standard_raises(self):
         from dataclasses import replace
 
-        from ..standard_findings import Measured, Per, Standard
+        from ..findings.standard import Measured, Per, Standard
         from ..tone import Tone
 
         drift, reach, unread, kept = (

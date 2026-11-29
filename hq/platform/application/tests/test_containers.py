@@ -17,8 +17,8 @@ from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, 
 from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
 from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
-from ..finding_steps import ByHand, Do, Why
-from ..findings import finding_key, rule_of
+from ..findings.derived import finding_key, rule_of
+from ..findings.steps import ByHand, Do, Why
 from ..github_estate import Repository
 from .test_github_estate import store
 

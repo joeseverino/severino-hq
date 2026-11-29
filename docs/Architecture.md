@@ -157,7 +157,7 @@ The dashboard and the full queue share one row partial, whose steps are a
 action URL, method and CSRF protection; drawing one neither runs it nor grants authority.
 
 Every item HQ raises carries help. `Finding.steps` holds it, each step one of
-three kinds told apart by `kind` (`finding_steps.Step`):
+three kinds told apart by `kind` (`findings.steps.Step`):
 
 | Step | Holds | Who acts |
 |---|---|---|
@@ -168,7 +168,7 @@ three kinds told apart by `kind` (`finding_steps.Step`):
 A `Run` with no command or a `Do` with no words cannot be built. Where no
 step can be offered, `no_help_reason` says why, from the finding or its rule
 (`FindingRule.no_help_reason`, refused at import when blank); `check` is the
-link that reads it again. Resolution (`findings._resolved`) leaves a host
+link that reads it again. Resolution (`findings.derived._resolved`) leaves a host
 finding its presses, its own steps, and its rule's `operator_action` as a
 `Do` when nothing is pressed. An extension's finding with no step, remedy,
 page, reason or held decision is refused when its source is read
@@ -201,27 +201,28 @@ constant without one. The panel is drawn after the line its urgency sits in
 (`_urgency_pill.html#panel`), never inside that line's words.
 
 A rule is declared beside the detector that decides it: each module that raises
-findings (`perimeter_findings`, `controller_findings`, `docker_estate`,
-`dns_findings` and the rest) exports `RULES`, built from the vocabulary in
-`hq/platform/application/finding_model.py`. `hq.platform.application.findings.RULES`
-is derived from the closed `RULE_MODULES` tuple; that module keeps only the
-pipeline: estate, derivation, suppression, resolution, serialization.
+findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
+`findings.dns` and the rest) exports `RULES`, built from the vocabulary in
+`hq/platform/application/findings/model.py`. `findings.rules.RULES` is
+derived from the closed `RULE_MODULES` tuple there, and `findings.derived`
+keeps only the pipeline: estate, derivation, suppression, resolution,
+serialization.
 
-Every detector runs through `findings.ran`, so a rule that raises costs only
+Every detector runs through `findings.rules.ran`, so a rule that raises costs only
 its own findings. Where a developer sees it (`SEVERINO_STRICT_PRINT`), the
 error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors.
 
 A host section puts an item on "Needs you" only as a finding of a rule that
-names it (`FindingRule.domain`, as `records.findings` and `repository_findings`
+names it (`FindingRule.domain`, as `records.findings` and `findings.repository`
 do for their records), or, under Approvals, as a held request. A rule with no
 section raises under Infrastructure. Its findings are gated by what the
 section's resources need to be read, and `attention.raised(domain)` is what
 the queue reads for each section. A host `DomainDescriptor` with an attention
 provider is refused at import, so there is no second way onto the queue.
 A rule that reads HQ's own records rather than the projection is
-`gathered`: it runs before derivation (`gathered_findings`), only for a reader
+`gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
 
 Findings group downstream symptoms under a shared controller when the topology
@@ -1069,7 +1070,7 @@ filter or join reads a column that cannot differ from the spec.
 
 A name that matches nothing is allowed, because a declaration may name what HQ
 only reads. The `names-nothing` finding
-(`hq/platform/application/reference_findings.py`) reports a record whose
+(`hq/platform/application/findings/reference.py`) reports a record whose
 connection no controller has, or whose domain HQ neither expects nor has read.
 
 ### The controller
@@ -1526,7 +1527,7 @@ reader and selects the machine. Where the finding names one of each, HQ fills
 the declared inputs that accept its exact value: `service_unit`, a systemd
 service by its full name, `mount`, a filesystem by where it is mounted, and
 `revision`, the merge commit an image update waits to be applied at
-(`finding_model.LookInto`). A finding that names several leaves the field for
+(`findings.model.LookInto`). A finding that names several leaves the field for
 the reader to fill. A playbook with an optional input the finding does not
 fill is not offered, since left to its default it reads what it picks (the
 host's newest pull) rather than what the finding is about. The form still
@@ -1814,7 +1815,7 @@ so the band reads how the approval at that head stands (previewing, merging,
 applying, applied, or where it stopped and why), and the run's page names the pull request it
 applies. A playbook that `fixes` a finding but needs an input of its own (this
 one's `revision`) is never offered from the finding as a plain run
-(`findings._playbooks`): only the press that supplies the input asks for it.
+(`findings.derived._playbooks`): only the press that supplies the input asks for it.
 
 ### The automation worker
 

@@ -1,7 +1,7 @@
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
 from hq.platform.core.testing import connection, declare
 
-from ....finding_steps import Do
+from ....findings.steps import Do
 from ....report_testing import report_connections
 from .. import Example, Examples, Raised, Says, on, stored
 

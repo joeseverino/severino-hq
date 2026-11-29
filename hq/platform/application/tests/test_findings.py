@@ -9,7 +9,8 @@ from pydantic import ValidationError
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
 from hq.platform.core.testing import MANAGER, READER, connection, declare
 
-from ..findings import FINDINGS_SCHEMA_VERSION, derive_findings, finding_rules, findings, rule_for
+from ..findings.derived import FINDINGS_SCHEMA_VERSION, derive_findings, findings
+from ..findings.rules import finding_rules, rule_for
 from ..topology import derive_topology
 from ..topology_model import Topology, TopologyEdge, TopologyNode
 from .host_only import host_only
@@ -302,7 +303,7 @@ class AutoRepairTests(TestCase):
         return declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10"})
 
     def repairs(self):
-        from ..findings import auto_remediable
+        from ..findings.derived import auto_remediable
 
         with host_only():
             return auto_remediable(principal=MANAGER)
@@ -341,7 +342,7 @@ class AutoRepairTests(TestCase):
         self.assertEqual(self.repairs(), ())
 
     def test_the_number_queued_in_one_pass_is_capped(self):
-        from ..findings import auto_remediable
+        from ..findings.derived import auto_remediable
 
         for index in range(25):
             observed(self.rewrite(f"skipped-{index}"), self.now - timedelta(hours=6))

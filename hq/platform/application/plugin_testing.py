@@ -20,7 +20,7 @@ from unittest import mock
 
 lazy from django.utils import timezone
 
-from .finding_model import Finding
+from .findings.model import Finding
 from .plugins import (
     DERIVED_PROVIDERS,
     PLUGIN_API_VERSION,

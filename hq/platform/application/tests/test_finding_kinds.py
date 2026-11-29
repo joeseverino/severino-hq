@@ -6,7 +6,7 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import MANAGER, declare, operator
 
-from ..findings import estate_findings
+from ..findings.derived import estate_findings
 from ..report_testing import bridged
 from .host_only import host_only
 

@@ -26,8 +26,8 @@ from hq.domains.control_plane.provider_adapters import INBOUND
 from .absence import NoneHeld
 from .entity_links import web_url
 from .facts import records_for_connection
-from .finding_model import Finding, FindingEstate, FindingRule, opens
-from .finding_steps import ByHand, Do, Why
+from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import ByHand, Do, Why
 from .moments import moment, when, when_at
 from .tone import Tone
 from .ui import counted

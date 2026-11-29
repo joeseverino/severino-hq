@@ -10,7 +10,7 @@ Estate, about the machine's own node.
 from datetime import timedelta
 
 from .derivations import reached
-from .finding_model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone

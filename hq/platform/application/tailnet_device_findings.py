@@ -13,8 +13,8 @@ from typing import Any
 from hq.domains.control_plane.consoles import tailscale_machine
 
 from .expiry import days_until
-from .finding_model import TAILNET_CARD, Finding, FindingEstate, FindingRule
-from .finding_steps import ByHand, Do, Does, Why
+from .findings.model import TAILNET_CARD, Finding, FindingEstate, FindingRule
+from .findings.steps import ByHand, Do, Does, Why
 from .images import compare, version
 from .moments import Span, moment, when_day
 from .projection import read_once

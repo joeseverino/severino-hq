@@ -533,7 +533,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((container["state"], container["act"]), (None, None))
 
     def test_run_again_of_a_preview_fills_no_run_that_acts(self):
-        from ..finding_runs import run_again
+        from ..findings.runs import run_again
 
         self.press()
         preview = self.worked(success=False, events=stopped())

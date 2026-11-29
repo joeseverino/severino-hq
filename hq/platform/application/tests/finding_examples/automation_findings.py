@@ -10,7 +10,7 @@ from ...automation_findings import AUTOMATION_UNIT
 from ...cadence import automation_heartbeat
 from ...tone import Tone
 from . import AT, Example, Examples, Raised, Says
-from .unit_findings import KIND as UNITS, failed, timer
+from .findings.unit import KIND as UNITS, failed, timer
 
 # A profile HQ asked a run of, beside the read one.
 ADMIN = "example.admin"

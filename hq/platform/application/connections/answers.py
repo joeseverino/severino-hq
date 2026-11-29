@@ -8,11 +8,11 @@ from pydantic import ConfigDict, with_config
 from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
 from hq.domains.control_plane.reading_parts import RefusedPart
 
-from .. import finding_steps, findings
 from ..answer_fields import AsRead, DateTime, ObservedAt
 from ..answers.parts import WrittenLink
 from ..answers.reading import Aged
 from ..describe import Describe, listed
+from ..findings import derived as findings, steps as finding_steps
 from ..json_schemas import Written
 from ..policy_links import PolicyName
 from ..tone import Tone

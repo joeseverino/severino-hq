@@ -26,8 +26,8 @@ from hq.platform.application.command_fields import (
 from hq.platform.application.contracts import Effect
 from hq.platform.application.integration_specs import Kept, keeps
 from hq.platform.application.record_errors import InputError, RecordNotFound
-from hq.platform.application.record_saves import as_sent, written
-from hq.platform.application.records import KEPT
+from hq.platform.application.records.commands import KEPT
+from hq.platform.application.records.saves import as_sent, written
 from hq.platform.application.refusal_status import refusal_response
 from hq.platform.application.security import (
     AuthorizationError,

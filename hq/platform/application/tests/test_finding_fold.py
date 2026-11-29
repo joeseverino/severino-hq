@@ -6,8 +6,8 @@ from hq.platform.core.testing import READER
 
 from ..attention import readable_by
 from ..dashboard import finding_rows
-from ..finding_fold import beneath_causes, finding_key
-from ..finding_model import Finding, matter_key
+from ..findings.fold import beneath_causes, finding_key
+from ..findings.model import Finding, matter_key
 from ..security import Capability
 from ..tone import Tone
 

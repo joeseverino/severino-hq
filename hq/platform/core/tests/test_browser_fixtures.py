@@ -155,7 +155,7 @@ def _urgent_dashboard():
 
     from hq.platform.application.approvals import DECISIONS, _decision_link
     from hq.platform.application.dashboard import finding_rows
-    from hq.platform.application.finding_model import Finding, opens
+    from hq.platform.application.findings.model import Finding, opens
 
     held = UUID(int=1)
     approval = Finding(
@@ -202,7 +202,7 @@ def _rechecks():
     from dataclasses import asdict
 
     from hq.platform.application.dashboard import finding_rows
-    from hq.platform.application.finding_model import Finding
+    from hq.platform.application.findings.model import Finding
 
     titles = (
         (

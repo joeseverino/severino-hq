@@ -16,8 +16,8 @@ from hq.platform.application.url_query import with_query
 
 from .connections.credential_sight import READABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
-from .finding_model import Finding
-from .findings import estate_findings, serialize_finding
+from .findings.derived import estate_findings, serialize_finding
+from .findings.model import Finding
 from .integration_specs import ListRead, ResourceSpec
 from .json_schemas import as_written
 from .policy_links import PolicyName, PolicyNames, tagged

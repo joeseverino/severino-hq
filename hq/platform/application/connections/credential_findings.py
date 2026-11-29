@@ -17,8 +17,8 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..derivations import reached
-from ..finding_model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
-from ..finding_steps import ByHand, Do
+from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values
+from ..findings.steps import ByHand, Do
 from ..moments import moment
 from ..tone import Tone
 from ..ui import counted, ended

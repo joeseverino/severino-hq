@@ -11,9 +11,9 @@ from mcp import Client
 from mcp.shared.exceptions import MCPError
 from mcp.shared.uri_template import UriTemplate
 
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import Press
-from hq.platform.application.findings import RULES
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.rules import RULES
+from hq.platform.application.findings.steps import Press
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.tests.links import example_command
 from hq.platform.core.testing import MCP_READER
@@ -79,7 +79,7 @@ class PromptTests(TestCase):
         async def steps(client):
             return await client.get_prompt("status-brief")
 
-        with mock.patch("hq.platform.application.findings.estate_findings", return_value=(raised,)):
+        with mock.patch("hq.platform.application.findings.derived.estate_findings", return_value=(raised,)):
             result = _session(MCP_READER, steps)
 
         _ask, _, said = result.messages[0].content.text.partition("\n")

@@ -8,10 +8,10 @@ from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPO
 
 from ..attention import raised
 from ..dashboard import work_queue
-from ..findings import finding_key
+from ..findings.derived import finding_key
+from ..findings.repository import PROJECTS
 from ..freshness import stale_after
 from ..github_estate import Repository, workflow_run
-from ..repository_findings import PROJECTS
 
 
 def raised_items():

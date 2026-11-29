@@ -10,8 +10,8 @@ from hq.platform.application.action_links import read_link
 from hq.platform.application.cadence import ControllerSweepCommand
 from hq.platform.application.dashboard import work_queue
 from hq.platform.application.derivation_testing import uncached
-from hq.platform.application.finding_model import Finding, opens
-from hq.platform.application.finding_steps import ByHand, Do, Press, Why
+from hq.platform.application.findings.model import Finding, opens
+from hq.platform.application.findings.steps import ByHand, Do, Press, Why
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.application.plugins import gather_attention
 from hq.platform.core.testing import SignedInTestCase
