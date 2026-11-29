@@ -5,6 +5,7 @@ from typing import Any
 
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.names import in_zone
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -114,7 +115,7 @@ class ServiceFacet:
         kinds: list[str] = []
         providers: list[str] = []
         for kind, provider in PROVIDERS.items():
-            if provider.facet == self.id and provider.sweeps:
+            if (provider.facet == self.id and provider.sweeps) or kind in SWEPT_INTO.get(self.id, ()):
                 kinds.append(kind)
                 providers.extend(provider.connection_providers)
         for kind, spec in OBSERVATIONS.items():
@@ -242,3 +243,7 @@ def connected_kinds() -> frozenset[str]:
 RUNTIME_FACET = "runtime"
 DNS_FACET = "dns"
 CERTIFICATE_FACET = "certificate"
+
+# The sweeps that fill a facet without declaring one: a container names a
+# machine and a container, not a hostname, and the origin ties it to a name.
+SWEPT_INTO = {RUNTIME_FACET: (CONTAINER_KIND,)}
