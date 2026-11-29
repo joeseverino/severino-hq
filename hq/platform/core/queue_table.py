@@ -16,11 +16,12 @@ from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
 from hq.platform.application.moments import Span
+from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
-from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL
+from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
 from hq.platform.core.templatetags.status_tags import origin_tip, urgency_tone
 from hq.platform.core.templatetags.value_tags import _is_this_page
@@ -148,7 +149,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
         data={"origin": dialog},
     )
     # What raised it opens from its urgency, drawn on its line and never seen there.
-    line = [mark, Cell(piece=Piece(ORIGIN_PANEL, {"item": item}, words=""))]
+    line = [mark, Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words=""))]
     if item.get("detail"):
         line.insert(1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
     said = [] if where.grouped else [Cell(item["source"])]
@@ -179,15 +180,15 @@ def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:
 
     lines = []
     if item["facts"]:
-        lines.append(Cell(piece=Piece(INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
+        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
     if item["advice"]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:
-        lines.append(Cell(piece=Piece(OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
+        lines.append(Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
     if item["reason"]:
         lines.append(Cell(item["reason"], data={"attention-reason": ""}))
     if item.get("links"):
-        lines.append(Cell(piece=Piece(ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
+        lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
     return (Below("", tuple(lines)),) if lines else ()
 
 

@@ -8,7 +8,7 @@ from ..markup_testing import text, with_class
 
 class DotTests(SimpleTestCase):
     def test_a_dot_after_a_painted_box_is_drawn_off_its_paint(self):
-        from hq.platform.core.templatetags.status_tags import status_pill
+        from hq.platform.application.status_pill import status_pill
 
         drawn = dotted_html(status_pill("example", chip=True), "example two")
         (chip,) = with_class(drawn, "tag")

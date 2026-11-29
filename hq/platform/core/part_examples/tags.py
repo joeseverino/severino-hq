@@ -780,7 +780,7 @@ def _every_kind() -> DataTable:
     blank = row("example-host-03")
     run = tuple(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
-    from hq.platform.core.included_parts import READING_AGE
+    from hq.platform.application.pieces import Partial
 
     marked = tables.Row(
         (
@@ -798,7 +798,11 @@ def _every_kind() -> DataTable:
                 readout=True,
                 tip="Locked to an example digest",
             ),
-            Cell(piece=tables.Piece(READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago")),
+            Cell(
+                piece=tables.Piece(
+                    Partial.READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago"
+                )
+            ),
             Cell(amount=Decimal(3)),
             Cell.toned("Update", "attention", icon="deploy", tip="1.4.2"),
             Cell(
@@ -845,12 +849,13 @@ def _queue_kind() -> DataTable:
     each a declared part."""
 
     from hq.platform.application.decisions import decision
+    from hq.platform.application.pieces import Partial
     from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
     from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, opened_problems
 
     def piece(part, **given) -> Cell:
         # Each says on its line what it is about, so its line says something.
-        return Cell(piece=tables.Piece(part, given, words=part.about))
+        return Cell(piece=tables.Piece(Partial(part.partial), given, words=part.about))
 
     def row(item: dict) -> tables.Row:
         css = "is-mark" if item["status"] == "serious" else "is-mark visually-hidden"

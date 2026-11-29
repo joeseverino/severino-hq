@@ -1,6 +1,6 @@
 """A sentence a page shows closes through ``ended``, never on a bare period after a value.
 
-One rule for the host and its extensions, kept in ``hq.platform.application.plugin_validation``, which
+One rule for the host and its extensions, kept in ``hq.platform.core.plugin_validation``, which
 says what it refuses and what it leaves bare. ``lint:sentence-ends`` holds the
 host's code that builds page text to it.
 """
@@ -14,8 +14,8 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from hq.platform.application import plugin_validation as validation
-from hq.platform.application.plugin_validation import _closes_by_hand, sentence_closes
+from hq.platform.core import plugin_validation as validation
+from hq.platform.core.plugin_validation import _closes_by_hand, sentence_closes
 
 
 class SentenceEndRuleTests(SimpleTestCase):
@@ -108,7 +108,7 @@ class ExtensionSentenceTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self._tree(directory, {"example/views.py": 'detail = f"Logged by {device}."\n'})
             said = io.StringIO()
-            with redirect_stdout(said), patch("sys.argv", ["hq.platform.application.plugin_validation", str(root)]):
+            with redirect_stdout(said), patch("sys.argv", ["hq.platform.core.plugin_validation", str(root)]):
                 status = validation.main()
 
         self.assertEqual(status, 1)

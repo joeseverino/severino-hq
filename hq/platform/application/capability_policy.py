@@ -15,7 +15,6 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.models import CapabilityRule
 from hq.platform.core.models import AgentIdentity
 lazy from hq.domains.control_plane.providers import PROVIDERS
-lazy from hq.platform.core.included_parts import POLICY_SETTING
 
 from .approvals import is_destructive, no_rule_allows, waits
 from .command_fields import Describe
@@ -23,6 +22,7 @@ from .contracts import Effect
 from .default_hold import held_by_default, may_be_held_by_default, needs_approval
 from .doors import interface_label
 from .labels import dotted, field_label, lower_first
+from .pieces import Partial
 from .security import (
     AGENT_SURFACES,
     NEEDS_A_PERSON,
@@ -286,7 +286,10 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
         context = {"cell": cell, "rules_settable": settable}
         return tables.Cell(
             piece=tables.Piece(
-                POLICY_SETTING, context, words=cell.unavailable or cell.words, field=settable and not cell.unavailable
+                Partial.POLICY_SETTING,
+                context,
+                words=cell.unavailable or cell.words,
+                field=settable and not cell.unavailable,
             )
         )
 

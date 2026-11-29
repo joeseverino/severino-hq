@@ -7,7 +7,7 @@ the words and the diff move without touching the gate.
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from difflib import unified_diff
-from typing import Any
+from typing import Any, NamedTuple
 
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
@@ -28,6 +28,7 @@ lazy from .integration_specs import TARGET, capability_fields
 lazy from .labels import human_label, lower_first
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
+lazy from .tables import Cell
 
 
 @dataclass(frozen=True, slots=True)
@@ -473,3 +474,34 @@ def marked(shown: ChangePreview, warnings: tuple[str, ...]) -> tuple[ChangePrevi
             carried.add(named)
     groups = tuple(replace(group, widens=True) if group.label in carried else group for group in shown.groups)
     return replace(shown, groups=groups), tuple(rest)
+
+
+class ChangeKind(NamedTuple):
+    made: str
+    held: str
+    tone: Tone
+
+
+# What a row's kind of change is called: as a change made says it, and as one
+# held for approval says what it would do (a changed row is pending). Its tone: what comes is good news,
+# what moves asks attention, what goes is serious. A record that comes or goes
+# whole with no summary of its own says the same on its row.
+CHANGE_KINDS = {
+    "added": ChangeKind("New", "Would add", Tone.GOOD),
+    "changed": ChangeKind("Changed", "Pending", Tone.ATTENTION),
+    "removed": ChangeKind("Removed", "Would remove", Tone.SERIOUS),
+}
+
+
+def change_words(kind: str, preview: ChangePreview | None) -> str:
+    """What ``kind`` is called in ``preview``: what it did once made, else
+    what approving it would do, as a table of no preview is held too."""
+
+    said = CHANGE_KINDS[kind]
+    return said.made if preview is not None and preview.made else said.held
+
+
+def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
+    """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
+
+    return Cell.toned(change_words(kind, preview), CHANGE_KINDS[kind].tone) if kind in CHANGE_KINDS else Cell()

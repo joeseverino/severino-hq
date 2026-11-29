@@ -140,7 +140,7 @@ derived read is kept with `hq_sdk.reads.derivation` ([Derived
 reads](#derived-reads)). The check refuses four habits, the first three by the
 host's `cell-read-by-its-text`, `absent-text-read-from-the-text` and
 `page-read-by-what-it-says` rules (`tools/lint/ast-grep/rules`) and the last
-by the host's source check (`hq.platform.application.plugin_validation`):
+by the host's source check (`hq.platform.core.plugin_validation`):
 
 | Refused | Why | Instead |
 | --- | --- | --- |

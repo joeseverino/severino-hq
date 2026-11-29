@@ -19,10 +19,10 @@ from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of, referenced_by_row
 from hq.platform.application.security import web_principal
+from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
 from hq.platform.application.ui import measured
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
-from hq.platform.core.templatetags.status_tags import status_pill
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
 

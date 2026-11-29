@@ -20,12 +20,12 @@ lazy from django.core.exceptions import ImproperlyConfigured
 
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, operator_label
-lazy from hq.platform.core.included_parts import READING_AGE
 
 from .absence import Absent, NotRead
 from .derivations import reached
 from .labels import dotted
 from .moments import Span, when
+from .pieces import Partial
 from .process_caches import kept
 lazy from . import plugins
 lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
@@ -100,7 +100,7 @@ def reading_age(reading: Freshness | None = None, *, at: datetime | None = None,
     """A reading's age as a table's cell draws it (``age_of``)."""
 
     age = age_of(reading, at=at, unread=unread)
-    return Piece(READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
+    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
 
 
 # Cadence names for readings that are not observation kinds.

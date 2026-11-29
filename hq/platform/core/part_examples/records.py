@@ -28,10 +28,10 @@ lazy from hq.platform.application.finding_steps import ByHand, Do, Why
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
+lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
-lazy from hq.platform.core import included_parts
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -114,7 +114,7 @@ def _images():
 
     def change(old, new, url=""):
         words = f"{old} to {new}"
-        return Cell(piece=Piece(included_parts.CHANGE, {"from": old, "to": new, "url": url, "code": True}, words=words))
+        return Cell(piece=Piece(Partial.CHANGE, {"from": old, "to": new, "url": url, "code": True}, words=words))
 
     return table(
         "Example images",
@@ -625,7 +625,7 @@ DOTS_STATES = {
             "table": table(
                 "Example work",
                 (TableColumn("Name", kind="identifier"), "Runs"),
-                ("example.read", Cell(piece=Piece(included_parts.DOTS, {"dots": runs()}, words="Example runs"))),
+                ("example.read", Cell(piece=Piece(Partial.DOTS, {"dots": runs()}, words="Example runs"))),
             )
         },
     ),
@@ -797,7 +797,7 @@ def _reads(*reads):
     """An example connection's Reads, each drawn as its part, opened where it says more."""
 
     pieces = tuple(
-        Cell(piece=Piece(included_parts.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
+        Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
     )
     return table(
         "Example connections",

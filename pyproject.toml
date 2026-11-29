@@ -253,6 +253,7 @@ forbidden_modules = [
   "hq.platform.core.middleware",
   "hq.platform.core.page_costs",
   "hq.platform.core.part_examples",
+  "hq.platform.core.plugin_validation",
   "hq.platform.core.queue_table",
   "hq.platform.core.template_contract",
   "hq.platform.core.template_engine",
@@ -260,26 +261,14 @@ forbidden_modules = [
   "hq.platform.core.templatetags",
   "hq.platform.core.views",
   "hq.platform.core.web_refusals",
+  "hq.platform.core.writes",
 ]
 allow_indirect_imports = true
-# The template check reads an extension's templates as the host's are read.
-# The rest are the imports still to move: a cell's drawn parts and its pill,
-# a change's mark, a refusal said on a page, and a release's page costs.
+# asks.py reads refusal_response through web_refusals, which imports it from
+# refusal_status, until that file's holder retargets the import.
 ignore_imports = [
   "hq.platform.application.tests.** -> hq.**",
-  "hq.platform.application.plugin_validation -> hq.platform.core.hand_drawn",
-  "hq.platform.application.plugin_validation -> hq.platform.core.template_contract",
   "hq.platform.application.asks -> hq.platform.core.web_refusals",
-  "hq.platform.application.automation_sources -> hq.platform.core.templatetags.change_tags",
-  "hq.platform.application.cadence_chart -> hq.platform.core.included_parts",
-  "hq.platform.application.capability_policy -> hq.platform.core.included_parts",
-  "hq.platform.application.connection_tables -> hq.platform.core.included_parts",
-  "hq.platform.application.freshness -> hq.platform.core.included_parts",
-  "hq.platform.application.hq_context.work_part -> hq.platform.core.included_parts",
-  "hq.platform.application.release_pages -> hq.platform.core.page_costs",
-  "hq.platform.application.tables -> hq.platform.core.included_parts",
-  "hq.platform.application.tables -> hq.platform.core.templatetags.status_tags",
-  "hq.platform.application.writes -> hq.platform.core.web_refusals",
 ]
 
 # A low-level piece with one home lives in a module of its own, which only

@@ -447,7 +447,7 @@ def _pieces(table: DataTable, drawing: _Drawing) -> dict[Piece, SafeString]:
 
     rows = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
     pieces = {value.piece for row in rows for cell in row.cells for value in _values(cell) if value.piece is not None}
-    drawn = {piece: drawing.included(piece.part.partial, **piece.context) for piece in pieces}
+    drawn = {piece: drawing.included(piece.partial, **piece.context) for piece in pieces}
     return {piece: mark_safe(markup.strip()) for piece, markup in drawn.items()}  # noqa: S308 - escaped by its own template
 
 

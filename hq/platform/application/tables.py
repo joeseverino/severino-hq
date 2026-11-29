@@ -14,20 +14,17 @@ from django.db import models
 from django.db.models import Model
 
 from hq.platform.application.table_layout import SAYS_NOTHING, TRACKS
-lazy from hq.platform.core.included_parts import METER
-lazy from hq.platform.core.templatetags import status_tags
 
 from .absence import Absent, DoesNotApply
 from .describe import Describe
 from .display_words import QUOTED, display, quoted_when
 from .figured import Figure
 from .moments import epoch
+from .pieces import Partial
+from .status_pill import Ink, pilled, status_pill
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
-    from hq.platform.core.template_parts import Part
-    from hq.platform.core.templatetags.status_tags import Ink
-
     from .asks import Ask
     from .entity_links import EntityLink
     from .freshness import Freshness
@@ -113,7 +110,7 @@ class StatusMark:
     options: Mapping[str, Any]
 
     def __init__(self, *parts: Any, **options: Any) -> None:
-        bound = inspect.signature(status_tags.status_pill).bind(*parts, **options)
+        bound = inspect.signature(status_pill).bind(*parts, **options)
         object.__setattr__(self, "parts", tuple(bound.arguments.get("parts", ())))
         given = {name: value for name, value in bound.arguments.items() if name not in ("parts", "data")}
         object.__setattr__(self, "options", {**given, **bound.arguments.get("data", {})})
@@ -131,12 +128,12 @@ class StatusMark:
         """Whether it is drawn as a state's pill, which a column's drop order
         keeps as a state: never words in a tone, a dot's or a chip's name."""
 
-        return status_tags.pilled(
+        return pilled(
             self.parts, **{name: self.options[name] for name in ("pill", "chip", "dot", "icon") if name in self.options}
         )
 
     def __html__(self) -> str:
-        return status_tags.status_pill(*self.parts, **self.options)
+        return status_pill(*self.parts, **self.options)
 
 
 class Look(TypedDict, total=False):
@@ -173,7 +170,7 @@ class Piece:
     ``words`` are what it says on its line, which the layout reads for its
     length and emptiness, never its drawing."""
 
-    part: Part
+    partial: Partial
     context: Mapping[str, Any]
     words: str
     # It draws a field a reader fills in (a select), which fills its column.
@@ -181,10 +178,6 @@ class Piece:
     # It draws words only its row's open line shows (``row-more``), so its
     # row opens at every width to show them.
     more: bool = False
-
-    def __post_init__(self) -> None:
-        if not self.part.partial:
-            raise ValueError("A piece is a declared part's partial.")
 
 
 @display
@@ -340,7 +333,7 @@ class Cell:
         """A segment for each of ``marks`` in its tone, named and tipped by
         ``label``, as every meter draws them (``partials/_meter.html``)."""
 
-        return cls(piece=Piece(METER, {"marks": tuple(marks), "label": label}, words=""))
+        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=""))
 
     @property
     def says_nothing(self) -> bool:

@@ -7,11 +7,11 @@ from django import template
 
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.standards import Standing
+from hq.platform.application.status_pill import tone_class
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Option, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
 from hq.platform.core.templatetags.list_tags import LIST
-from hq.platform.core.templatetags.status_tags import tone_class
 
 register = template.Library()
 

@@ -11,9 +11,8 @@ from django.template import engines
 from django.template.loader import render_to_string
 from django.test import RequestFactory, SimpleTestCase, tag
 
-from hq.platform.application import plugin_validation as validation
-from hq.platform.application.plugin_validation import template_violations
-from hq.platform.core import template_contract
+from hq.platform.core import plugin_validation as validation, template_contract
+from hq.platform.core.plugin_validation import template_violations
 from hq.platform.core.tests import look_reach
 from hq_sdk.money import money
 from hq_sdk.pages import PageAction, PageDialog, page_context

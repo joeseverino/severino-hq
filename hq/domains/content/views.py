@@ -20,9 +20,9 @@ from hq.platform.application.labels import adding, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
-from hq.platform.core.templatetags.status_tags import status_pill
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 

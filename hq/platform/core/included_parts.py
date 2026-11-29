@@ -3,6 +3,7 @@ declared once as a ``Part``. A tag's part is declared where its tag is
 registered; the template contract reads both (``template_contract.parts``).
 A ``public`` one is an extension's to include too."""
 
+from hq.platform.application.pieces import Partial
 from hq.platform.core.included_actions import APPROVAL_CARD, ASK, PAGE_ACTION, WRITE_GAP
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL, WORK_QUEUE
 from hq.platform.core.part_examples import charts, connection, forms, graph, pages, records, tags
@@ -54,9 +55,10 @@ CADENCE = _part(
     public=True,
     example=charts.CADENCE,
 )
-CADENCE_MARK = _part(
-    "cadence_mark",
-    "One period of a cadence matrix's row, given `week`: its mark and what it says.",
+CADENCE_MARK = Part(
+    name="",
+    partial=Partial.CADENCE_MARK,
+    about="One period of a cadence matrix's row, given `week`: its mark and what it says.",
     draws=(CADENCE,),
     example=charts.CADENCE_MARK,
 )
@@ -134,10 +136,11 @@ MODAL = _part(
     """,
     states=pages.MODAL_STATES,
 )
-READING_AGE = _part(
-    "reading_age",
-    "When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
-    *("is-stale", "reading-age"),
+READING_AGE = Part(
+    name="",
+    partial=Partial.READING_AGE,
+    about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
+    classes=("is-stale", "reading-age"),
     public=True,
     rules="""
     **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
@@ -172,12 +175,11 @@ TOPOLOGY_MAP = _part(
     example=graph.TOPOLOGY_MAP,
 )
 
-DOTS = _part(
-    "dots",
-    "A count as a row of dots, those it reached filled.",
-    "is-filled",
-    "figure-dot",
-    "figure-dots",
+DOTS = Part(
+    name="",
+    partial=Partial.DOTS,
+    about="A count as a row of dots, those it reached filled.",
+    classes=("is-filled", "figure-dot", "figure-dots"),
     rules="""
     **A run of dots holds one line.** It draws at most six (`Dots.LIMIT`), whatever it counts. Of a
     whole, the hollow ones are chosen first, so none that needs a reader is left out, and the filled
@@ -189,10 +191,11 @@ DOTS = _part(
     example=records.DOTS,
     states=records.DOTS_STATES,
 )
-METER = _part(
-    "meter",
-    "A proportion as a bar, or as a segment for each of what it counts.",
-    *("meter", "meter-break", "meter-mark", "meter-marks"),
+METER = Part(
+    name="",
+    partial=Partial.METER,
+    about="A proportion as a bar, or as a segment for each of what it counts.",
+    classes=("meter", "meter-break", "meter-mark", "meter-marks"),
     public=True,
     rules="""
     **A proportion is a meter.** A share of a whole, or of the largest of several, is a `<meter>` of its
@@ -207,7 +210,7 @@ METER = _part(
 )
 RESPONSE_CHECK = Part(
     name="",
-    partial="core/_response_check.html",
+    partial=Partial.RESPONSE_CHECK,
     about="What HQ sent back, read by the browser: the name it fills with the value, or the state it shows.",
     rules="""
     A response header or policy directive is read from a real response once the Headers fold opens
@@ -219,7 +222,7 @@ RESPONSE_CHECK = Part(
 
 POLICY_SETTING = Part(
     name="",
-    partial="core/_policy_setting.html",
+    partial=Partial.POLICY_SETTING,
     about="One agent's rule for one action: its select, its words where it cannot change, or why it has none.",
     rules="""
     A rule is read and changed where it sits, in its agent's column of the rules table
@@ -229,12 +232,11 @@ POLICY_SETTING = Part(
     example=tags.POLICY_TABLE,
 )
 
-CHANGE = _part(
-    "change",
-    "One value changed: what it was, an arrow, what it is.",
-    "change",
-    "change-arrow",
-    "change-to",
+CHANGE = Part(
+    name="",
+    partial=Partial.CHANGE,
+    about="One value changed: what it was, an arrow, what it is.",
+    classes=("change", "change-arrow", "change-to"),
     rules="""
     **A change is one primitive.** A value and the one it changes into (a running version and the
     newer release, an installed package and the version that fixes it) is `{% include
@@ -249,7 +251,7 @@ CHANGE = _part(
 
 CREDENTIAL_FIX = Part(
     name="",
-    partial="control_plane/_credential_fix.html",
+    partial=Partial.CREDENTIAL_FIX,
     about="What a connection's credential lacks, and the one approved fix in numbered steps.",
     example=tags.CREDENTIAL_FIX,
     rules="""
@@ -261,7 +263,7 @@ CREDENTIAL_FIX = Part(
 
 CONNECTION_READ = Part(
     name="",
-    partial="control_plane/_connection_read.html",
+    partial=Partial.CONNECTION_READ,
     about="One thing a connection reads: its name, and opened, how its last reading went.",
     rules="""
     A part of a connection's Reads, given the `read` and its `connection`: its name, quiet where its
@@ -275,7 +277,7 @@ CONNECTION_READ = Part(
 )
 CONNECTION_ABILITY = Part(
     name="",
-    partial="control_plane/_connection_ability.html",
+    partial=Partial.CONNECTION_ABILITY,
     about="One thing a connection's credential lets HQ do, quiet where HQ cannot use it.",
     rules="""
     A part of a connection's row, given the `state` and its `connection`: the ability's name, and its

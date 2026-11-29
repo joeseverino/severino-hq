@@ -229,7 +229,7 @@ class FormRefusalTests(_ReceiptForms):
         for post in (self.create, self.edit):
             with (
                 self.subTest(form=post.__name__),
-                mock.patch("hq.platform.application.writes.run_posted", return_value=Ran(refusal)),
+                mock.patch("hq.platform.core.writes.run_posted", return_value=Ran(refusal)),
             ):
                 response = post(file=a_new_file())
 

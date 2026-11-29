@@ -8,11 +8,10 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Annotated, Any, TypedDict
 
-from hq.platform.core.page_costs import bytes_per_row, page_bytes, page_queries
-
 from .describe import Describe
 from .entity_links import link_url
 from .labels import human_bytes
+from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_snapshots import RehearsedPage, ReleaseReadings
 from .tables import Cell, DataTable, TableColumn
 from .thresholds import Threshold

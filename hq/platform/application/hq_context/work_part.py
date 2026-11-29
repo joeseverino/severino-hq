@@ -10,12 +10,12 @@ lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
 lazy from hq.domains.jobs.models import Job as JobRow
-lazy from hq.platform.core.included_parts import DOTS
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
 from ..backup_findings import OffSiteCopy, off_site_copies
 from ..drawings import Dot, Dots
 from ..moments import Span, moment, when_at
+from ..pieces import Partial
 from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
@@ -145,7 +145,7 @@ def _runs(item: Scheduled) -> Cell:
 
     if not item.runs:
         return Cell()
-    return Cell(piece=Piece(DOTS, {"dots": item.runs}, words="•" * len(item.runs.shown)))
+    return Cell(piece=Piece(Partial.DOTS, {"dots": item.runs}, words="•" * len(item.runs.shown)))
 
 
 _SCHEDULED_COLUMNS = (

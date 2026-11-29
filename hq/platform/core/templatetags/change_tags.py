@@ -1,6 +1,6 @@
 """The change table: what a change moves, each value before and after it."""
 
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any
 
 from django import template
 from django.utils.safestring import SafeString
@@ -8,39 +8,19 @@ from django.utils.text import slugify
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
+from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
-from hq.platform.application.tone import Tone
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, slotted
-from hq.platform.core.templatetags.status_tags import status_pill
-lazy from hq.platform.application.approval_review import ChangeGroup, ChangePreview
+lazy from hq.platform.application.approval_review import (
+    CHANGE_KINDS,
+    ChangeGroup,
+    ChangePreview,
+    change_cell,
+    change_words,
+)
 
 register = template.Library()
-
-
-class _Kind(NamedTuple):
-    made: str
-    held: str
-    tone: Tone
-
-
-# What a row's kind of change is called: as a change made says it, and as one
-# held for approval says what it would do (a changed row is pending). Its tone: what comes is good news,
-# what moves asks attention, what goes is serious. A record that comes or goes
-# whole with no summary of its own says the same on its row.
-_KINDS = {
-    "added": _Kind("New", "Would add", Tone.GOOD),
-    "changed": _Kind("Changed", "Pending", Tone.ATTENTION),
-    "removed": _Kind("Removed", "Would remove", Tone.SERIOUS),
-}
-
-
-def _words(kind: str, preview: ChangePreview | None) -> str:
-    """What ``kind`` is called in ``preview``: what it did once made, else
-    what approving it would do, as a table of no preview is held too."""
-
-    said = _KINDS[kind]
-    return said.made if preview is not None and preview.made else said.held
 
 
 def change_status(
@@ -49,13 +29,11 @@ def change_status(
 ) -> SafeString:
     """A row's kind of change as the status its Status column says (its Part's about)."""
 
-    return status_pill(_words(kind, preview), tone=_KINDS[kind].tone) if kind in _KINDS else SafeString("")
-
-
-def change_cell(kind: str, preview: ChangePreview | None = None) -> Cell:
-    """A row's kind of change as its Status column's state, the missing mark for a row that stays."""
-
-    return Cell.toned(_words(kind, preview), _KINDS[kind].tone) if kind in _KINDS else Cell()
+    return (
+        status_pill(change_words(kind, preview), tone=CHANGE_KINDS[kind].tone)
+        if kind in CHANGE_KINDS
+        else SafeString("")
+    )
 
 
 slotted(
@@ -78,7 +56,7 @@ def _head(group: ChangeGroup, preview: ChangePreview) -> ChangeRow:
 
     if not group.whole:
         return ChangeRow(label=group.label, before="", after="", change="changed")
-    words = group.summary.after if group.summary is not None else _words(group.whole, preview)
+    words = group.summary.after if group.summary is not None else change_words(group.whole, preview)
     added = group.whole == "added"
     return ChangeRow(label=group.label, before="" if added else words, after=words if added else "", change=group.whole)
 
@@ -86,7 +64,7 @@ def _head(group: ChangeGroup, preview: ChangePreview) -> ChangeRow:
 def _status(kind: str, preview: ChangePreview) -> Cell:
     """A row's kind of change under Status, nothing for a kind it has none of."""
 
-    return change_cell(kind, preview) if kind in _KINDS else Cell(blank=True)
+    return change_cell(kind, preview) if kind in CHANGE_KINDS else Cell(blank=True)
 
 
 def _side(row: ChangeRow, side: str, *, whole: bool) -> Cell:

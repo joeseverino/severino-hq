@@ -27,7 +27,6 @@ lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.templatetags.change_tags import change_cell
 
 from .automation_manifest import DottedName, ProcedureTerms
 from .command_fields import Checked, Reason, RequiredText
@@ -37,7 +36,7 @@ from .titled import Titled
 from .ui import ended
 lazy from . import asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
-lazy from .approval_review import grouped, marked
+lazy from .approval_review import change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
 lazy from .cadence import ask, automation_standing
 lazy from .entity_links import entity_link

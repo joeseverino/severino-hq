@@ -1,12 +1,17 @@
-"""A refused answer as a person reads it, on a page or as the whole response."""
+"""A refused answer as a person reads it on a page; as the whole response it is
+``refusal_status.refusal_response``."""
 
 from typing import Any
 
 from django.contrib import messages
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest
 lazy from django.forms import BaseForm
 
-from hq.platform.application.refusal_status import Refusal, refusal_of
+from hq.platform.application.refusal_status import (
+    Refusal,
+    refusal_of,
+    refusal_response,  # noqa: F401 - asks.py's import of it names this module
+)
 from hq.platform.application.security import Principal, web_principal
 lazy from hq.platform.application.automation_runs import held_words
 lazy from hq.platform.application.line_breaks import breakable
@@ -43,13 +48,6 @@ def _said(refusal: Refusal, principal: Principal | None) -> str:
     if held.cancel is None:
         return said
     return format_html("{} {}", said, offer_markup(held.cancel, look=f"{held.cancel.look} compact"))
-
-
-def refusal_response(answer: dict[str, Any]) -> HttpResponse:
-    """A refused answer as the whole response, for a post no page is drawn for: its sentence, at its status."""
-
-    refusal = refusal_of(answer)
-    return HttpResponse(refusal.message, status=refusal.status, content_type="text/plain; charset=utf-8")
 
 
 def _placed(form: BaseForm, details: Any) -> bool:

@@ -6,8 +6,8 @@ from django import forms
 
 from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
+from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
-from hq.platform.core import included_parts
 from hq.platform.core.part_examples import runs, table
 from hq.platform.core.template_parts import Example
 
@@ -242,7 +242,7 @@ def _choices() -> DataTable:
 
 def _blank_column() -> DataTable:
     def ran() -> Cell:
-        return Cell(piece=Piece(included_parts.DOTS, {"dots": runs()}, words=""))
+        return Cell(piece=Piece(Partial.DOTS, {"dots": runs()}, words=""))
 
     return table(
         "Example runbooks",

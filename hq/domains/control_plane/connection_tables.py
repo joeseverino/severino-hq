@@ -11,10 +11,10 @@ from hq.platform.application.entity_links import connection_anchor, declared_lin
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
+from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.ui import counted
-from hq.platform.core.included_parts import CONNECTION_ABILITY, CONNECTION_READ, CREDENTIAL_FIX
 from hq.platform.core.templatetags.action_tags import as_ask
 from hq.platform.core.templatetags.value_tags import is_this_page
 
@@ -88,13 +88,15 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
         (
             replace(_name(row, starts=starts), below=_name_below(row)),
             Cell(
-                parts=_pieces(row, CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens")),
+                parts=_pieces(
+                    row, Partial.CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens")
+                ),
                 fit=True,
                 below=(
                     (
                         Below(
                             "Changes",
-                            _pieces(row, CONNECTION_ABILITY, "state", row.changes, attrgetter("ability.label")),
+                            _pieces(row, Partial.CONNECTION_ABILITY, "state", row.changes, attrgetter("ability.label")),
                         ),
                     )
                     if row.changes
@@ -176,7 +178,11 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     return (
         *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
-            (Below("To fix", (Cell(piece=Piece(CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)),)
+            (
+                Below(
+                    "To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)
+                ),
+            )
             if row.fix and (row.fix.missing or row.fix.steps)
             else ()
         ),
@@ -184,13 +190,13 @@ def _name_below(row: Any) -> tuple[Below, ...]:
 
 
 def _pieces(
-    row: Any, part: Any, key: str, items: Iterable[Any], label: Any, more: Any = lambda _item: False
+    row: Any, partial: Partial, key: str, items: Iterable[Any], label: Any, more: Any = lambda _item: False
 ) -> tuple[Cell, ...]:
     """Each of a connection's items (what it reads, what it lets HQ change) drawn as its part,
     ``more`` saying which hold words for the row's open line."""
 
     return tuple(
-        Cell(piece=Piece(part, {key: item, "connection": row.connection}, label(item), more=more(item)))
+        Cell(piece=Piece(partial, {key: item, "connection": row.connection}, label(item), more=more(item)))
         for item in items
     )
 

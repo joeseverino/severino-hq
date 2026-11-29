@@ -3,8 +3,7 @@ each side, the headers each way, and what a hop's request carried."""
 
 from typing import Any
 
-lazy from hq.platform.core.included_parts import RESPONSE_CHECK
-
+from .pieces import Partial
 from .tables import Cell, DataTable, Piece, Row, TableColumn
 from .ui import ended
 
@@ -81,7 +80,7 @@ def _sent(check: Any) -> Row:
     """One thing the browser reads back, which connection.js fills in."""
 
     def piece(**side: bool) -> Cell:
-        return Cell(piece=Piece(RESPONSE_CHECK, {"check": check, **side}, words=check.name))
+        return Cell(piece=Piece(Partial.RESPONSE_CHECK, {"check": check, **side}, words=check.name))
 
     data = {"response-check": check.name, **({"response-directive": ""} if check.directive else {})}
     return Row((piece(value=True), piece(value=False), Cell(check.purpose)), data=data)

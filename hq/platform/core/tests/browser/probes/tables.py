@@ -5,9 +5,9 @@ from dataclasses import replace
 
 from hq.platform.application.machines import MachineState
 from hq.platform.application.pages import PageAction
+from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Below, Cell, DataTable, Piece, Row, TableColumn
 from hq.platform.application.tone import Urgency
-from hq.platform.core import included_parts
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.probes import Check, Example, Plant
 from hq.platform.core.tests.browser.probes.describe import CUTS, DESCRIBE, PAINTED_PART
@@ -1061,7 +1061,7 @@ def row_toggle_values() -> dict[str, DataTable]:
     """The three tables ``ROW_TOGGLE_TABLES`` draws."""
 
     said = {"hit": True, "count": 1, "said": "One session in the week of Aug 10, said in full"}
-    mark = Cell(piece=Piece(included_parts.CADENCE_MARK, {"week": said}, words=""))
+    mark = Cell(piece=Piece(Partial.CADENCE_MARK, {"week": said}, words=""))
     kept = TableColumn("Value", css="key-col")
     return {
         "dropping": DataTable(

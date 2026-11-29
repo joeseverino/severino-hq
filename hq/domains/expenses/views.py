@@ -20,7 +20,7 @@ from hq.platform.application.references import referenced_by_row, resolve_many
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, TableColumn
 from hq.platform.application.ui import measured
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import EXPENSE_CATEGORY_CHOICES, Expense
 

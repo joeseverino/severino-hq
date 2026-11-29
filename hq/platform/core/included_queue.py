@@ -2,8 +2,9 @@
 operator: the queue, and the pieces a row of it draws on its open line, each
 a table's cell can draw as a ``Piece``."""
 
+from hq.platform.application.pieces import Partial
 from hq.platform.core.part_examples import records
-from hq.platform.core.template_parts import included as _part
+from hq.platform.core.template_parts import Part, included as _part
 
 WORK_QUEUE = _part(
     "work_queue",
@@ -117,18 +118,20 @@ WORK_QUEUE = _part(
     example=records.WORK_QUEUE,
     states=records.WORK_QUEUE_STATES,
 )
-ORIGIN_PANEL = _part(
-    "origin_panel",
-    "What raised a queue item, in the popover its urgency opens: why, what raised it, and how old its reading is.",
+ORIGIN_PANEL = Part(
+    name="",
+    partial=Partial.ORIGIN_PANEL,
+    about="What raised a queue item, in the popover its urgency opens: why, what raised it, and how old its reading is.",
     example=records.ORIGIN_PANEL,
     rules="""
     Given the item's decision (`application.decisions`), it is drawn after the line its urgency
     stands on, never inside its words, and a Cmd- or Ctrl-click on the urgency opens it (app.js).
     """,
 )
-INSIGHT_FACTS = _part(
-    "insight_facts",
-    "What was read that shows a problem, `facts`: each label once, with every value it was given.",
+INSIGHT_FACTS = Part(
+    name="",
+    partial=Partial.INSIGHT_FACTS,
+    about="What was read that shows a problem, `facts`: each label once, with every value it was given.",
     example=records.INSIGHT_FACTS,
     rules="""
     A value that names a record is its link: its owner hands the record as the link builder answers
@@ -137,14 +140,16 @@ INSIGHT_FACTS = _part(
     is never a link, a web address included.
     """,
 )
-OPERATOR_STEPS = _part(
-    "operator_steps",
-    "What an operator does about a problem, `steps`: numbered, each a command or words with its notes.",
+OPERATOR_STEPS = Part(
+    name="",
+    partial=Partial.OPERATOR_STEPS,
+    about="What an operator does about a problem, `steps`: numbered, each a command or words with its notes.",
     example=records.OPERATOR_STEPS,
 )
-ICON_LINKS = _part(
-    "icon_links",
-    "The pages that help look into a problem, `links`: each its words, one HQ draws an icon for opening with it.",
+ICON_LINKS = Part(
+    name="",
+    partial=Partial.ICON_LINKS,
+    about="The pages that help look into a problem, `links`: each its words, one HQ draws an icon for opening with it.",
     example=records.ICON_LINKS,
     states=records.ICON_LINKS_STATES,
     rules="""

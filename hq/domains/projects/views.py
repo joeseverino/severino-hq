@@ -42,7 +42,7 @@ from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Severity
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
 lazy from hq.platform.application.connection_setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows

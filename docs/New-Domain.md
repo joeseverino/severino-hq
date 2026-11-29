@@ -30,7 +30,7 @@ A `records` declaration yields:
   the health reading.
 
 Its web views take `RecordFormMixin` (create, update) and `RecordDeleteMixin`
-from `hq/platform/application/writes.py` and name only their model. The form
+from `hq/platform/core/writes.py` and name only their model. The form
 is the create command's own (`command_forms.command_form_class`), the one the
 command's page draws, opened on a record as its update keeps it, so a field
 added to the command is on the form with no form of its own to edit. A label
