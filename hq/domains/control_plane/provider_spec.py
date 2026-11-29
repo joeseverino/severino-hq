@@ -251,7 +251,8 @@ class SignatureScheme:
 @dataclass(frozen=True, slots=True)
 class EventFact:
     """What one event's signed body says, which HQ shows as told until the
-    next read of what it is about, and never stores in a reading or acts on.
+    next read of what it is about, and never stores in a reading. What it
+    says asks for its event's readings only where ``asks_when`` names it.
 
     The Worker forwards the text at each pointer, bounded by the bridge
     contract, and never the body. ``shape`` is what HQ reads the values as.
@@ -268,12 +269,25 @@ class EventFact:
     # One body as the provider sends it, which the Worker's test and HQ's
     # walk to this fact.
     example: Mapping[str, Any]
+    # The values, by field, a fact asks for its event's readings at, each
+    # field one of its own; with none, a fact only draws. ``asking`` is one
+    # body that asks, as ``example`` is one that draws.
+    asks_when: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    asking: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.values or not set(self.values) <= set(self.shape.model_fields):
             raise ValueError(f"A fact names its values by the fields of {self.shape.__name__}.")
         if not (self.about and self.said_at and self.example):
             raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
+        asking = self.asks(self.read(self.asking)["fact"]) if self.asking else not self.asks_when
+        if not set(self.asks_when) <= set(self.values) or self.asks(self.read(self.example)["fact"]) or not asking:
+            raise ValueError("A fact asks only at values it reads; its example draws, and its asking body asks.")
+
+    def asks(self, fact: Mapping[str, Any]) -> bool:
+        """Whether ``fact``, as the Worker forwarded it, asks for its event's readings."""
+
+        return bool(self.asks_when) and all(fact.get(name) in said for name, said in self.asks_when.items())
 
     def read(self, body: Any) -> dict[str, Any]:
         """What the Worker forwards of ``body``: the text at each pointer, a
@@ -369,12 +383,12 @@ class InboundSpec:
         name = event if event in self.events else event.rpartition(".")[0]
         return name if name in self.events else ""
 
-    def reads(self, event: str) -> tuple[str, ...]:
+    def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
         """The readings ``event`` makes due; none for one HQ does not take,
-        or one with a fact, which only draws."""
+        or one with a fact, which only draws unless what ``fact`` says asks."""
 
-        entry = self.declared(event)
-        return () if not entry or entry in self.facts else self.events[entry]
+        told = self.facts.get(entry := self.declared(event))
+        return self.events[entry] if entry and (told is None or told.asks(fact or {})) else ()
 
 
 class ProviderModel(Closed):

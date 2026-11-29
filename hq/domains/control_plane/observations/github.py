@@ -85,6 +85,9 @@ COMPOSE_KEPT = 500
 # The most failing jobs a commit's checks say why of: the causes a failing
 # finding shows, and so the logs the controller reads, from the record's schema.
 FAILURES_KEPT = 4
+# The most annotations one failing job's check run says it with, as GitHub
+# lists them, its first page (``github_failures.go``).
+ANNOTATIONS_KEPT = 50
 
 
 # The parts a record counts open alerts of, by their part names.
@@ -160,16 +163,29 @@ class PullFile(ObservationRecord):
     app: str = ""
 
 
+class Annotation(ObservationRecord):
+    """One annotation of a failing job's check run: the file and line it
+    names, its level (``failure``, ``warning``, ``notice``) and its message,
+    in GitHub's words."""
+
+    path: str = ""
+    line: int = 0
+    level: str = ""
+    message: str = ""
+
+
 class JobFailure(ObservationRecord):
     """Why one failing check failed: for a workflow's job, the step it failed
-    at, the error GitHub's log of that step marks, and the step's last lines
-    of output before it; for any other check, no step, its output's title as
-    the error and its summary as the log. Each is the check's own words,
-    bounded (``github_failures.go``, ``github_checks.go``)."""
+    at, the error GitHub's log of that step marks, the step's last lines of
+    output before it, and the annotations its check run carries; for any
+    other check, no step, its output's title as the error and its summary as
+    the log. Each is the check's own words, bounded (``github_failures.go``,
+    ``github_checks.go``)."""
 
     step: str = ""
     error: str = ""
     log: list[str] = []
+    annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
 
 
 class Checks(ObservationRecord):

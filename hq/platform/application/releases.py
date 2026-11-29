@@ -18,7 +18,7 @@ from typing import Annotated, Any, TypedDict
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
 from . import deploy_outcomes, release_pages, release_timeline, release_trend
-from .answer_fields import DateTime, PageUrl, PullUrl
+from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
 from .describe import Describe
 from .entity_links import web_url
 from .integration_specs import DetailRead, ListRead, ResourceSpec
@@ -42,7 +42,7 @@ type CpuShare = Annotated[float | None, Describe("Its CPU since it started, as a
 
 class PullRecord(TypedDict):
     number: Annotated[int, Describe("Its number on GitHub.")]
-    title: Annotated[str, Describe("Its title.")]
+    title: PullTitle
     url: PullUrl
 
 

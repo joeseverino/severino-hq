@@ -2018,6 +2018,72 @@
           "type": "string"
         }
       },
+      "PullRequestRecordFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "repository",
+              "number",
+              "title",
+              "url",
+              "author",
+              "branch",
+              "head",
+              "draft",
+              "checks",
+              "failing",
+              "why",
+              "jobs",
+              "jobs.name",
+              "jobs.status",
+              "jobs.conclusion",
+              "jobs.url",
+              "failures",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
+      "PullRequestRowPageFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "repository",
+              "number",
+              "title",
+              "url",
+              "author",
+              "branch",
+              "head",
+              "draft",
+              "checks",
+              "failing",
+              "why",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "ReadingItemPageFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -4064,6 +4130,21 @@
           }
         }
       },
+      "PullRequestRecordSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullRequestRecordSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ReadConflict": {
         "content": {
           "application/json": {
@@ -5772,6 +5853,54 @@
           "type": {
             "description": "The type of allocation, as the registry says it.",
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnnotationRow": {
+        "additionalProperties": false,
+        "description": "One annotation a failing job's check run carries, in GitHub's words.",
+        "properties": {
+          "level": {
+            "description": "`failure`, `warning` or `notice`.",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line of that file it starts at.",
+            "type": "integer"
+          },
+          "message": {
+            "description": "What it says, on one line.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file it names, from the repository's root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AnnotationRowPartial": {
+        "additionalProperties": false,
+        "description": "One annotation a failing job's check run carries, in GitHub's words.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/level"
+          },
+          "line": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/line"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/message"
+          },
+          "path": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/path"
           }
         },
         "type": "object"
@@ -15714,6 +15843,64 @@
         ],
         "type": "object"
       },
+      "FailureRow": {
+        "additionalProperties": false,
+        "description": "Why one failing job failed, in its own words.",
+        "properties": {
+          "annotations": {
+            "description": "Each annotation its check run carries.",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationRow"
+            },
+            "type": "array"
+          },
+          "error": {
+            "description": "The error GitHub's log of that step marks.",
+            "type": "string"
+          },
+          "log": {
+            "description": "The step's last lines of output before the error.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step": {
+            "description": "The step it failed at; empty for a check no workflow runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "error",
+          "log",
+          "annotations"
+        ],
+        "type": "object"
+      },
+      "FailureRowPartial": {
+        "additionalProperties": false,
+        "description": "Why one failing job failed, in its own words.",
+        "properties": {
+          "annotations": {
+            "description": "Each annotation its check run carries.",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationRowPartial"
+            },
+            "type": "array"
+          },
+          "error": {
+            "$ref": "#/components/schemas/FailureRow/properties/error"
+          },
+          "log": {
+            "$ref": "#/components/schemas/FailureRow/properties/log"
+          },
+          "step": {
+            "$ref": "#/components/schemas/FailureRow/properties/step"
+          }
+        },
+        "type": "object"
+      },
       "FindingEvidence": {
         "additionalProperties": false,
         "description": "One line of what a finding rests on.",
@@ -18646,6 +18833,54 @@
           "ok",
           "data"
         ],
+        "type": "object"
+      },
+      "JobRow": {
+        "additionalProperties": false,
+        "description": "One check on the head, as its last run stands, in GitHub's words.",
+        "properties": {
+          "conclusion": {
+            "description": "How it ended once completed (`success`, `failure`); empty before.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The check's name: a workflow's job, another app's check, or a status.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`queued`, `in_progress` or `completed`, as GitHub says it.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Its run's page on GitHub, where GitHub names one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "conclusion",
+          "url"
+        ],
+        "type": "object"
+      },
+      "JobRowPartial": {
+        "additionalProperties": false,
+        "description": "One check on the head, as its last run stands, in GitHub's words.",
+        "properties": {
+          "conclusion": {
+            "$ref": "#/components/schemas/JobRow/properties/conclusion"
+          },
+          "name": {
+            "$ref": "#/components/schemas/JobRow/properties/name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobRow/properties/status"
+          },
+          "url": {
+            "$ref": "#/components/schemas/JobRow/properties/url"
+          }
+        },
         "type": "object"
       },
       "JoinedReadingPart": {
@@ -25381,6 +25616,10 @@
         "description": "Where it is published. Empty for none.",
         "type": "string"
       },
+      "PullDraft": {
+        "description": "Whether it is a draft.",
+        "type": "boolean"
+      },
       "PullRecord": {
         "additionalProperties": false,
         "properties": {
@@ -25389,8 +25628,7 @@
             "type": "integer"
           },
           "title": {
-            "description": "Its title.",
-            "type": "string"
+            "$ref": "#/components/schemas/PullTitle"
           },
           "url": {
             "$ref": "#/components/schemas/PullUrl"
@@ -25410,7 +25648,7 @@
             "$ref": "#/components/schemas/PullRecord/properties/number"
           },
           "title": {
-            "$ref": "#/components/schemas/PullRecord/properties/title"
+            "$ref": "#/components/schemas/PullTitle"
           },
           "url": {
             "$ref": "#/components/schemas/PullUrl"
@@ -25422,8 +25660,7 @@
         "additionalProperties": false,
         "properties": {
           "draft": {
-            "description": "Whether it is a draft.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/PullDraft"
           },
           "number": {
             "anyOf": [
@@ -25456,7 +25693,7 @@
         "additionalProperties": false,
         "properties": {
           "draft": {
-            "$ref": "#/components/schemas/PullRequestPart/properties/draft"
+            "$ref": "#/components/schemas/PullDraft"
           },
           "number": {
             "$ref": "#/components/schemas/PullRequestPart/properties/number"
@@ -25466,6 +25703,292 @@
           },
           "url": {
             "$ref": "#/components/schemas/PullRequestPart/properties/url"
+          }
+        },
+        "type": "object"
+      },
+      "PullRequestRecord": {
+        "additionalProperties": false,
+        "description": "One open pull request, every check on its head, and why each failing job failed.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/draft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/failing"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FailureRow"
+            },
+            "description": "Why each failing job failed, by the job's name.",
+            "type": "object"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/head"
+          },
+          "jobs": {
+            "description": "Every check on its head.",
+            "items": {
+              "$ref": "#/components/schemas/JobRow"
+            },
+            "type": "array"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/title"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/url"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/why"
+          }
+        },
+        "required": [
+          "key",
+          "repository",
+          "number",
+          "title",
+          "url",
+          "author",
+          "branch",
+          "head",
+          "draft",
+          "checks",
+          "failing",
+          "why",
+          "jobs",
+          "failures"
+        ],
+        "type": "object"
+      },
+      "PullRequestRecordPartial": {
+        "additionalProperties": false,
+        "description": "One open pull request, every check on its head, and why each failing job failed.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/draft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/failing"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FailureRowPartial"
+            },
+            "description": "Why each failing job failed, by the job's name.",
+            "type": "object"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/head"
+          },
+          "jobs": {
+            "description": "Every check on its head.",
+            "items": {
+              "$ref": "#/components/schemas/JobRowPartial"
+            },
+            "type": "array"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/title"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/url"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/why"
+          }
+        },
+        "type": "object"
+      },
+      "PullRequestRecordSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PullRequestRecordPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PullRequestRow": {
+        "additionalProperties": false,
+        "description": "One open pull request and how its head's checks stand.",
+        "properties": {
+          "author": {
+            "description": "The login that opened it.",
+            "type": "string"
+          },
+          "branch": {
+            "description": "Its head branch.",
+            "type": "string"
+          },
+          "checks": {
+            "description": "How its head's checks stand, as every page says it: `Checks failed`.",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullDraft"
+          },
+          "failing": {
+            "description": "The failing checks by name, while they fail.",
+            "type": "string"
+          },
+          "head": {
+            "description": "The commit its checks ran on.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The pull request as `owner.name.number`, the address `get_resource` reads it by.",
+            "type": "string"
+          },
+          "number": {
+            "description": "Its number in that repository.",
+            "type": "integer"
+          },
+          "repository": {
+            "description": "Its repository, `owner/name`.",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          },
+          "why": {
+            "description": "Why, in the failing tool's own words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "repository",
+          "number",
+          "title",
+          "url",
+          "author",
+          "branch",
+          "head",
+          "draft",
+          "checks",
+          "failing",
+          "why"
+        ],
+        "type": "object"
+      },
+      "PullRequestRowPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceCollection"
+              }
+            ],
+            "description": "What the operation answers, in the shape its response names.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/PullRequestRowPartial"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PullRequestRowPartial": {
+        "additionalProperties": false,
+        "description": "One open pull request and how its head's checks stand.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullDraft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/failing"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/head"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/why"
           }
         },
         "type": "object"
@@ -35085,6 +35608,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -40671,6 +41195,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -45065,6 +45590,148 @@
         "x-hq-resource": "projects"
       }
     },
+    "/api/v2/resources/pull_requests/": {
+      "get": {
+        "description": "Every open pull request the GitHub App reads: its checks, each job's conclusion, and why each failing job failed, with each annotation's path and line. Read-only.",
+        "operationId": "listPullRequestsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/PullRequestRowPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestRowPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getPullRequestsV2": {
+                "operationId": "getPullRequestsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/key"
+                }
+              },
+              "listPullRequestsV2": {
+                "operationId": "listPullRequestsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Pull requests: the list",
+        "tags": [
+          "hq.projects"
+        ],
+        "x-hq-resource": "pull_requests"
+      }
+    },
+    "/api/v2/resources/pull_requests/{identifier}/": {
+      "get": {
+        "description": "One of the records Pull requests lists, found by its `key`.",
+        "operationId": "getPullRequestsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/PullRequestRecordFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullRequestRecordSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Pull requests: one by key",
+        "tags": [
+          "hq.projects"
+        ],
+        "x-hq-identifier": "key",
+        "x-hq-resource": "pull_requests"
+      }
+    },
     "/api/v2/resources/reading.records/": {
       "get": {
         "description": "Each record a reading holds, of one type or every type, filtered by its own fields.",
@@ -47146,6 +47813,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -47231,6 +47899,7 @@
                 "machines",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "readings",
                 "relationships",
                 "releases",

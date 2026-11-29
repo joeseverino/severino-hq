@@ -173,6 +173,10 @@ func (f *githubFake) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	answer, ok := routed(f.routes, host+" "+key)
+	// A check run nobody annotated answers an empty list, as GitHub's does.
+	if !ok && strings.Contains(key, "/check-runs/") && strings.Contains(key, "/annotations?") {
+		answer, ok = "[]", true
+	}
 	if !ok {
 		f.t.Errorf("unexpected GET %s %s", host, key)
 		w.WriteHeader(http.StatusNotFound)

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, TypedDict
 
-from ..answer_fields import AsRead, PageUrl, PullUrl
+from ..answer_fields import AsRead, PageUrl, PullDraft, PullTitle, PullUrl
 from ..answers.parts import ComposeProject, MeasurementPart
 from ..describe import Describe, listed
 from ..json_schemas import Written
@@ -31,15 +31,11 @@ class ProjectPart(TypedDict):
     url: PageUrl
 
 
-# A pull request's title, as GitHub lists it.
-type PullTitle = Annotated[str, Describe("The pull request's title.")]
-
-
 class PullRequestPart(TypedDict):
     number: Annotated[int | None, Describe("The pull request's number; null when not read.")]
     title: PullTitle
     url: Annotated[str, Describe("The pull request's page.")]
-    draft: Annotated[bool, Describe("Whether it is a draft.")]
+    draft: PullDraft
 
 
 class RepositoryPart(TypedDict):

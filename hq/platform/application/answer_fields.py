@@ -71,6 +71,9 @@ type RecordSlug = Annotated[
 # A record's own page, as ``entity_link`` builds it.
 type PageUrl = Annotated[str, Describe("Its page in HQ.")]
 type PullUrl = Annotated[str, Describe("The pull request on GitHub.")]
+# A pull request's title, as GitHub lists it.
+type PullTitle = Annotated[str, Describe("The pull request's title.")]
+type PullDraft = Annotated[bool, Describe("Whether it is a draft.")]
 # What an asset and an expense say of their cost alike.
 type TotalCostAmount = Annotated[
     str, Describe("What it cost in all, a decimal string with two places.", examples=("12.50",))

@@ -2113,6 +2113,16 @@ type GitHubMergeStatus struct {
 	Refused GitHubMergeRefusal `json:"refused,omitempty"`
 }
 
+// GitHubOpenPullRequestAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubOpenPullRequestAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
 // GitHubOpenPullRequestCheckRun One check as its last run stands: a workflow run's job, another app's
 // check, or a commit status, in GitHub's words, lower-cased, with when it
 // started and finished and its page where GitHub says them.
@@ -2137,14 +2147,16 @@ type GitHubOpenPullRequestChecks struct {
 }
 
 // GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, and the step's last lines
-// of output before it; for any other check, no step, its output's title as
-// the error and its summary as the log. Each is the check's own words,
-// bounded (“github_failures.go“, “github_checks.go“).
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
 type GitHubOpenPullRequestJobFailure struct {
-	Error string   `json:"error,omitempty"`
-	Log   []string `json:"log,omitempty"`
-	Step  string   `json:"step,omitempty"`
+	Annotations []GitHubOpenPullRequestAnnotation `json:"annotations,omitempty"`
+	Error       string                            `json:"error,omitempty"`
+	Log         []string                          `json:"log,omitempty"`
+	Step        string                            `json:"step,omitempty"`
 }
 
 // GitHubOpenPullRequestPullFile One file a pull request changes.
@@ -2233,6 +2245,16 @@ type GitHubRepositoriesPlan struct {
 	Held []GitHubRepositoryHeld `json:"held"`
 }
 
+// GitHubRepositoryAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubRepositoryAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
 // GitHubRepositoryChecks A commit's checks, each standing as its last run did, and why each
 // failing job of a workflow run failed, by the job's name.
 type GitHubRepositoryChecks struct {
@@ -2268,14 +2290,16 @@ type GitHubRepositoryHeld struct {
 }
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, and the step's last lines
-// of output before it; for any other check, no step, its output's title as
-// the error and its summary as the log. Each is the check's own words,
-// bounded (“github_failures.go“, “github_checks.go“).
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
 type GitHubRepositoryJobFailure struct {
-	Error string   `json:"error,omitempty"`
-	Log   []string `json:"log,omitempty"`
-	Step  string   `json:"step,omitempty"`
+	Annotations []GitHubRepositoryAnnotation `json:"annotations,omitempty"`
+	Error       string                       `json:"error,omitempty"`
+	Log         []string                     `json:"log,omitempty"`
+	Step        string                       `json:"step,omitempty"`
 }
 
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
@@ -2401,6 +2425,16 @@ type GitHubWebhookRecord struct {
 	Owner         string                `json:"owner"`
 }
 
+// GitHubWorkflowRunAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubWorkflowRunAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
 // GitHubWorkflowRunCheckRun One check as its last run stands: a workflow run's job, another app's
 // check, or a commit status, in GitHub's words, lower-cased, with when it
 // started and finished and its page where GitHub says them.
@@ -2414,14 +2448,16 @@ type GitHubWorkflowRunCheckRun struct {
 }
 
 // GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, and the step's last lines
-// of output before it; for any other check, no step, its output's title as
-// the error and its summary as the log. Each is the check's own words,
-// bounded (“github_failures.go“, “github_checks.go“).
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
 type GitHubWorkflowRunJobFailure struct {
-	Error string   `json:"error,omitempty"`
-	Log   []string `json:"log,omitempty"`
-	Step  string   `json:"step,omitempty"`
+	Annotations []GitHubWorkflowRunAnnotation `json:"annotations,omitempty"`
+	Error       string                        `json:"error,omitempty"`
+	Log         []string                      `json:"log,omitempty"`
+	Step        string                        `json:"step,omitempty"`
 }
 
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.

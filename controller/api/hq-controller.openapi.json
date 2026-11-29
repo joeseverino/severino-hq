@@ -4336,6 +4336,28 @@
         },
         "type": "object"
       },
+      "GitHubOpenPullRequestAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubOpenPullRequestCheckRun": {
         "description": "One check as its last run stands: a workflow run's job, another app's\ncheck, or a commit status, in GitHub's words, lower-cased, with when it\nstarted and finished and its page where GitHub says them.",
         "properties": {
@@ -4413,7 +4435,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4428,6 +4450,14 @@
             "items": {
               "type": "string"
             },
+            "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestAnnotation"
+            },
+            "maxItems": 50,
             "type": "array"
           }
         },
@@ -4730,6 +4760,28 @@
         "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
         "type": "string"
       },
+      "GitHubRepositoryAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubRepositoryChecks": {
         "description": "A commit's checks, each standing as its last run did, and why each\nfailing job of a workflow run failed, by the job's name.",
         "properties": {
@@ -4813,7 +4865,7 @@
         "type": "object"
       },
       "GitHubRepositoryJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4828,6 +4880,14 @@
             "items": {
               "type": "string"
             },
+            "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubRepositoryAnnotation"
+            },
+            "maxItems": 50,
             "type": "array"
           }
         },
@@ -5318,6 +5378,28 @@
         ],
         "type": "object"
       },
+      "GitHubWorkflowRunAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWorkflowRunCheckRun": {
         "description": "One check as its last run stands: a workflow run's job, another app's\ncheck, or a commit status, in GitHub's words, lower-cased, with when it\nstarted and finished and its page where GitHub says them.",
         "properties": {
@@ -5355,7 +5437,7 @@
         "type": "object"
       },
       "GitHubWorkflowRunJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -5370,6 +5452,14 @@
             "items": {
               "type": "string"
             },
+            "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunAnnotation"
+            },
+            "maxItems": 50,
             "type": "array"
           }
         },

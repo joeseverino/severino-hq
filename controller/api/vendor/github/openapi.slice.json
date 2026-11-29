@@ -1427,6 +1427,61 @@
     }
    }
   },
+  "/repos/{owner}/{repo}/check-runs/{check_run_id}/annotations": {
+   "get": {
+    "operationId": "checks/list-annotations",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "check_run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "per_page",
+      "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
+      "in": "query",
+      "schema": {
+       "type": "integer",
+       "x-go-type-skip-optional-pointer": false
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/check-annotation"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs": {
    "get": {
     "operationId": "checks/list-for-suite",
@@ -3582,6 +3637,37 @@
      "name",
      "expired",
      "expires_at"
+    ]
+   },
+   "check-annotation": {
+    "title": "Check Annotation",
+    "description": "Check Annotation",
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "example": "README.md"
+     },
+     "start_line": {
+      "type": "integer",
+      "example": 2
+     },
+     "annotation_level": {
+      "type": "string",
+      "example": "warning",
+      "nullable": true
+     },
+     "message": {
+      "type": "string",
+      "example": "Check your spelling for 'banaas'.",
+      "nullable": true
+     }
+    },
+    "required": [
+     "path",
+     "start_line",
+     "annotation_level",
+     "message"
     ]
    },
    "check-run": {

@@ -1550,6 +1550,14 @@ type Artifact struct {
 	} `json:"workflow_run,omitempty"`
 }
 
+// CheckAnnotation Check Annotation
+type CheckAnnotation struct {
+	AnnotationLevel string `json:"annotation_level"`
+	Message         string `json:"message"`
+	Path            string `json:"path"`
+	StartLine       int    `json:"start_line"`
+}
+
 // CheckRun A check performed on the code of a given code change
 type CheckRun struct {
 	CheckSuite struct {
@@ -2729,6 +2737,12 @@ type ChecksUpdateJSONBodyOutputAnnotationsAnnotationLevel string
 // ChecksUpdateJSONBodyStatus defines model for ChecksUpdateJSONBody.Status.
 type ChecksUpdateJSONBodyStatus string
 
+// ChecksListAnnotationsParams defines parameters for ChecksListAnnotations.
+type ChecksListAnnotationsParams struct {
+	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
+	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
 // ChecksListForSuiteParams defines parameters for ChecksListForSuite.
 type ChecksListForSuiteParams struct {
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
@@ -3639,6 +3653,9 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	ChecksUpdate(ctx context.Context, owner string, repo string, checkRunID string, body ChecksUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ChecksListAnnotations performs a GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations (the `ChecksListAnnotations` operationId) request.
+	ChecksListAnnotations(ctx context.Context, owner string, repo string, checkRunID string, params *ChecksListAnnotationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ChecksListForSuite performs a GET /repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs (the `ChecksListForSuite` operationId) request.
 	ChecksListForSuite(ctx context.Context, owner string, repo string, checkSuiteID string, params *ChecksListForSuiteParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -4043,6 +4060,19 @@ func (c *Client) ChecksUpdateWithBody(ctx context.Context, owner string, repo st
 // Takes a body of the `application/json` content type.
 func (c *Client) ChecksUpdate(ctx context.Context, owner string, repo string, checkRunID string, body ChecksUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewChecksUpdateRequest(c.Server, owner, repo, checkRunID, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ChecksListAnnotations performs a GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations (the `ChecksListAnnotations` operationId) request.
+func (c *Client) ChecksListAnnotations(ctx context.Context, owner string, repo string, checkRunID string, params *ChecksListAnnotationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewChecksListAnnotationsRequest(c.Server, owner, repo, checkRunID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -5602,6 +5632,81 @@ func NewChecksUpdateRequestWithBody(server string, owner string, repo string, ch
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewChecksListAnnotationsRequest constructs an http.Request for the ChecksListAnnotations method
+func NewChecksListAnnotationsRequest(server string, owner string, repo string, checkRunID string, params *ChecksListAnnotationsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "check_run_id", checkRunID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/check-runs/" + pathParam2 + "/annotations"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -7852,6 +7957,11 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ChecksUpdateWithResponse(ctx context.Context, owner string, repo string, checkRunID string, body ChecksUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*ChecksUpdateReply, error)
 
+	// ChecksListAnnotationsWithResponse performs a GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations (the `ChecksListAnnotations` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ChecksListAnnotationsWithResponse(ctx context.Context, owner string, repo string, checkRunID string, params *ChecksListAnnotationsParams, reqEditors ...RequestEditorFn) (*ChecksListAnnotationsReply, error)
+
 	// ChecksListForSuiteWithResponse performs a GET /repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs (the `ChecksListForSuite` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -8897,6 +9007,47 @@ func (r ChecksUpdateReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ChecksUpdateReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ChecksListAnnotationsReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *[]CheckAnnotation
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ChecksListAnnotationsReply) GetJSON200() *[]CheckAnnotation {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r ChecksListAnnotationsReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ChecksListAnnotationsReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ChecksListAnnotationsReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ChecksListAnnotationsReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10586,6 +10737,17 @@ func (c *ClientWithResponses) ChecksUpdateWithResponse(ctx context.Context, owne
 	return ParseChecksUpdateReply(rsp)
 }
 
+// ChecksListAnnotationsWithResponse performs a GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations (the `ChecksListAnnotations` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ChecksListAnnotationsWithResponse(ctx context.Context, owner string, repo string, checkRunID string, params *ChecksListAnnotationsParams, reqEditors ...RequestEditorFn) (*ChecksListAnnotationsReply, error) {
+	rsp, err := c.ChecksListAnnotations(ctx, owner, repo, checkRunID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseChecksListAnnotationsReply(rsp)
+}
+
 // ChecksListForSuiteWithResponse performs a GET /repos/{owner}/{repo}/check-suites/{check_suite_id}/check-runs (the `ChecksListForSuite` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11500,6 +11662,32 @@ func ParseChecksUpdateReply(rsp *http.Response) (*ChecksUpdateReply, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest CheckRun
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseChecksListAnnotationsReply parses an HTTP response from a ChecksListAnnotationsWithResponse call
+func ParseChecksListAnnotationsReply(rsp *http.Response) (*ChecksListAnnotationsReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ChecksListAnnotationsReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []CheckAnnotation
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

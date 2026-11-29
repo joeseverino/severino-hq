@@ -248,7 +248,8 @@ CONNECTIONS = {
 # deployment review is requested the moment a run starts waiting on a reviewer;
 # a merge group, as a pull request joins or leaves a merge queue. A job's
 # fact draws it as told on the pull requests its commit heads until their next
-# read, and asks nothing: the check suite's end reads them.
+# read; one that ended asks for them at once, so how it ended, and why when it
+# failed, is read before the rest of its suite ends.
 INBOUND = {
     PROVIDER: InboundSpec(
         {
@@ -309,6 +310,25 @@ INBOUND = {
                 },
                 about="/workflow_job/head_sha",
                 said_at=("/workflow_job/completed_at", "/workflow_job/started_at", "/workflow_job/created_at"),
+                asks_when={"status": frozenset({"completed"})},
+                asking={
+                    "action": "completed",
+                    "workflow_job": {
+                        "id": 2,
+                        "run_id": 1,
+                        "head_sha": "0123456789abcdef0123456789abcdef01234567",
+                        "html_url": "https://github.com/example/app/actions/runs/1/job/2",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "started_at": "2026-01-15T12:00:05Z",
+                        "completed_at": "2026-01-15T12:01:05Z",
+                        "name": "build",
+                        "workflow_name": "CI",
+                        "head_branch": "renovate/example",
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
                 example={
                     "action": "in_progress",
                     "workflow_job": {

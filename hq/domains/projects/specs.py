@@ -6,7 +6,7 @@ from hq.domains.content.models import ContentItem
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.projects import services as projects
 from hq.domains.projects.services import ProjectRecord, ProjectRow
-from hq.platform.application import dependency_updates, registry_import
+from hq.platform.application import dependency_updates, pull_requests, registry_import
 from hq.platform.application.contracts import Effect
 from hq.platform.application.domains import records_of
 from hq.platform.application.integration_specs import (
@@ -204,4 +204,6 @@ def resources() -> tuple[ResourceSpec, ...]:
             ),
             web_route="projects:list",
         ),
+        # A project's repository's open pull requests, as its page shows them.
+        pull_requests.spec(),
     )

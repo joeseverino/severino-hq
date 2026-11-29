@@ -396,6 +396,14 @@
             "error": "example",
             "log": [
               "example"
+            ],
+            "annotations": [
+              {
+                "path": "example",
+                "line": 1,
+                "level": "example",
+                "message": "example"
+              }
             ]
           }
         }
@@ -527,6 +535,14 @@
             "error": "example",
             "log": [
               "example"
+            ],
+            "annotations": [
+              {
+                "path": "example",
+                "line": 1,
+                "level": "example",
+                "message": "example"
+              }
             ]
           }
         }
@@ -770,6 +786,14 @@
           "error": "example",
           "log": [
             "example"
+          ],
+          "annotations": [
+            {
+              "path": "example",
+              "line": 1,
+              "level": "example",
+              "message": "example"
+            }
           ]
         }
       },

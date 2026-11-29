@@ -238,6 +238,12 @@ class ApplyEventsTests(TestCase):
                     *_, newest = told(provider, subject, None)[said["about"]]
                     self.assertEqual(newest.fact, fact.shape.model_validate(said["fact"]))
                     self.assertEqual(told(provider, subject, moment(said["said_at"])), {})
+                    if asking := fact.asking:
+                        action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""
+                        ended = {**arrived, "delivery_id": f"asking-{walked}", **fact.read(asking)}
+                        self.apply(worker({**ended, "event": f"{event}.{action}" if action else event}))
+                        self.assertEqual(asked(), sorted(spec.events[event]), "a fact that asks makes its readings due")
+                        ReadRequest.objects.all().delete()
                     walked += 1
         self.assertTrue(walked, "a declaration gives an event a fact")
 
