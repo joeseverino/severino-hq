@@ -38,7 +38,7 @@ from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, seri
 from .inventory import read_as, read_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
+from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
@@ -50,7 +50,6 @@ lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
-lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
 lazy from .work_runs import RUN_EVENTS, run_said
 
@@ -595,14 +594,14 @@ def renew_operation(
 
 
 @transaction.atomic
-def _read_back_lifecycle(operation: OperationRequest) -> None:
-    """Ask for a lifecycle operation's kind to be read once it is reported
-    done, whatever its outcome. The ask made when it was queued can be
-    answered by a sweep already running then, which read the state before
-    the operation acted."""
+def _read_back(operation: OperationRequest) -> None:
+    """Ask for a followed operation's kind to be read once it is reported
+    done, whatever its outcome, so the press that follows it settles on that
+    read. The ask made when it was queued can be answered by a sweep already
+    running then, which read the state before the operation acted."""
 
     kind = operation.resource.kind
-    if operation.action in LIFECYCLE_VERBS and swept(kind):
+    if operation.action in FOLLOWED and swept(kind):
         ask(reads=(kind,))
 
 
@@ -760,14 +759,14 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         resource.observed_generation = report.observed_generation
         resource_fields += ("last_observed_at", "observed_generation")
         # A swept kind's observation is its record, which the read-back's
-        # sweep brings (``_read_back_lifecycle``).
+        # sweep brings (``_read_back``).
         if not observed_by_sweep(resource.kind):
             resource.status = report.status
             resource_fields += ("status",)
     resource.save(update_fields=resource_fields)
     if report.success:
         _confirm_delivery_targets(resource, report.status)
-    _read_back_lifecycle(operation)
+    _read_back(operation)
 
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put

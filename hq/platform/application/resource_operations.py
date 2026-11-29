@@ -649,11 +649,12 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
 }
-# The verb each command asks for, so its press follows the operation it asked
-# for (``asks.operation_ask``). A merge is followed by its update's own steps.
-ASKED_ACTION = {
-    capability: action for action, capability in ACTION_CAPABILITY.items() if action != OperationRequest.Action.MERGE
-}
+# The verbs whose press follows the operation it asked for (``asks.operation_ask``)
+# until the read its end asks for is in (``controller._read_back``). A merge is
+# followed by its update's own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE}
+# The verb each followed command asks for.
+ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
 
 @transaction.atomic

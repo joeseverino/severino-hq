@@ -15,7 +15,7 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.resource_operations import ACTION_CAPABILITY
+from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core.testing import connection, declare, managing_everything, operator
 
@@ -238,15 +238,13 @@ class ReportReadBackTests(Estate):
                 controller_id="example-controller",
             )
 
-    def test_a_reported_lifecycle_operation_asks_for_its_kind_again(self):
-        for action in LIFECYCLE:
+    def test_every_followed_operation_asks_for_its_kind_again_once_reported(self):
+        # Each verb whose press follows its operation, so that press settles on this read.
+        for action in sorted(set(ASKED_ACTION.values())):
             for success in (True, False):
                 with self.subTest(action=action, success=success):
+                    # A removal that succeeded took its record with it.
+                    self.web = ManagedResource.objects.filter(key="example-web").first() or container("example-web")
                     self.report(action, success=success)
 
                     self.assertEqual(asked(), {CONTAINER_KIND})
-
-    def test_a_reconcile_asks_for_nothing(self):
-        self.report(OperationRequest.Action.RECONCILE)
-
-        self.assertEqual(asked(), set())
