@@ -20,7 +20,6 @@ from ..entity_links import web_url
 from ..github_estate import (
     ARTIFACT_ATTENTION_DAYS,
     ARTIFACT_SERIOUS_DAYS,
-    FAILED,
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     VULNERABILITY,
@@ -126,11 +125,6 @@ def _failing(repo: Repository) -> Iterator[Said]:
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None
     sha = repo.head.get("sha", "")
-    # With no failing workflow run, what fails is a check on the head
-    # commit that no workflow owns, and this lists it.
-    listed = (
-        () if runs or not sha else (ByHand("See the failing checks", _failing_checks(repo.name, sha), Why.NOT_GRANTED),)
-    )
     finding = _about(
         repo,
         FAILING,
@@ -140,7 +134,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
         evidence=(("Failing", str(len(failing) or 1)),),
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
-        fixes=(*dict.fromkeys(step for job in jobs if (step := _next_step(failures.get(job) or {}))), *listed),
+        fixes=tuple(dict.fromkeys(step for job in jobs if (step := _next_step(failures.get(job) or {})))),
     )
     yield finding, f"Was failing on {repo.default_branch}"
 
@@ -167,14 +161,6 @@ def _next_step(failure: Mapping[str, Any]) -> Advice | None:
             value=fixed[2],
         )
     return None
-
-
-def _failing_checks(name: str, sha: str) -> str:
-    """The command that names each check failing on a commit, by the conclusions the reading counts."""
-
-    failed = ", ".join(f'"{conclusion}"' for conclusion in sorted(FAILED))
-    query = f".check_runs[] | select(.conclusion | IN({failed})) | .name"
-    return f"gh api --paginate repos/{name}/commits/{sha}/check-runs --jq '{query}'"
 
 
 def _unverified(repo: Repository) -> Iterator[Said]:
