@@ -80,6 +80,8 @@ const (
 	// rehearsalPagesBound bounds the walk of every page, inside the
 	// rehearsal's own bound.
 	rehearsalPagesBound = 3 * time.Minute
+	// rehearsalStoredBound bounds the load of every stored value.
+	rehearsalStoredBound = 2 * time.Minute
 	// rehearsalCgroup is the web container's own cgroup, as it sees it: the
 	// daemon runs each container in a private cgroup namespace
 	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
@@ -107,10 +109,10 @@ print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("
 )
 
 // verdict is the rehearsal's one line: each check, "-" for one not reached.
-type verdict struct{ sandbox, setup, ready, socket, integrity, jobs, memory, plan, pages, live string }
+type verdict struct{ sandbox, setup, ready, socket, integrity, stored, jobs, memory, plan, pages, live string }
 
 func (v verdict) passed() bool {
-	for _, value := range []string{v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.jobs, v.memory, v.plan} {
+	for _, value := range []string{v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan} {
 		if value != "yes" && value != "ok" {
 			return false
 		}
@@ -124,8 +126,8 @@ func (v verdict) String() string {
 	if v.passed() {
 		result = "pass"
 	}
-	return fmt.Sprintf("result=%s sandbox=%s setup=%s ready=%s socket=%s integrity=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
-		result, v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.jobs, v.memory, v.plan, v.pages, v.live)
+	return fmt.Sprintf("result=%s sandbox=%s setup=%s ready=%s socket=%s integrity=%s stored=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
+		result, v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan, v.pages, v.live)
 }
 
 // rehearse refuses image unless it passes its rehearsal.
@@ -175,7 +177,7 @@ type rehearsing struct {
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
-	said = verdict{sandbox: "-", setup: "-", ready: "no", socket: "-", integrity: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
+	said = verdict{sandbox: "-", setup: "-", ready: "no", socket: "-", integrity: "-", stored: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
 	ctx, cancel := context.WithTimeout(ctx, rehearsalBound)
 	defer cancel()
 	r.own = r.beginRun()
@@ -210,6 +212,7 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	if answer, err := r.exec(ctx, "docker", "exec", rehearsalName, "python", "-c", integrityScript); err == nil && strings.TrimSpace(answer) == "ok" {
 		said.integrity = "ok"
 	}
+	said.stored = r.stored(ctx)
 	said.jobs = "ok"
 	for _, name := range []string{"audit.prune", "sessions.clear"} {
 		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "job", name); err != nil {
@@ -320,6 +323,29 @@ func (r *rehearsing) pages(ctx context.Context, memoryBefore int64) string {
 		return strconv.Itoa(failed) + "-failed"
 	}
 	return "ok"
+}
+
+// stored loads every stored value the copy holds, as its migrations left
+// it, through the shape its column declares (`manage.py stored_json`). It is
+// "ok" when every one loads, "<n>-refused" when n are refused, and "failed"
+// when the check could not say. Each refusal's table, row, field and the
+// shape's errors, never the value, go only to the private log.
+func (r *rehearsing) stored(ctx context.Context) string {
+	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "timeout", strconv.Itoa(int(rehearsalStoredBound.Seconds())),
+		"python", "manage.py", "stored_json")
+	if err == nil {
+		return "ok"
+	}
+	refused := 0
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "refused ") {
+			refused++
+		}
+	}
+	if refused == 0 {
+		return "failed"
+	}
+	return strconv.Itoa(refused) + "-refused"
 }
 
 // cgroupBytes is one of the web container's cgroup memory files, read

@@ -225,6 +225,8 @@ def approval(owner, ended: str) -> None:
 ASKED, RUNNING, FAILED, OPENED = "asked", "running", "failed", "opened"
 # What each run the seeds leave reported, after the press.
 _RAN = {RUNNING: "handed_off", FAILED: "failed", OPENED: "ok"}
+# The exit code root reports with each, none while the run has not finished.
+_EXITED = {RUNNING: None, FAILED: 1, OPENED: 0}
 
 
 def opening(owner, at: str) -> None:
@@ -256,6 +258,7 @@ def opening(owner, at: str) -> None:
             "owner": "example",
             "repositories": [f"example/{APPS}"],
             "outcome": _RAN[at],
+            "exit_code": _EXITED[at],
             "started_at": iso(),
             "finished_at": None if at == RUNNING else iso(),
             "branches": [opened] if at == OPENED else [],

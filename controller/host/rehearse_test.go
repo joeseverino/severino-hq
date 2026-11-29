@@ -19,7 +19,10 @@ const (
 	rehearsed       = "severino-hq-rehearsal"
 	rehearsedVolume = "severino-hq-rehearsal-data"
 	planCall        = "docker run --rm --pull never --network host"
-	walkCall        = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
+	storedCall      = "docker exec " + rehearsed + " timeout 120 python manage.py stored_json"
+	// storedRefusal is one line stored_json prints for a value its column's shape refuses.
+	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
+	walkCall      = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
 	// walked is a walk in which every page answered.
 	walked = `{"revision": "", "pages": {"/": {"status": 200}, "/example-moved/": {"status": 302}}}`
 	// What the web container's cgroup holds before the walk, and its peak.
@@ -34,7 +37,9 @@ type rehearsal struct {
 	// notReady exits without answering ready; starting runs on unanswering.
 	notReady, starting, noSocket, damaged, runsAnyJob, killed, liveRestarts bool
 	planExit                                                                int
-	marks                                                                   int
+	// refused is what the stored-values check prints as it fails.
+	refused string
+	marks   int
 	// pages is what the walk prints, walked when empty.
 	pages string
 }
@@ -70,6 +75,8 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 				return answer("*** in database main ***\nPage 7 is never used\n", false)
 			}
 			return answer("ok\n", false)
+		case call == storedCall:
+			return answer(r.refused, r.refused != "")
 		case call == "docker exec "+rehearsed+" hq-controller job no.such.job":
 			return answer("", !r.runsAnyJob)
 		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.current":
@@ -133,6 +140,8 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		{name: "the database could not be copied", says: "ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
 		{name: "a damaged copy", says: "integrity=damaged", host: rehearsal{damaged: true}},
+		{name: "a stored value its shape refuses", says: "stored=2-refused", host: rehearsal{refused: storedRefusal + "\n" + storedRefusal + "\n"}},
+		{name: "the stored-values check cannot say", says: "stored=failed", fail: storedCall},
 		{name: "a scheduled job fails", says: "jobs=failed", fail: "docker exec " + rehearsed + " hq-controller job audit.prune"},
 		{name: "an undeclared job runs", says: "jobs=failed", host: rehearsal{runsAnyJob: true}},
 		{name: "killed for memory", says: "memory=killed", host: rehearsal{killed: true}},
@@ -184,6 +193,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err == nil {
 				t.Error("a refused release's tree was synced")
+			}
+			if tc.host.refused != "" {
+				kept, _ := os.ReadFile(filepath.Join(f.machine.LogDir, "rehearsal.log"))
+				if !strings.Contains(string(kept), storedRefusal) || strings.Contains(f.out.String(), storedRefusal) {
+					t.Errorf("a refusal was not kept in the private log alone:\n%s", f.out.String())
+				}
 			}
 			if tc.host.notReady && f.called(planCall) {
 				t.Error("the controller planned against a web process that never became ready")
