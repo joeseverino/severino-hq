@@ -126,6 +126,10 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     pressed = ""
     asking = ""
     on = ""
+    # The streams the page opened since the press, held until it shows its
+    # work under way, so the reading lands after, as a real one does.
+    streams: list
+    under_way = False
 
     @override
     def start(self, **options):
@@ -146,10 +150,21 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
 
     @override
     def stream(self, route):
-        if self.pressed:
+        if not self.pressed:
+            super().stream(route)
+        elif self.under_way:
             streamed(route, _CHANGED)
         else:
-            super().stream(route)
+            self.streams.append(route)
+
+    def land(self):
+        """The reading the press asked for arrives: every stream held, and
+        any opened from now on, says the estate changed."""
+
+        self.under_way = True
+        for route in self.streams:
+            streamed(route, _CHANGED)
+        self.streams = []
 
     def press(self):
         """The head's ask, pressed beside the title, or in the head's menu
@@ -173,7 +188,7 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
         for path in pages:
             for width in LANDS_AT:
                 with self.subTest(page=path, width=width):
-                    self.pressed, self.redrawn = "", []
+                    self.pressed, self.redrawn, self.streams, self.under_way = "", [], [], False
                     self.visit(path, width)
                     self.page.evaluate(LAID_OUT_AFRESH)
                     self.page.evaluate(SETTLE)
@@ -183,6 +198,7 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
                     self.page.wait_for_function(_BUSY)
                     self.settle()
                     self.assertEqual(self.page.evaluate(BOXES, self.css(BOXES_ARGS)), drawn, "moved while under way")
+                    self.land()
 
                     self.page.wait_for_function(_IDLE)
                     self.in_flight.settle(f"{path} at {width}px, landed")
