@@ -24,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, field_label
 from hq.platform.application.moments import span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
@@ -386,10 +386,10 @@ class InboundSpec:
         return name if name in self.events else ""
 
     def said(self, event: str) -> str:
-        """``event`` in words, its action after them; its name for one HQ does not take."""
+        """``event`` in words, its action after them; its name as words for one HQ does not take."""
 
         if not (entry := self.declared(event)):
-            return event
+            return field_label(event)
         return f"{self.named[entry]} {event.removeprefix(entry + '.')}" if entry != event else self.named[entry]
 
     def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:

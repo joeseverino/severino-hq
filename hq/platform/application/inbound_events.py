@@ -122,8 +122,7 @@ class Taken:
     source: InboundSource
     # Its channel's standing now.
     heard: WorkerState
-    events: tuple[str, ...]
-    # Each of ``events`` in its declaration's words.
+    # The events, each in its declaration's words.
     said: tuple[str, ...]
     reads: tuple[str, ...]
     # Those of ``reads`` the declaration keeps current while its channel is heard.
@@ -146,7 +145,6 @@ def taken() -> tuple[Taken, ...]:
                 provider,
                 source,
                 heard[source],
-                tuple(events),
                 tuple(map(spec.said, events)),
                 reads,
                 tuple(k for k in reads if k in spec.complete),

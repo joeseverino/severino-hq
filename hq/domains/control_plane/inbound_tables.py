@@ -8,6 +8,7 @@ from hq.domains.control_plane.models import InboundOutcome, InboundSource
 from hq.platform.application.entity_links import kind_label, provider_label
 from hq.platform.application.inbound_events import Taken
 from hq.platform.application.inbound_reads import subject_words
+from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
@@ -15,13 +16,11 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 
 def _event(item: dict[str, Any]) -> Cell:
-    """The event in its declaration's words, and beneath them who sent it
-    and the provider's own name for it."""
+    """The event in its declaration's words, and beneath them who sent it."""
 
     event, spec = item["event"], INBOUND.get(item["provider"])
-    said = spec.said(event) if spec is not None else event
-    named = (Cell(event, muted=True, readout=True, dot=True),) if said != event else ()
-    return Cell(said, lines=(Cell(item["provider_label"], muted=True, parts=named),))
+    said = spec.said(event) if spec is not None else field_label(event)
+    return Cell(said, lines=(Cell(item["provider_label"], muted=True),))
 
 
 EVENT_COLUMNS = (
@@ -67,9 +66,9 @@ def _channel(taken: Taken) -> Cell:
 
 
 def _events(taken: Taken) -> Cell:
-    """The events in their declaration's words, the provider's names beneath."""
+    """The events in their declaration's words."""
 
-    return Cell(", ".join(taken.said), lines=(Cell(", ".join(taken.events), muted=True, readout=True),))
+    return Cell(", ".join(taken.said))
 
 
 TAKEN_COLUMNS = (

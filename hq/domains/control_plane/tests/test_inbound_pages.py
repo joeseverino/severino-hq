@@ -48,9 +48,10 @@ class EventsPageTests(TestCase):
 
         self.assertEqual(
             [(group.label, [row.cells[0].text for row in group.rows]) for group in table.groups],
+            # An event no declaration takes is said in words all the same.
             [
-                (InboundSource.HOST.label, ["example.host"]),
-                (InboundSource.WORKER.label, ["example.new", "example.old"]),
+                (InboundSource.HOST.label, ["Example host"]),
+                (InboundSource.WORKER.label, ["Example new", "Example old"]),
             ],
         )
 
