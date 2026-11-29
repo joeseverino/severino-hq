@@ -60,13 +60,10 @@ QUEUE_READS: tuple[str, ...] = FINDINGS_READS
 READER_QUEUE_READS: tuple[str, ...] = (*QUEUE_READS, "core.AgentAccess", "core.AgentIdentity", "core.AgentDevice")
 
 
-# The dashboard's cards and overviews: the estate, and each record domain's
-# headline reading.
-DASHBOARD_READS: tuple[str, ...] = (
-    *ESTATE_READS,
-    "content.ContentItem",
-    "expenses.Expense",
-)
+# The dashboard's cards and overviews: the findings, which HQ's own service
+# carries in its health, and each record domain's headline reading, which the
+# findings read already.
+DASHBOARD_READS: tuple[str, ...] = FINDINGS_READS
 
 
 def composed_variant() -> tuple[Any, ...]:
