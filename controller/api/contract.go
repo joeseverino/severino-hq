@@ -76,12 +76,19 @@ func Limit(schema string, path ...string) (int, error) {
 	return value, err
 }
 
-// Prefixes is a list of address ranges, such as an enum of CIDR blocks.
-func Prefixes(schema string, path ...string) ([]netip.Prefix, error) {
+// Words is a list of strings, such as an enum. One the contract does not
+// state, or states empty, is an error, never no words.
+func Words(schema string, path ...string) ([]string, error) {
 	values, err := lookup[[]string](schema, path)
 	if err == nil && len(values) == 0 {
 		err = fmt.Errorf("the bridge contract's %s is empty", strings.Join(append([]string{schema}, path...), "."))
 	}
+	return values, err
+}
+
+// Prefixes is a list of address ranges, such as an enum of CIDR blocks.
+func Prefixes(schema string, path ...string) ([]netip.Prefix, error) {
+	values, err := Words(schema, path...)
 	prefixes := make([]netip.Prefix, 0, len(values))
 	for _, value := range values {
 		prefix, parseErr := netip.ParsePrefix(value)
@@ -105,6 +112,9 @@ func MustKeyword(schema string, path ...string) string { return must(Keyword(sch
 
 // MustLimit is Limit, or a controller that does not start.
 func MustLimit(schema string, path ...string) int { return must(Limit(schema, path...)) }
+
+// MustWords is Words, or a controller that does not start.
+func MustWords(schema string, path ...string) []string { return must(Words(schema, path...)) }
 
 // MustPrefixes is Prefixes, or a controller that does not start.
 func MustPrefixes(schema string, path ...string) []netip.Prefix {

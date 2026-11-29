@@ -220,6 +220,11 @@ SHARED = (
         mode="validation",
         refs=(("refused", "GitHubMergeRefusal"),),
     ),
+    SharedValue(
+        "GitHubFailingConclusion",
+        tuple(sorted(readings.FAILING_CONCLUSIONS)),
+        "A conclusion that fails a check, a job or a run, as GitHub words it.",
+    ),
 )
 
 # The connection this provider's credential arrives through, beside its kinds:

@@ -191,6 +191,30 @@ func (e GitHubDeliveryProduction) Valid() bool {
 	}
 }
 
+// Defines values for GitHubFailingConclusion.
+const (
+	GitHubFailingConclusionActionRequired GitHubFailingConclusion = "action_required"
+	GitHubFailingConclusionFailure        GitHubFailingConclusion = "failure"
+	GitHubFailingConclusionStartupFailure GitHubFailingConclusion = "startup_failure"
+	GitHubFailingConclusionTimedOut       GitHubFailingConclusion = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GitHubFailingConclusion enum.
+func (e GitHubFailingConclusion) Valid() bool {
+	switch e {
+	case GitHubFailingConclusionActionRequired:
+		return true
+	case GitHubFailingConclusionFailure:
+		return true
+	case GitHubFailingConclusionStartupFailure:
+		return true
+	case GitHubFailingConclusionTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubMergeRefusal.
 const (
 	GitHubMergeRefusalChecksFailing GitHubMergeRefusal = "checks_failing"
@@ -2101,6 +2125,9 @@ type GitHubDependencyRunRecord struct {
 	Repositories []string                    `json:"repositories,omitempty"`
 	StartedAt    string                      `json:"started_at,omitempty"`
 }
+
+// GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
+type GitHubFailingConclusion string
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string

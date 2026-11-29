@@ -4304,6 +4304,22 @@
         ],
         "type": "object"
       },
+      "GitHubFailingConclusion": {
+        "type": "string",
+        "description": "A conclusion that fails a check, a job or a run, as GitHub words it.",
+        "enum": [
+          "action_required",
+          "failure",
+          "startup_failure",
+          "timed_out"
+        ],
+        "x-enum-varnames": [
+          "GitHubFailingConclusionActionRequired",
+          "GitHubFailingConclusionFailure",
+          "GitHubFailingConclusionStartupFailure",
+          "GitHubFailingConclusionTimedOut"
+        ]
+      },
       "GitHubMergeRefusal": {
         "type": "string",
         "description": "Why GitHub refused a merge, as a refused merge's status says it.",
