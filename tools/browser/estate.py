@@ -497,30 +497,31 @@ class ExampleEstateControlTests(BrowserGate):
                 self.assertEqual([mark for mark in marks if f"tone-{chosen}" not in mark], [])
 
     def test_a_category_opened_in_the_phone_drawer_opens_in_place(self):
-        """A category's menu lives inside the drawer that holds it, so pressing
-        it opens the category in place, at the drawer's width under its own
-        row, and leaves the drawer open around it; Escape closes the category
-        alone, then the drawer."""
+        """A category is a disclosure inside the drawer that holds it, so
+        pressing it opens the category in place, under its own row inside the
+        drawer, every other row still shown; Escape closes the category alone,
+        then the drawer."""
 
         self.visit(reverse("expenses:list"), PHONE_SCREEN[0])
         toggle = self.page.locator(self.css(SELECTORS["nav_toggle"]))
         toggle.click()
         drawer = self.page.locator(self.css(SELECTORS["nav_drawer"]))
         self.assertTrue(drawer.is_visible())
-        handle = self.page.locator(self.css(SELECTORS["nav_menu"])).first
-        links = self.page.locator(self.css(SELECTORS["nav_menu_panel"])).first.get_by_role("link")
+        handle = self.page.locator(self.css(SELECTORS["nav_menu"])).nth(1)
+        links = self.page.locator(self.css(SELECTORS["nav_menu_panel"])).nth(1).get_by_role("link")
         handle.click()
         self.assertTrue(links.first.is_visible())
         self.assertTrue(drawer.is_visible())
-        # Under the drawer's last row shown, its own, and as wide as the drawer.
         drawer_box, panel_box, row_box = self.page.evaluate(
             "([drawer, panel]) => [document.querySelector(drawer), document.querySelector(panel),"
             " document.querySelector(panel).previousElementSibling].map((box) => box.getBoundingClientRect().toJSON())",
-            self.css([SELECTORS["nav_drawer"], SELECTORS["nav_menu_panel"] + ":popover-open"]),
+            self.css([SELECTORS["nav_drawer"], ".nav-group[open] > .nav-group-panel"]),
         )
-        self.assertEqual((panel_box["left"], panel_box["right"]), (drawer_box["left"], drawer_box["right"]))
         self.assertGreaterEqual(panel_box["top"], row_box["bottom"])
-        self.assertLessEqual(panel_box["top"], drawer_box["bottom"])
+        self.assertGreaterEqual(panel_box["left"], drawer_box["left"])
+        self.assertLessEqual(panel_box["right"], drawer_box["right"])
+        rows = self.page.locator(self.css(SELECTORS["nav_entry"]))
+        self.assertEqual([place for place in range(rows.count()) if not rows.nth(place).is_visible()], [])
         self.page.keyboard.press("Escape")
         self.assertFalse(links.first.is_visible())
         self.assertTrue(drawer.is_visible())
@@ -558,7 +559,7 @@ class ExampleEstateControlTests(BrowserGate):
                     # Each link scrolled to as a reader scrolls, then whole on
                     # the screen and the one thing a press at its center hits.
                     unreached = handle.evaluate(
-                        "(handle) => [...handle.popoverTargetElement.querySelectorAll('a')].filter((link) => {"
+                        "(handle) => [...handle.parentElement.querySelectorAll('a')].filter((link) => {"
                         " link.scrollIntoView({ block: 'nearest' }); const box = link.getBoundingClientRect();"
                         " const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);"
                         " return box.top < 0 || box.bottom > innerHeight || !link.contains(hit);"
@@ -573,7 +574,7 @@ class ExampleEstateControlTests(BrowserGate):
         closes once the pointer has gone."""
 
         def is_open(handle):
-            return handle.evaluate("(handle) => handle.popoverTargetElement.matches(':popover-open')")
+            return handle.evaluate("(handle) => handle.parentElement.open")
 
         def away():
             self.page.mouse.move(viewport(WIDE)["width"] // 2, viewport(WIDE)["height"] - 10)

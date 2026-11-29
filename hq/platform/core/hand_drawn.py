@@ -254,6 +254,7 @@ SHAPES = (
         drawn_by={
             "partials/_check_rung.html": "the check ladder's rung, a part of its own",
             "partials/_connection_peering.html": "the carriage's lookup: its summary stays on the line",
+            "partials/_site_header.html": "the frame's bar: each section group, one of an accordion's set",
         },
     ),
     Shape(

@@ -81,7 +81,7 @@
   .ladder-rung:not(.ladder-body .ladder-rung, .check-ladder.is-route > .ladder-rung), .check-ladder.is-route > .ladder-rung > details > .ladder-body,
   .calendar-nav :is(a, span), .calendar-day, .week-plan-day) { border: 1px solid var(--control-line, var(--line)); border-radius: var(--radius-sm); box-shadow: var(--control-lift, none); }
   /* What floats over the page, and the select's picker, which no list holds. */
-  :where(:popover-open, .modal, .chart-tip, .table-selection, .skip-link) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+  :where(:popover-open, .nav-group > .nav-group-panel:not(.primary-nav:popover-open *), .modal, .chart-tip, .table-selection, .skip-link) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
   @supports (appearance: base-select) { select:not([multiple], [size])::picker(select) { border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-pop); } }
   /* A ring round a mark, dashed for what is not known or not yet; a lift with no edge. */
   :where(.figure-dot, .cadence-mark, .calendar-dot:is(.is-missed, .is-planned), .dropzone) { border: 1.5px solid var(--line); }

@@ -239,8 +239,8 @@ _DECLARED = {
     "queue_apply": _S("form.filter-bar button[type=submit]:not([inert] *)", "filter_bar"),
     # The header's menus, a group's button and the links it opens, and on a
     # phone the drawer that holds them.
-    "nav_menu": _S(".primary-nav [data-menu] > [popovertarget]", "partials/_site_header.html"),
-    "nav_menu_panel": _S(".primary-nav [data-menu] > [popover]", "partials/_site_header.html"),
+    "nav_menu": _S(".primary-nav .nav-group > summary", "partials/_site_header.html"),
+    "nav_menu_panel": _S(".primary-nav .nav-group > .nav-group-panel", "partials/_site_header.html"),
     "nav_drawer": _S(".primary-nav", "partials/_site_header.html"),
     "nav_toggle": _S("[popovertarget=primary-navigation]", "partials/_site_header.html"),
     # The dashboard's domain overviews, and the row its calendar leads.
@@ -330,7 +330,7 @@ _DECLARED = {
     "palette_option": _S("[data-command-center-option]", "partials/_command_center.html"),
     "palette_hint": _S(".command-center-enter-hint", "partials/_command_center.html"),
     # The header's sections, an entry or a group's handle.
-    "nav_entry": _S(".primary-nav > a, .nav-group > button", "partials/_site_header.html"),
+    "nav_entry": _S(".primary-nav > a, .nav-group > summary", "partials/_site_header.html"),
     # A chip set in a line: an identifier, wherever it is not a block of code, or a tag.
     "chip": _S("main :is(code:not(pre *), .tag)", optional=True),
     # A page head's menu, and the box of what the menu holds.
