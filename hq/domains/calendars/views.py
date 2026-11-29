@@ -5,29 +5,24 @@ from typing import ClassVar, override
 from uuid import UUID
 
 from django.http import HttpResponseRedirect
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DeleteView, TemplateView, UpdateView
 
-from hq.platform.application.calendar import calendar_day, calendar_month, month_of, month_url
-from hq.platform.application.calendar_entries import (
-    CHOOSE_SOURCE,
-    calendar_choices,
-    repeat_label,
-    upcoming,
-    when_label,
-)
+from hq.domains.calendars.services import calendar_choices, repeat_label, upcoming, when_label
+from hq.platform.application.calendar import CHOOSE_SOURCE, calendar_day, calendar_month, month_of, month_url
 from hq.platform.application.capabilities import capability_title
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.entity_links import web_url
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
+from hq.platform.application.refusal_status import refusal_response
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, safe_next, web_principal
 from hq.platform.application.web_writes import execute_posted
-from hq.platform.application.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage
-from hq.platform.core.web_refusals import refusal_response
+from hq.platform.core.writes import CapabilityDeleteMixin, CapabilityFormMixin, CommandFormPage
 
 from .models import Entry
 

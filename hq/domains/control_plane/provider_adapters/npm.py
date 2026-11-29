@@ -193,6 +193,12 @@ def _resolve(authored: dict[str, Any], context: ProviderResolutionContext) -> di
     }
 
 
+def _forward(fields: dict[str, Any]) -> str:
+    """Where a proxy host sends requests, from a spec or a record alike."""
+
+    return f"{fields.get('forward_scheme', '')}://{fields.get('forward_host', '')}:{fields.get('forward_port', '')}"
+
+
 def _from_record(record: dict[str, Any]) -> dict[str, Any]:
     return {
         "domain_names": list(record["domain_names"]),
@@ -280,11 +286,7 @@ DEFINITION = ProviderSpec(
         "enabled": True,
     },
     readout=lambda spec, status: (
-        (
-            "Forwards to",
-            f"{spec.get('forward_scheme', '')}://{spec.get('forward_host', '')}:{spec.get('forward_port', '')}",
-            status.get("forward", ""),
-        ),
+        ("Forwards to", _forward(spec), _forward(status) if status else ""),
         ("TLS", "forced" if spec.get("force_ssl") else "optional", ""),
     ),
 )

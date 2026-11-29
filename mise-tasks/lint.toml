@@ -58,7 +58,7 @@ vars = { step = "file-rules" }
 env = { DJANGO_SETTINGS_MODULE = "hq.config.settings", SEVERINO_DATABASE_PATH = false, SEVERINO_SANDBOX = "1", DJANGO_DEBUG = "1", DJANGO_SECRET_KEY = "gate-only-key-not-a-real-secret", DJANGO_ALLOWED_HOSTS = "127.0.0.1,localhost,testserver", SEVERINO_HQ_PLUGINS = false }
 
 ["lint:sentence-ends"]
-description = "A sentence the host's page text builds closes on a value through ended, never a hand-written period, by the rule extensions are held to (hq.platform.application.plugin_validation)"
+description = "A sentence the host's page text builds closes on a value through ended, never a hand-written period, by the rule extensions are held to (hq.platform.core.plugin_validation)"
 hide = true
 extends = "hk"
 vars = { step = "sentence-ends" }
@@ -412,7 +412,7 @@ sources = [
   "hq/platform/__init__.py",
   "hq/platform/core/__init__.py",
   "hq/platform/core/tests/__init__.py",
-  "hq/platform/core/tests/task.py",
+  "tools/task.py",
   "tests/__init__.py",
   "tests/mise_tasks.py",
   "pyproject.toml",
@@ -443,7 +443,7 @@ sources = [
   "hq/platform/__init__.py",
   "hq/platform/core/__init__.py",
   "hq/platform/core/tests/__init__.py",
-  "hq/platform/core/tests/task.py",
+  "tools/task.py",
   "tests/__init__.py",
   "tests/mise_tasks.py",
   "hq/platform/application/plugins.py",
@@ -474,7 +474,7 @@ sources = [
   "hq/platform/__init__.py",
   "hq/platform/core/__init__.py",
   "hq/platform/core/tests/__init__.py",
-  "hq/platform/core/tests/task.py",
+  "tools/task.py",
   "tests/__init__.py",
   "tests/mise_tasks.py",
   "pyproject.toml",
@@ -502,7 +502,7 @@ sources = [
   "hq/platform/__init__.py",
   "hq/platform/core/__init__.py",
   "hq/platform/core/tests/__init__.py",
-  "hq/platform/core/tests/task.py",
+  "tools/task.py",
   "tools/__init__.py",
   "tests/__init__.py",
   "tests/mise_tasks.py",

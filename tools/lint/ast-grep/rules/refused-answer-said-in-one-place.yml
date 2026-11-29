@@ -1,10 +1,11 @@
 # A refused answer becomes what a person sees in one place: web_refusals.refused
 # says its own sentence on the form or the next page, and
-# web_refusals.refusal_response answers with it at its code's status. Both read
+# refusal_status.refusal_response answers with it at its code's status. Both read
 # it through refusal_status.refusal_of, which a view also reads for a sentence
 # it hands on (a standing, a fragment's failure). A view that opens the
-# envelope by hand picks a status of its own, or swaps HQ's sentence for one
-# it wrote, and the next view does it differently.
+# envelope by hand passes on a plugin's code that no status answers, which
+# refusal_of answers as a failure and logs, and raises on an envelope with no
+# message, where refusal_of says HQ's own sentence.
 #
 # The application's and the MCP door's readers go through refusal_of too;
 # refusal_status is where the envelope is read.
@@ -21,7 +22,7 @@ severity: error
 message: A capability's refusal is read out of its answer by hand.
 note: >-
   Say it with web_refusals.refused (on the form, or the next page's messages),
-  answer with web_refusals.refusal_response, or read refusal_of(answer) for its
+  answer with refusal_status.refusal_response, or read refusal_of(answer) for its
   sentence and status.
 files:
   - "hq/platform/core/**"

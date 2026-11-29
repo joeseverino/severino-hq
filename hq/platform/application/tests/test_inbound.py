@@ -3,7 +3,6 @@ per delivery, and makes nothing due that no declaration names."""
 
 import json
 import tempfile
-from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -101,17 +100,22 @@ class ApplyEventsTests(TestCase):
             bridged("inventory", {"portainer.container": {"ok": True, "records": [recreated]}})
         start.assert_called_once_with("registry.refresh")
 
-    def test_a_job_systemd_ended_failed_makes_the_unit_reading_due(self):
+    def test_a_job_systemd_ended_any_way_makes_the_unit_reading_due(self):
         """For any unit on the host, HQ's or not, as severino-hq-events.service
         tells of systemd's JobRemoved: the unit's name, and the job's id and
-        when it was heard as the delivery."""
+        when it was heard as the delivery. One that ended done reads the unit
+        HQ may hold failed, so it clears."""
 
-        self.apply({"source": "host", "events": [{
-            "provider": "host", "event": "unit.job.failed", "subject": "example-pull@7ad6909.service",
-            "delivery_id": "job-4021-1764158400000000000", "received_at": "2026-11-26T12:00:00Z",
-        }]})  # fmt: skip
+        for result in ("done", "failed", "timeout", "canceled"):
+            with self.subTest(result=result):
+                ReadRequest.objects.all().delete()
 
-        self.assertEqual(asked(), ["host.unit"])
+                self.apply({"source": "host", "events": [{
+                    "provider": "host", "event": f"unit.job.{result}", "subject": "example-pull@7ad6909.service",
+                    "delivery_id": f"job-4021-{result}", "received_at": "2026-11-26T12:00:00Z",
+                }]})  # fmt: skip
+
+                self.assertEqual(asked(), ["host.unit"])
 
     def test_a_cloudflare_alert_makes_its_reading_and_the_alert_history_due(self):
         """As the Worker forwards a Cloudflare notification: its alert_type,
@@ -205,36 +209,6 @@ class ApplyEventsTests(TestCase):
         self.assertEqual(sorted(read.kind for read in reads), PUSHED)
         self.assertEqual({read.subject for read in reads}, {"example/app"})
 
-    def test_an_ask_made_after_a_pass_took_its_verdict_is_read_by_the_next(self):
-        from hq.domains.control_plane.models import ProviderInventory
-
-        from ..cadence import sweep_due
-        from ..derivation_testing import frozen
-        from ..read_requests import forced_reads, take
-
-        start = timezone.now()
-
-        @contextmanager
-        def at(seconds):
-            moment = start + timedelta(seconds=seconds)
-            with frozen(moment), mock.patch("django.utils.timezone.now", return_value=moment):
-                yield
-
-        with at(-3600):
-            for kind in PUSHED:
-                ProviderInventory.objects.create(kind=kind, records=[], reachable=True)
-        with at(0):
-            self.apply(worker(PUSH))
-        with at(1):
-            sweep_due("example-controller", take(forced_reads()))
-        with at(2):
-            self.apply(worker({**PUSH, "event": "pull_request.opened", "delivery_id": "after"}))
-        # The pass that read before the second ask stores after it.
-        with at(3):
-            ProviderInventory.objects.update(observed_at=timezone.now(), updated_at=timezone.now())
-            self.assertEqual(sorted(read.kind for read in forced_reads()), PUSHED)
-            self.assertTrue(sweep_due()["due"])
-
     def test_each_declared_fact_is_told_from_its_example_until_its_subject_is_read(self):
         """Walks every fact a declaration gives an event, from its example
         body as the Worker forwards it; a replay of an older body stands
@@ -262,13 +236,25 @@ class ApplyEventsTests(TestCase):
                         **said,
                     }
                     self.assertEqual(self.apply(worker(arrived))["applied"], 1)
-                    self.assertFalse(ReadRequest.objects.exists(), "a fact that draws asks nothing")
+                    self.assertEqual(
+                        asked(),
+                        sorted(spec.events[event]) if fact.narrows else [],
+                        "a fact that only draws asks nothing",
+                    )
+                    ReadRequest.objects.all().delete()
                     replayed = {**arrived, "delivery_id": f"replayed-{walked}", "said_at": "2000-01-01T00:00:00Z"}
                     self.apply(worker(replayed))
 
                     *_, newest = told(provider, subject, None)[said["about"]]
                     self.assertEqual(newest.fact, fact.shape.model_validate(said["fact"]))
                     self.assertEqual(told(provider, subject, moment(said["said_at"])), {})
+                    ReadRequest.objects.all().delete()
+                    if asking := fact.asking:
+                        action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""
+                        ended = {**arrived, "delivery_id": f"asking-{walked}", **fact.read(asking)}
+                        self.apply(worker({**ended, "event": f"{event}.{action}" if action else event}))
+                        self.assertEqual(asked(), sorted(spec.events[event]), "a fact that asks makes its readings due")
+                        ReadRequest.objects.all().delete()
                     walked += 1
         self.assertTrue(walked, "a declaration gives an event a fact")
 

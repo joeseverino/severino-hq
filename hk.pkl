@@ -60,7 +60,7 @@ hooks {
         check = "uv run python -m hq.platform.core.plain_words --changed {{files}}"
       }
       ["prose-whole"] {
-        glob = List("tools/lint/vale/**", "hq/platform/core/plain_words.py", "hq/platform/core/interface_text.py") + toolchain
+        glob = List("tools/lint/vale/**", "hq/platform/core/plain_words.py", "hq/platform/application/interface_text.py") + toolchain
         check = "uv run python -m hq.platform.core.plain_words --whole"
       }
       // The sentence rule extensions are held to (plugin_validation), over
@@ -68,11 +68,11 @@ hooks {
       // migrations and management commands itself.
       ["sentence-ends"] {
         glob = List("hq/platform/application/**/*.py", "hq/domains/**/*.py")
-        check = "uv run python -m hq.platform.application.plugin_validation . {{files}}"
+        check = "uv run python -m hq.platform.core.plugin_validation . {{files}}"
       }
       ["sentence-ends-whole"] {
-        glob = List("hq/platform/application/plugin_validation.py") + toolchain
-        check = "uv run python -m hq.platform.application.plugin_validation . hq/platform/application hq/domains"
+        glob = List("hq/platform/core/plugin_validation.py") + toolchain
+        check = "uv run python -m hq.platform.core.plugin_validation . hq/platform/application hq/domains"
       }
       // The scans read every language a command line sits in, so the step
       // is handed every file and reads those that are text.
@@ -100,9 +100,9 @@ hooks {
           "hq/platform/application/ui.py",
           "hq/platform/application/tone.py",
           "hq/platform/application/infrastructure.py",
-          "hq/platform/application/connection_lifecycle.py",
-          "hq/platform/core/table_layout.py",
-          "hq/platform/core/interface_text.py",
+          "hq/platform/application/connections/lifecycle.py",
+          "hq/platform/application/table_layout.py",
+          "hq/platform/application/interface_text.py",
           "hq/platform/core/example_estate/automation.py"
         ) + toolchain
         check = "uv run python -m hq.platform.application.file_rules . templates static hq tests examples"

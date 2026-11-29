@@ -9,9 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hq.platform.core.tests.task import RefError, git
 from tools.gate.landing import landing
 from tools.gate.verdict import TREE_LINE
+from tools.task import RefError, git
 
 ROOT = Path(__file__).resolve().parents[2]
 # The tree a run on the second machine was sent, which tools/gate/remote-host.sh names to it.

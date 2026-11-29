@@ -2,8 +2,8 @@
 it went live, where no other rule says it.
 
 A unit that failed, a deploy that failed verification, one on its way or
-waiting on a reviewer each have their own rule (``unit_findings``,
-``repository_findings``, ``delivery_findings``); these read what only the
+waiting on a reviewer each have their own rule (``findings.unit``,
+``findings.repository``, ``findings.delivery``); these read what only the
 release says: how its deploy ended, the pages that failed since, and the
 pages its rehearsal on production's copy drew heavier than the release
 before's.
@@ -16,7 +16,8 @@ from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
 from . import release_pages
-from .finding_model import Finding, FindingEstate, FindingRule, opens
+from .action_links import ActionLink, read_link
+from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
@@ -38,6 +39,12 @@ def _page(release: Mapping[str, Any]) -> str:
     return reverse("releases:detail", args=[str(release.get("sha") or "")])
 
 
+def _subject(release: Mapping[str, Any]) -> ActionLink:
+    """The release a finding is about, which is no node of the topology."""
+
+    return read_link("subject", f"Release {_short(release)}", _page(release))
+
+
 def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
     release = releases.live()
     if release is None or not release.get("check_failed"):
@@ -48,12 +55,12 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             rule=CHECK_FAILED,
             subject="",
             part=str(release.get("sha") or ""),
-            title=f"Release {_short(release)} went live with a check failed",
+            claim="Went live with a check failed",
+            subject_link=_subject(release),
             severity=Tone.ATTENTION,
             explanation=ended(declared.get("description") or "A check its deploy ran failed"),
             evidence=(("Went live", when(release.get("ended_at"), now=estate.now)),),
             since=moment(release.get("ended_at")),
-            primary=opens("Open release", _page(release)),
         ),
     )
 
@@ -79,7 +86,8 @@ def _server_errors(_estate: FindingEstate) -> tuple[Finding, ...]:
             rule=SERVER_ERRORS,
             subject="",
             part=str(release.get("sha") or ""),
-            title=f"{counted(total, 'server error', 'server errors')} since release {_short(release)} went live",
+            claim=f"{counted(total, 'server error', 'server errors')} since it went live",
+            subject_link=_subject(release),
             severity=Tone.ATTENTION,
             explanation=ended(f"{counted(len(pages), 'page')} answered with an unhandled error since it went live"),
             evidence=(
@@ -114,12 +122,12 @@ def _pages_heavier(_estate: FindingEstate) -> tuple[Finding, ...]:
             rule=HEAVIER,
             subject="",
             part=commit,
-            title=f"{counted(len(heavier), 'page')} heavier in release {_short(release)} than the release before",
+            claim=f"{counted(len(heavier), 'page')} heavier than the release before",
+            subject_link=_subject(release),
             severity=Tone.ATTENTION,
             explanation=ended("Its rehearsal on production's copy drew them with more queries or bytes"),
             evidence=(*named, *((("Other pages", counted(others, "page")),) if others else ())),
             since=moment(release.get("ended_at")),
-            primary=opens("Open release", _page(release)),
             count=len(heavier),
         ),
     )

@@ -98,6 +98,8 @@
    The row starts at the heading: a folded section's toggle mark is an item
    of it too, and the aside reaches the row's end by growing. */
 .section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3) var(--space-6); margin-bottom: var(--space-6); }
+/* A closed fold's head heads nothing, so nothing is spaced below it. */
+.section-fold:not([open]) > .section-head { margin-bottom: 0; }
 /* A heading after a form, a table or a list in the same container starts a
    section of its own, so it stands as far from what is above it as stacked
    sections do. Kept at the class's weight, so a container that spaces its
@@ -233,28 +235,29 @@
 .month-item.is-all-day::before { content: none; }
 .month-more { display: block; color: var(--muted); font-size: var(--text-3xs); font-weight: 600; text-decoration: none; }
 .month-more:hover { color: var(--accent); }
-/* Compact, as the dashboard shows it: where things are, not what. Bars are
-   slivers and lines fold away; the day opens the calendar for the rest. */
-.month-grid.is-compact .month-day { --day-pad: var(--space-1); height: 2.5rem; }
-.month-grid.is-compact :is(.month-item, .month-more) { display: none; }
-.month-grid.is-compact .month-item-dot { display: inline-block; }
-.month-grid.is-compact .month-span { height: 4px; padding: 0; background: var(--slot); font-size: 0; }
-.month-grid.is-compact .month-span.is-start { margin-left: 0; border-left: 0; }
-/* A day drawn small is still drawn the size of a target, so its own box is
-   what is hit, and a dot that names it stands in on it. */
-.month-grid.is-compact .month-date { min-width: var(--target-min); height: var(--target-min); font-size: var(--text-2xs); }
-.month-grid.is-compact .month-mark { --mark-size: 6px; }
-/* A phone shows where things are, not what: dots and slivers, and the day
-   panel under the month says the rest. */
-@container month (max-width: 34rem) {
-  .month-day { height: 3.25rem; }
+/* Compact, as the dashboard shows it, or on a phone: where things are, not
+   what. Lines fold to dots in the day's head, and the day opens the rest (on
+   the calendar page, the day panel under the month). A span is a band under
+   the dates, tinted and rounded where it starts and ends, with a day's room
+   below it, so it never stands on a week's rule, where a line would read as
+   the rule struck through. */
+.month-grid.is-compact { --compact: 1; }
+@container month (max-width: 34rem) { .month-grid { --compact: 1; } }
+@container style(--compact: 1) {
   :is(.month-item, .month-more) { display: none; }
   .month-item-dot { display: inline-block; }
   .month-mark { --mark-size: 6px; }
-  .month-span { height: 4px; padding: 0; background: var(--slot); font-size: 0; }
+  .month-span { height: .5rem; margin-block-end: var(--space-4); padding: 0; background: color-mix(in srgb, var(--slot) 55%, var(--surface)); font-size: 0; }
+  .month-span.is-start { border-left: 0; border-start-start-radius: var(--radius-pill); border-end-start-radius: var(--radius-pill); }
+  .month-span.is-end { border-start-end-radius: var(--radius-pill); border-end-end-radius: var(--radius-pill); }
   .month-date { min-width: var(--target-min); height: var(--target-min); }
   .month-of { display: none; }
 }
+/* A day drawn small is still drawn the size of a target, so its own box is
+   what is hit, and a dot that names it stands in on it. */
+.month-grid.is-compact .month-day { --day-pad: var(--space-1); height: 2.5rem; }
+.month-grid.is-compact .month-date { font-size: var(--text-2xs); }
+@container month (max-width: 34rem) { .month-day { height: 3.25rem; } }
 
 /* Week plan: the recurring shape of a week, in the calendar's own columns. */
 .week-plan {
@@ -469,7 +472,7 @@
      into its row as every member of a flow does. */
   container-type: inline-size; column-gap: var(--space-16);
   /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a list's pairs in columns every row shares */
-  grid-template-columns: repeat(auto-fit, minmax(min(6rem, 25%), max-content) minmax(min(14rem, 60%), auto));
+  grid-template-columns: repeat(auto-fit, minmax(min(6rem, 25%), max-content) minmax(min(14rem, 50%), auto));
   & > .fact { grid-column: span 2; column-gap: var(--space-6); }
 }
 /* A fact's value and detail take every value column its row spans. */

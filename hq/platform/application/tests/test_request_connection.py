@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
 
-from ..request_connection import connection
+from ..request.connection import connection
 from .connection_requests import A_TAILNET_ADDRESS, a_device, a_request, a_tailnet
 
 
@@ -78,10 +78,10 @@ class VerdictTests(SimpleTestCase):
         """``layers`` as (holds, conclusive) pairs; each index in ``quiet`` a
         check of HQ's standard, left open quietly."""
 
-        from ..request_channel import TAILNET_CHANNEL
-        from ..request_connection import Connection
-        from ..request_identity import Identity
-        from ..request_standard import RequestFacts
+        from ..request.channel import TAILNET_CHANNEL
+        from ..request.connection import Connection
+        from ..request.identity import Identity
+        from ..request.standard import RequestFacts
         from ..standards import Check, Reading, measure
 
         def check(index, held, sure):

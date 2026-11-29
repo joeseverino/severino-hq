@@ -11,8 +11,8 @@ from django.views.generic import CreateView
 from hq.domains.assets.models import Asset
 from hq.domains.projects.models import Project
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.writes import RecordFormMixin
 from hq.platform.core.testing import operator
+from hq.platform.core.writes import RecordFormMixin
 
 
 class DerivedRecordFormTests(TestCase):

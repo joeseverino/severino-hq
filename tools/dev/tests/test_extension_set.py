@@ -9,8 +9,8 @@ from unittest import mock
 
 from django.test import SimpleTestCase
 
-from hq.platform.core.tests.task import trusted_mise
 from tools.dev.extension_set import extension_set
+from tools.task import trusted_mise
 
 MANIFEST = (
     'plugin = PluginManifest(id="example.{name}", distribution="example-{name}", django_apps=("example_{name}",))\n'

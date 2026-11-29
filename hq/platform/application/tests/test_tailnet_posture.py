@@ -8,7 +8,7 @@ from django.urls import reverse
 from hq.platform.application.markup_testing import texts
 from hq.platform.core.testing import connection, declare, operator
 
-from ..findings import findings
+from ..findings.derived import findings
 from ..inventory_testing import store
 from ..security import Capability, Principal
 from ..tailnet import TAILNET_KIND
@@ -124,7 +124,7 @@ class TrustedNetworksWidthTests(TestCase):
         machine = SimpleNamespace(runs_hq=True, addresses=("100.64.0.5",))
         device = SimpleNamespace(addresses=("100.64.0.5",), reach=reach)
         with (
-            mock.patch("hq.platform.application.connections.machines_once", return_value=(machine,)),
+            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
             mock.patch("hq.platform.application.tailnet.devices", return_value={"hq-box": device}),
         ):
             return tailnet._policy_admits_only_named()

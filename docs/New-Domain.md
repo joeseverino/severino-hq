@@ -1,8 +1,8 @@
 # New Domain
 
 A new host domain is its own Django app (such as `hq/domains/expenses/`) plus one
-`DomainDescriptor` in `HOST_DOMAINS` (`hq/platform/application/host_sections.py`). No other
-file names it. The descriptor carries:
+`DomainDescriptor` in `HOST_DOMAINS` (`hq/platform/application/host_sections.py`), the one
+platform file it needs. The descriptor carries:
 
 - `apps` and `mounts`: `hq/config/settings.py` installs the apps and `hq/config/urls.py`
   mounts each urlconf at its prefix.
@@ -12,9 +12,17 @@ file names it. The descriptor carries:
 - `integration`: providers for its resources (`<app>/specs.py`), other commands,
   attention items, dashboard cards, connections and calendars.
 - `records`, for a plain record domain: one model created, updated and deleted
-  by command ([Records](#records)).
+  by command ([Records](#records)), the command and its save in
+  `<app>/services.py`, which the descriptor names by string, so the platform
+  imports none of it (`lint:imports`). Its `repository` names the field holding
+  the GitHub repository a record is, and `domains.by_repository` joins every
+  such record to what HQ reads of its repository.
+- `traffic`, for a domain that measures hosts: what each hostname served, which
+  the machine, service and topology pages read through `domains.host_traffic`.
+- `swept`, for a domain that derives records from what a controller sweep
+  stores: called with the reading kinds the sweep held.
 
-`expenses` is the worked example.
+The `expenses` descriptor is the worked example.
 
 ### Records
 
@@ -24,11 +32,11 @@ A `records` declaration yields:
   `<noun>.delete`;
 - the `write_<resource>` and `delete_<resource>` permissions, which operators
   hold, and MCP under its write and delete switches;
-- deletion itself (`hq.platform.application.records.deleter`) and its count on
+- deletion itself (`hq.platform.application.records.commands.deleter`) and its count on
   the health reading.
 
 Its web views take `RecordFormMixin` (create, update) and `RecordDeleteMixin`
-from `hq/platform/application/writes.py` and name only their model. The form
+from `hq/platform/core/writes.py` and name only their model. The form
 is the create command's own (`command_forms.command_form_class`), the one the
 command's page draws, opened on a record as its update keeps it, so a field
 added to the command is on the form with no form of its own to edit. A label

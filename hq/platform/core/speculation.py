@@ -15,14 +15,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from django.http import HttpRequest, HttpResponse
-from django.urls import get_resolver, reverse
+from django.urls import get_resolver
 from django.urls.resolvers import RoutePattern, URLResolver
 from django.utils.cache import patch_vary_headers
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_safe
 
-lazy from hq.platform.application.request_identity import signed_in
-lazy from hq.platform.application.routes import routed
+lazy from hq.platform.application.request.identity import signed_in
+lazy from hq.platform.application.routes import reverse, routed
 
 RULES_TYPE = "application/speculationrules+json"
 

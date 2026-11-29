@@ -16,18 +16,18 @@ lazy from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILN
 lazy from hq.domains.control_plane.providers import registry_label
 
 from .action_links import ActionLink
-from .finding_model import opens
+from .findings.model import opens
+from .findings.standard import Measured, Per, Standard
 from .labels import dotted
-from .standard_findings import Measured, Per, Standard
 from .standards import Check, Measurement, Reading, Standing, measure
 from .tone import Tone
 from .ui import counted
 lazy from . import cadence, page_reads, tailnet
-lazy from .connection_catalog import connection_catalog
-lazy from .connection_security import estate_readings, ingress_kinds, tailnet_policy_reading
-lazy from .connection_setup import docs_url, setups
-lazy from .connections import connection_rows
-lazy from .credential_sight import standing as reading_standing
+lazy from .connections.catalog import connection_catalog
+lazy from .connections.credential_sight import standing as reading_standing
+lazy from .connections.rows import connection_rows
+lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
+lazy from .connections.setup import docs_url, setups
 lazy from .derivations import present
 lazy from .facts import stored_snapshots
 lazy from .github_estate import REPOSITORY_KIND
@@ -96,7 +96,7 @@ def _sign_in(_subject) -> Reading:
     return Reading.unmet("Password sign-in installed", detail="Password sign-in is installed.")
 
 
-# Of HQ's standard, and measured on every request too (``request_standard``).
+# Of HQ's standard, and measured on every request too (``request.standard``).
 SIGN_IN = Check(
     "sign-in",
     "Sign-in is single sign-on only",
@@ -107,7 +107,7 @@ SIGN_IN = Check(
     holds="Every session starts with single sign-on.",
     boundary="Human identity",
     mechanism="HQ's sign-in settings",
-    # Changes to the request standard's kept request (``request_standard``),
+    # Changes to the request standard's kept request (``request.standard``),
     # the one standard of its two with examples, as for the two below.
     breaks=({"settings": {"AUTHENTICATION_BACKENDS": ["django.contrib.auth.backends.ModelBackend"]}},),
 )
@@ -213,7 +213,7 @@ def _approval(_inputs) -> Reading:
     return Reading.met(f"Reviewers: {', '.join(reviewers)}") if reviewers else Reading.unmet("No reviewers")
 
 
-# Of HQ's standard, and drawn on a request's path too (``request_standard``),
+# Of HQ's standard, and drawn on a request's path too (``request.standard``),
 # where only a reading of it exists.
 EDGE = Check(
     "edge",
@@ -243,7 +243,7 @@ FIREWALL = Check(
     mechanism="The host firewall's rule for HQ's port",
     breaks=({"firewall": Reading.unmet("By address")},),
 )
-# Of HQ's standard, and of the connections standard (``connection_security``).
+# Of HQ's standard, and of the connections standard (``connections.security``).
 SCOPE = Check(
     "scope",
     "Tokens hold the permissions HQ uses, and no more",
@@ -254,7 +254,7 @@ SCOPE = Check(
     holds="Each token holds what HQ uses, so a stolen one reaches only that.",
     boundary="Credentials",
     mechanism="Each connection's permission check",
-    # Changes to the connections standard's kept connection (``connection_security``).
+    # Changes to the connections standard's kept connection (``connections.security``).
     breaks=({"evidence": ["coarse"]}, {"evidence": ["verified", "missing"]}),
     # A login whose service offers nothing narrower is met, though not cleanly.
     keeps=tuple(

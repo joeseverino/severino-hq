@@ -12,7 +12,7 @@ from typing import Any
 lazy from django.db import models
 
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
-lazy from hq.platform.application import request_context
+lazy from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.security import CLI_ACTOR, CLI_INTERFACE, WEB_INTERFACE
 
 from . import bindings, tracing

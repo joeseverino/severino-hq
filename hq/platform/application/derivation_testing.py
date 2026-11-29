@@ -21,12 +21,13 @@ def frozen(moment: datetime | None = None) -> Iterator[datetime]:
     """
 
     at = moment or timezone.now()
-    held = derivations.clock
-    derivations.clock = lambda: at
+    # The wall clock, so a read ``pinned`` inside the block still reads its pin.
+    held = derivations._wall
+    derivations._wall = lambda: at
     try:
         yield at
     finally:
-        derivations.clock = held
+        derivations._wall = held
 
 
 def uncached() -> Token[bool]:

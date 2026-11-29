@@ -8,6 +8,7 @@ from django.utils import timezone
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
@@ -22,16 +23,19 @@ from hq.domains.control_plane.observations.host import (
     GLANCE_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
+    ComposedExtension,
 )
 from hq.domains.control_plane.observations.portainer import MEMORY_BASES
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import READY
 from hq.platform.application.freshness import cadence
+from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
 from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
 from hq.platform.application.security import internal_principal
@@ -49,6 +53,7 @@ from .names import (
     NEWER,
     OWNER_NAME,
     SOURCES,
+    UPDATER,
     back,
     digest,
     hexed,
@@ -56,6 +61,7 @@ from .names import (
     share,
     stamp,
 )
+from .open_work import open_work
 from .sweep import store
 from .testing import as_production
 
@@ -192,7 +198,7 @@ def repositories():
             record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
         if name == UPDATED:
-            record.update(_updates(name))
+            record.update(open_work(name))
         if name == FAILING:
             # Its weekly scan failed on an older commit, and no run of it has
             # passed since.
@@ -280,7 +286,7 @@ def repositories():
             "connection_ref": GITHUB,
             "app": "example-hq",
             "owner": "example",
-            "events": ["push", "workflow_run", "check_suite", "pull_request", "deployment_status", "deployment_review"],
+            "events": list(TAKEN),
             "deliveries": 40,
             "failing": 3,
             "newest": {
@@ -358,18 +364,21 @@ def _watched():
 
 
 # The login the example estate's update run opens its pull requests as.
-UPDATER = "example-hq[bot]"
 
 
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every
-    repository but HQ's: each standing the Controller page lists a reading in.
+    repository but HQ's, and the events Worker's answers by route: each
+    standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
-    page says its Updates are out of date."""
+    page says its Updates are out of date, and the certificate's last reading,
+    so it could not be checked."""
 
     late = cadence(DEPENDENCY_RUN_KIND).stale_after + timedelta(hours=3)
     ProviderInventory.objects.filter(kind=DEPENDENCY_RUN_KIND).update(observed_at=timezone.now() - late)
+    certificate_late = cadence(CERTIFICATE_KIND).stale_after + timedelta(hours=3)
+    ManagedResource.objects.filter(kind=CERTIFICATE_KIND).update(last_observed_at=timezone.now() - certificate_late)
     images = ProviderInventory.objects.get(kind=IMAGE_KIND)
     aged = stamp(cadence(IMAGE_KIND).stale_after + timedelta(hours=3))
     images.records = [{**record, "read_at": aged} for record in images.records]
@@ -385,13 +394,25 @@ def readings_aged():
         {
             "part": CODE_SCANNING.name,
             "refusal": "",
-            "reason": f"GitHub 403 for /repos/example/{name}/code-scanning/alerts",
+            # As the controller words GitHub's answer for a feature left off:
+            # HQ's words, GitHub's own behind them.
+            "reason": "not available on this repository (its plan or settings leave it off)",
+            "detail": "Code scanning is not enabled for this repository.",
             "scope": f"example/{name}",
             "connection_ref": GITHUB,
         }
         for name in REPOSITORIES[1:]
     ]
     ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(refused_parts=closed)
+    # The events Worker's answers refused as the controller words an answer
+    # it could not decode: HQ's words, the decoder's own behind them.
+    unread = {
+        "part": "answers",
+        "refusal": "",
+        "reason": "Cloudflare's Analytics Engine rows could not be read",
+        "detail": "json: cannot unmarshal string into Go struct field .0.requests of type int",
+    }
+    ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=[unread])
 
 
 def _store_repositories(records: list[dict]) -> None:
@@ -465,122 +486,6 @@ def check_run(name, conclusion, age, *, seconds=0):
         return {**run, "completed_at": None}
     done = iso(age - timedelta(seconds=seconds))
     return {**run, "status": "completed", "conclusion": conclusion, "completed_at": done}
-
-
-def _updates(name):
-    """One update open with its checks passing and one failing, an alert no update answers
-    yet, and a serious one no version fixes yet, which the queue leaves out."""
-
-    url = f"https://github.com/example/{name}"
-    return {
-        "pull_requests": [
-            {
-                "number": 41,
-                "title": "Update dependency example-thumbnailer to v3.2.1",
-                "url": f"{url}/pull/41",
-                "author": UPDATER,
-                "draft": False,
-                "created_at": iso(timedelta(days=3)),
-                "updated_at": iso(timedelta(days=1)),
-                "head": hexed("update", name, length=40),
-                "branch": "renovate/example-thumbnailer-3.x",
-                "labels": ["dependencies"],
-                "checks": {"state": "success", "total": 4, "failing": [], "running": 0, "names": ["lint", "test"]},
-            },
-            {
-                "number": 42,
-                "title": "Update dependency example-uploader to v2",
-                "url": f"{url}/pull/42",
-                "author": UPDATER,
-                "draft": False,
-                "created_at": iso(timedelta(days=2)),
-                "updated_at": iso(timedelta(days=1)),
-                "head": hexed("uploader", name, length=40),
-                "branch": "renovate/example-uploader-2.x",
-                "labels": ["dependencies"],
-                # Its lock did not move with it, as the update run said.
-                "checks": {
-                    "state": "failure",
-                    "total": 4,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Install tools",
-                            "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
-                            "log": ["mise ERROR Failed to install example-uploader@2.0.0: not in the lockfile"],
-                        }
-                    },
-                },
-                "artifact_problem": ["mise ERROR cannot lock example-uploader: not configured in this project"],
-            },
-            {
-                "number": 43,
-                "title": "Read the thumbnail size from the library's settings",
-                "url": f"{url}/pull/43",
-                "author": "example",
-                "draft": True,
-                "created_at": iso(timedelta(days=2)),
-                "updated_at": iso(timedelta(hours=6)),
-                "head": hexed("draft", name, length=40),
-                "branch": "thumbnail-size",
-                "labels": [],
-            },
-        ],
-        # Each workflow's newest run: the default branch's build passing, a
-        # release still going, and a nightly check that passed on an older commit.
-        "runs": [
-            {
-                "name": "CI",
-                "url": f"{url}/actions/runs/101",
-                "status": "completed",
-                "conclusion": "success",
-                "branch": "main",
-                "sha": hexed("head", name, length=40),
-                "created_at": iso(timedelta(days=4)),
-            },
-            {
-                "name": "Release",
-                "url": f"{url}/actions/runs/102",
-                "status": "in_progress",
-                "conclusion": "",
-                "branch": "main",
-                "sha": hexed("head", name, length=40),
-                "created_at": iso(timedelta(minutes=20)),
-            },
-            {
-                "name": "Nightly checks",
-                "url": f"{url}/actions/runs/99",
-                "status": "completed",
-                "conclusion": "success",
-                "branch": "main",
-                "sha": hexed("older", name, length=40),
-                "created_at": iso(timedelta(days=5)),
-            },
-        ],
-        "alerts": {"dependabot": {"high": 1, "medium": 1}},
-        "dependabot_alerts": [
-            {
-                "number": 7,
-                "package": "example-exif",
-                "ecosystem": "pip",
-                "manifest_path": "uv.lock",
-                "severity": "medium",
-                "first_patched_version": "1.8.2",
-                "url": f"{url}/security/dependabot/7",
-            },
-            {
-                "number": 8,
-                "package": "example-tiff",
-                "ecosystem": "pip",
-                "manifest_path": "uv.lock",
-                "severity": "high",
-                "first_patched_version": None,
-                "url": f"{url}/security/dependabot/8",
-            },
-        ],
-    }
 
 
 def jobs():
@@ -737,6 +642,11 @@ def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
         ),
         units_read_at=read,
         pages=rehearsals.pages(release),
+        memory_peak=(release.memory_mb + 24) * 1_048_576,
+        rehearsal_memory=(held := rehearsals.held(release))["memory_before"],
+        rehearsal_peak=held["memory_peak"],
+        ready_seconds=held["ready_ms"] / 1000,
+        extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
     )
 
 

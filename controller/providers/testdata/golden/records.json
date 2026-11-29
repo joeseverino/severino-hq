@@ -396,7 +396,16 @@
             "error": "example",
             "log": [
               "example"
-            ]
+            ],
+            "annotations": [
+              {
+                "path": "example",
+                "line": 1,
+                "level": "example",
+                "message": "example"
+              }
+            ],
+            "job": 1
           }
         }
       },
@@ -426,6 +435,11 @@
       "artifact_problem": [
         "example"
       ],
+      "alerts": {
+        "code_scanning": {
+          "high": 1
+        }
+      },
       "mergeable_state": "example",
       "review_state": "example",
       "check_runs": [
@@ -522,7 +536,16 @@
             "error": "example",
             "log": [
               "example"
-            ]
+            ],
+            "annotations": [
+              {
+                "path": "example",
+                "line": 1,
+                "level": "example",
+                "message": "example"
+              }
+            ],
+            "job": 1
           }
         }
       },
@@ -759,6 +782,24 @@
           "url": "example"
         }
       ],
+      "failures": {
+        "example": {
+          "step": "example",
+          "error": "example",
+          "log": [
+            "example"
+          ],
+          "annotations": [
+            {
+              "path": "example",
+              "line": 1,
+              "level": "example",
+              "message": "example"
+            }
+          ],
+          "job": 1
+        }
+      },
       "carried": true
     },
     {
@@ -828,6 +869,14 @@
   ],
   "host.rehearsal": [
     {
+      "extensions": [
+        {
+          "id": "example",
+          "version": "example"
+        }
+      ],
+      "memory_before": 1,
+      "memory_peak": 1,
       "pages": [
         {
           "html_bytes": 1,
@@ -839,6 +888,7 @@
           "status": 200
         }
       ],
+      "ready_ms": 1,
       "reason": "example",
       "revision": "0123456789abcdef0123456789abcdef01234567"
     }

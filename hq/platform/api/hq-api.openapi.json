@@ -2018,6 +2018,72 @@
           "type": "string"
         }
       },
+      "PullRequestRecordFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "repository",
+              "number",
+              "title",
+              "url",
+              "author",
+              "branch",
+              "head",
+              "draft",
+              "checks",
+              "failing",
+              "why",
+              "jobs",
+              "jobs.name",
+              "jobs.status",
+              "jobs.conclusion",
+              "jobs.url",
+              "failures",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
+      "PullRequestRowPageFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "repository",
+              "number",
+              "title",
+              "url",
+              "author",
+              "branch",
+              "head",
+              "draft",
+              "checks",
+              "failing",
+              "why",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "ReadingItemPageFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -2255,6 +2321,8 @@
               "approved_by",
               "image",
               "readings_kept",
+              "replaced",
+              "retry",
               "verdict",
               "verdict.said",
               "verdict.sentence",
@@ -2263,6 +2331,7 @@
               "verdict.worse",
               "verdict.better",
               "verdict.server_errors",
+              "verdict.redeploy",
               "*"
             ],
             "type": "string"
@@ -2299,6 +2368,8 @@
               "approved_by",
               "image",
               "readings_kept",
+              "replaced",
+              "retry",
               "verdict",
               "verdict.said",
               "verdict.sentence",
@@ -2307,6 +2378,7 @@
               "verdict.worse",
               "verdict.better",
               "verdict.server_errors",
+              "verdict.redeploy",
               "readings",
               "readings.memory",
               "readings.memory_basis",
@@ -2320,7 +2392,15 @@
               "readings.units.started_at",
               "readings.units.ended_at",
               "readings.units.seconds",
+              "readings.units.status",
               "readings.units_read_at",
+              "readings.memory_peak",
+              "readings.rehearsal_memory",
+              "readings.rehearsal_peak",
+              "readings.ready_seconds",
+              "readings.extensions",
+              "readings.extensions.id",
+              "readings.extensions.version",
               "pages",
               "pages.page_queries",
               "pages.row_queries",
@@ -2357,17 +2437,36 @@
               "previous.readings.units.started_at",
               "previous.readings.units.ended_at",
               "previous.readings.units.seconds",
+              "previous.readings.units.status",
               "previous.readings.units_read_at",
+              "previous.readings.memory_peak",
+              "previous.readings.rehearsal_memory",
+              "previous.readings.rehearsal_peak",
+              "previous.readings.ready_seconds",
+              "previous.readings.extensions",
+              "previous.readings.extensions.id",
+              "previous.readings.extensions.version",
               "live_from",
               "live_until",
+              "runs",
+              "runs.unit",
+              "runs.result",
+              "runs.started_at",
+              "runs.ended_at",
+              "runs.seconds",
+              "runs.status",
+              "runs.next_at",
+              "imported",
+              "imported.kind",
+              "imported.marks",
+              "imported.markdown",
               "history",
               "history.commit",
               "history.short",
               "history.url",
               "history.went_live_at",
-              "history.memory",
-              "history.cpu_percent",
-              "history.units",
+              "history.pages",
+              "history.measures",
               "*"
             ],
             "type": "string"
@@ -4031,6 +4130,21 @@
           }
         }
       },
+      "PullRequestRecordSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullRequestRecordSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ReadConflict": {
         "content": {
           "application/json": {
@@ -4129,6 +4243,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ReleaseRecordSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "ReportImportedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReportImportedSuccess"
             }
           }
         },
@@ -5724,6 +5853,54 @@
           "type": {
             "description": "The type of allocation, as the registry says it.",
             "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AnnotationRow": {
+        "additionalProperties": false,
+        "description": "One annotation a failing job's check run carries, in GitHub's words.",
+        "properties": {
+          "level": {
+            "description": "`failure`, `warning` or `notice`.",
+            "type": "string"
+          },
+          "line": {
+            "description": "The line of that file it starts at.",
+            "type": "integer"
+          },
+          "message": {
+            "description": "What it says, on one line.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file it names, from the repository's root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "line",
+          "level",
+          "message"
+        ],
+        "type": "object"
+      },
+      "AnnotationRowPartial": {
+        "additionalProperties": false,
+        "description": "One annotation a failing job's check run carries, in GitHub's words.",
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/level"
+          },
+          "line": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/line"
+          },
+          "message": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/message"
+          },
+          "path": {
+            "$ref": "#/components/schemas/AnnotationRow/properties/path"
           }
         },
         "type": "object"
@@ -7845,7 +8022,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Caddy",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "domain": {
             "description": "The name this route answers for.",
@@ -9308,7 +9488,10 @@
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Served by",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
@@ -15557,6 +15740,36 @@
         },
         "type": "object"
       },
+      "ExtensionRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The extension's id.",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ExtensionRecordPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ExtensionRecord/properties/id"
+          },
+          "version": {
+            "$ref": "#/components/schemas/ExtensionRecord/properties/version"
+          }
+        },
+        "type": "object"
+      },
       "ExternalUrl": {
         "description": "Where it is published outside HQ. Empty for none.",
         "type": "string"
@@ -15634,6 +15847,64 @@
           "ok",
           "error"
         ],
+        "type": "object"
+      },
+      "FailureRow": {
+        "additionalProperties": false,
+        "description": "Why one failing job failed, in its own words.",
+        "properties": {
+          "annotations": {
+            "description": "Each annotation its check run carries.",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationRow"
+            },
+            "type": "array"
+          },
+          "error": {
+            "description": "The error GitHub's log of that step marks.",
+            "type": "string"
+          },
+          "log": {
+            "description": "The step's last lines of output before the error.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "step": {
+            "description": "The step it failed at; empty for a check no workflow runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "error",
+          "log",
+          "annotations"
+        ],
+        "type": "object"
+      },
+      "FailureRowPartial": {
+        "additionalProperties": false,
+        "description": "Why one failing job failed, in its own words.",
+        "properties": {
+          "annotations": {
+            "description": "Each annotation its check run carries.",
+            "items": {
+              "$ref": "#/components/schemas/AnnotationRowPartial"
+            },
+            "type": "array"
+          },
+          "error": {
+            "$ref": "#/components/schemas/FailureRow/properties/error"
+          },
+          "log": {
+            "$ref": "#/components/schemas/FailureRow/properties/log"
+          },
+          "step": {
+            "$ref": "#/components/schemas/FailureRow/properties/step"
+          }
+        },
         "type": "object"
       },
       "FindingEvidence": {
@@ -15843,7 +16114,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 4
+            "const": 5
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -15886,11 +16157,11 @@
             "description": "How many came back in the list.",
             "type": "integer"
           },
-          "severities": {
+          "tones": {
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "How many there are at each severity, by severity.",
+            "description": "How many at each tone their urgency is drawn in; a notice is neutral.",
             "type": "object"
           },
           "truncated": {
@@ -15900,7 +16171,7 @@
         },
         "required": [
           "findings",
-          "severities",
+          "tones",
           "returned",
           "truncated"
         ],
@@ -16644,10 +16915,14 @@
           "commit": {
             "$ref": "#/components/schemas/ReleaseLink/properties/commit"
           },
-          "cpu_percent": {
-            "$ref": "#/components/schemas/CpuShare"
+          "measures": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Each measure it kept, by its key (`release_trend.TRENDS`).",
+            "type": "object"
           },
-          "memory": {
+          "pages": {
             "anyOf": [
               {
                 "type": "integer"
@@ -16656,23 +16931,16 @@
                 "type": "null"
               }
             ],
-            "description": "Bytes its container used; null unread."
+            "description": "The pages its rehearsal, or the Mac's report, walked; null for none."
           },
           "short": {
             "$ref": "#/components/schemas/ReleaseLink/properties/short"
-          },
-          "units": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "description": "How long each timed unit's last run took, in seconds, by unit.",
-            "type": "object"
           },
           "url": {
             "$ref": "#/components/schemas/ReleaseLink/properties/url"
           },
           "went_live_at": {
-            "description": "When it went live, an ISO 8601 date-time.",
+            "description": "When it went live, an imported report's commit's time; an ISO 8601 date-time.",
             "format": "date-time",
             "type": "string"
           }
@@ -16682,9 +16950,8 @@
           "short",
           "url",
           "went_live_at",
-          "memory",
-          "cpu_percent",
-          "units"
+          "pages",
+          "measures"
         ],
         "type": "object"
       },
@@ -16695,17 +16962,14 @@
           "commit": {
             "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
           },
-          "cpu_percent": {
-            "$ref": "#/components/schemas/CpuShare"
+          "measures": {
+            "$ref": "#/components/schemas/HistoryRecord/properties/measures"
           },
-          "memory": {
-            "$ref": "#/components/schemas/HistoryRecord/properties/memory"
+          "pages": {
+            "$ref": "#/components/schemas/HistoryRecord/properties/pages"
           },
           "short": {
             "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
-          },
-          "units": {
-            "$ref": "#/components/schemas/HistoryRecord/properties/units"
           },
           "url": {
             "$ref": "#/components/schemas/ReleaseLinkPartial/properties/url"
@@ -18577,6 +18841,54 @@
         ],
         "type": "object"
       },
+      "JobRow": {
+        "additionalProperties": false,
+        "description": "One check on the head, as its last run stands, in GitHub's words.",
+        "properties": {
+          "conclusion": {
+            "description": "How it ended once completed (`success`, `failure`); empty before.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The check's name: a workflow's job, another app's check, or a status.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`queued`, `in_progress` or `completed`, as GitHub says it.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Its run's page on GitHub, where GitHub names one.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "conclusion",
+          "url"
+        ],
+        "type": "object"
+      },
+      "JobRowPartial": {
+        "additionalProperties": false,
+        "description": "One check on the head, as its last run stands, in GitHub's words.",
+        "properties": {
+          "conclusion": {
+            "$ref": "#/components/schemas/JobRow/properties/conclusion"
+          },
+          "name": {
+            "$ref": "#/components/schemas/JobRow/properties/name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobRow/properties/status"
+          },
+          "url": {
+            "$ref": "#/components/schemas/JobRow/properties/url"
+          }
+        },
+        "type": "object"
+      },
       "JoinedReadingPart": {
         "additionalProperties": false,
         "properties": {
@@ -18986,6 +19298,49 @@
         "required": [
           "payload"
         ],
+        "type": "object"
+      },
+      "MacReportRecord": {
+        "additionalProperties": false,
+        "description": "The Mac's report a release's readings were imported from.",
+        "properties": {
+          "kind": {
+            "description": "history, raw for a release never deployed, or record for another commit's measure.",
+            "type": "string"
+          },
+          "markdown": {
+            "description": "The report as the Mac wrote it.",
+            "type": "string"
+          },
+          "marks": {
+            "description": "What makes it unlike its neighbors, in words.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "marks",
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "MacReportRecordPartial": {
+        "additionalProperties": false,
+        "description": "The Mac's report a release's readings were imported from.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MacReportRecord/properties/kind"
+          },
+          "markdown": {
+            "$ref": "#/components/schemas/MacReportRecord/properties/markdown"
+          },
+          "marks": {
+            "$ref": "#/components/schemas/MacReportRecord/properties/marks"
+          }
+        },
         "type": "object"
       },
       "MachineContainerPart": {
@@ -22017,6 +22372,14 @@
         "additionalProperties": false,
         "description": "One adopted playbook: every field but its input type, which its schema's digest stands for.",
         "properties": {
+          "delegates_to": {
+            "description": "The machines its tasks may be delegated to beside the one each runs for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Delegates to",
+            "type": "array"
+          },
           "effect": {
             "description": "What running it does.",
             "enum": [
@@ -23794,7 +24157,10 @@
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Portainer",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "hidden": {
             "default": false,
@@ -25259,6 +25625,10 @@
         "description": "Where it is published. Empty for none.",
         "type": "string"
       },
+      "PullDraft": {
+        "description": "Whether it is a draft.",
+        "type": "boolean"
+      },
       "PullRecord": {
         "additionalProperties": false,
         "properties": {
@@ -25267,8 +25637,7 @@
             "type": "integer"
           },
           "title": {
-            "description": "Its title.",
-            "type": "string"
+            "$ref": "#/components/schemas/PullTitle"
           },
           "url": {
             "$ref": "#/components/schemas/PullUrl"
@@ -25288,7 +25657,7 @@
             "$ref": "#/components/schemas/PullRecord/properties/number"
           },
           "title": {
-            "$ref": "#/components/schemas/PullRecord/properties/title"
+            "$ref": "#/components/schemas/PullTitle"
           },
           "url": {
             "$ref": "#/components/schemas/PullUrl"
@@ -25300,8 +25669,7 @@
         "additionalProperties": false,
         "properties": {
           "draft": {
-            "description": "Whether it is a draft.",
-            "type": "boolean"
+            "$ref": "#/components/schemas/PullDraft"
           },
           "number": {
             "anyOf": [
@@ -25334,7 +25702,7 @@
         "additionalProperties": false,
         "properties": {
           "draft": {
-            "$ref": "#/components/schemas/PullRequestPart/properties/draft"
+            "$ref": "#/components/schemas/PullDraft"
           },
           "number": {
             "$ref": "#/components/schemas/PullRequestPart/properties/number"
@@ -25344,6 +25712,292 @@
           },
           "url": {
             "$ref": "#/components/schemas/PullRequestPart/properties/url"
+          }
+        },
+        "type": "object"
+      },
+      "PullRequestRecord": {
+        "additionalProperties": false,
+        "description": "One open pull request, every check on its head, and why each failing job failed.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/draft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/failing"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FailureRow"
+            },
+            "description": "Why each failing job failed, by the job's name.",
+            "type": "object"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/head"
+          },
+          "jobs": {
+            "description": "Every check on its head.",
+            "items": {
+              "$ref": "#/components/schemas/JobRow"
+            },
+            "type": "array"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/title"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/url"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/why"
+          }
+        },
+        "required": [
+          "key",
+          "repository",
+          "number",
+          "title",
+          "url",
+          "author",
+          "branch",
+          "head",
+          "draft",
+          "checks",
+          "failing",
+          "why",
+          "jobs",
+          "failures"
+        ],
+        "type": "object"
+      },
+      "PullRequestRecordPartial": {
+        "additionalProperties": false,
+        "description": "One open pull request, every check on its head, and why each failing job failed.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/draft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/failing"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FailureRowPartial"
+            },
+            "description": "Why each failing job failed, by the job's name.",
+            "type": "object"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/head"
+          },
+          "jobs": {
+            "description": "Every check on its head.",
+            "items": {
+              "$ref": "#/components/schemas/JobRowPartial"
+            },
+            "type": "array"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/title"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/url"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRowPartial/properties/why"
+          }
+        },
+        "type": "object"
+      },
+      "PullRequestRecordSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PullRequestRecordPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PullRequestRow": {
+        "additionalProperties": false,
+        "description": "One open pull request and how its head's checks stand.",
+        "properties": {
+          "author": {
+            "description": "The login that opened it.",
+            "type": "string"
+          },
+          "branch": {
+            "description": "Its head branch.",
+            "type": "string"
+          },
+          "checks": {
+            "description": "How its head's checks stand, as every page says it: `Checks failed`.",
+            "type": "string"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullDraft"
+          },
+          "failing": {
+            "description": "The failing checks by name, while they fail.",
+            "type": "string"
+          },
+          "head": {
+            "description": "The commit its checks ran on.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The pull request as `owner.name.number`, the address `get_resource` reads it by.",
+            "type": "string"
+          },
+          "number": {
+            "description": "Its number in that repository.",
+            "type": "integer"
+          },
+          "repository": {
+            "description": "Its repository, `owner/name`.",
+            "type": "string"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          },
+          "why": {
+            "description": "Why, in the failing tool's own words.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "repository",
+          "number",
+          "title",
+          "url",
+          "author",
+          "branch",
+          "head",
+          "draft",
+          "checks",
+          "failing",
+          "why"
+        ],
+        "type": "object"
+      },
+      "PullRequestRowPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceCollection"
+              }
+            ],
+            "description": "What the operation answers, in the shape its response names.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/PullRequestRowPartial"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "PullRequestRowPartial": {
+        "additionalProperties": false,
+        "description": "One open pull request and how its head's checks stand.",
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/author"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/branch"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/checks"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/PullDraft"
+          },
+          "failing": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/failing"
+          },
+          "head": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/head"
+          },
+          "key": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/key"
+          },
+          "number": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/number"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/repository"
+          },
+          "title": {
+            "$ref": "#/components/schemas/PullTitle"
+          },
+          "url": {
+            "$ref": "#/components/schemas/PullUrl"
+          },
+          "why": {
+            "$ref": "#/components/schemas/PullRequestRow/properties/why"
           }
         },
         "type": "object"
@@ -26269,6 +26923,13 @@
           "cpu_percent": {
             "$ref": "#/components/schemas/CpuShare"
           },
+          "extensions": {
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionRecord"
+            },
+            "type": "array"
+          },
           "failed": {
             "description": "Every unit of HQ's that systemd held as failed.",
             "items": {
@@ -26290,6 +26951,50 @@
           "memory_basis": {
             "description": "How memory was counted.",
             "type": "string"
+          },
+          "memory_peak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes its container's cgroup held at most since it started."
+          },
+          "ready_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds from its rehearsal's web container's start to ready."
+          },
+          "rehearsal_memory": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes its rehearsal's web container held before the walk of every page."
+          },
+          "rehearsal_peak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bytes its rehearsal's web container held at most, the walk included."
           },
           "runtime_read_at": {
             "anyOf": [
@@ -26340,7 +27045,12 @@
           "runtime_read_at",
           "failed",
           "units",
-          "units_read_at"
+          "units_read_at",
+          "memory_peak",
+          "rehearsal_memory",
+          "rehearsal_peak",
+          "ready_seconds",
+          "extensions"
         ],
         "type": "object"
       },
@@ -26351,6 +27061,13 @@
           "cpu_percent": {
             "$ref": "#/components/schemas/CpuShare"
           },
+          "extensions": {
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionRecordPartial"
+            },
+            "type": "array"
+          },
           "failed": {
             "$ref": "#/components/schemas/ReadingsRecord/properties/failed"
           },
@@ -26359,6 +27076,18 @@
           },
           "memory_basis": {
             "$ref": "#/components/schemas/ReadingsRecord/properties/memory_basis"
+          },
+          "memory_peak": {
+            "$ref": "#/components/schemas/ReadingsRecord/properties/memory_peak"
+          },
+          "ready_seconds": {
+            "$ref": "#/components/schemas/ReadingsRecord/properties/ready_seconds"
+          },
+          "rehearsal_memory": {
+            "$ref": "#/components/schemas/ReadingsRecord/properties/rehearsal_memory"
+          },
+          "rehearsal_peak": {
+            "$ref": "#/components/schemas/ReadingsRecord/properties/rehearsal_peak"
           },
           "runtime_read_at": {
             "$ref": "#/components/schemas/ReadingsRecord/properties/runtime_read_at"
@@ -27576,6 +28305,69 @@
         ],
         "type": "object"
       },
+      "ReleaseImportRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The command: the fields its input schema names.",
+            "properties": {
+              "commit": {
+                "default": "",
+                "description": "Its release's whole commit, for one GitHub's reading of the releases no longer holds.",
+                "pattern": "^([0-9a-f]{40})?$",
+                "type": "string",
+                "x-hq-rules": [
+                  "The commit the call names is not the report's release.",
+                  "A commit the call names needs its time, which `git show -s --format='%H%n%cI%n%s' <commit>` in a checkout of HQ gives with it."
+                ]
+              },
+              "committed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "That commit's time, an ISO 8601 date-time, where it names the commit.",
+                "x-hq-rules": [
+                  "A commit the call names needs its time, which `git show -s --format='%H%n%cI%n%s' <commit>` in a checkout of HQ gives with it."
+                ]
+              },
+              "markdown": {
+                "contentMediaType": "text/markdown",
+                "description": "The report's file, as the Mac wrote it.",
+                "format": "hq-release-report",
+                "maxLength": 262144,
+                "minLength": 1,
+                "type": "string"
+              },
+              "subject": {
+                "default": "",
+                "description": "That commit's subject line.",
+                "maxLength": 200,
+                "type": "string"
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "type": "object"
+      },
       "ReleaseItem": {
         "additionalProperties": false,
         "description": "One release of HQ: a deployment to production, as GitHub records it.",
@@ -27621,7 +28413,7 @@
             "type": "string"
           },
           "outcome_said": {
-            "description": "How it ended, in a few words: Live, Not deployed.",
+            "description": "How it ended, in a few words: Live, Replaced, Not deployed.",
             "type": "string"
           },
           "pull_request": {
@@ -27638,6 +28430,14 @@
           },
           "readings_kept": {
             "description": "Whether HQ kept what it read of itself once it went live.",
+            "type": "boolean"
+          },
+          "replaced": {
+            "description": "Whether a later deploy settled production since it went live.",
+            "type": "boolean"
+          },
+          "retry": {
+            "description": "Whether it tried again a commit an earlier deploy never put live.",
             "type": "boolean"
           },
           "run_url": {
@@ -27675,6 +28475,8 @@
           "approved_by",
           "image",
           "readings_kept",
+          "replaced",
+          "retry",
           "verdict"
         ],
         "type": "object"
@@ -27754,6 +28556,12 @@
           },
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItem/properties/readings_kept"
+          },
+          "replaced": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/replaced"
+          },
+          "retry": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/retry"
           },
           "run_url": {
             "$ref": "#/components/schemas/ReleaseItem/properties/run_url"
@@ -27889,6 +28697,18 @@
           "image": {
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
           },
+          "imported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MacReportRecord",
+                "title": "Mac report record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Mac's report it was imported from; null for none."
+          },
           "live_from": {
             "anyOf": [
               {
@@ -27960,8 +28780,21 @@
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItem/properties/readings_kept"
           },
+          "replaced": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/replaced"
+          },
+          "retry": {
+            "$ref": "#/components/schemas/ReleaseItem/properties/retry"
+          },
           "run_url": {
             "$ref": "#/components/schemas/ReleaseItem/properties/run_url"
+          },
+          "runs": {
+            "description": "Each timed unit's last run since it went live; while it runs, each unit yet to run with when it will.",
+            "items": {
+              "$ref": "#/components/schemas/RunSinceRecord"
+            },
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseItem/properties/state"
@@ -28002,6 +28835,8 @@
           "approved_by",
           "image",
           "readings_kept",
+          "replaced",
+          "retry",
           "verdict",
           "readings",
           "pages",
@@ -28010,6 +28845,8 @@
           "previous",
           "live_from",
           "live_until",
+          "runs",
+          "imported",
           "history"
         ],
         "type": "object"
@@ -28045,6 +28882,18 @@
           },
           "image": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/image"
+          },
+          "imported": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MacReportRecordPartial",
+                "title": "Mac report record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Mac's report it was imported from; null for none."
           },
           "live_from": {
             "$ref": "#/components/schemas/ReleaseRecord/properties/live_from"
@@ -28098,8 +28947,21 @@
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/readings_kept"
           },
+          "replaced": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/replaced"
+          },
+          "retry": {
+            "$ref": "#/components/schemas/ReleaseItemPartial/properties/retry"
+          },
           "run_url": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/run_url"
+          },
+          "runs": {
+            "description": "Each timed unit's last run since it went live; while it runs, each unit yet to run with when it will.",
+            "items": {
+              "$ref": "#/components/schemas/RunSinceRecordPartial"
+            },
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/state"
@@ -28174,6 +29036,45 @@
             "$ref": "#/components/schemas/RemovalPart/properties/reason"
           }
         },
+        "type": "object"
+      },
+      "ReportImported": {
+        "additionalProperties": false,
+        "description": "The release the report was kept as, and whether this call kept it.",
+        "properties": {
+          "commit": {
+            "description": "The commit of the release it is of, whole.",
+            "type": "string"
+          },
+          "created": {
+            "$ref": "#/components/schemas/Created"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          }
+        },
+        "required": [
+          "created",
+          "commit",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ReportImportedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReportImported"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "Repository": {
@@ -28334,7 +29235,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 4
+            "const": 5
           }
         },
         "required": [
@@ -28438,16 +29339,12 @@
           "summary": {
             "description": "What the resource holds, in a sentence.",
             "type": "string"
-          },
-          "web_route": {
-            "$ref": "#/components/schemas/WebRoute"
           }
         },
         "required": [
           "name",
           "label",
           "summary",
-          "web_route",
           "required_capabilities",
           "operations"
         ],
@@ -29141,6 +30038,79 @@
         ],
         "type": "object"
       },
+      "RunSinceRecord": {
+        "additionalProperties": false,
+        "description": "A timed unit's last run since its release went live, or, while it\nruns, when the unit runs next.",
+        "properties": {
+          "ended_at": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/ended_at"
+          },
+          "next_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When its timer next starts it, where it has not run since; null otherwise."
+          },
+          "result": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/result"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/seconds"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/started_at"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/status"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/unit"
+          }
+        },
+        "required": [
+          "unit",
+          "result",
+          "started_at",
+          "ended_at",
+          "seconds",
+          "status",
+          "next_at"
+        ],
+        "type": "object"
+      },
+      "RunSinceRecordPartial": {
+        "additionalProperties": false,
+        "description": "A timed unit's last run since its release went live, or, while it\nruns, when the unit runs next.",
+        "properties": {
+          "ended_at": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/ended_at"
+          },
+          "next_at": {
+            "$ref": "#/components/schemas/RunSinceRecord/properties/next_at"
+          },
+          "result": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/result"
+          },
+          "seconds": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/seconds"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/started_at"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/status"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/unit"
+          }
+        },
+        "type": "object"
+      },
       "RunTask": {
         "additionalProperties": false,
         "description": "One task's outcome on one machine, as the worker reported it.",
@@ -29158,7 +30128,7 @@
             "type": "string"
           },
           "outcome": {
-            "description": "How it ended, or `started` while it is under way: `started`, `ok`, `changed`, `skipped`, `failed` or `unreachable`.",
+            "description": "How it ended, or `started` while it is under way: `started`, `ok`, `changed`, `skipped`, `failed`, `unreachable` or `refused`.",
             "type": "string"
           },
           "task": {
@@ -31389,7 +32359,12 @@
           "install_on": {
             "description": "Where the certificate is deployed. Delivery settings are on each target.",
             "items": {
-              "type": "string"
+              "maxLength": 160,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "type": "string",
+              "x-hq-records": {
+                "resource": "connections"
+              }
             },
             "minItems": 1,
             "title": "Install it on",
@@ -31529,14 +32504,20 @@
             "description": "The certificate that uses the name above. Blank if none.",
             "maxLength": 160,
             "title": "Certificate using this name",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "infrastructure"
+            }
           },
           "connection_ref": {
             "description": "The connection HQ uses to reach this target.",
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Connection",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "discover_covered_hosts": {
             "default": false,
@@ -31811,7 +32792,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Tailscale",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "key_expiry_disabled": {
             "default": false,
@@ -31986,7 +32970,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Tailscale",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "document": {
             "contentMediaType": "application/hujson",
@@ -32730,6 +33717,10 @@
             ],
             "description": "When its last run started; null where it was read running, or unread."
           },
+          "status": {
+            "description": "What it last told systemd of itself: the drift check's verdict line.",
+            "type": "string"
+          },
           "unit": {
             "description": "The unit's name, as systemd has it.",
             "type": "string"
@@ -32740,7 +33731,8 @@
           "result",
           "started_at",
           "ended_at",
-          "seconds"
+          "seconds",
+          "status"
         ],
         "type": "object"
       },
@@ -32758,6 +33750,9 @@
           },
           "started_at": {
             "$ref": "#/components/schemas/UnitRunRecord/properties/started_at"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnitRunRecord/properties/status"
           },
           "unit": {
             "$ref": "#/components/schemas/UnitRunRecord/properties/unit"
@@ -33503,7 +34498,12 @@
           "install_on": {
             "description": "Where to deploy it. You can add more later.",
             "items": {
-              "type": "string"
+              "maxLength": 160,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "type": "string",
+              "x-hq-records": {
+                "resource": "connections"
+              }
             },
             "minItems": 1,
             "title": "Install it on",
@@ -33682,6 +34682,10 @@
             "description": "The release it was compared with; empty for none.",
             "type": "string"
           },
+          "redeploy": {
+            "description": "The commit it deployed again; empty for a release of its own.",
+            "type": "string"
+          },
           "said": {
             "description": "What moved, in a few words: 2 pages heavier, Nothing moved, Redeploy of 6e4a9b8; empty where it never went live or nothing was kept to compare.",
             "type": "string"
@@ -33713,7 +34717,8 @@
           "compared_with",
           "worse",
           "better",
-          "server_errors"
+          "server_errors",
+          "redeploy"
         ],
         "type": "object"
       },
@@ -33726,6 +34731,9 @@
           },
           "compared_with": {
             "$ref": "#/components/schemas/VerdictRecord/properties/compared_with"
+          },
+          "redeploy": {
+            "$ref": "#/components/schemas/VerdictRecord/properties/redeploy"
           },
           "said": {
             "$ref": "#/components/schemas/VerdictRecord/properties/said"
@@ -34636,6 +35644,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -39351,6 +40360,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/release.import/": {
+      "post": {
+        "description": "Keep a release report the Mac wrote as its release's readings, for a release HQ kept none of. A release HQ kept stays as it was kept.",
+        "operationId": "releaseImportV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/ReportImportedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Import a release report",
+        "tags": [
+          "hq.self"
+        ],
+        "x-hq-capability": "release.import",
+        "x-hq-effect": "remote_write"
+      }
+    },
     "/api/v2/capabilities/tailnet.policy.remove_empty_groups/": {
       "post": {
         "description": "Remove the groups with no members that the tailnet policy still grants.",
@@ -39725,6 +40809,7 @@
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
+                "release.import",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
                 "tailnet.routes.approve",
@@ -40146,6 +41231,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -44540,6 +45626,148 @@
         "x-hq-resource": "projects"
       }
     },
+    "/api/v2/resources/pull_requests/": {
+      "get": {
+        "description": "Every open pull request the GitHub App reads: its checks, each job's conclusion, and why each failing job failed, with each annotation's path and line. Read-only.",
+        "operationId": "listPullRequestsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/PullRequestRowPageFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestRowPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getPullRequestsV2": {
+                "operationId": "getPullRequestsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/key"
+                }
+              },
+              "listPullRequestsV2": {
+                "operationId": "listPullRequestsV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Pull requests: the list",
+        "tags": [
+          "hq.projects"
+        ],
+        "x-hq-resource": "pull_requests"
+      }
+    },
+    "/api/v2/resources/pull_requests/{identifier}/": {
+      "get": {
+        "description": "One of the records Pull requests lists, found by its `key`.",
+        "operationId": "getPullRequestsV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/PullRequestRecordFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullRequestRecordSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Pull requests: one by key",
+        "tags": [
+          "hq.projects"
+        ],
+        "x-hq-identifier": "key",
+        "x-hq-resource": "pull_requests"
+      }
+    },
     "/api/v2/resources/reading.records/": {
       "get": {
         "description": "Each record a reading holds, of one type or every type, filtered by its own fields.",
@@ -44772,7 +46000,9 @@
                   "main_code",
                   "main_status",
                   "mechanism_type",
+                  "memory_before",
                   "memory_limit",
+                  "memory_peak",
                   "memory_usage",
                   "memory_usage_basis",
                   "mergeable_state",
@@ -44819,6 +46049,7 @@
                   "range",
                   "read_at",
                   "read_only_rootfs",
+                  "ready_ms",
                   "reason",
                   "record",
                   "references",
@@ -46422,7 +47653,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else failing first.",
+            "description": "The order the records come in; absent, the best match first for a search, else last run failed first.",
             "explode": true,
             "in": "query",
             "name": "sort",
@@ -46618,6 +47849,7 @@
                 "playbook_scans",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "reading.records",
                 "readings",
                 "receipts",
@@ -46703,6 +47935,7 @@
                 "machines",
                 "playbooks",
                 "projects",
+                "pull_requests",
                 "readings",
                 "relationships",
                 "releases",

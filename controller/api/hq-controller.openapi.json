@@ -1309,8 +1309,10 @@
               "changed",
               "failed",
               "skipped",
-              "unreachable"
-            ]
+              "unreachable",
+              "refused"
+            ],
+            "description": "How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all."
           },
           "message": {
             "type": "string",
@@ -1380,18 +1382,6 @@
             },
             "x-go-type": "map[string][]string",
             "description": "Each machine's lines of what a change would do."
-          },
-          "handoff": {
-            "type": "object",
-            "propertyNames": {
-              "$ref": "#/components/schemas/StatedMachine"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "x-go-type": "map[string]string",
-            "description": "Each machine's systemd unit the run started and left running, whose job's end HQ settles the run at, by a read its procedure names (settled_by). The worker holds it to UnitName; the contract holds no pattern a request's string could be struck out of."
           }
         },
         "additionalProperties": false,
@@ -1406,6 +1396,7 @@
               "succeeded",
               "task_failed",
               "unreachable",
+              "key_refused",
               "errored",
               "timed_out",
               "cancelled",
@@ -1414,7 +1405,7 @@
               "refused",
               "unknown"
             ],
-            "description": "How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported."
+            "description": "How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported."
           },
           "task": {
             "type": "string",
@@ -1424,12 +1415,12 @@
           "host": {
             "type": "string",
             "maxLength": 253,
-            "description": "The machine it failed on or could not reach; empty unless a task failed or a machine could not be reached."
+            "description": "The machine it failed on, could not reach or that refused its login's key; empty for any other ending."
           },
           "message": {
             "type": "string",
             "maxLength": 500,
-            "description": "The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start or why its lease was lost; empty for any other ending."
+            "description": "The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start, why its lease was lost or the login whose key was refused; empty for any other ending."
           }
         },
         "additionalProperties": false,
@@ -2587,7 +2578,7 @@
       },
       "GitHubRepositoryHeld": {
         "type": "object",
-        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), and whether a full read is due.",
+        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.",
         "properties": {
           "repository": {
             "type": "string",
@@ -2598,13 +2589,58 @@
           },
           "due": {
             "type": "boolean"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
+            }
+          },
+          "pulls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubPullHeld"
+            }
           }
         },
         "additionalProperties": false,
         "required": [
           "repository",
           "fingerprint",
-          "due"
+          "due",
+          "failures",
+          "pulls"
+        ]
+      },
+      "GitHubPullHeld": {
+        "type": "object",
+        "description": "One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          },
+          "check_runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+            }
+          },
+          "code_scanning": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "head",
+          "check_runs",
+          "code_scanning"
         ]
       },
       "DependencyUpdatesPlan": {
@@ -4097,6 +4133,9 @@
         "maxLength": 160,
         "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
         "type": "string",
+        "x-hq-records": {
+          "resource": "connections"
+        },
         "description": "A connection's name: a file name in the renderer's directories."
       },
       "ConnectionsDocument": {
@@ -4313,6 +4352,22 @@
         ],
         "type": "object"
       },
+      "GitHubFailingConclusion": {
+        "type": "string",
+        "description": "A conclusion that fails a check, a job or a run, as GitHub words it.",
+        "enum": [
+          "action_required",
+          "failure",
+          "startup_failure",
+          "timed_out"
+        ],
+        "x-enum-varnames": [
+          "GitHubFailingConclusionActionRequired",
+          "GitHubFailingConclusionFailure",
+          "GitHubFailingConclusionStartupFailure",
+          "GitHubFailingConclusionTimedOut"
+        ]
+      },
       "GitHubMergeRefusal": {
         "type": "string",
         "description": "Why GitHub refused a merge, as a refused merge's status says it.",
@@ -4341,6 +4396,28 @@
           },
           "refused": {
             "$ref": "#/components/schemas/GitHubMergeRefusal"
+          }
+        },
+        "type": "object"
+      },
+      "GitHubOpenPullRequestAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
           }
         },
         "type": "object"
@@ -4422,7 +4499,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4438,6 +4515,18 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestAnnotation"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -4469,7 +4558,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). For one Renovate opened (its branch under ``renovate/``), ``checks`` is the head's with why each failing job failed, ``files`` each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4563,6 +4652,24 @@
               }
             ],
             "default": null
+          },
+          "alerts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "default": {},
+            "propertyNames": {
+              "enum": [
+                "code_scanning",
+                "dependabot",
+                "leaked_credentials"
+              ]
+            },
+            "type": "object"
           },
           "files": {
             "items": {
@@ -4721,6 +4828,28 @@
         "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
         "type": "string"
       },
+      "GitHubRepositoryAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubRepositoryChecks": {
         "description": "A commit's checks, each standing as its last run did, and why each\nfailing job of a workflow run failed, by the job's name.",
         "properties": {
@@ -4804,7 +4933,7 @@
         "type": "object"
       },
       "GitHubRepositoryJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4820,6 +4949,18 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubRepositoryAnnotation"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -5309,6 +5450,28 @@
         ],
         "type": "object"
       },
+      "GitHubWorkflowRunAnnotation": {
+        "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
+        "properties": {
+          "path": {
+            "default": "",
+            "type": "string"
+          },
+          "line": {
+            "default": 0,
+            "type": "integer"
+          },
+          "level": {
+            "default": "",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWorkflowRunCheckRun": {
         "description": "One check as its last run stands: a workflow run's job, another app's\ncheck, or a commit status, in GitHub's words, lower-cased, with when it\nstarted and finished and its page where GitHub says them.",
         "properties": {
@@ -5345,8 +5508,41 @@
         },
         "type": "object"
       },
+      "GitHubWorkflowRunJobFailure": {
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "properties": {
+          "step": {
+            "default": "",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "annotations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunAnnotation"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWorkflowRunRecord": {
-        "description": "A workflow's newest run on one branch, under the workflow's name now, and each of its jobs. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
+        "description": "A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -5399,6 +5595,14 @@
               "$ref": "#/components/schemas/GitHubWorkflowRunCheckRun"
             },
             "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunJobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "carried": {
             "default": false,
@@ -5893,6 +6097,29 @@
         ],
         "type": "object"
       },
+      "HostRehearsalComposedExtension": {
+        "additionalProperties": false,
+        "description": "An extension a release's image composed, as its manifest names it.",
+        "properties": {
+          "id": {
+            "description": "Its id.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "version": {
+            "description": "Its version.",
+            "maxLength": 100,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
       "HostRehearsalRecord": {
         "additionalProperties": false,
         "description": "What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (``controller/host/rehearse.go``) and the launcher gives the controller a copy.",
@@ -5917,6 +6144,42 @@
             },
             "maxItems": 400,
             "type": "array"
+          },
+          "extensions": {
+            "default": [],
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/HostRehearsalComposedExtension"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "memory_before": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Its web container's cgroup memory.current before the walk, in bytes."
+          },
+          "memory_peak": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Its web container's cgroup memory.peak after the walk, in bytes."
+          },
+          "ready_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "description": "Milliseconds from its web container's start to its first ready answer."
           }
         },
         "required": [
@@ -7953,12 +8216,6 @@
         ],
         "type": "object",
         "description": "One tailscale.user record: Tailnet user."
-      },
-      "UnitName": {
-        "maxLength": 255,
-        "pattern": "^(?:[A-Za-z0-9:_.@-]|\\\\x[0-9a-f]{2})+\\.(?:service|socket|mount|automount|swap|target|path|timer|slice)$",
-        "type": "string",
-        "description": "A systemd unit's name, as systemd spells it."
       },
       "Verification": {
         "additionalProperties": false,

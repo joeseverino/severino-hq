@@ -45,20 +45,24 @@ def _machines() -> dict[str, tuple[str, ...]]:
     }
 
 
-def reachable(terms: ProcedureTerms) -> tuple[str, ...]:
-    """The machines a run can be asked on now, each by its name in HQ, A to Z:
-    those it is written for that the worker has a login to as its profile, by
+def _unreached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> list[str]:
+    """Of ``hosts``, each the worker has no login to as the run's profile, by
     any name the machine is known by."""
 
-    profile = login_profile(terms)
-    reaches = runner_reaches()
-    return tuple(
-        sorted(
-            host
-            for host, names in _machines().items()
-            if terms.admits(MACHINE_KIND, host) and any((name, profile) in reaches for name in names)
-        )
-    )
+    profile, reaches, machines = login_profile(terms), runner_reaches(), _machines()
+    return [host for host in hosts if not any((name, profile) in reaches for name in machines.get(host, (host,)))]
+
+
+def reachable(terms: ProcedureTerms) -> tuple[str, ...]:
+    """The machines a run can be asked on now, each by its name in HQ, A to Z:
+    those it is written for that the worker has a login to as its profile, and
+    none while it lacks one to a machine the playbook delegates to."""
+
+    if _unreached(terms, terms.delegates_to):
+        return ()
+    admitted = tuple(host for host in _machines() if terms.admits(MACHINE_KIND, host))
+    unreached = _unreached(terms, admitted)
+    return tuple(sorted(host for host in admitted if host not in unreached))
 
 
 def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, ...]:
@@ -99,8 +103,8 @@ def reached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> None:
     the worker refuses at the claim a machine it cannot reach as the profile.
     """
 
-    profile, now = login_profile(terms), reachable(terms)
-    missing = [{"machine": host, "profile": profile} for host in hosts if host not in now]
+    profile = login_profile(terms)
+    missing = [{"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))]
     if missing:
         raise PolicyError(
             "HQ has no runner connection to a machine this names, as this playbook's profile; "

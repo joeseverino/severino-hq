@@ -1,7 +1,7 @@
 [Unit]
 Description=Severino HQ host events
 # Reads Docker's event stream and systemd's job ends, and tells the running
-# HQ of each change to a container and each job that failed. While HQ cannot
+# HQ of each change to a container and each job that ended. While HQ cannot
 # answer, it reads again and tells HQ it reconnected. Restarted with HQ, so a
 # release's hq-host is the one that runs.
 PartOf=severino-hq-web.service

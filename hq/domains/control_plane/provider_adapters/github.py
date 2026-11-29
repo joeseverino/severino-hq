@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
-from hq.platform.application.record_fields import RecordId
+from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
@@ -114,6 +114,8 @@ DEFINITION = ProviderSpec(
     label_plural="HQ deploys",
     name=lambda _spec: "HQ deploys",
     reported_fields=("production",),
+    # Each plugin's commits and stage, which the readout and a delivery's progress read.
+    observed_fields=("extensions",),
     console=_console,
     console_label="Open deploy on GitHub",
     connection_providers=(PROVIDER,),
@@ -218,6 +220,11 @@ SHARED = (
         mode="validation",
         refs=(("refused", "GitHubMergeRefusal"),),
     ),
+    SharedValue(
+        "GitHubFailingConclusion",
+        tuple(sorted(readings.FAILING_CONCLUSIONS)),
+        "A conclusion that fails a check, a job or a run, as GitHub words it.",
+    ),
 )
 
 # The connection this provider's credential arrives through, beside its kinds:
@@ -246,27 +253,29 @@ CONNECTIONS = {
 # deployment review is requested the moment a run starts waiting on a reviewer;
 # a merge group, as a pull request joins or leaves a merge queue. A job's
 # fact draws it as told on the pull requests its commit heads until their next
-# read, and asks nothing: the check suite's end reads them.
+# read; one that ended failing asks for them at once, so why it failed is read
+# before the rest of its suite ends. A suite or a run is taken only as it
+# completes: requested and under way, it changes nothing a read holds that its
+# jobs do not tell.
+_REPOSITORY_EVENTS = {
+    "push": "Push",
+    "check_suite.completed": "Check suite completed",
+    "pull_request": "Pull request",
+    "deployment_status": "Deployment status",
+    "deployment_review": "Deployment review",
+    "merge_group": "Merge queue",
+    "dependabot_alert": "Dependabot alert",
+    readings.CODE_SCANNING_ALERT_EVENT: "Code scanning alert",
+    "secret_scanning_alert": "Secret scanning alert",
+    "workflow_run.completed": "Workflow run completed",
+}
 INBOUND = {
     PROVIDER: InboundSpec(
         {
-            **dict.fromkeys(
-                (
-                    "push",
-                    "check_suite",
-                    "pull_request",
-                    "deployment_status",
-                    "deployment_review",
-                    "merge_group",
-                    "dependabot_alert",
-                    "code_scanning_alert",
-                    "secret_scanning_alert",
-                    "workflow_run",
-                ),
-                (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND),
-            ),
+            **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
             "workflow_job": (readings.PULL_REQUEST_KIND,),
         },
+        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job"},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).
@@ -292,6 +301,34 @@ INBOUND = {
             GitHub.SECRET_SCANNING_ALERTS_READ,
         ),
         facts={
+            # An alert's change, as GitHub's webhook payload says it
+            # (docs.github.com, webhook events and payloads,
+            # code_scanning_alert): its ref names the pull request whose merge
+            # it was found on, so a read takes that pull request's alerts
+            # afresh; a person's dismissal or reopening sends an empty ref, and
+            # the alert stands on every ref, so a read takes them all.
+            readings.CODE_SCANNING_ALERT_EVENT: EventFact(
+                readings.CodeScanningAlert,
+                {"state": "/alert/state", "url": "/alert/html_url"},
+                about="/ref",
+                said_at=("/alert/dismissed_at", "/alert/fixed_at", "/alert/created_at"),
+                narrows=True,
+                example={
+                    "action": "fixed",
+                    "alert": {
+                        "number": 10,
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "html_url": "https://github.com/example/app/security/code-scanning/10",
+                        "state": "fixed",
+                        "dismissed_at": None,
+                        "rule": {"id": "py/sql-injection", "severity": "error", "description": "SQL injection"},
+                        "most_recent_instance": {"ref": "refs/pull/11/merge", "state": "fixed"},
+                    },
+                    "ref": "refs/pull/11/merge",
+                    "commit_oid": "0123456789abcdef0123456789abcdef01234567",
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
             # A job's lifecycle, as GitHub's job object says it
             # (docs.github.com, REST workflow jobs): the one event that says a
             # check started.
@@ -307,18 +344,37 @@ INBOUND = {
                 },
                 about="/workflow_job/head_sha",
                 said_at=("/workflow_job/completed_at", "/workflow_job/started_at", "/workflow_job/created_at"),
-                example={
-                    "action": "in_progress",
+                asks_when={"conclusion": readings.FAILING_CONCLUSIONS},
+                asking={
+                    "action": "completed",
                     "workflow_job": {
                         "id": 2,
                         "run_id": 1,
                         "head_sha": "0123456789abcdef0123456789abcdef01234567",
                         "html_url": "https://github.com/example/app/actions/runs/1/job/2",
-                        "status": "in_progress",
-                        "conclusion": None,
+                        "status": "completed",
+                        "conclusion": "failure",
                         "created_at": "2026-01-15T12:00:00Z",
                         "started_at": "2026-01-15T12:00:05Z",
-                        "completed_at": None,
+                        "completed_at": "2026-01-15T12:01:05Z",
+                        "name": "build",
+                        "workflow_name": "CI",
+                        "head_branch": "renovate/example",
+                    },
+                    "repository": {"full_name": "example/app"},
+                },
+                example={
+                    "action": "completed",
+                    "workflow_job": {
+                        "id": 2,
+                        "run_id": 1,
+                        "head_sha": "0123456789abcdef0123456789abcdef01234567",
+                        "html_url": "https://github.com/example/app/actions/runs/1/job/2",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "started_at": "2026-01-15T12:00:05Z",
+                        "completed_at": "2026-01-15T12:01:05Z",
                         "name": "build",
                         "workflow_name": "CI",
                         "head_branch": "renovate/example",

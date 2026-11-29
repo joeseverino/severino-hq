@@ -21,7 +21,7 @@ lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, record_spec, registry_label, service_facets
+from hq.domains.control_plane.providers import PROVIDERS, observation, record_spec, registry_label, service_facets
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
 from .answer_fields import CallMessage
@@ -32,10 +32,11 @@ from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .sealing import Sealed, sealer
 from .security import Principal
 from .tone import Tone
-lazy from .connection_catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
-lazy from .connection_contracts import ConnectionAbility, ConnectionInstance
-lazy from .connection_setup import MANAGES_FIELD
-lazy from .connections import connection_rows
+lazy from .connections.catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_evidence
+lazy from .connections.contracts import ConnectionAbility, ConnectionInstance
+lazy from .connections.rows import connection_rows
+lazy from .connections.setup import MANAGES_FIELD
+lazy from .entity_links import record_name
 lazy from .facts import every_snapshot
 lazy from .infrastructure import (
     save_adopted,
@@ -329,6 +330,8 @@ class Unmanaged:
     identity: tuple[str, ...]
     hostnames: tuple[str, ...]
     live: Live
+    # The record as the sweep read it, whose observation adopting it records.
+    record: dict[str, Any]
     observed_at: Any
     # False when the provider will not take this record on unasked: it stays
     # here, and a finding says so, until a person adopts or removes it.
@@ -415,6 +418,7 @@ def unmanaged() -> tuple[Unmanaged, ...]:
                     identity=identity,
                     hostnames=service_hostnames(snapshot.kind, spec),
                     live=_live(snapshot.kind, spec),
+                    record=dict(record),
                     observed_at=snapshot.observed_at,
                     adoptable=not provider.adoption_gap and (provider.adopts is None or provider.adopts(record)),
                     connection_ref=connection_ref,
@@ -610,7 +614,8 @@ def _take_on(command: AdoptCommand, *, principal: Principal, enabled: bool) -> R
     _record_as_observed(key, found)
     # Adopting is the operator managing it again.
     let_in(found.kind, found.token)
-    return {**result, "message": f"HQ now manages “{key}”. {NOTHING_LIVE_CHANGED}"}
+    named = record_name(found.kind, result.get("resource", {}).get("spec") or {}, key)
+    return {**result, "message": f"HQ now manages “{named}”. {NOTHING_LIVE_CHANGED}"}
 
 
 def _record_as_observed(key: str, found: Unmanaged) -> None:
@@ -627,8 +632,7 @@ def _record_as_observed(key: str, found: Unmanaged) -> None:
         return
     resource.observed_generation = resource.generation
     resource.last_observed_at = timezone.now()
-    # What was found, which for an adopted resource is what was declared.
-    resource.status = dict(found.spec)
+    resource.status = observation(found.kind, found.spec, found.record)
     resource.conditions = stamped(
         resource.conditions,
         [

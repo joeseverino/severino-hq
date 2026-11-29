@@ -7,31 +7,29 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Unpack
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db import models
 from django.db.models import Model
 
-from hq.platform.core.table_layout import SAYS_NOTHING, TRACKS
-lazy from hq.platform.core.included_parts import METER
-lazy from hq.platform.core.templatetags import status_tags
+from hq.platform.application.table_layout import SAYS_NOTHING, TRACKS
 
 from .absence import Absent, DoesNotApply
 from .describe import Describe
 from .display_words import QUOTED, display, quoted_when
 from .figured import Figure
 from .moments import epoch
+from .pieces import Partial
+from .status_pill import Ink, pilled, status_pill
+from .tone import Phrase, Toned
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
-    from hq.platform.core.template_parts import Part
-
     from .asks import Ask
     from .entity_links import EntityLink
     from .freshness import Freshness
     from .pages import PageAction, RowMark, RowOrder
-    from .tone import Toned
     from .work_runs import RunEvidence
 
 
@@ -96,7 +94,7 @@ def check_drop(drop: int, css: str, label: str) -> None:
 # Where a value of a cell shows: on its row's line (""), only once the row
 # opens ("more"), only in a narrow box ("narrow"), on the line until a
 # narrow box lets it go to the open line ("narrow-more"), or as what the row
-# means, quiet and cut at the line's end until the row opens ("gist").
+# means, quiet and wrapped after its title ("gist").
 type Shows = Literal["", "more", "narrow", "narrow-more", "gist"]
 # What a value is beyond its column's kind: free text, which breaks wherever
 # it must ("data"), or what the row means told in words ("prose").
@@ -112,7 +110,7 @@ class StatusMark:
     options: Mapping[str, Any]
 
     def __init__(self, *parts: Any, **options: Any) -> None:
-        bound = inspect.signature(status_tags.status_pill).bind(*parts, **options)
+        bound = inspect.signature(status_pill).bind(*parts, **options)
         object.__setattr__(self, "parts", tuple(bound.arguments.get("parts", ())))
         given = {name: value for name, value in bound.arguments.items() if name not in ("parts", "data")}
         object.__setattr__(self, "options", {**given, **bound.arguments.get("data", {})})
@@ -130,10 +128,31 @@ class StatusMark:
         """Whether it is drawn as a state's pill, which a column's drop order
         keeps as a state: never words in a tone, a dot's or a chip's name."""
 
-        return bool(self.options.get("pill", True)) and not self.options.get("chip") and not self.options.get("dot")
+        return pilled(
+            self.parts, **{name: self.options[name] for name in ("pill", "chip", "dot", "icon") if name in self.options}
+        )
 
     def __html__(self) -> str:
-        return status_tags.status_pill(*self.parts, **self.options)
+        return status_pill(*self.parts, **self.options)
+
+
+class Look(TypedDict, total=False):
+    """How a state's words are drawn beside their tone, as ``status_pill`` takes
+    it: a ``tip`` or ``title``, a steady ``dot`` or an ``icon`` before them in
+    ``ink``, the words ``shown`` or said only aloud, a class, ``data-`` attributes."""
+
+    tip: str
+    title: str
+    dot: bool
+    icon: str
+    ink: Ink
+    shown: bool
+    css: str
+    data: Mapping[str, str]
+
+
+def _mark(*parts: Any, data: Mapping[str, str] = MappingProxyType({}), **options: Any) -> StatusMark:
+    return StatusMark(*parts, **options, **{f"data_{name}": value for name, value in data.items()})
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +170,7 @@ class Piece:
     ``words`` are what it says on its line, which the layout reads for its
     length and emptiness, never its drawing."""
 
-    part: Part
+    partial: Partial
     context: Mapping[str, Any]
     words: str
     # It draws a field a reader fills in (a select), which fills its column.
@@ -159,10 +178,6 @@ class Piece:
     # It draws words only its row's open line shows (``row-more``), so its
     # row opens at every width to show them.
     more: bool = False
-
-    def __post_init__(self) -> None:
-        if not self.part.partial:
-            raise ValueError("A piece is a declared part's partial.")
 
 
 @display
@@ -183,8 +198,6 @@ class Cell:
     muted: bool = False
     # An entity mention, rendered through the link builder's answer.
     link: EntityLink | None = None
-    # A state: ``text`` is its word and this its tone, drawn as a status.
-    tone: str = ""
     # In bold: a word its row stresses. The column that names each row draws
     # its value as the row's name without it (``drawn_tables``).
     name: bool = False
@@ -275,10 +288,25 @@ class Cell:
         return cls(link.label, link.url, external=link.external, muted=muted, link=link, name=name)
 
     @classmethod
-    def state(cls, state: Toned) -> Cell:
-        """A cell saying a subject's state in its own words and tone."""
+    def state(cls, state: Toned, url: str = "", **look: Unpack[Look]) -> Cell:
+        """A cell saying a subject's state in its own words and tone, a pill,
+        leading to ``url`` where it has one."""
 
-        return cls(state.label, tone=str(state.tone))
+        return cls(status=_mark(state, href=url, **look))
+
+    @classmethod
+    def toned(cls, text: str, tone: str, url: str = "", **look: Unpack[Look]) -> Cell:
+        """Words in a tone, leading to ``url`` where they have one; the missing
+        mark for none. A pill only where they are one declared state."""
+
+        said = Phrase(text, tone) if tone and not isinstance(text, Toned) else text
+        return cls(status=_mark(said, href=url, **look)) if text else cls()
+
+    @classmethod
+    def chip(cls, name: str, title: str = "") -> Cell:
+        """A record's name in no tone and its own case."""
+
+        return cls(status=StatusMark(name, chip=True, title=title))
 
     @classmethod
     def reading(
@@ -306,7 +334,7 @@ class Cell:
         """A segment for each of ``marks`` in its tone, named and tipped by
         ``label``, as every meter draws them (``partials/_meter.html``)."""
 
-        return cls(piece=Piece(METER, {"marks": tuple(marks), "label": label}, words=""))
+        return cls(piece=Piece(Partial.METER, {"marks": tuple(marks), "label": label}, words=""))
 
     @property
     def says_nothing(self) -> bool:
@@ -413,7 +441,7 @@ class Row:
     (``folds``), or the id of the row or group it is folded under."""
 
     cells: tuple[Cell, ...]
-    actions: tuple[PageAction, ...] = ()
+    actions: tuple[PageAction | Ask, ...] = ()
     evidence: RunEvidence | None = None
     key: Any = None
     folds: str = ""
@@ -508,6 +536,20 @@ def box(
 REGION = inspect.signature(box)
 
 
+def _plain(cell: Cell) -> bool:
+    """Whether a cell is one word or pill alone, which a line above a table
+    can say for every row: nothing after it, beneath it or behind a press."""
+
+    return (
+        (bool(cell.text) or cell.status is not None)
+        and not cell.says_nothing
+        and not (cell.url or cell.link or cell.parts or cell.lines or cell.below or cell.fold or cell.tip)
+        and not (cell.status and cell.status.options.get("href"))
+        and not isinstance(cell.text, Absent)
+        and cell.count is None
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class DataTable:
     """A table drawn whole by ``{% data_table %}``: its columns, each of which
@@ -542,6 +584,10 @@ class DataTable:
     # controls take their own width at its end rather than one shared down
     # the table, so a fold that opens moves no other row.
     controls_per_row: bool = False
+    # Each column of states whose every row says the same, by its heading,
+    # with that one value: said once above the rows, its column gone. Found
+    # by the table itself (``_share``), and kept by a copy (``replace``).
+    shared: tuple[tuple[str, Cell], ...] = ()
 
     def __post_init__(self) -> None:
         held_data(self.data, "A table")
@@ -549,6 +595,7 @@ class DataTable:
             raise ValueError("Only a table of one column with no headings sizes each row's controls apart.")
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
+        self._share()
         # A column past its grid's last track would be drawn over that one.
         if (drawn := len(self.columns) + self.has_actions) > TRACKS:
             raise ValueError(f"{self.label!r} draws {drawn} columns; a table holds {TRACKS}, its controls among them.")
@@ -574,6 +621,39 @@ class DataTable:
         """Its groups, or its rows as one group with no heading."""
 
         return self.groups or (Group("", self.rows),)
+
+    def _share(self) -> None:
+        """Say once above the rows each state every row of two or more says
+        alike, and drop its column, so a column never repeats one word down
+        the table. Only a headed column past the one naming the row, of states
+        or pills and never figures, whose value is one plain word or pill."""
+
+        things = self.things
+        width = len(self.columns)
+        if not self.headed or len(things) < 2 or any(len(row.cells) != width for row in things):
+            return
+        alike = {
+            at: first
+            for at, column in enumerate(self.columns)
+            if at and _plain(first := things[0].cells[at]) and column.kind != "numeric"
+            if column.kind == "status" or first.status
+            if all(row.cells[at] == first for row in things)
+        }
+        if not alike:
+            return
+
+        def kept(row: Row) -> Row:
+            if row.across or len(row.cells) != width:
+                return row
+            return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
+
+        found = tuple((self.columns[at].label, cell) for at, cell in alike.items())
+        object.__setattr__(self, "shared", (*self.shared, *found))
+        object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
+        object.__setattr__(self, "rows", tuple(map(kept, self.rows)))
+        object.__setattr__(self, "groups", tuple(replace(g, rows=tuple(map(kept, g.rows))) for g in self.groups))
+        if self.footer is not None:
+            object.__setattr__(self, "footer", kept(self.footer))
 
     def _dated(self) -> tuple[TableColumn, ...]:
         """Its columns, each whose rows each say a moment or nothing marked a

@@ -101,7 +101,7 @@ func (w Web) Args() []string {
 		// with it, so a web starting beside another never sees its files.
 		"--mount", "type=volume,target=" + Spool,
 		"--env", "TMPDIR=" + Spool,
-		"--env", "SEVERINO_CONTROLLER_DOORBELL=" + hostcore.RunDir + "/controller-doorbell",
+		"--env", "SEVERINO_CONTROLLER_DOORBELL=" + ControllerDoorbell,
 		"--env", "SEVERINO_BRIDGE_SOCKET=" + BridgeSocket,
 		"--env", "SEVERINO_AUTOMATION_BRIDGE_SOCKET=" + AutomationBridgeSocket,
 		"--env", "SEVERINO_EVENTS_BRIDGE_SOCKET=" + EventsBridgeSocket,

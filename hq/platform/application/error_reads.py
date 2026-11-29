@@ -8,9 +8,12 @@ an agent granted only READ hold.
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, TypedDict
 
+from django.db.models import Max
+
 from hq.platform.core.models import ServerError
 
 from . import releases
+from .alike import alike
 from .answer_fields import DateTime, PageUrl
 from .describe import Describe
 from .doors import Attribution
@@ -76,10 +79,40 @@ def list_errors(*, limit: int = 50) -> dict[str, Any]:
 
 
 def while_live(release: Mapping[str, Any], *, limit: int = 50) -> list[dict[str, Any]]:
-    """The errors kept from while ``release`` was live, newest first."""
+    """Each error raised while ``release`` was live, once (``alike``): its
+    newest request, how often and since when, and the release that went live
+    after it was last raised anywhere, where none has raised it since."""
 
-    live_at = releases.timeline().live_at
-    return [_item(error, live_at) for error in releases.errors_while_live(release).select_related("user")[:limit]]
+    line = releases.timeline()
+    runs = alike(
+        releases.errors_while_live(release).select_related("user"),
+        said=lambda error: (error.exception, error.message, error.path),
+        at=lambda error: error.occurred_at,
+    )[:limit]
+    raised = {
+        (exception, message, path): at
+        for exception, message, path, at in ServerError.objects.filter(
+            exception__in={run.item.exception for run in runs}, path__in={run.item.path for run in runs}
+        )
+        .values("exception", "message", "path")
+        .annotate(at=Max("occurred_at"))
+        .values_list("exception", "message", "path", "at")
+    }
+    return [
+        {
+            **_item(run.item, line.live_at),
+            "repeated": run.repeated,
+            "fixed_by": _fixed_by(line, raised.get((run.item.exception, run.item.message, run.item.path))),
+        }
+        for run in runs
+    ]
+
+
+def _fixed_by(line: Any, last: Any) -> dict[str, Any] | None:
+    """The release that went live after ``last``, where one did."""
+
+    after = [item for item in line.deployments if (window := line.window(item)) is not None and window[0] > last]
+    return releases.link(after[-1]) if last is not None and after else None
 
 
 def get_error(request_id: str) -> dict[str, Any]:

@@ -8,10 +8,10 @@ from unittest import skipUnless
 
 from django.test import TestCase
 
-from hq.platform.application.containers import containers
+from hq.platform.application.containers.running import containers
 from hq.platform.application.markup_testing import copied, elements
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.tests.browser.estate import ask_as_production, owner_client
+from hq.platform.core.tests.browser.estate_pages import ask_as_production, owner_client
 
 # The module that registers the crowded set, loaded now: HQ imports lazily, so
 # an import nothing reads would never run it.

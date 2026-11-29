@@ -11,16 +11,15 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import Read, provider_reads
 
 from ..absence import NotRead
+from ..card_items import Answer, Kpi
 from ..freshness import LAST_READ, OUT_OF_DATE, age_of, unswept
 from ..labels import dotted
 from ..projection import iso, read_once
 from ..tables import Below, Cell, DataTable, Group, Row, TableColumn
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import counted
-from .band import Tile
 lazy from ..cadence import every_sweep, swept
-lazy from ..connections import connection_rows
-lazy from ..credential_sight import (
+lazy from ..connections.credential_sight import (
     NEVER_SWEPT,
     NOT_CONNECTED,
     READABLE,
@@ -28,6 +27,7 @@ lazy from ..credential_sight import (
     asked_when,
     sight as sight_of,
 )
+lazy from ..connections.rows import connection_rows
 lazy from ..facts import stored_snapshots
 lazy from ..inbound_events import covers
 lazy from ..routes import reverse
@@ -90,21 +90,16 @@ class HqSight:
         return sum(row.failed for row in self.rows)
 
     @property
-    def said(self) -> str:
-        """How current the readings are, in the one wording HQ's page and the Controller's say it."""
+    def said(self) -> Phrase:
+        """How current the readings are, in the one wording HQ's page and the
+        Controller's say it, and its tone."""
 
-        return (
-            dotted(
-                f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
-                f"{self.failing} could not be read" if self.failing else "",
-                f"{self.owed} never read" if self.owed else "",
-            )
-            or "All current"
+        behind = dotted(
+            f"{self.stale} {OUT_OF_DATE.lower()}" if self.stale else "",
+            f"{self.failing} could not be read" if self.failing else "",
+            f"{self.owed} never read" if self.owed else "",
         )
-
-    @property
-    def tone(self) -> Tone:
-        return Tone.ATTENTION if self.stale or self.failing or self.owed else Tone.GOOD
+        return Phrase(behind, Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
 
     @property
     def table(self) -> DataTable:
@@ -125,13 +120,13 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
     were not read for."""
 
     cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.cell)
-    reasons = standing.sight.part_reasons
+    reasons = standing.sight.part_refusals
     if not reasons:
         return (Row(cells),)
     fold = f"reading-{standing.sight.kind.replace('.', '-')}"
     return (
         Row(cells, folds=fold),
-        *(Row((Cell(reason, muted=True),), folded=fold, across=True) for reason in reasons),
+        *(Row((Cell(reason, muted=True, tip=cause),), folded=fold, across=True) for reason, cause in reasons),
     )
 
 
@@ -143,13 +138,14 @@ def _reading(row: Standing) -> Cell:
     seen = row.sight
     if seen.part_reasons:
         unread = {part.part.label for part in seen.parts}
-        said: tuple[str, ...] = (f"{counted(len(unread), 'part')} not read",)
-    elif seen.remedy:
-        said = (seen.remedy,)
+        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),)
     else:
-        said = (seen.error,) if seen.error and not row.read else ()
+        said = seen.why if seen.missing or not row.read else ()
     return Cell(
-        seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=tuple(Cell(line, muted=True) for line in said)
+        seen.label,
+        title=seen.kind,
+        fold=bool(seen.part_reasons),
+        lines=tuple(Cell(line, muted=True, tip=cause) for line, cause in said),
     )
 
 
@@ -240,8 +236,8 @@ def _sight() -> HqSight:
     )
 
 
-def sight_tile(seen: HqSight) -> Tile:
-    return Tile("Sees", seen.sees, seen.said, reverse("control_plane:connections"), seen.tone, "eye")
+def sight_tile(seen: HqSight) -> Kpi:
+    return Kpi("Sees", Answer.of(seen.sees, seen.said), url=reverse("control_plane:connections"), icon="eye")
 
 
 def sight_json(seen: HqSight) -> dict[str, Any]:

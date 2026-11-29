@@ -13,7 +13,7 @@ from typing import Annotated, Any
 
 from .describe import Describe
 from .entity_links import EntityLink, entity_link
-lazy from . import connections
+lazy from . import machines as known_machines
 lazy from .locate import machines_index
 lazy from .tailnet import policy
 
@@ -30,7 +30,7 @@ class PolicyNames:
     """Resolves policy names against one read of the catalog and the policy."""
 
     def __init__(self, hosts: dict | None = None, machines: Iterable[Any] | None = None):
-        catalog = tuple(connections.machines_once() if machines is None else machines)
+        catalog = tuple(known_machines.machines_once() if machines is None else machines)
         # The one index every address is placed through, its names folded
         # into the catalog machine each is an alias of.
         self._machines = machines_index()

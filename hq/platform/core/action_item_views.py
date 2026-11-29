@@ -4,13 +4,13 @@ from typing import override
 
 from django.http import HttpResponse
 from django.shortcuts import redirect
-from django.urls import reverse
 from django.views.generic import TemplateView, View
 
 from hq.platform.application import action_items as queue_state, fragments
 from hq.platform.application.dashboard import readable_queue, waiting
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tone import Tone
 from hq.platform.application.web_writes import execute_posted
@@ -82,7 +82,7 @@ class ActionItemsView(PageMixin, TemplateView):
             action_status=status,
             action_source=source,
             action_about=about,
-            action_kept={"about": about},
+            action_abouts=queue_state.about_choices(all_items),
             action_filtered=bool(query or status or source or about),
         )
         return context

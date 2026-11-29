@@ -75,6 +75,7 @@ NOT_PLURAL = frozenset(
         "ms",
     }
 )
+_CELLS = frozenset({"th", "td", "dt", "dd", "li", "h1", "h2", "h3", "h4", "p"})
 ONE_PLURAL = re.compile(r"(?<![\d.,:/-])\b1 ([a-z]+s)\b")
 BRACKETED = re.compile(r"[a-z]\((?:s|es|ies)\)")
 
@@ -152,6 +153,10 @@ class _Page(HTMLParser):
             self.links.append(attrs["href"])
 
     def handle_endtag(self, tag):
+        # A cell's words end with it, so a heading's count never reads as the
+        # number of what the next cell names ("Events 1", "photos.example.com").
+        if tag in _CELLS:
+            self.text.append(" | ")
         for index in range(len(self._open) - 1, -1, -1):
             if self._open[index][0] == tag:
                 del self._open[index:]

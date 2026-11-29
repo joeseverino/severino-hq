@@ -15,6 +15,7 @@ from .bridge import BridgeError
 from .claim import Claimed, Installed, Reach, Refused, Run, bind, capabilities, claimed
 from .events import (
     ELSEWHERE,
+    LOGIN_REFUSED,
     MESSAGE_LIMIT,
     MISSHAPEN,
     PAST_BOUNDS,
@@ -41,6 +42,7 @@ RENEW_EVERY_SECONDS = 40
 SUCCEEDED = "succeeded"
 TASK_FAILED = "task_failed"
 UNREACHABLE = "unreachable"
+KEY_REFUSED = "key_refused"
 ERRORED = "errored"
 TIMED_OUT = "timed_out"
 CANCELLED = "cancelled"
@@ -192,15 +194,16 @@ def _left_out(stated: Stated) -> str:
 
 # The task outcomes that say why a failed run failed, so a run with none of
 # them failed before any task did.
-_FAILED = {"failed": TASK_FAILED, "unreachable": UNREACHABLE}
+_FAILED = {"failed": TASK_FAILED, "unreachable": UNREACHABLE, LOGIN_REFUSED: KEY_REFUSED}
 
 
-def _ended(status: str, result: str | None, events: Sequence[Event], stopped: str | None) -> dict[str, str]:
+def _ended(run: Run, status: str, result: str | None, events: Sequence[Event], stopped: str | None) -> dict[str, str]:
     """How a run ansible-runner ended as ``status`` ended (``ending``).
 
     One that succeeded carries the result its playbook stated, if any; one
-    that failed names its first task to fail or machine unreached, else the
-    error Ansible stopped it with (``events.Stopped``).
+    that failed names its first task to fail, or machine unreached or that
+    refused the key of the login it names, else the error Ansible stopped it
+    with (``events.Stopped``).
     """
 
     if status == "successful":
@@ -210,7 +213,13 @@ def _ended(status: str, result: str | None, events: Sequence[Event], stopped: st
     failed = next((event for event in events if event.outcome in _FAILED), None)
     if failed is not None:
         kind = _FAILED[failed.outcome]
-        return ending(kind, task=failed.task if kind == TASK_FAILED else "", host=failed.host)
+        login = run.logins.get(failed.host)
+        return ending(
+            kind,
+            task=failed.task if kind == TASK_FAILED else "",
+            host=failed.host,
+            message=login.user if kind == KEY_REFUSED and login is not None else "",
+        )
     return ending(ERRORED, message=stopped or f"ansible-runner ended it as {status}.")
 
 
@@ -218,7 +227,7 @@ def _finish(run: Run, status: str, hold: _Hold, said: Stated | None, stopped: st
     hold.told()
     events = hold.tasks.every
     unlisted = bounded(events)[1]
-    outcome = hold.stopped or _ended(status, said.result if said else None, events, stopped)
+    outcome = hold.stopped or _ended(run, status, said.result if said else None, events, stopped)
     left_out = " ".join(
         line
         for line in (
@@ -242,7 +251,7 @@ def run_claimed(
     struck of ``secrets``, of its secret parameters and of its key paths, and
     stating only about ``run``'s own machines (``events.stated``)."""
 
-    secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.targets}
+    secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.logins.values()}
     hold = _Hold(bridge, controller_id, run, clock, secrets)
     said: list[Stated] = []
     stopped = Stopped(run.procedure.project_dir, secrets)
@@ -251,7 +260,7 @@ def run_claimed(
         stopped.read(event)
         if (found_stated := stated(event, run.hosts, secrets)) is not None:
             said.append(found_stated)
-        found = from_ansible(event, secrets)
+        found = from_ansible(event, run.logins, secrets)
         if found is not None:
             hold.tasks.add(found)
             # The struck outcome's host, task and outcome; never its message.

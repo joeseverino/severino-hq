@@ -22,28 +22,27 @@ lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port
 
 from .absence import Absent, Unreadable
-from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import EntityLink, entity_link, kind_label
 from .moments import Span, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
-from .tone import Tone
+from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
-lazy from .containers import standings_on
-lazy from .github_estate import repository_for
+lazy from .containers.running import standings_on
+lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
+lazy from .github_estate import last_push, repository_for
 lazy from .history import HistoryGroup
 lazy from .infrastructure import ResourceState
 lazy from .npm_sections import access
 lazy from .pages import PageBadge, principal_opens
 lazy from .path_dependencies import consequence_of
 lazy from .path_model import Route
-lazy from .projects import last_push
 lazy from .reach import network_of
-lazy from .record_timeline import record_timeline
-lazy from .request_path import request_path
+lazy from .records.timeline import record_timeline
+lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
 lazy from .services import served_here
@@ -71,7 +70,8 @@ class ServiceSection:
 
     id: str
     label: str
-    columns: tuple[str, ...]
+    # Each column's heading, or the column whole where it says more (its kind, its hover).
+    columns: tuple[str | TableColumn, ...]
     records: tuple[tuple[Cell, ...], ...]
     # ``(label, text)`` shown read-only under a disclosure, for raw readouts.
     readouts: tuple[tuple[str, str], ...] = ()
@@ -134,7 +134,7 @@ class ServiceSection:
         actions = self.actions or ((),) * len(self.records)
         return DataTable(
             self.label,
-            tuple(TableColumn(name) for name in self.columns),
+            tuple(column if isinstance(column, TableColumn) else TableColumn(column) for column in self.columns),
             tuple(
                 Row(cells, actions=done, evidence=evidence)
                 for cells, evidence, done in zip(self.records, below, actions, strict=True)
@@ -256,7 +256,7 @@ def _run_cells(run: WorkRun, *, shows: bool) -> tuple[Cell, ...]:
     how long it took, how it ended, and who asked where its reader ``shows`` that."""
 
     return (
-        Cell(run.word, tone=run.tone),
+        Cell.state(run.word),
         Cell(when(run.created_at), muted=True),
         Cell(Span(timedelta(seconds=run.duration)) if run.duration is not None else ""),
         Cell(run.note),
@@ -294,7 +294,7 @@ def _traffic(service) -> SummaryItem | None:
     hostname = service.hostname
     if not hostname:
         return None
-    measured = traffic_for_hosts({hostname}, days=HOST_TRAFFIC_DAYS).get(normalized_hostname(hostname))
+    measured = host_traffic({hostname}).get(normalized_hostname(hostname))
     if not measured:
         return None
     interval = measured.get("sample_interval") or 1
@@ -318,12 +318,18 @@ class SummaryItem:
     each part of that a line of its own under the value."""
 
     label: str
+    # Its words, in their tone where they carry one (a ``Phrase``).
     value: str | Absent
     link: EntityLink | None = None
     detail: tuple[str, ...] = ()
-    tone: str = ""
     # What kind of fact it is, drawn as its tile: a symbol of static/img/icons.svg.
     icon: str = ""
+
+    @property
+    def tone(self) -> str:
+        """The tone its words carry, as the answer states it beside them."""
+
+        return words_and_tone(self.value)[1] if isinstance(self.value, str) else ""
 
 
 def service_summary(service) -> tuple[SummaryItem, ...]:
@@ -339,9 +345,8 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
         for item in (
             SummaryItem(
                 "Health",
-                service.health.label,
+                Phrase(service.health.label, service.tone),
                 detail=_health_detail(service),
-                tone=service.tone,
                 icon="activity",
             ),
             # Where it runs only when there is no path to show it: the path
@@ -661,7 +666,7 @@ _HEALTH_READERS: dict[str, Callable[[Any, int], tuple[str, Tone] | None]] = {
 def routes_for(service, request) -> tuple:
     """The routes the page draws: the walked ones, except that on HQ's own name,
     viewed through that very name, the first is the route this request took,
-    each hop joined to what the request showed (``request_path.request_path``).
+    each hop joined to what the request showed (``request.path.request_path``).
 
     Only then: a request for another name traveled a different path and proves
     nothing about this one. The evidence itself is the connection page's.

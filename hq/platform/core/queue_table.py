@@ -14,15 +14,17 @@ from hq.platform.application.action_links import read_now_link
 from hq.platform.application.asks import Ask, read_now_standing
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
+from hq.platform.application.derived_inputs import region
 from hq.platform.application.moments import Span
+from hq.platform.application.pieces import Partial
 from hq.platform.application.security import Principal
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
-from hq.platform.core import live
-from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS, ORIGIN_PANEL
+from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
-from hq.platform.core.templatetags.status_tags import origin_tip, urgency_tone
+from hq.platform.core.templatetags.status_tags import origin_tip
+from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (TableColumn("Item"),)
 # A queue's rows are the rest of what a part says, each sizing its own controls.
@@ -85,7 +87,7 @@ def _family(context: Any, entry: Mapping[str, Any], family: str, away: Any) -> R
     status = entry["status"]
     css = "is-mark" if status == "serious" else "is-mark visually-hidden"
     words = Tone(status).urgency
-    mark = Cell(status=StatusMark(words, tone=status, css=css, tip=words))
+    mark = Cell.toned(words, "", css=css, tip=words)
     gist = Cell(entry["summary"], shows="gist", data={"attention-detail": ""})
     name = Cell(entry["family"], lead=True, count=len(entry["items"]), fold=True, parts=(mark, gist))
     return Row(
@@ -102,7 +104,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
     for entry in items:
         item = decision(entry)
         away = triage(item, sorts=where.triage)
-        title = _title(item, where)
+        title = _title(context, item, where)
         if item.get("aside"):
             yield Row((title,), put_away=away, id=_id(item, where), data={"attention-item": ""}, folded=folded)
             continue
@@ -112,7 +114,7 @@ def _rows(context: Any, items: Iterable[Mapping[str, Any]], where: Where, *, fol
             put_away=away,
             id=_id(item, where),
             # A row HQ is acting on is drawn again as that work moves, until it ends.
-            data={"attention-item": "", **live.region("queue", bool(item.get("under_way")))},
+            data={"attention-item": "", **region("queue", bool(item.get("under_way")))},
             folded=folded,
         )
 
@@ -123,12 +125,14 @@ def _id(item: Mapping[str, Any], where: Where) -> str:
     return item["anchor"] if where.triage or not where.prefix else f"{where.prefix}-{item['anchor']}"
 
 
-def _title(item: Mapping[str, Any], where: Where) -> Cell:
+def _title(context: Any, item: Mapping[str, Any], where: Where) -> Cell:
     """What is wrong, linked to the thing it is about, or to the row's own
-    page away from the queue; plain on that thing's own page."""
+    page away from the queue; plain on that thing's own page, which says it
+    without naming the thing again."""
 
     url = item["page"] if where.glance else "" if where.here else item["href"]
-    return Cell(item["label"], url, role="prose", lead=True, data={"attention-title": ""})
+    words = item["claim"] if _is_this_page(context, (item.get("subject") or {}).get("url", "")) else item["label"]
+    return Cell(words, url, role="prose", lead=True, data={"attention-title": ""})
 
 
 def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
@@ -137,15 +141,14 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
 
     dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or item["status"] != "serious"
-    mark = StatusMark(
+    mark = Cell.state(
         item["urgency"],
-        tone=urgency_tone(item),
         css="is-mark visually-hidden" if quiet else "is-mark",
         tip=origin_tip(item, "mark"),
-        data_origin=dialog,
+        data={"origin": dialog},
     )
     # What raised it opens from its urgency, drawn on its line and never seen there.
-    line = [Cell(status=mark), Cell(piece=Piece(ORIGIN_PANEL, {"item": item}, words=""))]
+    line = [mark, Cell(piece=Piece(Partial.ORIGIN_PANEL, {"item": item}, words=""))]
     if item.get("detail"):
         line.insert(1, Cell(item["detail"], shows="gist", data={"attention-detail": ""}))
     said = [] if where.grouped else [Cell(item["source"])]
@@ -168,7 +171,7 @@ def _under_way(standing: Mapping[str, Any]) -> Cell:
 
     since = Span(timedelta(seconds=standing["seconds"])) if standing["seconds"] else ""
     rest = tuple(Cell(said, dot=True) for said in (standing["note"], since) if said)
-    return Cell(standing["label"], standing["url"], tone=standing["tone"], parts=rest)
+    return replace(Cell.toned(standing["label"], standing["tone"], standing["url"]), parts=rest)
 
 
 def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:
@@ -176,15 +179,15 @@ def _below(item: Mapping[str, Any]) -> tuple[Below, ...]:
 
     lines = []
     if item["facts"]:
-        lines.append(Cell(piece=Piece(INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
+        lines.append(Cell(piece=Piece(Partial.INSIGHT_FACTS, {"facts": item["facts"]}, words=INSIGHT_FACTS.about)))
     if item["advice"]:
         lines.append(Cell(item["advice"]))
     if item["steps"]:
-        lines.append(Cell(piece=Piece(OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
+        lines.append(Cell(piece=Piece(Partial.OPERATOR_STEPS, {"steps": item["steps"]}, words=OPERATOR_STEPS.about)))
     if item["reason"]:
         lines.append(Cell(item["reason"], data={"attention-reason": ""}))
     if item.get("links"):
-        lines.append(Cell(piece=Piece(ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
+        lines.append(Cell(piece=Piece(Partial.ICON_LINKS, {"links": item["links"]}, words=ICON_LINKS.about)))
     return (Below("", tuple(lines)),) if lines else ()
 
 

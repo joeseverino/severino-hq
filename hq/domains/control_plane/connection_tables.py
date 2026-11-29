@@ -6,15 +6,15 @@ from operator import attrgetter
 from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.connection_lifecycle import Lifecycle
+from hq.platform.application.connections.lifecycle import Lifecycle
 from hq.platform.application.entity_links import connection_anchor, declared_link
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
+from hq.platform.application.pieces import Partial
 from hq.platform.application.routes import reverse
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, TableColumn
 from hq.platform.application.ui import counted
-from hq.platform.core.included_parts import CONNECTION_ABILITY, CONNECTION_READ, CREDENTIAL_FIX
 from hq.platform.core.templatetags.action_tags import as_ask
 from hq.platform.core.templatetags.value_tags import is_this_page
 
@@ -88,13 +88,15 @@ def _connection_row(row: Any, request: Any, *, starts: bool) -> Row:
         (
             replace(_name(row, starts=starts), below=_name_below(row)),
             Cell(
-                parts=_pieces(row, CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens")),
+                parts=_pieces(
+                    row, Partial.CONNECTION_READ, "read", row.reads, attrgetter("label"), attrgetter("opens")
+                ),
                 fit=True,
                 below=(
                     (
                         Below(
                             "Changes",
-                            _pieces(row, CONNECTION_ABILITY, "state", row.changes, attrgetter("ability.label")),
+                            _pieces(row, Partial.CONNECTION_ABILITY, "state", row.changes, attrgetter("ability.label")),
                         ),
                     )
                     if row.changes
@@ -130,22 +132,13 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if reached := _reached(row):
         lines.append(reached)
     if sight is not None and sight.credential_refusal:
-        lines.append(
-            Cell(
-                status=StatusMark(
-                    sight.label,
-                    "refused this credential:",
-                    sight.credential_refusal,
-                    tone=Lifecycle.REVOKED.tone,
-                    pill=False,
-                )
-            )
-        )
-    if sight is not None and sight.sights:
-        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight.age and sight.age.said else ()
-        lines.append(Cell(sight.summary, muted=True, parts=age))
+        refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
+        lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
+    if row.reads:
+        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight and sight.age and sight.age.said else ()
+        lines.append(Cell(row.summary, muted=True, parts=age))
     if row.fix and row.fix.expiring and not row.fix.refused:
-        lines.append(Cell(status=StatusMark("Expires", row.fix.expiry, tone="attention", pill=False)))
+        lines.append(Cell.toned(f"Expires {row.fix.expiry}", "attention"))
     return replace(Cell.of(connection.name_link), lines=tuple(lines))
 
 
@@ -185,7 +178,11 @@ def _name_below(row: Any) -> tuple[Below, ...]:
     return (
         *((Below("Also sees", tuple(Cell(line) for line in row.more_scope)),) if row.more_scope else ()),
         *(
-            (Below("To fix", (Cell(piece=Piece(CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)),)
+            (
+                Below(
+                    "To fix", (Cell(piece=Piece(Partial.CREDENTIAL_FIX, {"fix": row.fix}, ", ".join(row.fix.missing))),)
+                ),
+            )
             if row.fix and (row.fix.missing or row.fix.steps)
             else ()
         ),
@@ -193,13 +190,13 @@ def _name_below(row: Any) -> tuple[Below, ...]:
 
 
 def _pieces(
-    row: Any, part: Any, key: str, items: Iterable[Any], label: Any, more: Any = lambda _item: False
+    row: Any, partial: Partial, key: str, items: Iterable[Any], label: Any, more: Any = lambda _item: False
 ) -> tuple[Cell, ...]:
     """Each of a connection's items (what it reads, what it lets HQ change) drawn as its part,
     ``more`` saying which hold words for the row's open line."""
 
     return tuple(
-        Cell(piece=Piece(part, {key: item, "connection": row.connection}, label(item), more=more(item)))
+        Cell(piece=Piece(partial, {key: item, "connection": row.connection}, label(item), more=more(item)))
         for item in items
     )
 
@@ -207,13 +204,8 @@ def _pieces(
 def _reaches(instance: Any) -> Cell:
     """The targets it reaches and the dependencies it names, every name a part of its own."""
 
-    return Cell(
-        parts=(
-            *(Cell.of(declared_link(link.label, link.url)) for link in instance.targets),
-            *(replace(Cell.of(declared_link(link.label, link.url)), readout=True) for link in instance.dependencies),
-        ),
-        fit=True,
-    )
+    links = (*instance.targets, *instance.dependencies)
+    return Cell(parts=tuple(Cell.of(declared_link(link.label, link.url)) for link in links), fit=True)
 
 
 def _state(row: Any) -> Cell:
@@ -226,9 +218,8 @@ def _state(row: Any) -> Cell:
     if row.read_requested_at:
         line = Cell(f"Read asked {when(row.read_requested_at)}", muted=True, shows="narrow-more")
     elif said := connection.state_line:
-        line = Cell(
-            "" if connection.says_missing else said,
-            status=StatusMark(said, tone="serious", pill=False) if connection.says_missing else None,
+        line = replace(
+            Cell.toned(said, "serious") if connection.says_missing else Cell(said),
             muted=True,
             shows="more" if connection.state_line_quiet else "narrow-more",
         )
@@ -236,16 +227,6 @@ def _state(row: Any) -> Cell:
         line = Cell(f"Checked {when(instance.observed_at)}", muted=True, shows="narrow-more")
     elif not (row.sight and row.sight.sights) and instance.observed_at:
         line = Cell(piece=reading_age(at=instance.observed_at), muted=True, shows="narrow-more")
-    problems = (
-        (
-            Cell(
-                status=StatusMark(counted(row.problems, "problem"), tone="attention", pill=False, href=row.problems_url)
-            ),
-        )
-        if row.problems
-        else ()
-    )
-    return Cell(
-        status=StatusMark(row.state_label, tone=row.lifecycle.tone, dot=True),
-        lines=(*((line,) if line else ()), *problems),
-    )
+    problems = (Cell.toned(counted(row.problems, "problem"), "attention", row.problems_url),) if row.problems else ()
+    state = Cell.toned(row.state_label, row.lifecycle.tone, dot=True)
+    return replace(state, lines=(*((line,) if line else ()), *problems))

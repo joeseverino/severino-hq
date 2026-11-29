@@ -69,8 +69,9 @@ class Run:
     procedure_id: str
     procedure: Procedure
     hosts: tuple[str, ...]
-    # How each of ``hosts`` is reached, in the same order.
-    targets: tuple[Target, ...]
+    # How each machine the run reaches is: each of ``hosts``, then each its
+    # procedure's record delegates tasks to (``delegates_to``).
+    logins: Mapping[str, Target]
     parameters: Mapping[str, Any]
     timeout_seconds: int
     # The privilege profile every login of the run is.
@@ -167,8 +168,11 @@ def bind(claim: Claimed, installed: Installed, reach: Reach) -> Run:
         raise Refused("Unrunnable", "The procedure's record names a privilege that is no profile's name.")
     if spec.get("effect") == "read" and privilege:
         raise Refused("Unrunnable", "The procedure's record is a read that names a privilege.")
+    delegates = spec.get("delegates_to", [])
+    if not isinstance(delegates, list) or not all(isinstance(host, str) and host for host in delegates):
+        raise Refused("Unrunnable", "The procedure's record names a machine to delegate to by no name.")
     login = profile(privilege)
-    targets = tuple(_reached(host, login, reach) for host in hosts)
+    logins = {host: _reached(host, login, reach) for host in dict.fromkeys((*hosts, *delegates))}
     with tracing.span("resolve procedure", **{"hq.procedure": procedure_id}):
         procedure = installed(procedure_id, revision, playbook)
     if procedure is None:
@@ -184,7 +188,7 @@ def bind(claim: Claimed, installed: Installed, reach: Reach) -> Run:
         procedure_id=procedure_id,
         procedure=procedure,
         hosts=tuple(hosts),
-        targets=targets,
+        logins=logins,
         parameters=dict(parameters),
         timeout_seconds=timeout,
         profile=login,

@@ -3,7 +3,7 @@ Audit helpers.
 
 Every domain model is registered via ``register_audit(Model, type_label)``.
 post_save / post_delete signals then write to AuditLog, attributing the change
-to whoever the request being answered signed in (``request_context``).
+to whoever the request being answered signed in (``request.context``).
 """
 
 import json
@@ -26,9 +26,9 @@ lazy from django.contrib.auth.base_user import AbstractBaseUser
 lazy from django.db.models import Max, Model, Q, QuerySet
 lazy from django.utils import timezone
 
-from hq.platform.application import request_context
 from hq.platform.application.payload_words import changed_words
-lazy from hq.platform.application.request_identity import signed_in
+from hq.platform.application.request import context as request_context
+lazy from hq.platform.application.request.identity import signed_in
 
 from . import speculation, tracing
 from .attribution import OperationContext, bound
@@ -741,7 +741,7 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     return {
         event.connection: event
         for event in AuditLog.objects.filter(pk__in=latest).only(
-            "pk", "action", "object_type", "object_repr", "message", "connection", "created_at"
+            "pk", "action", "object_type", "object_repr", "message", "metadata", "connection", "created_at"
         )
     }
 

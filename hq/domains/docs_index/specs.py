@@ -2,9 +2,9 @@
 
 from django.db.models import Q
 
-from hq.platform.application import documentation
+from hq.domains.docs_index import services as documentation
+from hq.domains.docs_index.services import DocumentationItem, DocumentationRow
 from hq.platform.application.contracts import Effect
-from hq.platform.application.documentation import DocumentationItem, DocumentationRow
 from hq.platform.application.integration_specs import (
     CapabilitySpec,
     DetailRead,

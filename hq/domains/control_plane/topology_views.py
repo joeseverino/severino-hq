@@ -9,13 +9,14 @@ from django.http import Http404
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import topology_url
-from hq.platform.application.analytics import HOST_TRAFFIC_DAYS
+from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.entity_links import NODE_KINDS, node_link
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tone import Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
     QUIET_KINDS,
@@ -229,7 +230,7 @@ class TopologyView(PageMixin, TemplateView):
                 region={"pane": True},
             ),
             "focus_node": trace.focus,
-            "topology_trace_focus": by_id.get(trace.focus),
+            "topology_trace_focus": node_link(by_id[trace.focus]) if trace.focus in by_id else None,
             "topology_trace_label": dict(_TRACE_DIRECTIONS).get(trace.direction, ""),
             "trace_direction_links": tuple(
                 {
@@ -405,7 +406,7 @@ def _link_row(edge, source, target) -> Row:
     """One link a trace shows, from one end to the other, which the map finds by its ends."""
 
     return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell(edge.status, tone=edge.status)),
+        (_end(source), Cell(edge.label), _end(target), Cell.state(Tone(edge.status).urgency)),
         data={"topology-edge": f"{edge.source} {edge.target}"},
     )
 

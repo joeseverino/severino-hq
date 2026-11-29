@@ -87,7 +87,7 @@ class RelatedDocumentsTests(TestCase):
         return DocumentationRecord.objects.create(doc_id=doc_id, title=title, doc_type=doc_type, status=status)
 
     def test_groups_follow_the_type_order(self):
-        from hq.platform.application.documentation import related_documents
+        from hq.domains.docs_index.services import related_documents
 
         records = [
             self._document("note-example-design", "Example design", "architecture_note"),
@@ -107,8 +107,8 @@ class RelatedDocumentsTests(TestCase):
         self.assertEqual(found.groups[0].items[0].link.title, "rb-example-a")
 
     def test_a_project_already_listed_is_not_listed_again(self):
+        from hq.domains.docs_index.services import related_documents
         from hq.domains.projects.models import Project
-        from hq.platform.application.documentation import related_documents
 
         project = Project.objects.create(name="Example Tool", slug="example-tool")
         note = self._document("project-example-tool", "Example Tool", "architecture_note")

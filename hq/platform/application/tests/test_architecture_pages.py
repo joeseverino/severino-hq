@@ -1,14 +1,10 @@
-"""What every page and template says the one shared way: titles, counts, wording, buttons, trails and reads."""
+"""What every page and template says the one shared way: counts and reads."""
 
 from importlib import import_module
-from pathlib import Path
 
-from django.test import SimpleTestCase, TestCase, tag
+from django.test import SimpleTestCase, TestCase
 
 from hq.platform.application.routes import routed
-
-from .facts import scan
-from .test_view_writes import routed_modules, shown
 
 
 class CountedTests(SimpleTestCase):
@@ -19,27 +15,6 @@ class CountedTests(SimpleTestCase):
 
         with self.assertRaises(ValueError):
             counted(2, "needs output")
-
-
-@tag("source", "tree")
-class PageTrailTests(SimpleTestCase):
-    """A view says its trail with ``page_trail`` and ``trail_label``, not a ``get_page_trail`` that restates them.
-
-    The rule and its cases are ``page-trail-declared`` in tools/lint/ast-grep,
-    which lint:ast-grep runs over the host; this runs it over every routed
-    module, an installed extension's and the example plugin's included.
-    """
-
-    def test_no_view_overrides_get_page_trail_to_say_what_the_mixin_says(self):
-        import yaml  # The image's suite collects this module without PyYAML.
-
-        root = Path(__file__).resolve().parents[4]
-        rule = yaml.safe_load((root / "tools/lint/ast-grep/rules/page-trail-declared.yml").read_text(encoding="utf-8"))
-        restated = [
-            f"{shown(root, found.path)}:{found.line}"
-            for found in scan({rule["id"]: rule["rule"]}, *routed_modules(root))
-        ]
-        self.assertEqual(restated, [], "declare page_trail (and trail_label) on the view")
 
 
 def _takes_post(view) -> bool:
@@ -74,7 +49,7 @@ class PageReadCapabilityTests(TestCase):
         (``authorizes_itself``: sign-in, sign-out) has nobody to run a command
         as, so it is no page this holds."""
 
-        from hq.platform.application.pages import declares_runs
+        from hq.platform.application.pages import _declared
         from tests.fixtures.example_hq_plugin.plugin import plugin as example
 
         example_pages = [
@@ -85,6 +60,6 @@ class PageReadCapabilityTests(TestCase):
         silent = [
             f"{each.path} {each.view.__module__}.{each.view.__qualname__}"
             for each in (*self._pages(), *example_pages)
-            if _takes_post(each.pattern.callback) and not declares_runs(each.pattern.callback)
+            if _takes_post(each.pattern.callback) and not _declared(each.pattern.callback)
         ]
         self.assertEqual(silent, [], "these take a POST and name no command they run")

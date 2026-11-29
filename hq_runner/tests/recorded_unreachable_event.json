@@ -1,0 +1,37 @@
+{
+  "uuid": "d608ac5c-d18e-458d-be77-6e9039856ec4",
+  "counter": 5,
+  "stdout": "\u001b[0;31m[ERROR]: Task failed: Failed to connect to the host via ssh: ssh: connect to host 127.0.0.1 port 63787: Connection refused\u001b[0m\r\n\u001b[0;31mOrigin: /srv/example/project/play.yml:5:7\u001b[0m\r\n\u001b[0;31m\u001b[0m\r\n\u001b[0;31m3   gather_facts: false\u001b[0m\r\n\u001b[0;31m4   tasks:\u001b[0m\r\n\u001b[0;31m5     - name: Ask the host\u001b[0m\r\n\u001b[0;31m        ^ column 7\u001b[0m\r\n\u001b[0;31m\u001b[0m\r\n\u001b[1;31mfatal: [app.example.com]: UNREACHABLE! => {\"changed\": false, \"msg\": \"Task failed: Failed to connect to the host via ssh: ssh: connect to host 127.0.0.1 port 63787: Connection refused\", \"unreachable\": true}\u001b[0m",
+  "start_line": 4,
+  "end_line": 13,
+  "runner_ident": "4385fe52-064b-4907-90fc-10383d992f96",
+  "event": "runner_on_unreachable",
+  "pid": 99620,
+  "created": "2026-11-29T06:08:45.251175+00:00",
+  "parent_uuid": "02000000-0000-505a-0eee-000000000004",
+  "event_data": {
+    "playbook": "play.yml",
+    "playbook_uuid": "6a5684ec-69b6-4b2b-8790-bbf4109204e4",
+    "play": "Read",
+    "play_uuid": "02000000-0000-505a-0eee-000000000002",
+    "play_pattern": "all",
+    "task": "Ask the host",
+    "task_uuid": "02000000-0000-505a-0eee-000000000004",
+    "task_action": "ansible.builtin.command",
+    "resolved_action": "ansible.builtin.command",
+    "task_args": "",
+    "task_path": "/srv/example/project/play.yml:5",
+    "host": "app.example.com",
+    "remote_addr": "app.example.com",
+    "start": "2026-11-29T06:08:45.227310+00:00",
+    "end": "2026-11-29T06:08:45.250699+00:00",
+    "duration": 0.023389,
+    "res": {
+      "changed": false,
+      "unreachable": true,
+      "exception": "(traceback unavailable)",
+      "msg": "Task failed: Failed to connect to the host via ssh: ssh: connect to host 127.0.0.1 port 63787: Connection refused"
+    },
+    "uuid": "d608ac5c-d18e-458d-be77-6e9039856ec4"
+  }
+}

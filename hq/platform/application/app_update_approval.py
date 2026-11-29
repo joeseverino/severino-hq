@@ -6,10 +6,11 @@ The preview and the apply are runs of the adopted playbook that fixes an
 image update and takes the commit to apply as its ``revision``, the preview
 in Ansible's check mode; the merge is the controller's
 (``github.pull_request``'s ``merge``). Each step carries the next in its
-input (``THEN``), queued once it succeeds (``resource_operations.succeeded``). What binds them
+input (``THEN``), queued once it ends (``resource_operations.follow``). What binds them
 and what each may do: docs/Architecture.md, "Approving an app update".
 """
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -30,7 +31,7 @@ from .command_fields import Describe
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
 from .security import Capability, PolicyDenied
 from .tone import Tone
@@ -38,8 +39,8 @@ from .ui import counted, ended
 from .work_runs import StatedKind
 lazy from . import cadence
 lazy from .absence import NoneHeld, Unreadable
-lazy from .app_update_flow import again
-lazy from .app_updates import AppUpdate, app_updates, merged_of, update_state
+lazy from .app_update_flow import UPDATE as SEQUENCE, again
+lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
@@ -54,8 +55,8 @@ lazy from .automation_runs import (
 lazy from .cadence import controller_standing
 lazy from .capabilities import Consented, command_spec, consent
 lazy from .capability_policy import Rule, decide
-lazy from .container_findings import UPDATE
-lazy from .containers import Container
+lazy from .containers.findings import UPDATE
+lazy from .containers.running import Container
 lazy from .entity_links import web_url
 lazy from .github_estate import repositories
 lazy from .images import ImageRef
@@ -252,6 +253,41 @@ def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
         raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
 
 
+def update_id(repository: str, app: str, target: str) -> str:
+    """One update's identity: ``app`` of ``repository`` moved to ``target``,
+    the image a pin names as written, or for an update that moves no pin the
+    commit that brings it. It reads the same before the merge and after,
+    whoever merged it, and an unrelated commit leaves it alone, so the card
+    finds every operation of the update by it (``joins``)."""
+
+    digest = hashlib.sha256("\n".join((repository.casefold(), app, target)).encode()).hexdigest()[:12]
+    return f"{app}@{digest}"
+
+
+# What separates the updates one operation is of, as its correlation says them.
+_JOINED = "+"
+
+
+def correlation(repository: str, targets: list[list[str]], commit: str) -> str:
+    """The correlation every operation of a change carries: the identity of
+    each update it makes, where a target of "" is the commit ``commit``."""
+
+    return _JOINED.join(sorted({update_id(repository, app, target or commit) for app, target in targets}))
+
+
+def joins(operation: OperationRequest, identity: str) -> bool:
+    """Whether ``operation`` is of the update ``identity`` names."""
+
+    return identity in str((operation.input or {}).get("correlation") or "").split(_JOINED)
+
+
+def of_update(identity: str) -> list[OperationRequest]:
+    """Every operation of the update ``identity`` names, newest first."""
+
+    found = OperationRequest.objects.filter(input__correlation__icontains=identity).order_by("-created_at")
+    return [each for each in found if joins(each, identity)]
+
+
 @transaction.atomic
 def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> OperationAsked:
     """Preview the apply of the update at the head reviewed where it runs,
@@ -275,7 +311,9 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
     reached(manifest, hosts)
     pull = _declared(command, consented=consented)
-    correlation = f"{command.repository}#{command.number}@{command.head_sha[:12]}"
+    # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
+    targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
+    carried = correlation(command.repository, targets, command.head_sha)
     # The preview is the run in check mode, asked the one way every preview
     # is (``queue_run``), whose record is the playbook's as approved: the
     # apply runs only while it still is.
@@ -286,18 +324,21 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": correlation,
-            THEN: {
-                "pull_request": pull.key,
-                "head_sha": command.head_sha,
-                "apps": sorted({update.app for update in updates}),
-                THEN: {
-                    "operation": manifest.id,
-                    "revision": manifest.revision,
-                    "hosts": list(hosts),
-                    "correlation": correlation,
+            "correlation": carried,
+            THEN: SEQUENCE.then(
+                pull_request=pull.key,
+                head_sha=command.head_sha,
+                apps=sorted({update.app for update in updates}),
+                **{
+                    THEN: SEQUENCE.then(
+                        operation=manifest.id,
+                        revision=manifest.revision,
+                        hosts=list(hosts),
+                        repository=command.repository,
+                        targets=targets,
+                    )
                 },
-            },
+            ),
         },
         reason="",
         consented=consented,
@@ -370,22 +411,24 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": f"{command.repository}@{command.head_sha[:12]}",
-            THEN: {},
+            "correlation": correlation(
+                command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha
+            ),
+            THEN: SEQUENCE.then(),
         },
         reason="",
         consented=consented,
     )
 
 
-def run_passed(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
-    """What follows a run of the applier that passed: a preview's merge, and
-    after an apply a read of the containers it moved, so its health check
-    reads them now rather than at the next sweep."""
+def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
+    """What follows a run of the applier once it ended: a passed preview's
+    merge, and after an apply, however it ended, a read of the containers it
+    may have moved, so its health check says now what it left them as."""
 
     # Only a preview carries a merge: a run that acted merges nothing.
     if (run.input or {}).get(CHECK) is True:
-        return _merge_previewed(run, then)
+        return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
     return {"read": list(CONTAINER_CHANGED)}
 
@@ -408,8 +451,10 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
 
 
 def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
-    """Queue the run that applies the commit a merge made, now that it landed."""
+    """Queue the run that applies the commit a merge made, once it landed."""
 
+    if merge.state != OperationRequest.State.SUCCEEDED:
+        return {}
     # GitHub's sha is the one value the approval did not fix.
     sha = str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
     if not _COMMIT.fullmatch(sha):
@@ -424,8 +469,8 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         "revision": manifest.revision,
         "parameters": _parameters(manifest, sha),
         "hosts": hosts,
-        "correlation": str(then.get("correlation", "")),
-        THEN: {},
+        "correlation": correlation(str(then.get("repository", "")), list(then.get("targets") or ()), sha),
+        THEN: SEQUENCE.then(),
     }
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}
 
@@ -552,6 +597,19 @@ class PullReceipt(BaseModel):
     revision: str
     last_attempt: str
     ok: bool
+    # The files of the machine's own half a merge since its last host run
+    # changed, which the pull never installs, and the one command that
+    # does, as the machine words it; empty while it runs what its head holds.
+    host_changed: tuple[str, ...] = ()
+    host_run: str = ""
+
+    @property
+    def host_said(self) -> str:
+        """What only a host run installs and the command that runs it, "" where nothing waits on one."""
+
+        if not self.host_changed:
+            return ""
+        return dotted(f"Only a host run installs {get_text_list(list(self.host_changed), 'and')}", self.host_run)
 
 
 def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Model | None:
@@ -621,12 +679,17 @@ def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
     receipt = _read(PullReceipt, record)
     if receipt is None:
         return Unreadable("not a pull receipt").words, Tone.NEUTRAL
+    if receipt.host_said:
+        return receipt.host_said, Tone.ATTENTION
     if receipt.ok:
         return "Applied", Tone.GOOD
     if receipt.last_attempt == receipt.revision:
         return "Not every app released", Tone.SERIOUS
+    # The pull diffs from the revision its last attempt proved, so with none it releases every app.
     return (
-        f"Last attempted {receipt.last_attempt[:12]}" if receipt.last_attempt else NoneHeld("pulls").words
+        f"Last attempted {receipt.last_attempt[:12]}"
+        if receipt.last_attempt
+        else dotted(NoneHeld("pulls").words, "Releases every app")
     ), Tone.NEUTRAL
 
 
@@ -636,6 +699,18 @@ RECEIPT_KIND = StatedKind(
     describe=lambda record: _receipt_said(record)[0],
     tone=lambda record: _receipt_said(record)[1],
 )
+
+
+def host_runs(stated: tuple[dict[str, Any], ...]) -> str:
+    """What only a host run installs on each machine a run's readings name, and how, "" where none waits on one."""
+
+    receipts = (
+        (each["host"], _read(PullReceipt, record))
+        for each in stated
+        if each["kind"] == RECEIPT
+        for record in each["records"]
+    )
+    return dotted(*(f"{host}: {receipt.host_said}" for host, receipt in receipts if receipt and receipt.host_said))
 
 
 def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:

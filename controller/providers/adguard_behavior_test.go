@@ -45,13 +45,13 @@ func TestAdGuardNullDNSAddressesMeansNoneListening(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := adguardServer(t, map[string]string{"/control/status": status}, nil)
-			done := r.BeginSnapshot()
+			snap, done := r.BeginSnapshot(t.Context())
 			defer done()
-			probe, err := r.adguardProbe(t.Context(), "dns")
+			probe, err := r.adguardProbe(snap, "dns")
 			if err != nil || probe.Detail != "AdGuard v0.107.0" {
 				t.Fatalf("%+v %v", probe, err)
 			}
-			records, err := r.adguardDNS(t.Context())
+			records, err := r.adguardDNS(snap)
 			if err != nil || len(records) != 1 {
 				t.Fatalf("%v %v", records, err)
 			}
@@ -123,9 +123,9 @@ func TestAdGuardQueryLogRetentionIsHours(t *testing.T) {
 		"/control/querylog/config":  `{"enabled":true,"interval":5400000,"anonymize_client_ip":false}`,
 		"/control/rewrite/settings": `{"enabled":true}`,
 	}, nil)
-	done := r.BeginSnapshot()
+	snap, done := r.BeginSnapshot(t.Context())
 	defer done()
-	records, err := r.adguardDNS(t.Context())
+	records, err := r.adguardDNS(snap)
 	if err != nil {
 		t.Fatal(err)
 	}

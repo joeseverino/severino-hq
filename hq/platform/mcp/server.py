@@ -27,7 +27,7 @@ from pydantic import TypeAdapter
 from starlette.applications import Starlette
 
 from hq.platform.application import agent_admission, uploads
-from hq.platform.application.agent_limits import Limited, Slot
+from hq.platform.application.agent_limits import Limited, StreamSlot
 from hq.platform.application.capabilities import adapter_refusal
 from hq.platform.application.refusal_codes import LATER_CODES, Code
 from hq.platform.application.refusal_status import Refusal, refusal_of
@@ -219,10 +219,10 @@ async def _read[T](name: str, read: Callable[[Principal], T], *, braked: bool = 
     return await sync_to_async(on_a_pooled_thread, thread_sensitive=False)()
 
 
-def _stream_slot(principal: Principal) -> Slot:
+def _stream_slot(principal: Principal, watching: tuple[str, ...] = ()) -> StreamSlot:
     """One of ``principal``'s listen streams, or the protocol error that says it has them all open."""
 
-    held = agent_admission.stream_opened(principal, source=caller_address())
+    held = agent_admission.stream_opened(principal, source=caller_address(), watching=watching)
     if isinstance(held, Limited):
         raise _as_protocol_error(held.refusal)
     return held
@@ -262,12 +262,13 @@ class ToolServer:
             on_list_resource_templates=self._list_templates,
             on_read_resource=self._read_resource,
             on_completion=self._complete,
-            on_subscriptions_listen=self._listen,
         )
         self._listener = ListenHandler(listen.STREAMS)
         # Registered by method, as the SDK registers a tools/call an extension
         # wraps: a task is a result outside what on_call_tool is typed to return.
         self.server.add_request_handler("tools/call", types.CallToolRequestParams, self._call)
+        # Registered by method, as tools/call is, so the SDK validates its params against HQ's bound.
+        self.server.add_request_handler("subscriptions/listen", listen.Listening, self._listen)
         # The lowlevel server's way to serve an extension: its methods, and the
         # identifier advertised in the server's capabilities.
         self.server.extensions[tasks.IDENTIFIER] = {}
@@ -365,18 +366,27 @@ class ToolServer:
         )
         return types.CompleteResult(completion=completion)
 
-    async def _listen(
-        self, context: Any, params: types.SubscriptionsListenRequestParams
-    ) -> types.SubscriptionsListenResult:
+    async def _listen(self, context: Any, params: listen.Listening) -> types.SubscriptionsListenResult:
         """One listen stream, opened under the brake a tool call is under and
         within its agent's streams, carrying only what HQ publishes, until its
         token expires."""
 
-        slot = await _read("subscriptions/listen", _stream_slot, pooled=True)
-        # The tools list_changed is all HQ publishes, so the ack says only it.
-        honored = types.SubscriptionFilter(tools_list_changed=params.notifications.tools_list_changed)
+        asked = params.notifications
+        watching = tuple(dict.fromkeys(asked.resource_subscriptions or ()))
+
+        def opened(principal: Principal) -> tuple[StreamSlot, dict[str, listen.Reading]]:
+            # Every resource is read before a slot is taken, so a refused one holds none.
+            watched = listen.readings(watching, principal)
+            return _stream_slot(principal, watching), watched
+
+        slot, watched = await _read("subscriptions/listen", opened, pooled=True)
+        # What HQ publishes, so the ack says only it: the tools' list_changed
+        # and each resource the caller may read.
+        honored = types.SubscriptionFilter(
+            tools_list_changed=asked.tools_list_changed, resource_subscriptions=list(watching) or None
+        )
         deadline = asyncio.timeout_at(listen.ends_at())
-        with slot:
+        with slot, listen.opening(slot, watched):
             try:
                 async with deadline:
                     return await self._listener(context, params.model_copy(update={"notifications": honored}))

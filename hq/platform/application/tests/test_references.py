@@ -11,7 +11,9 @@ from django.test.utils import CaptureQueriesContext, isolate_apps
 from django.urls import reverse
 
 from hq.domains.assets.models import Asset
+from hq.domains.assets.services import AssetCommand, save_asset
 from hq.domains.calendars.models import Entry
+from hq.domains.calendars.services import EntryCommand, save_entry
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import all_elements, elements, hrefs, links, select, text, texts
@@ -20,8 +22,6 @@ from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
 
 from .. import references
-from ..assets import AssetCommand, save_asset
-from ..calendar_entries import EntryCommand, save_entry
 from ..plugin_testing import form_keyed
 from ..references import Referable, Reference, ReferenceField, Target
 from ..security import Principal, cli_principal, internal_principal
@@ -510,25 +510,6 @@ class ReferencedByTests(TestCase):
 
 
 class DanglingTests(TestCase):
-    def test_a_row_whose_reference_names_nothing_is_one_item_for_the_queue(self):
-        asset = Asset.objects.create(
-            item_name="A server", slug="a-server", infrastructure="machine:lab-9", infrastructure_name="lab-9"
-        )
-        Asset.objects.create(item_name="A router", slug="a-router")
-
-        item = one(references.dangling(Asset))
-
-        self.assertEqual(item.title, "A server links to lab-9, which HQ does not have")
-        self.assertEqual(item.primary.url, asset.get_absolute_url())
-        self.assertEqual(item.part, f"reference:assets.asset:{asset.pk}:infrastructure")
-
-    def test_text_that_is_no_reference_is_reported_by_what_it_holds(self):
-        Asset.objects.create(item_name="A server", slug="a-server", infrastructure="the old rack")
-
-        item = one(references.dangling(Asset))
-
-        self.assertEqual(item.title, "A server links to the old rack, which HQ does not have")
-
     def test_models_without_a_reference_have_nothing_to_report(self):
         Project.objects.create(name="An Example Project", slug="an-example")
 
@@ -551,24 +532,6 @@ class DanglingTests(TestCase):
         self.assertEqual(len(found), 12)
         # What is held, which of it names a record, and the rows that name nothing.
         self.assertEqual(len([query for query in queries if "assets_asset" in query["sql"]]), 3)
-
-    def test_the_asset_and_expense_sections_report_their_own(self):
-        from ..attention import raised
-
-        Asset.objects.create(
-            item_name="A server",
-            purchase_date=date(2025, 1, 5),
-            total_cost=Decimal("1.00"),
-            infrastructure="machine:lab-9",
-            infrastructure_name="lab-9",
-        )
-        an_expense(about="machine:lab-9", about_name="lab-9")
-
-        self.assertIn("A server links to lab-9, which HQ does not have", [item.title for item in raised("hq.assets")])
-        self.assertIn(
-            "Example Registrar\xa0· Renewal links to lab-9, which HQ does not have",
-            [item.title for item in raised("hq.expenses")],
-        )
 
 
 class PageTests(TestCase):

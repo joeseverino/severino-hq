@@ -12,6 +12,7 @@ from hq.domains.control_plane.models import ManagedResource, SealedSecret
 from hq.platform.core import secrets
 
 from .security import Principal
+lazy from .entity_links import record_name
 
 
 @transaction.atomic
@@ -30,7 +31,9 @@ def set_secret(resource: ManagedResource, slot: str, plaintext: str, principal: 
     row.version += 1
     row.set_at = timezone.now()
     row.set_by = principal.actor
-    row.audit_said = f"{slot} {change} on {resource.key} (version {row.version})"
+    row.audit_said = (
+        f"{slot} {change} on {record_name(resource.kind, resource.spec, resource.key)} (version {row.version})"
+    )
     row.save()
     return row
 

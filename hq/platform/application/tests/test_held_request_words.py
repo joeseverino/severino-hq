@@ -5,13 +5,13 @@ from typing import Any
 from django.test import TestCase
 
 from hq.domains.control_plane.models import ApprovalRequest
+from hq.domains.projects.services import DEPENDENCY_UPDATES
 
 from ..approval_review import asked, preview
 from ..approvals import DECLARATIONS
 from ..attention import _asked_change
 from ..capabilities import capability_registry, command_spec
 from ..integration_specs import capability_schema
-from ..projects import DEPENDENCY_UPDATES
 
 # What a Python dump of a dict or a list leaves in the text.
 DUMPED = ("{", "[", "'")

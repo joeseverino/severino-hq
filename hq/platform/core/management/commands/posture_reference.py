@@ -5,7 +5,7 @@ from django.conf import settings
 
 from hq.platform.core.management.derived import DerivedFileCommand
 lazy from hq.platform.application.posture import STANDARD
-lazy from hq.platform.application.request_standard import REQUEST_STANDARD
+lazy from hq.platform.application.request.standard import REQUEST_STANDARD
 
 HEAD = """# Posture
 
@@ -28,7 +28,7 @@ value.
 ## Every HQ
 
 Every request is measured against these, at HQ's own step of its path
-(`REQUEST_STANDARD`, `hq/platform/application/request_standard.py`):
+(`REQUEST_STANDARD`, `hq/platform/application/request/standard.py`):
 
 """
 

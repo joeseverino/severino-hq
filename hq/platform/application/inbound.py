@@ -99,9 +99,9 @@ def apply_events(batch: Mapping[str, Any]) -> dict[str, Any]:
         delivery = (arrived["provider"], arrived["delivery_id"])
         if delivery in stored or delivery in new:
             continue
-        declared = INBOUND[arrived["provider"]].reads(arrived["event"])
-        kinds = outbound_work.wanted(declared, arrived.get("subject", ""))
         told = _told(arrived)
+        declared = INBOUND[arrived["provider"]].reads(arrived["event"], told.get("fact"))
+        kinds = outbound_work.wanted(declared, arrived.get("subject", ""))
         # One whose every read would find nothing, and that tells nothing, has no reader.
         if declared and not kinds and not told:
             unwanted += 1

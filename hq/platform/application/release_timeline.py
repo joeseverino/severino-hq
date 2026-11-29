@@ -92,6 +92,14 @@ def redeploys(deployments: Sequence[Deployed], index: int) -> bool:
     return found is not None and found.sha == deployments[index].sha
 
 
+def retries(deployments: Sequence[Deployed], index: int) -> bool:
+    """Whether the deployment at ``index`` tried again a commit whose earlier
+    deployment never went live."""
+
+    sha = deployments[index].sha
+    return any(item.sha == sha and not item.went_live for item in deployments[index + 1 :])
+
+
 def before_at(deployments: Sequence[Deployed], index: int) -> Deployed | None:
     """The release production ran before the deployment at ``index``: the
     newest older live release of another commit."""

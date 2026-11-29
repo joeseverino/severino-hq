@@ -22,7 +22,7 @@ type vendorDoer struct {
 	err error
 	// headers is the connection's credential, sent with every request.
 	headers map[string]string
-	// cache scopes the sweep cache a GET is read once through; empty reads fresh.
+	// cache scopes the sweep's cache a GET is read once through (cached).
 	cache string
 	// exchange is a vendor's own rules around the Transport's, when it has any.
 	exchange func(ctx context.Context, url, method string, headers map[string]string, payload any) (runtime.Answer, error)
@@ -55,7 +55,7 @@ func (d vendorDoer) Do(req *http.Request) (*http.Response, error) {
 	var answer runtime.Answer
 	var err error
 	if d.cache != "" && req.Method == http.MethodGet {
-		answer, err = cached(req.Context(), d.r, d.cache+" "+req.URL.String(), exchange)
+		answer, err = cached(req.Context(), d.cache+" "+req.URL.String(), exchange)
 	} else {
 		answer, err = exchange()
 	}

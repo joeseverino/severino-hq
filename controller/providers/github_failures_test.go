@@ -73,6 +73,27 @@ var (
 	)
 )
 
+// A failing job says where through its check run's annotations: each one's
+// path, line, level and message on one line, as GitHub lists them.
+func TestAFailingJobSaysWhereThroughItsAnnotations(t *testing.T) {
+	routes := githubRepositoryRoutes()
+	api := func(path string) string { return githubFakeAPI + " /repos/example/app" + path }
+	routes[api("/actions/runs?branch=main&per_page=100")] = `{"workflow_runs":[{"id":50,"name":"CI","workflow_id":11,"check_suite_id":80,"status":"completed","conclusion":"failure","event":"push","head_branch":"main","head_sha":"aaaa000000000000000000000000000000000000","created_at":"2030-01-03T00:00:00Z"}]}`
+	routes[api("/commits/aaaa000000000000000000000000000000000000/check-runs?per_page=100")] = `{"check_runs":[{"id":81,"name":"lint","status":"completed","conclusion":"failure","check_suite":{"id":80}}]}`
+	routes[api("/actions/jobs/81")] = `{"id":81,"steps":[{"name":"Check","status":"completed","conclusion":"failure","number":3}]}`
+	// GitHub's own example of the list (docs.github.com, REST checks runs, list check run annotations).
+	routes[api("/check-runs/81/annotations?per_page=50")] = `[{"path":"README.md","start_line":2,"end_line":2,"start_column":5,"end_column":10,"annotation_level":"warning","title":"Spell Checker","message":"Check your spelling for 'banaas'.\nMore details.","raw_details":"Do you mean 'bananas' or 'banana'?","blob_href":"https://api.github.com/repos/github/rest-api-description/git/blobs/abc"}]`
+	h := newGitHubHarness(t, routes, runtime.Environment{})
+	h.stepLog(81, 3, githubLog("##[error]Process completed with exit code 1."))
+	record, _ := readRepository(t, h)
+
+	got := record.Checks.Failures["lint"].Annotations
+	want := []GitHubAnnotation{{Path: "README.md", Line: 2, Level: "warning", Message: "Check your spelling for 'banaas'. More details."}}
+	if !slices.Equal(got, want) {
+		t.Errorf("annotations %+v", got)
+	}
+}
+
 // A failing job says why from its failed step's log: GitHub's error and the
 // output before it, read through the signed link with no credential sent
 // past it, its times, terminal colors and the step's command left out, and

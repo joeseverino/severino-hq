@@ -5,6 +5,6 @@ a command from a page that shows itself again. Neither can write but through the
 runner, and what a write says next is its answer's ``message``.
 """
 
-from hq.platform.application.writes import CapabilityCommandMixin, CapabilityFormMixin
+from hq.platform.core.writes import CapabilityCommandMixin, CapabilityFormMixin
 
 __all__ = ["CapabilityCommandMixin", "CapabilityFormMixin"]

@@ -86,7 +86,7 @@ func (g *githubRepository) usesFiles(ctx context.Context, branch string) ([][2]s
 		} `json:"errors"`
 	}](raw, "GitHub workflow files")
 	if err == nil && (len(answer.Errors) > 0 || answer.Data.Repository == nil) {
-		err = &ProviderError{Message: fmt.Sprintf("GitHub refused the workflow files query: %+v", answer.Errors)}
+		err = (&ProviderError{Message: "GitHub refused the workflow files query"}).Told(fmt.Sprintf("%+v", answer.Errors))
 	}
 	if err != nil {
 		return nil, err
@@ -157,7 +157,7 @@ func firstN(parts []string, n int) []string {
 // read-only token of the repository being read; only a commit that was read
 // is shared, since one repository's token failing says nothing of the next's.
 func (g *githubRepository) commitOf(ctx context.Context, source, at string) string {
-	raw, err := cached(ctx, g.r, "github.commit|"+source+"|"+at, func() (json.RawMessage, error) {
+	raw, err := cached(ctx, "github.commit|"+source+"|"+at, func() (json.RawMessage, error) {
 		owner, repo, _ := strings.Cut(source, "/")
 		commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, owner, repo, at))
 		if err != nil {

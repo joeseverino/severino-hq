@@ -181,7 +181,7 @@ func (r *Registry) cloudflareAnalyticsPost(ctx context.Context, ref, path string
 // cloudflareAnalyticsAccount is the one account this credential reads,
 // discovered rather than configured.
 func (r *Registry) cloudflareAnalyticsAccount(ctx context.Context, ref string) (string, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	accounts, err := cloudflarePages[cfapi.IamAccount]("account", cloudflareAccountPerPage, func(page int) (vendorReply, error) {
 		return client.AccountsListAccountsWithResponse(ctx, &cfapi.AccountsListAccountsParams{Page: new(float32(page)), PerPage: new(float32(cloudflareAccountPerPage))})
 	})
@@ -197,7 +197,7 @@ func (r *Registry) cloudflareAnalyticsAccount(ctx context.Context, ref string) (
 // cloudflareAccountSites are Web Analytics sites that still describe something:
 // a site whose ruleset names no hostname measures nothing.
 func (r *Registry) cloudflareAccountSites(ctx context.Context, account, ref string) ([]CloudflareAnalyticsSite, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	listed, err := cloudflarePages[cfapi.RumSite]("analytics site", cloudflarePerPage, func(page int) (vendorReply, error) {
 		return client.WebAnalyticsListSitesWithResponse(ctx, account, &cfapi.WebAnalyticsListSitesParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
 	})

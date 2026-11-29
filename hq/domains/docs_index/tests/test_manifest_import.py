@@ -8,8 +8,8 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from pydantic import ValidationError
 
+from hq.domains.docs_index.services import MAX_MANIFEST_ITEMS, SYNC
 from hq.platform.application.capabilities import command_spec, validate_command
-from hq.platform.application.documentation import MAX_MANIFEST_ITEMS, SYNC
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.security import Capability, Principal
 from hq.platform.core.models import AuditLog

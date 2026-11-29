@@ -234,7 +234,7 @@ def zone():
 
 
 # What a zone left to itself drifts into, one of each thing HQ finds wrong
-# about a domain (``zone_findings``): challenges an issuance left behind, a CAA
+# about a domain (``findings.zone``): challenges an issuance left behind, a CAA
 # record that refuses the authority renewing its certificate, an SPF past its
 # lookup limit, a DMARC policy that delivers forgeries, a weaker TLS posture
 # than its neighbor's, and a registration that will not renew.

@@ -9,7 +9,6 @@ from typing import cast
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 from django.template.response import TemplateResponse
-from django.urls import reverse
 from django.utils.csp import CSP
 from django.views.decorators.csp import csp_override
 from django.views.decorators.http import require_safe
@@ -17,6 +16,7 @@ from django.views.decorators.http import require_safe
 from hq.config.devtools import without_trusted_types
 from hq.platform.api.openapi import document
 from hq.platform.application.pages import Page
+from hq.platform.application.routes import reverse
 
 # The one page served under a policy of its own, derived from the real one so
 # tightening that cannot leave a stale copy here. It differs in two ways:

@@ -140,6 +140,7 @@ agent's open streams beside its calls and refusals.
 | Work outside a request runs on a thread of its own, its connections closed after it and never inside an open transaction | `hq/platform/core/tests/test_outside_requests.py` |
 | Each limit is answered on both doors in their own protocol | `hq/platform/application/tests/test_agent_limits_at_the_doors.py` |
 | A flood of refusals is one row a window, with its count | `hq/platform/application/tests/test_limited_denials.py` |
+| A listen stream costs work in proportion to what changed, within its agent's rate | `hq/platform/mcp/tests/test_listen_work.py` |
 | Two writes at once with one retry key act once, by any two doors | `hq/platform/api/tests/test_promises_each_door.py` |
 | An open listen stream holds no thread | `hq/platform/mcp/tests/test_listen.py` |
 | A stream held back while its agent is paused hears once the brake lifts | `hq/platform/mcp/tests/test_listen_resume.py` |

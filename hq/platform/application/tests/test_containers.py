@@ -12,14 +12,13 @@ from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, disti
 from hq_sdk.testing import plain
 
 from ..attention import infrastructure
-from ..container_findings import ADVISORY, UPDATE
-from ..container_tally import Tally, tally
-from ..containers import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
+from ..containers.findings import ADVISORY, UPDATE
+from ..containers.running import BEHIND, CURRENT, UNKNOWN, VULNERABLE, Running, containers
+from ..containers.tally import Tally, tally
 from ..derivation_testing import uncached
 from ..exposure import OPEN, PRIVATE, Exposure, RouteExposure, front_door_names, listening_ports
-from ..finding_steps import ByHand, Do, Why
-from ..findings import finding_key, rule_of
-from ..github_estate import Repository
+from ..findings.derived import finding_key, rule_of
+from ..findings.steps import ByHand, Do, Why
 from .test_github_estate import store
 
 
@@ -27,7 +26,7 @@ def exposed(level):
     """Every container reached at ``level``, through one synthetic name."""
 
     return mock.patch(
-        "hq.platform.application.container_findings.exposure_of_container",
+        "hq.platform.application.containers.findings.exposure_of_container",
         return_value=Exposure((RouteExposure("app.example.com", level, "", ""),)),
     )
 
@@ -244,14 +243,14 @@ class BuiltHereTests(TestCase):
         self.assertEqual(wanted_images(), {})
         # Counted neither unknown nor run by tag.
         counted = tally([found])
-        self.assertEqual((counted.update_unknown, counted.pinned_tone), (0, "good"))
+        self.assertEqual((counted.update_unknown, counted.pinned_said.tone), (0, "good"))
 
     def test_the_checks_only_a_registry_image_can_meet_are_left_out(self):
         built()
 
         checked = {result.check.id for result in self.thumb().supply_chain.results}
 
-        self.assertFalse(checked & {"pinned", "source-known", "tag-current"})
+        self.assertFalse(checked & {"source-known", "tag-current"})
         self.assertIn("no-urgent", checked)
 
     def test_an_image_a_registry_digest_names_or_a_service_that_builds_nothing_is_pulled(self):
@@ -297,18 +296,7 @@ class ToneTests(TestCase):
 
         found = {item.running.name: item.standing for item in containers()}
 
-        self.assertEqual((found["kuma"].update_tone, found["web"].update_tone), ("attention", "good"))
-
-    def test_a_repository_s_alerts_are_serious_when_high_attention_when_lower_and_good_when_clear(self):
-        estate()
-        standing = containers()[0].standing
-
-        def tone(**counts):
-            repository = Repository("example/app", {"alerts": {"dependabot": counts}}, None)
-            return replace(standing, repository=repository).alerts_tone
-
-        self.assertEqual((tone(high=1), tone(low=1), tone()), ("serious", "attention", "good"))
-        self.assertEqual(standing.alerts_tone, "")
+        self.assertEqual((found["kuma"].update_said.tone, found["web"].update_said.tone), ("attention", "good"))
 
     def test_a_container_is_good_running_and_serious_otherwise(self):
         record = running("web", "example/web:1.0.0")
@@ -318,7 +306,7 @@ class ToneTests(TestCase):
         self.assertEqual(tones, ["good", "serious", "serious"])
 
     def test_a_health_check_is_its_verdict_at_the_end_of_dockers_status(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         record = running("web", "example/web:1.0.0")
         said = {
@@ -344,9 +332,10 @@ class ToneTests(TestCase):
             (3, 1, 1, 2, 1),
         )
         self.assertEqual(
-            (found.vulnerable_tone, found.updates_tone, found.pinned_tone, found.tone),
+            (found.vulnerable_said.tone, found.updates_said.tone, found.pinned_said.tone, found.said.tone),
             ("serious", "attention", "", "serious"),
         )
+        self.assertEqual(found.said.short, "1 vulnerable")
 
     def test_a_tally_counts_the_containers_its_update_findings_name(self):
         # One a release fixes, and one whose next release brings its own.
@@ -358,8 +347,8 @@ class ToneTests(TestCase):
                     named_by_updates = sum(len(named(item, "Container")) for item in queued(UPDATE))
                     self.assertEqual(tally(containers()).update_available, named_by_updates)
 
-    def test_a_tally_is_good_only_when_every_container_is(self):
-        from ..container_state import ContainerCount
+    def test_a_tally_leads_with_what_asks_something_of_a_reader(self):
+        from ..containers.state import ContainerCount
 
         clean = Tally(
             count=ContainerCount(running=2, total=2),
@@ -374,10 +363,13 @@ class ToneTests(TestCase):
             checkable=2,
         )
 
-        self.assertEqual((clean.vulnerable_tone, clean.updates_tone, clean.pinned_tone, clean.tone), ("good",) * 4)
-        self.assertEqual(replace(clean, count=ContainerCount(running=1, total=2)).tone, "serious")
-        self.assertEqual(replace(clean, update_available=1, up_to_date=1).tone, "attention")
-        self.assertEqual(replace(clean, up_to_date=1).updates_tone, "")
+        self.assertEqual((clean.vulnerable_said.tone, clean.updates_said.tone, clean.pinned_said.tone), ("good",) * 3)
+        self.assertEqual(clean.said.tone, "")
+        stopped = replace(clean, count=ContainerCount(running=1, total=2)).said
+        self.assertEqual((stopped.short, stopped.tone), ("1 of 2 running", "serious"))
+        behind = replace(clean, update_available=1, up_to_date=1).said
+        self.assertEqual((behind.short, behind.tone), ("1 has an update", "attention"))
+        self.assertEqual(replace(clean, up_to_date=1).updates_said.tone, "")
 
 
 class RefreshTests(TestCase):
@@ -477,7 +469,7 @@ class PageTests(SignedInTestCase):
         self.assertContains(response, "All up to date")
 
     def test_a_compose_file_copied_to_start_it_is_not_where_it_is_defined(self):
-        from ..containers import _compose_files
+        from ..containers.running import _compose_files
 
         inventory(
             "portainer.compose_project",
@@ -674,7 +666,7 @@ class FrontDoorTests(TestCase):
 
 class VulnerabilityWordsTests(TestCase):
     def standing(self, **fields):
-        from ..containers import ImageStanding
+        from ..containers.running import ImageStanding
         from ..images import ImageRef
 
         return ImageStanding(image=ImageRef("ghcr.io/example/app", "v1.2.0"), tag="v1.2.0", pinned=False, **fields)

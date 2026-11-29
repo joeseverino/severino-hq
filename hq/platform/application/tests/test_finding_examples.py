@@ -4,7 +4,6 @@ from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from importlib import import_module
-from importlib.util import find_spec
 from itertools import zip_longest
 from typing import Any
 from unittest import mock, skipUnless
@@ -16,14 +15,16 @@ from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.platform.core.testing import connection
 
-from .. import findings, hq_self
+from .. import hq_self
 from ..action_items import item_key
 from ..attention import finding_why
-from ..dashboard import work_queue
+from ..dashboard import estate_rows, work_queue
 from ..derivation_testing import frozen, uncached
-from ..finding_model import Finding, FindingRule
-from ..finding_steps import Press
-from ..findings import RULE_MODULES, _estate, estate_findings, finding_key, read_gate, rule_for, rule_of
+from ..findings import rules
+from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
+from ..findings.model import Finding, FindingRule
+from ..findings.rules import RULE_MODULES, rule_for
+from ..findings.steps import Press
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
 from ..projection import projection_scope
@@ -43,19 +44,11 @@ EVERYTHING = Principal("test", "operator", frozenset(Capability))
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
 ESTATE = "hq.infrastructure"
 LOOPBACK = ("127.0.0.1", "::1")
-# The rule modules whose tests still hold their rules, each to move to
-# examples of its own; the list only shrinks.
-UNWALKED: frozenset[str] = frozenset()
-
-
-def _short(module: Any) -> str:
-    return module.__name__.rsplit(".", 1)[1]
 
 
 def examples_of(module: Any) -> tuple[Examples, ...]:
-    if _short(module) in UNWALKED:
-        return ()
-    return import_module(f"hq.platform.application.tests.finding_examples.{_short(module)}").EXAMPLES
+    path = module.__name__.removeprefix("hq.platform.application.")
+    return import_module(f"hq.platform.application.tests.finding_examples.{path}").EXAMPLES
 
 
 def _written(value: Any) -> Any:
@@ -115,8 +108,8 @@ def _raises(rule: FindingRule, error: Exception) -> AbstractContextManager[objec
     def detect(_estate: object) -> tuple[Finding, ...]:
         raise error
 
-    held = tuple(replace(each, detect=detect) if each is rule else each for each in findings.RULES)
-    return mock.patch.object(findings, "RULES", held)
+    held = tuple(replace(each, detect=detect) if each is rule else each for each in rules.RULES)
+    return mock.patch.object(rules, "RULES", held)
 
 
 def _entered(held: object) -> AbstractContextManager[object]:
@@ -132,7 +125,8 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     told = tuple(step for step in finding.steps if not isinstance(step, Press))
     presses = tuple(press.capability for press in finding.presses)
     return (
-        finding.title,
+        finding.said,
+        finding.said_here,
         finding.severity,
         str(finding.explanation) if raised is None or raised.explanation is not None else None,
         presses,
@@ -152,7 +146,8 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
     """What an example says a finding says, its rule's severity where it leaves it out."""
 
     return (
-        raised.title,
+        raised.said,
+        raised.here,
         raised.severity or rule.severity,
         raised.explanation,
         raised.presses,
@@ -181,12 +176,6 @@ class EveryRuleTests(TestCase):
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in RULE_MODULES:
             with self.subTest(module=module.__name__):
-                if _short(module) in UNWALKED:
-                    self.assertIsNone(
-                        find_spec(f"hq.platform.application.tests.finding_examples.{_short(module)}"),
-                        "a module with examples leaves UNWALKED",
-                    )
-                    continue
                 self.assertEqual(
                     [examples.rule for examples in examples_of(module)], [rule.name for rule in module.RULES]
                 )
@@ -198,9 +187,7 @@ class EveryRuleTests(TestCase):
             for examples in examples_of(module):
                 rule = rules[examples.rule]
                 # What it raises of a reading that failed, where that is what it is about.
-                of_failure = {
-                    raised.title for example in examples.fires if _fails(example) for raised in example.raises
-                }
+                of_failure = {raised.said for example in examples.fires if _fails(example) for raised in example.raises}
                 beside: tuple[int, Example, set[str]] | None = None
                 for index, example in enumerate((*examples.fires, *examples.quiet)):
                     with self.subTest(rule=rule.name, example=index), transaction.atomic():
@@ -218,8 +205,8 @@ class EveryRuleTests(TestCase):
                             walked = Walked(rule, example, failed=True)
                             transaction.set_rollback(True)
                             self.assertLessEqual(
-                                {finding.title for finding in walked.found},
-                                of_failure | {raised.title for raised in example.raises},
+                                {finding.said for finding in walked.found},
+                                of_failure | {raised.said for raised in example.raises},
                                 "a reading that failed raises nothing it would not raise read, but what it "
                                 "raises of the failure",
                             )
@@ -227,7 +214,7 @@ class EveryRuleTests(TestCase):
 
     def test_a_check_that_raises_fails_where_a_developer_sees_it(self):
         error = RuntimeError("An example check raised.")
-        with _raises(findings.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
+        with _raises(rules.RULES[0], error), uncached(), self.assertRaises(RuntimeError) as raised:
             estate_findings(principal=EVERYTHING)
         self.assertIs(raised.exception, error)
 
@@ -243,7 +230,7 @@ class EveryRuleTests(TestCase):
         if (failed := rule_for("check-could-not-run")) is None:
             self.fail("HQ declares the rule a check that could not run is told under")
         self.assertEqual(
-            [(finding.rule, finding.title) for finding in walked.found],
+            [(finding.rule, finding.said) for finding in walked.found],
             [("check-could-not-run", f"{rule.title} not checked")],
         )
         self.assertLessEqual(others, _others(rule, walked.every), "every other rule's findings stand")
@@ -251,9 +238,9 @@ class EveryRuleTests(TestCase):
 
     def _walk(self, rule: FindingRule, example: Example) -> Walked:
         walked = Walked(rule, example)
-        titles = [finding.title for finding in walked.detected]
-        self.assertEqual(titles, sorted(titles), "its detector raises in title order")
-        found = sorted(walked.found, key=lambda finding: finding.title)
+        titles = [finding.said for finding in walked.detected]
+        self.assertEqual(titles, sorted(titles), "its detector raises in the order of its lines")
+        found = sorted(walked.found, key=lambda finding: finding.said)
         self.assertEqual(
             [said(finding, raised) if finding else None for finding, raised in zip_longest(found, example.raises)],
             [stated(rule, raised) for raised in example.raises],
@@ -264,7 +251,7 @@ class EveryRuleTests(TestCase):
         for finding, raised in zip(found, example.raises, strict=True):
             key = finding_key(finding)
             self.assertEqual(
-                tuple(each.title for each in standing[key].consequences) if key in standing else (),
+                tuple(each.said for each in standing[key].consequences) if key in standing else (),
                 raised.beneath,
                 "what follows from it is said beneath it",
             )
@@ -279,7 +266,8 @@ class EveryRuleTests(TestCase):
             self.assertIn(rule.bars[finding.severity], finding_why(finding, rule))
             self.assertTrue(finding.steps, "it leaves a step to take")
             self.assertTrue(
-                finding.presses or finding.subject or finding.primary, "it has something to press or a page to open"
+                finding.presses or finding.subject or finding.subject_link or finding.primary,
+                "it has something to press or a page to open",
             )
             gate = read_gate(finding, walked.subjects.get(finding.subject))
             self.assertIsNotNone(gate, "its read gate is derived from what it is about")
@@ -290,10 +278,16 @@ class EveryRuleTests(TestCase):
                     (finding.scope,),
                     "a claim about a kind asks to read it again",
                 )
-            # One that follows from another is queued as its cause's item.
+            # One that follows from another is queued as its cause's item, and
+            # queued exactly when every page draws it as asking someone to act.
             item = causes.get(finding_key(finding), finding)
-            if item.severity.acted_on and not item.awaiting_fix and _confirmed(item):
-                self.assertIn(item_key(_section(item), finding_key(item)), walked.queued)
+            if _confirmed(item):
+                status = Tone(estate_rows((item,))[0]["status"])
+                self.assertEqual(
+                    item_key(_section(item), finding_key(item)) in walked.queued,
+                    status.acted_on,
+                    f"queued exactly when its row, drawn {status}, asks someone to act",
+                )
 
 
 def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:
@@ -332,11 +326,12 @@ def _fails(example: Example) -> bool:
 def _as_example(rule: FindingRule, finding: Finding) -> str:
     """``finding`` written as the ``Raised`` an example states, leaving out what its rule says."""
 
-    parts = [f"title={finding.title!r}"]
+    said = repr(finding.said) if finding.said == finding.said_here else repr((finding.said, finding.said_here))
+    parts = [f"said={finding.said!r}, here={finding.said_here!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
     if presses := tuple(press.capability for press in finding.presses):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")
-    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{finding.title!r},"
+    return f"Raised({', '.join(parts)})," if len(parts) > 1 else f"{said},"

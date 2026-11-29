@@ -239,8 +239,8 @@ _DECLARED = {
     "queue_apply": _S("form.filter-bar button[type=submit]:not([inert] *)", "filter_bar"),
     # The header's menus, a group's button and the links it opens, and on a
     # phone the drawer that holds them.
-    "nav_menu": _S(".primary-nav [data-menu] > [popovertarget]", "partials/_site_header.html"),
-    "nav_menu_panel": _S(".primary-nav [data-menu] > [popover]", "partials/_site_header.html"),
+    "nav_menu": _S(".primary-nav .nav-group > summary", "partials/_site_header.html"),
+    "nav_menu_panel": _S(".primary-nav .nav-group > .nav-group-panel", "partials/_site_header.html"),
     "nav_drawer": _S(".primary-nav", "partials/_site_header.html"),
     "nav_toggle": _S("[popovertarget=primary-navigation]", "partials/_site_header.html"),
     # The dashboard's domain overviews, and the row its calendar leads.
@@ -298,8 +298,10 @@ _DECLARED = {
     "broken_paragraph": _S("main p:empty:not([hidden])", optional=True),
     # A share's bar, a <meter> behind its row's words (analytics).
     "share_bar": _S("main .bar-row > .meter", "partials/_share_list.html"),
-    # What an open menu or a dialog draws over the page.
-    "floating": _S("dialog, [popover]", optional=True),
+    # What an open menu or a dialog may draw over the page: a dialog, a
+    # popover, or what an open disclosure holds, each a layer of its own
+    # where the stylesheet lifts it out of flow (`layerOf`).
+    "floating": _S("dialog, [popover], details[open] > :not(summary)", optional=True),
     # Where the contrast check samples text: the page and the header over it.
     "contrast_scope": _S("main, .site-header", optional=True),
     # A disclosure in the page.
@@ -330,7 +332,7 @@ _DECLARED = {
     "palette_option": _S("[data-command-center-option]", "partials/_command_center.html"),
     "palette_hint": _S(".command-center-enter-hint", "partials/_command_center.html"),
     # The header's sections, an entry or a group's handle.
-    "nav_entry": _S(".primary-nav > a, .nav-group > button", "partials/_site_header.html"),
+    "nav_entry": _S(".primary-nav > a, .nav-group > summary", "partials/_site_header.html"),
     # A chip set in a line: an identifier, wherever it is not a block of code, or a tag.
     "chip": _S("main :is(code:not(pre *), .tag)", optional=True),
     # A page head's menu, and the box of what the menu holds.
@@ -367,8 +369,8 @@ _DECLARED = {
         "tr.row-detail, .row-gutter, [data-cell], code.cell-whole, .btn, [popover]",
         optional=True,
     ),
-    # Words said to a reader and never drawn.
-    "unseen": _S(".visually-hidden", optional=True),
+    # Words said to a reader and never drawn: cadence.css's one rule for them.
+    "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
     # The flow of sibling sections or cards, and of charts (layout.css).
     "flow": _S(".section-flow, .domain-charts", "layout", optional=True),
     # An identifier a band of facts shows as a value.

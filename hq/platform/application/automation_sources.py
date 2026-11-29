@@ -27,7 +27,6 @@ lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
-lazy from hq.platform.core.templatetags.change_tags import change_mark
 
 from .automation_manifest import DottedName, ProcedureTerms
 from .command_fields import Checked, Reason, RequiredText
@@ -37,11 +36,11 @@ from .titled import Titled
 from .ui import ended
 lazy from . import asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
-lazy from .approval_review import grouped, marked
+lazy from .approval_review import change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
 lazy from .cadence import ask, automation_standing
 lazy from .entity_links import entity_link
-lazy from .findings import rule_for
+lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .playbook_reach import reachable
@@ -504,7 +503,7 @@ def _row(
         if rejects:
             actions.append(pages.PageAction.post(automation_adoption.REJECT, review.proposal.pk, sends=sent))
     kind = change.change if change is not None else ""
-    state = Cell(status=change_mark(kind)) if change_mark(kind) else Cell()
+    state = change_cell(kind)
     shown = tuple(filter(None, actions))
     data = {"change": kind} if kind else {}
     # Each reason HQ can't adopt it, under its name, where every width shows them.

@@ -1,47 +1,69 @@
 "use strict";
 
-// A section group opens on hover where the pointer can hover, after a small
-// delay that absorbs a pointer crossing it, and closes once the pointer has
-// left unless a press kept it. WebKit has no interestfor, the platform's
-// hover invoker, so these lines do its work; the browser still opens, closes
-// and dismisses the popover. A press on a group hover opened keeps it open
-// rather than toggling it shut. Touch and the keyboard open on a press only.
-if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-  const OPEN_DELAY_MS = 90;
-  const CLOSE_DELAY_MS = 240;
-  // The panels hover opened and no press has kept since.
-  const hovered = new WeakSet();
+// A section group is a disclosure (partials/_site_header.html), and these
+// lines give it what a menu has: a press outside an open group or Escape
+// closes it, Escape handing focus back to its button. In the sections
+// drawer a press outside the drawer closes the drawer, the browser's work.
+{
   // eslint-disable-next-line no-restricted-syntax -- the chrome, which no fragment holds
-  document.querySelectorAll(".primary-nav [data-menu]").forEach((group) => {
-    const panel = group.querySelector(":scope > [popover]");
-    const button = group.querySelector(":scope > [popovertarget]");
-    let timer;
-    const later = (delay, then) => {
-      clearTimeout(timer);
-      timer = setTimeout(then, delay);
-    };
-    group.addEventListener("pointerenter", () =>
-      later(OPEN_DELAY_MS, () => {
-        if (panel.matches(":popover-open")) return;
-        hovered.add(panel);
-        panel.showPopover();
-      }),
-    );
-    group.addEventListener("pointerleave", () =>
-      later(CLOSE_DELAY_MS, () => {
-        if (hovered.has(panel)) panel.hidePopover();
-      }),
-    );
-    button.addEventListener("click", (event) => {
-      clearTimeout(timer);
-      if (hovered.delete(panel) && panel.matches(":popover-open")) event.preventDefault();
-    });
-    panel.addEventListener("toggle", (event) => {
-      if (event.newState !== "closed") return;
-      clearTimeout(timer);
-      hovered.delete(panel);
-    });
+  const groups = document.querySelectorAll(".primary-nav .nav-group");
+  document.addEventListener("pointerdown", (event) => {
+    for (const group of groups) if (group.open && !group.contains(event.target)) group.open = false;
   });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const group of groups) {
+      if (!group.open) continue;
+      group.open = false;
+      // The press closes the group alone, never the drawer around it too.
+      event.preventDefault();
+      if (group.contains(document.activeElement)) group.querySelector(":scope > summary").focus();
+    }
+  });
+
+  // On the bar a group opens on hover where the pointer can hover, after a
+  // small delay that absorbs a pointer crossing it, and closes once the
+  // pointer has left unless a press kept it. A press on a group hover opened
+  // keeps it open rather than toggling it shut. Touch, the keyboard and the
+  // drawer open on a press only.
+  if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    const OPEN_DELAY_MS = 90;
+    const CLOSE_DELAY_MS = 240;
+    // The groups hover opened and no press has kept since.
+    const hovered = new WeakSet();
+    groups.forEach((group) => {
+      const button = group.querySelector(":scope > summary");
+      const inDrawer = () => group.closest(".primary-nav:popover-open") !== null;
+      let timer;
+      const later = (delay, then) => {
+        clearTimeout(timer);
+        timer = setTimeout(then, delay);
+      };
+      group.addEventListener("pointerenter", () => {
+        if (inDrawer()) return;
+        later(OPEN_DELAY_MS, () => {
+          if (group.open) return;
+          hovered.add(group);
+          group.open = true;
+        });
+      });
+      group.addEventListener("pointerleave", () => {
+        if (inDrawer()) return;
+        later(CLOSE_DELAY_MS, () => {
+          if (hovered.has(group)) group.open = false;
+        });
+      });
+      button.addEventListener("click", (event) => {
+        clearTimeout(timer);
+        if (hovered.delete(group) && group.open) event.preventDefault();
+      });
+      group.addEventListener("toggle", () => {
+        if (group.open) return;
+        clearTimeout(timer);
+        hovered.delete(group);
+      });
+    });
+  }
 }
 
 document.addEventListener("change", (event) => {
@@ -156,6 +178,12 @@ document.addEventListener("click", (event) => {
       if (familyCount) counts.add(familyCount);
       if (dismissing) row.querySelector(".row-expand[aria-expanded=true]")?.click();
       counts.forEach((count) => { count.textContent = String(Math.max(0, Number(count.textContent) + step)); });
+      // A family with nothing left to do folds away, as the server draws it,
+      // and leaves each of its rows standing on its quiet line.
+      if (family) {
+        family.hidden = familyCount?.textContent === "0";
+        if (family.hidden) document.querySelectorAll(`tr[data-folded="${CSS.escape(family.id)}"]`).forEach((each) => each.toggleAttribute("data-open", true));
+      }
       if (!row.closest("[data-set-aside]")) {
         document.querySelectorAll("[data-action-count]").forEach((badge) => {
           const next = Math.max(0, Number(badge.textContent || 0) + step);

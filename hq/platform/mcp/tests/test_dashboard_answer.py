@@ -9,8 +9,8 @@ from mcp import Client
 
 from hq.platform.application.automation_adoption import catch_up
 from hq.platform.application.dashboard import operating_snapshot
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import Do
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.steps import Do
 from hq.platform.application.integration_specs import typed_keys
 from hq.platform.application.plugin_testing import installed, sibling
 from hq.platform.application.security import Principal, operator_capabilities
@@ -35,7 +35,7 @@ RAISED = tuple(
         rule="alpha",
         subject=str(n),
         severity="serious",
-        title=f"Example {n} needs you",
+        claim=f"Example {n} needs you",
         explanation="Body.",
         steps=(Do("Look at it."),),
     )

@@ -2,7 +2,7 @@
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
-from django.urls import URLPattern, include, path
+from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
 from mozilla_django_oidc.views import OIDCLogoutView
 
 # Development only (config/devtools.py): the image has no toolbar, so the name
@@ -18,7 +18,7 @@ from hq.platform.core.action_item_views import (
     ActionItemCountView,
     ActionItemsView,
 )
-from hq.platform.core.command_views import CommandView
+from hq.platform.core.command_views import CommandView, commands
 from hq.platform.core.csp_views import csp_report
 from hq.platform.core.dashboard_views import (
     DashboardGlanceSettingsView,
@@ -143,6 +143,7 @@ urlpatterns = [
         name="dashboard_glance_settings",
     ),
     path("search/", SearchView.as_view(), name="search"),
+    path("commands/", commands, name="commands"),
     path("commands/<str:name>/", CommandView.as_view(), name="command"),
     path("watching/", WatchingView.as_view(), name="watching"),
     path("watching/refresh/", WatchingRefreshView.as_view(), name="watching_refresh"),

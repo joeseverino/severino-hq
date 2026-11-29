@@ -44,11 +44,10 @@ from .integration_specs import CapabilitySpec
 from .projection import read_once
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .security import Capability, Principal
 lazy from . import agent_registry
 lazy from .approval_review import SUMMARY
-lazy from .automation_manifest import REVISION_INPUT
 lazy from .automation_runs import (
     RETRY_WORDS,
     access_words,
@@ -58,7 +57,7 @@ lazy from .automation_runs import (
     resource_key,
     timeout_words,
 )
-lazy from .findings import rule_for
+lazy from .findings.rules import rule_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .labels import dotted, lower_first
 lazy from .payload_words import field_words
@@ -302,19 +301,11 @@ def _procedures(proposal: SourceProposal) -> tuple[dict[str, AdoptedProcedure], 
     found: dict[str, AdoptedProcedure] = {}
     unadoptable: dict[str, _Unadoptable] = {}
     sidecars: dict[str, str] = {}
-    # What each playbook's play asserts after its work, by its id: also the
-    # verification of a change it settles (``settled_by``), whose run HQ
-    # holds until this read reports.
-    asserted = {
-        scanned["declaration"]["id"]: tuple(scanned["verification"])
-        for scanned in proposal.procedures
-        if isinstance(scanned["declaration"], dict) and isinstance(scanned["declaration"].get("id"), str)
-    }
     for scanned in proposal.procedures:
         name = scanned["sidecar"]
         declared = scanned["declaration"].get("id") if isinstance(scanned["declaration"], dict) else None
         problems = list(scanned["problems"])
-        procedure = None if problems else _procedure(proposal, scanned, objects, used[name], shared, asserted, problems)
+        procedure = None if problems else _procedure(proposal, scanned, objects, used[name], shared, problems)
         if problems or procedure is None:
             unadoptable[name] = _Unadoptable(
                 declared if isinstance(declared, str) else name,
@@ -331,13 +322,6 @@ def _procedures(proposal: SourceProposal) -> tuple[dict[str, AdoptedProcedure], 
         unadoptable[name] = _Unadoptable(
             key, Quoted(procedure.title or name), (Quoted(_alike_words(key, other)),), frozenset(used[name])
         )
-    for procedure in tuple(found.values()):
-        if said := _unsettled(procedure, found):
-            name = sidecars[procedure.id]
-            del found[procedure.id]
-            unadoptable[name] = _Unadoptable(
-                procedure.id, Quoted(procedure.title or name), (Quoted(said),), frozenset(used[name])
-            )
     return found, unadoptable
 
 
@@ -359,26 +343,6 @@ def _alike_words(key: str, other: str) -> str:
     return f"Its id {key} is named {pascal(key)} in HQ's API, as {other} is; rename one of them."
 
 
-def _unsettled(procedure: AdoptedProcedure, found: Mapping[str, AdoptedProcedure]) -> str:
-    """Why the read ``procedure`` names to settle it cannot, or "": it is a
-    read of this catalog, on the same kinds of target, taking every revision
-    its revision input takes, so HQ can ask it of the held run's machines at
-    its revision. Whether the read requires one, and its words, are its own."""
-
-    if procedure.settled_by is None:
-        return ""
-    read = found.get(procedure.settled_by)
-    if read is None or read.effect != Effect.READ:
-        return f"Its sidecar's settled_by names {procedure.settled_by}, which is no read of this commit."
-    if read.target_kinds != procedure.target_kinds:
-        return f"Its sidecar's settled_by names {read.id}, which runs on other kinds of target."
-    given, taken = procedure.inputs.get(REVISION_INPUT), read.inputs.get(REVISION_INPUT)
-    takes = ("type", "elements", "choices", "bound")
-    if given is None or taken is None or taken.model_dump(include=set(takes)) != given.model_dump(include=set(takes)):
-        return f"Its sidecar's settled_by names {read.id}, which does not take its {REVISION_INPUT} input."
-    return ""
-
-
 def _used(scanned: Mapping[str, Any], objects: Mapping[str, str]) -> set[str]:
     """The files a scanned playbook runs: its sidecar, the playbook, and its roles' files."""
 
@@ -392,16 +356,14 @@ def _procedure(
     objects: Mapping[str, str],
     used: set[str],
     shared: Mapping[str, str],
-    asserted: Mapping[str, tuple[str, ...]],
     problems: list[str],
 ) -> AdoptedProcedure | None:
     """The playbook ``scanned`` as HQ would adopt it, verified by its own
-    post_tasks and those of the read that settles it (``asserted``), with
-    each problem that keeps it from being adopted added to ``problems``."""
+    post_tasks, with each problem that keeps it from being adopted added to
+    ``problems``."""
 
     try:
         declaration = ProcedureDeclaration.model_validate_json(json.dumps(scanned["declaration"]))
-        settling = asserted.get(declaration.settled_by, ()) if declaration.settled_by else ()
         problems.extend(
             f"Its sidecar's readings names {kind}, which is no reading HQ declares."
             for kind in declaration.readings
@@ -413,7 +375,7 @@ def _procedure(
             playbook=scanned["playbook"],
             title=scanned["title"],
             preconditions=tuple(scanned["preconditions"]),
-            verification=(*scanned["verification"], *settling),
+            verification=tuple(scanned["verification"]),
             inputs=inputs,
             revision=proposal.revision,
             files={path: objects[path] for path in sorted(used) if path in objects},

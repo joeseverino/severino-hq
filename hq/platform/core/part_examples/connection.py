@@ -1,11 +1,12 @@
 """The examples of the connection panel's parts: the peering, the identity and the link."""
 
-from hq.platform.application.request_channel import NETWORK_CHANNEL, TAILNET_CHANNEL
+from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.request_connection import Connection, Peering
-lazy from hq.platform.application.request_headers import RESPONSE_CHECKS
-lazy from hq.platform.application.request_identity import Identity
-lazy from hq.platform.application.request_standard import RequestFacts, ServingDeviceResolution
+lazy from hq.platform.application.request.connection import Connection, Peering
+lazy from hq.platform.application.request.headers import RESPONSE_CHECKS
+lazy from hq.platform.application.request.identity import Identity
+lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
 lazy from hq.platform.application.standards import Check, Reading, measure
 lazy from hq.platform.application.tailnet import Device
 lazy from hq.platform.application.tailnet_presence import Presence
@@ -89,8 +90,8 @@ IDENTITY_STATES = {
     # its facts', still holds its four counts.
     "states": Example(
         '{% card label="Example profile" %}{% include "partials/_identity.html" with picture=picture '
-        'name="Example Person" handle="@example" url="https://example.com/example" badge="Your account" '
-        'tone="good" tip="An example reason it is yours." about="Runs an example homelab." only %}'
+        'name="Example Person" handle="@example" url="https://example.com/example" badge=badge '
+        'tip="An example reason it is yours." about="Runs an example homelab." only %}'
         '{% facts layout="band" label="Example account" %}'
         '{% fact "Example followers" value=12 url="https://example.com/followers" %}'
         '{% fact "Example following" value=9 url="https://example.com/following" %}'
@@ -101,7 +102,8 @@ IDENTITY_STATES = {
             "picture": (
                 "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E"
                 "%3Crect width='8' height='8' fill='%23888'/%3E%3C/svg%3E"
-            )
+            ),
+            "badge": Phrase("Your account", Tone.GOOD),
         },
     ),
 }

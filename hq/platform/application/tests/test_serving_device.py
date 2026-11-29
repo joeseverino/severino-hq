@@ -9,7 +9,7 @@ from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.platform.core.testing import declare
 from hq.platform.core.tests.forwarding import arrived
 
-from ..request_connection import connection
+from ..request.connection import connection
 from .connection_requests import A_LAN_ADDRESS, A_TAILNET_ADDRESS, a_device, a_request, a_tailnet
 from .people import someone
 
@@ -60,7 +60,7 @@ class ServingDeviceTests(TestCase):
     def resolution(self, own, served=()):
         from .. import tailnet
         from ..infrastructure import declared_machines
-        from ..request_connection import _serving_device_resolution
+        from ..request.connection import _serving_device_resolution
 
         with mock.patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset(own)):
             return _serving_device_resolution(tailnet.devices(), declared_machines(), tuple(served))
@@ -182,7 +182,7 @@ class CarriageTests(TestCase):
         from unittest import mock
 
         with mock.patch(
-            "hq.platform.application.request_connection.on_link_networks",
+            "hq.platform.application.request.connection.on_link_networks",
             return_value=(ip_network("2001:db8:0:1::/64"),),
         ):
             home = self._connection(direct_endpoint="[2001:db8:0:1::99]:41641").peering

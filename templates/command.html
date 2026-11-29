@@ -1,14 +1,13 @@
 {% extends "form_page.html" %}
 {% block before %}
 {% comment %}
-A command is its title, its fields and one button named for what it does.
-Its summary is for agents, so it draws no lede. How it is built belongs to
-the API reference. A result that only says work was queued draws nothing:
+A command is its title, its summary, its fields and one button named for
+what it does. How it is built belongs to the API reference. A result that only says work was queued draws nothing:
 that work stands in its own row.
 {% endcomment %}
 {% if result %}
 {% layout %}
-{% section "Done" id="command-result" %}
+{% section "Result" id="command-result" %}
   {% if result.replayed %}{% notice tone="info" %}<p>This was already done earlier. Nothing ran again.</p>{% endnotice %}{% endif %}
   {% comment %}
   The answer in the shape a person reads: the facts the result states and the

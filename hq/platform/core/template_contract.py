@@ -23,9 +23,9 @@ lazy from django.template.library import TagHelperNode, import_library
 lazy from django.template.loader_tags import BlockNode, ExtendsNode, IncludeNode
 lazy from django.template.smartif import TokenBase
 
+lazy from hq.platform.application.interface_text import TEMPLATE_COMMENT
 lazy from hq.platform.core.hand_drawn import SHAPES
 lazy from hq.platform.core.included_parts import PARTS
-lazy from hq.platform.core.interface_text import TEMPLATE_COMMENT
 lazy from hq.platform.core.stylesheets import stylesheet
 lazy from hq.platform.core.template_parts import Part
 lazy from hq.platform.core.templatetags.value_tags import PresentNode

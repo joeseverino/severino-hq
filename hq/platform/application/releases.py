@@ -4,32 +4,33 @@ what HQ read of itself once it went live (``release_snapshots``), read as the
 
 Nothing about a release is copied into HQ but that snapshot: its commit, when,
 how it ended and who approved it are the GitHub reading's, so they are never
-older than the last read.
+older than the last read. A release older than any that reading holds is
+known by its snapshot alone, which keeps when it went live and its subject.
 """
 
 from collections import Counter
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from functools import cached_property
 from typing import Annotated, Any, TypedDict
 
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
-from . import deploy_outcomes, release_pages, release_timeline
-from .answer_fields import DateTime, PageUrl, PullUrl
+from . import deploy_outcomes, release_pages, release_timeline, release_trend
+from .answer_fields import DateTime, PageUrl, PullTitle, PullUrl
 from .describe import Describe
 from .entity_links import web_url
 from .integration_specs import DetailRead, ListRead, ResourceSpec
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
-from .release_snapshots import TIMED, ReleaseReadings, UnitRun, loaded
+from .release_reports import Kind
+from .release_snapshots import ReleaseReadings, UnitRun, loaded, runs_now
 from .release_verdicts import Verdict, VerdictRecord, verdict
 from .resources import EmptyQuery
 from .routes import reverse
 from .security import Capability
-from .ui import LineChart, line_chart
 lazy from . import hq_self
 lazy from .hq_context.release_part import repository
 
@@ -41,7 +42,7 @@ type CpuShare = Annotated[float | None, Describe("Its CPU since it started, as a
 
 class PullRecord(TypedDict):
     number: Annotated[int, Describe("Its number on GitHub.")]
-    title: Annotated[str, Describe("Its title.")]
+    title: PullTitle
     url: PullUrl
 
 
@@ -58,7 +59,7 @@ class ReleaseItem(TypedDict):
     outcome: Annotated[
         str, Describe("The outcome its deploy reported, as deploy/outcomes.json names it; empty for none.")
     ]
-    outcome_said: Annotated[str, Describe("How it ended, in a few words: Live, Not deployed.")]
+    outcome_said: Annotated[str, Describe("How it ended, in a few words: Live, Replaced, Not deployed.")]
     check_failed: Annotated[bool, Describe("Whether a check its deploy ran failed.")]
     state: Annotated[str, Describe("Its deployment's latest state on GitHub: success, inactive once replaced.")]
     created_at: Annotated[str, DateTime(), Describe("When its deploy began, an ISO 8601 date-time.")]
@@ -69,6 +70,8 @@ class ReleaseItem(TypedDict):
     approved_by: Annotated[str, Describe("The GitHub login that approved its run; empty where none did.")]
     image: Annotated[str, Describe("The digest-pinned image it deployed.")]
     readings_kept: Annotated[bool, Describe("Whether HQ kept what it read of itself once it went live.")]
+    replaced: Annotated[bool, Describe("Whether a later deploy settled production since it went live.")]
+    retry: Annotated[bool, Describe("Whether it tried again a commit an earlier deploy never put live.")]
     verdict: VerdictRecord
 
 
@@ -78,6 +81,21 @@ class UnitRunRecord(TypedDict):
     started_at: Annotated[str | None, Describe("When its last run started; null where it was read running, or unread.")]
     ended_at: Annotated[str | None, Describe("When its last run ended; null where it has not run.")]
     seconds: Annotated[float | None, Describe("How long its last run took; null without both ends.")]
+    status: Annotated[str, Describe("What it last told systemd of itself: the drift check's verdict line.")]
+
+
+class RunSinceRecord(UnitRunRecord):
+    """A timed unit's last run since its release went live, or, while it
+    runs, when the unit runs next."""
+
+    next_at: Annotated[
+        str | None, Describe("When its timer next starts it, where it has not run since; null otherwise.")
+    ]
+
+
+class ExtensionRecord(TypedDict):
+    id: Annotated[str, Describe("The extension's id.")]
+    version: Annotated[str, Describe("Its version.")]
 
 
 class ReadingsRecord(TypedDict):
@@ -91,6 +109,23 @@ class ReadingsRecord(TypedDict):
     failed: Annotated[list[str], Describe("Every unit of HQ's that systemd held as failed.")]
     units: Annotated[list[UnitRunRecord], Describe("The controller, glance and drift units' last runs.")]
     units_read_at: Annotated[str | None, Describe("When the units were read.")]
+    memory_peak: Annotated[int | None, Describe("Bytes its container's cgroup held at most since it started.")]
+    rehearsal_memory: Annotated[
+        int | None, Describe("Bytes its rehearsal's web container held before the walk of every page.")
+    ]
+    rehearsal_peak: Annotated[
+        int | None, Describe("Bytes its rehearsal's web container held at most, the walk included.")
+    ]
+    ready_seconds: Annotated[float | None, Describe("Seconds from its rehearsal's web container's start to ready.")]
+    extensions: Annotated[list[ExtensionRecord], Describe("Each extension its image composed.")]
+
+
+class MacReportRecord(TypedDict):
+    """The Mac's report a release's readings were imported from."""
+
+    kind: Annotated[str, Describe("history, raw for a release never deployed, or record for another commit's measure.")]
+    marks: Annotated[list[str], Describe("What makes it unlike its neighbors, in words.")]
+    markdown: Annotated[str, Describe("The report as the Mac wrote it.")]
 
 
 class ReleaseLink(TypedDict):
@@ -99,6 +134,16 @@ class ReleaseLink(TypedDict):
     commit: Annotated[str, Describe("The release's commit, in full.")]
     short: Annotated[str, Describe("Its commit, short.")]
     url: PageUrl
+
+
+class HistoryRecord(ReleaseLink):
+    """One release production ran, as HQ read itself once it went live."""
+
+    went_live_at: Annotated[
+        str, DateTime(), Describe("When it went live, an imported report's commit's time; an ISO 8601 date-time.")
+    ]
+    pages: Annotated[int | None, Describe("The pages its rehearsal, or the Mac's report, walked; null for none.")]
+    measures: Annotated[dict[str, float], Describe("Each measure it kept, by its key (`release_trend.TRENDS`).")]
 
 
 class PreviousRecord(ReleaseLink):
@@ -121,18 +166,17 @@ class ReleaseRecord(ReleaseItem):
     live_until: Annotated[
         str | None, DateTime(), Describe("When the next release went live; null while it runs or never went live.")
     ]
-    history: Annotated[
-        list[HistoryRecord], Describe("Each release production ran whose readings HQ kept, newest first.")
+    runs: Annotated[
+        list[RunSinceRecord],
+        Describe(
+            "Each timed unit's last run since it went live; while it runs, each unit yet to run with when it will."
+        ),
     ]
-
-
-class HistoryRecord(ReleaseLink):
-    """One release production ran, as HQ read itself once it went live."""
-
-    went_live_at: Annotated[str, DateTime(), Describe("When it went live, an ISO 8601 date-time.")]
-    memory: Annotated[int | None, Describe("Bytes its container used; null unread.")]
-    cpu_percent: CpuShare
-    units: Annotated[dict[str, float], Describe("How long each timed unit's last run took, in seconds, by unit.")]
+    imported: Annotated[MacReportRecord | None, Describe("The Mac's report it was imported from; null for none.")]
+    history: Annotated[
+        list[HistoryRecord],
+        Describe("Each release production ran whose readings HQ kept, newest first."),
+    ]
 
 
 @dataclass(frozen=True)
@@ -170,6 +214,17 @@ class Timeline:
 
         return release_timeline.redeploys(self.line, self.deployments.index(deployment))
 
+    def retries(self, deployment: Mapping[str, Any]) -> bool:
+        """Whether ``deployment`` tried again a commit an earlier deploy never put live."""
+
+        return release_timeline.retries(self.line, self.deployments.index(deployment))
+
+    def replaced(self, deployment: Mapping[str, Any]) -> bool:
+        """Whether a deploy since ``deployment`` went live settled production anew."""
+
+        window = self.window(deployment)
+        return window is not None and window[1] is not None
+
     def find(self, commit: str) -> Mapping[str, Any] | None:
         """The newest deployment whose commit is ``commit``, or starts with it."""
 
@@ -187,18 +242,51 @@ def _deployed(deployment: Mapping[str, Any]) -> release_timeline.Deployed:
     return release_timeline.Deployed(_sha(deployment), deploy_outcomes.production(deployment), at)
 
 
-def timeline() -> Timeline:
+def held() -> Timeline:
     """Production's deployments, as the GitHub reading last held them."""
 
     found = repository(hq_self.own_container())
     return Timeline(tuple(found.releases), web_url(found.url)) if found is not None else Timeline()
 
 
+def timeline() -> Timeline:
+    """Production's deployments, as the GitHub reading last held them, then
+    each release older than those that HQ kept a snapshot of."""
+
+    line = held()
+    return Timeline(line.deployments + _kept_before(line.deployments), line.source)
+
+
+def _kept_before(held: tuple[Mapping[str, Any], ...]) -> tuple[Mapping[str, Any], ...]:
+    """Each release kept before the oldest ``held``, as a deployment its
+    snapshot says: when it went live, its subject, and whether it was deployed."""
+
+    commits = {_sha(item) for item in held}
+    oldest = min((at for item in held if (at := _deployed(item).at) is not None), default=None)
+    kept = ReleaseSnapshot.objects.values_list(
+        "commit", "readings__went_live_at", "readings__subject", "readings__imported__kind"
+    )
+    found = [
+        {
+            "sha": commit,
+            "subject": subject or "",
+            "state": "inactive",
+            "outcome": "not-deployed" if kind == Kind.RAW else "live",
+            "created_at": at,
+            "ended_at": at,
+        }
+        for commit, at, subject, kind in kept
+        if commit not in commits and (went := moment(at)) is not None and (oldest is None or went < oldest)
+    ]
+    return tuple(sorted(found, key=lambda item: moment(item["ended_at"]), reverse=True))
+
+
 def live() -> Mapping[str, Any] | None:
     """The release production runs: the newest of its deployments that went
     live, None before one has or while a deploy since left it unknown."""
 
-    line = timeline()
+    # Always one GitHub's reading holds, so no kept release is read.
+    line = held()
     return line.of(release_timeline.running(line.line))
 
 
@@ -216,8 +304,10 @@ def _pull(deployment: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"number": int(pull["number"]), "title": str(pull.get("title") or ""), "url": web_url(pull.get("url"))}
 
 
-def _item(deployment: Mapping[str, Any], found: Verdict, kept: Collection[str], source: str) -> dict[str, Any]:
+def _item(line: Timeline, deployment: Mapping[str, Any], found: Verdict, kept: Collection[str]) -> dict[str, Any]:
     commit = _sha(deployment)
+    source = line.source
+    replaced = line.replaced(deployment)
     return {
         "commit": commit,
         "url": reverse("releases:detail", args=[commit]),
@@ -225,7 +315,7 @@ def _item(deployment: Mapping[str, Any], found: Verdict, kept: Collection[str], 
         "subject": str(deployment.get("subject") or ""),
         "pull_request": _pull(deployment),
         "outcome": str(deployment.get("outcome") or ""),
-        "outcome_said": deploy_outcomes.said(deployment)[0],
+        "outcome_said": deploy_outcomes.said({**deployment, "replaced": replaced})[0],
         "check_failed": bool(deployment.get("check_failed")),
         "state": str(deployment.get("state") or ""),
         "created_at": str(deployment.get("created_at") or ""),
@@ -234,12 +324,21 @@ def _item(deployment: Mapping[str, Any], found: Verdict, kept: Collection[str], 
         "approved_by": str(deployment.get("approved_by") or ""),
         "image": str(deployment.get("image") or ""),
         "readings_kept": commit in kept,
+        "replaced": replaced,
+        "retry": line.retries(deployment),
         "verdict": found.record,
     }
 
 
 def _snapshots(commits: Collection[str]) -> dict[str, ReleaseReadings]:
     return {snapshot.commit: loaded(snapshot) for snapshot in ReleaseSnapshot.objects.filter(commit__in=commits)}
+
+
+def _measured(snapshots: Mapping[str, ReleaseReadings]) -> dict[str, ReleaseReadings]:
+    """The snapshots HQ took itself: an imported report measured the Mac's
+    seed, so no comparison of two releases reads one."""
+
+    return {commit: taken for commit, taken in snapshots.items() if taken.imported is None}
 
 
 def _errors(line: Timeline) -> Counter[str]:
@@ -272,13 +371,30 @@ def list_releases() -> dict[str, Any]:
 
     line = timeline()
     snapshots = _snapshots([_sha(item) for item in line.deployments])
+    measured = _measured(snapshots)
     errors = _errors(line)
     return page_of(
         [
-            _item(deployment, _verdict(line, deployment, snapshots, errors), snapshots, line.source)
+            _item(line, deployment, _verdict(line, deployment, measured, errors), snapshots)
             for deployment in line.deployments
         ]
     )
+
+
+def history() -> list[dict[str, Any]]:
+    """Each release production ran whose readings HQ kept, newest first."""
+
+    line = timeline()
+    return _history(line, _snapshots([_sha(item) for item in line.deployments]))
+
+
+def _history(line: Timeline, snapshots: Mapping[str, ReleaseReadings]) -> list[dict[str, Any]]:
+    # A commit deployed again is one release: its newest deployment.
+    return [
+        {**link(item), **release_trend.kept(iso(_deployed(item).at), snapshots[sha])}
+        for sha, item in {_sha(item): item for item in reversed(line.deployments)}.items()
+        if deploy_outcomes.went_live(item) and sha in snapshots
+    ][::-1]
 
 
 def get_release(commit: str) -> dict[str, Any]:
@@ -290,26 +406,33 @@ def get_release(commit: str) -> dict[str, Any]:
     if deployment is None:
         raise RecordNotFound("No release of HQ GitHub keeps is that commit.")
     snapshots = _snapshots([_sha(item) for item in line.deployments])
-    found = _item(deployment, _verdict(line, deployment, snapshots, _errors(line)), snapshots, line.source)
+    measured = _measured(snapshots)
+    found = _item(line, deployment, _verdict(line, deployment, measured, _errors(line)), snapshots)
     taken = snapshots.get(found["commit"])
     before = line.before(deployment)
     earlier = _sha(before)
     window = line.window(deployment)
+    imported = taken.imported if taken is not None else None
     return {
         **found,
         "readings": _readings(taken),
-        "pages": release_pages.rows(taken, snapshots.get(earlier)),
+        "pages": release_pages.rows(measured.get(found["commit"]), measured.get(earlier)),
         "pages_unread": taken.pages_unread if taken is not None else "",
         "verified": [dict(step) for step in deployment.get("verified") or ()],
         "previous": {**link(before), "readings": _readings(snapshots.get(earlier))} if before is not None else None,
         "live_from": iso(window[0]) if window is not None else None,
         "live_until": iso(window[1]) if window is not None else None,
-        # A commit deployed again is one release: its newest deployment.
-        "history": [
-            _history(item, snapshots[sha])
-            for sha, item in {_sha(item): item for item in reversed(line.deployments)}.items()
-            if deploy_outcomes.went_live(item) and sha in snapshots
-        ][::-1],
+        "runs": _runs_since(taken, window),
+        "imported": (
+            {
+                "kind": imported.kind.value,
+                "marks": list(release_trend.marks(snapshots).get(imported.release, ())),
+                "markdown": imported.markdown,
+            }
+            if imported is not None
+            else None
+        ),
+        "history": _history(line, snapshots),
     }
 
 
@@ -324,16 +447,6 @@ def errors_while_live(release: Mapping[str, Any]) -> Any:
     return found.filter(occurred_at__lte=until) if until is not None else found
 
 
-def _history(deployment: Mapping[str, Any], taken: ReleaseReadings) -> dict[str, Any]:
-    return {
-        **link(deployment),
-        "went_live_at": iso(_deployed(deployment).at),
-        "memory": taken.memory,
-        "cpu_percent": taken.cpu_percent,
-        "units": {run.unit: took.total_seconds() for run in taken.units if (took := run.took) is not None},
-    }
-
-
 def _readings(taken: ReleaseReadings | None) -> dict[str, Any] | None:
     if taken is None:
         return None
@@ -346,7 +459,30 @@ def _readings(taken: ReleaseReadings | None) -> dict[str, Any] | None:
         "failed": list(taken.failed),
         "units": [_run(run) for run in taken.units],
         "units_read_at": iso(taken.units_read_at),
+        "memory_peak": taken.memory_peak,
+        "rehearsal_memory": taken.rehearsal_memory,
+        "rehearsal_peak": taken.rehearsal_peak,
+        "ready_seconds": taken.ready_seconds,
+        "extensions": [extension.model_dump() for extension in taken.extensions],
     }
+
+
+def _runs_since(taken: ReleaseReadings | None, window: tuple[datetime, datetime | None] | None) -> list[dict[str, Any]]:
+    """Each timed unit's last run since the release went live: as HQ reads its
+    units now while it runs, with when each yet to run will; as its snapshot
+    kept them once it was replaced."""
+
+    if window is None:
+        return []
+    began, until = window
+    found = runs_now() if until is None else [(run, None) for run in (taken.units if taken else ())]
+    return [
+        {**_run(run), "next_at": None}
+        if run.ended_at is not None and run.ended_at > began
+        else {**_run(UnitRun(unit=run.unit)), "next_at": iso(next_at)}
+        for run, next_at in found
+        if until is None or (run.ended_at is not None and run.ended_at > began)
+    ]
 
 
 def _run(run: UnitRun) -> dict[str, Any]:
@@ -357,65 +493,8 @@ def _run(run: UnitRun) -> dict[str, Any]:
         "started_at": iso(run.started_at),
         "ended_at": iso(run.ended_at),
         "seconds": took.total_seconds() if took is not None else None,
+        "status": run.status,
     }
-
-
-# ----- The release page's history ---------------------------------------------
-
-
-def charts(release: Mapping[str, Any]) -> tuple[LineChart, ...]:
-    """Each reading across the releases HQ read, this one marked."""
-
-    history = release["history"]
-    mark = next(
-        (
-            (day, release["commit"][:7])
-            for item in history
-            if item["commit"] == release["commit"] and (day := _day(item))
-        ),
-        None,
-    )
-    marks = (mark,) if mark is not None else ()
-
-    def series(label: str, slot: int, value: Any) -> tuple[str, tuple[tuple[date, float], ...], int]:
-        points = tuple(
-            (day, float(figure)) for item in history if (day := _day(item)) and (figure := value(item)) is not None
-        )
-        return label, points, slot
-
-    return (
-        line_chart(
-            "Memory",
-            "Its container's memory once each release went live.",
-            (series("Memory", 1, lambda item: item["memory"] / 1_048_576 if item["memory"] is not None else None),),
-            unit="MB",
-            marks=marks,
-            in_order=True,
-        ),
-        line_chart(
-            "CPU",
-            "Its CPU from start to its reading, as a share of one core.",
-            (series("CPU", 1, lambda item: item["cpu_percent"]),),
-            unit="%",
-            marks=marks,
-            in_order=True,
-        ),
-        line_chart(
-            "Unit runs",
-            "How long each timed unit's last run took once each release went live.",
-            tuple(
-                series(unit, slot, lambda item, unit=unit: item["units"].get(unit))
-                for slot, unit in enumerate(TIMED, 1)
-            ),
-            unit="s",
-            marks=marks,
-            in_order=True,
-        ),
-    )
-
-
-def _day(item: Mapping[str, Any]) -> datetime | None:
-    return moment(item["went_live_at"])
 
 
 def resources() -> tuple[ResourceSpec, ...]:

@@ -18,7 +18,7 @@ from hq_sdk.testing import plain
 
 from ..path_model import Hop
 from ..projection import projection_scope
-from ..request_path import (
+from ..request.path import (
     _Context,
     _edge,
     request_path,
@@ -244,7 +244,7 @@ class AccessTests(TestCase):
 
     def judged(self, **headers):
         request = a_request(**headers)
-        from ..request_connection import connection
+        from ..request.connection import connection
 
         with projection_scope():
             return _edge(Hop("edge", "Edge"), _Context(request, connection(request), HQ, ()))
@@ -275,7 +275,7 @@ class ReadParityTests(TestCase):
         an_estate()
 
     def test_the_resource_is_the_page_projection_for_the_same_request(self):
-        from .. import request_context
+        from ..request import context as request_context
         from ..resources import list_resource
 
         reader = READER
@@ -290,7 +290,7 @@ class ReadParityTests(TestCase):
         self.assertEqual(served, page)
 
     def test_each_layer_is_sent_once_on_the_hop_it_was_decided_at(self):
-        from .. import request_context
+        from ..request import context as request_context
         from ..resources import list_resource
 
         reader = READER
@@ -311,7 +311,7 @@ class ReadParityTests(TestCase):
         from hq.platform.mcp import services as mcp_services
         from hq.platform.mcp.identity import set_principal
 
-        from .. import request_context
+        from ..request import context as request_context
         from ..security import mcp_principal
 
         request = a_request(**NPM_HEADERS)
@@ -374,7 +374,7 @@ class TokenIdentityTests(TestCase):
         return AgentDevice.objects.create(identity=identity, node_id=LAPTOP_ID, name="a-laptop", **state)
 
     def served(self):
-        from .. import request_context
+        from ..request import context as request_context
         from ..resources import list_resource
         from ..security import Capability, Principal
 
@@ -422,14 +422,14 @@ class ContainerHopTests(TestCase):
     def check(self, *, here, listed):
         from types import SimpleNamespace
 
-        from .. import request_path as module
+        from ..request import path as module
 
         machine = SimpleNamespace(
             containers=[SimpleNamespace(name="example-hq", id=listed)] if listed is not None else []
         )
         with (
-            mock.patch("hq.platform.application.connections.machines_once", return_value=(machine,)),
-            mock.patch("hq.platform.application.request_path.own_container_id", return_value=here),
+            mock.patch("hq.platform.application.machines.machines_once", return_value=(machine,)),
+            mock.patch("hq.platform.application.request.path.own_container_id", return_value=here),
         ):
             # Built as paths.py builds it: step, kind label, then the name.
             return module._container(Hop("container", "Container", "example-hq"), None)
@@ -448,7 +448,7 @@ class ContainerHopTests(TestCase):
         self.assertEqual(check.state, Standing.UNAVAILABLE)
 
     def test_its_own_container_is_read_from_its_mounts_on_any_network(self):
-        from .. import request_path as module
+        from ..request import path as module
 
         container = "0123456789ab" + "c" * 52
         mountinfo = f"612 598 0:52 /var/lib/docker/containers/{container}/hostname /etc/hostname rw\n"

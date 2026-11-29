@@ -20,7 +20,10 @@ from typing import Self
 
 from hq.config.sandbox import DATABASE, isolate
 from hq.platform.application.ui import counted
-from hq.platform.core.tests.task import (
+from tests.mise_tasks import mise_tasks
+from tools.gate.turn import CAPACITY, ONE, in_share, inside, weighed
+from tools.gate.verdict import REPORTS, FailedTest, Gate, Step, run
+from tools.task import (
     RefError,
     Usage,
     changed_tests,
@@ -31,9 +34,6 @@ from hq.platform.core.tests.task import (
     usage,
     worktree,
 )
-from tests.mise_tasks import mise_tasks
-from tools.gate.turn import CAPACITY, ONE, in_share, inside, weighed
-from tools.gate.verdict import REPORTS, FailedTest, Gate, Step, run
 
 ROOT = Path(__file__).resolve().parents[2]
 # Everything after it is the developer's, so a later --parallel or -k wins.
@@ -112,7 +112,7 @@ def is_testdata(path: str) -> bool:
 
 
 def is_python_test_file(path: str) -> bool:
-    """A file the Python suite runs or reads: one under a ``tests/`` folder, or any tree's testdata."""
+    """A file the Python suite runs or reads: a test file (``is_test_file``), or any tree's testdata."""
 
     return is_test_file(path) or is_testdata(path)
 

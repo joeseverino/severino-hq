@@ -19,16 +19,15 @@ lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
 from .absence import NOT_MANAGED, DoesNotApply
-from .analytics import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from .entity_links import entity_link, kind_label, provider_label
 from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
-from .tables import StatusMark
-lazy from .finding_model import CONTAINERS_CARD, TAILNET_CARD
+lazy from .answers.machine import MachineRecord
+lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
+lazy from .findings.model import CONTAINERS_CARD, TAILNET_CARD
 lazy from .locate import host_of
-lazy from .machine_records import MachineRecord
 lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
 lazy from .policy_links import PolicyNames
@@ -56,14 +55,9 @@ def sections_for(machine, *, principal: Principal) -> tuple[ServiceSection, ...]
 
 
 def _identity(machine) -> ServiceSection | None:
-    """The declarations that constitute this machine, and what each is filed as.
-
-    A machine declared twice (as a machine, and as the device the tailnet
-    knows) files the second under a suffixed key, since keys are unique across
-    kinds, so ``x`` and ``x-2`` read as two machines to anyone who meets the
-    second first. A name that looks like a duplicate is worth one row to
-    explain and expensive to rediscover.
-    """
+    """The declarations that constitute this machine, each named with its
+    kind beneath, since two that name one machine (a machine, and the device
+    the tailnet knows) are called by the same name."""
 
     keys = list(
         dict.fromkeys(
@@ -82,23 +76,14 @@ def _identity(machine) -> ServiceSection | None:
     by_key = {r.key: r for r in ManagedResource.objects.filter(key__in=keys)}
     records = tuple(
         (
-            Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
-            Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED),
-            Cell(
-                "Its key ends in a number because the plain key was already in use"
-                if key.rpartition("-")[2].isdigit() and not key.rpartition("-")[2].startswith("0")
-                else "",
-                muted=True,
+            replace(
+                Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
+                lines=(Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED, muted=True),),
             ),
         )
         for key in keys
     )
-    return ServiceSection(
-        id="identity",
-        label="Records in HQ",
-        columns=("Record", "Type", "Note"),
-        records=records,
-    )
+    return ServiceSection(id="identity", label="Records in HQ", columns=("Record",), records=records)
 
 
 # What supplies a name, as this page heads each column.
@@ -120,7 +105,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         return None
 
     catalog = {service.hostname: service for service in listed_services()}
-    measured = traffic_for_hosts(set(hostnames), days=HOST_TRAFFIC_DAYS)
+    measured = host_traffic(hostnames)
     facets = service_facets()
 
     # A blank cell is "nothing supplies this", which is neither unhealthy nor
@@ -137,8 +122,8 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         worst = next(iter(problems_about(link.url, principal)), None)
         if worst is None:
             return Cell.of(link)
-        said = StatusMark(worst["label"].removeprefix(link.label).strip(), tone=worst["status"], pill=False)
-        return replace(Cell.of(link), parts=(Cell(status=said),), role="prose")
+        said = Cell.toned(worst["label"].removeprefix(link.label).strip(), worst["status"])
+        return replace(Cell.of(link), parts=(said,), role="prose")
 
     def traffic(hostname: str) -> Cell:
         reading = measured.get(normalized_hostname(hostname))

@@ -5,11 +5,11 @@ from pydantic import Field, create_model
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
 from . import action_items, derived_reads, glance, glance_refresh, pins
+from .answers.estate import ActionItem, ActionItemRow
 from .appearance import SET_THEME, ThemeCommand, set_theme
 from .contracts import Effect
 from .demo import SET_DEMO, DemoCommand, set_demo, showing_demo
 from .domains import queue_sources
-from .estate_records import ActionItem, ActionItemRow
 from .integration_specs import ON_ITS_PAGE, CapabilitySpec, ListRead, ResourceSpec, typed_keys
 from .plugins import ATTENTION_ORDER
 from .resources import TEXT_FILTER, BoundedQuery, one_of

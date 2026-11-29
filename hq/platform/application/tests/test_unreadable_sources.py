@@ -6,11 +6,11 @@ from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 
-from hq.platform.application.finding_steps import Do
+from hq.platform.application.findings.steps import Do
 
 from .. import plugins
 from ..card_items import Counted, Kpi
-from ..finding_model import Finding
+from ..findings.model import Finding
 from ..plugin_testing import installed, providers_derived_again, sibling
 from ..plugins import PLUGIN_API_VERSION, PluginIntegration, PluginManifest
 from ..ui import DomainOverview
@@ -22,7 +22,7 @@ GOOD_ITEM = Finding(
     rule="example-good",
     subject="",
     severity="serious",
-    title="Good source item",
+    claim="Good source item",
     explanation="Look into it.",
     steps=(Do("Look into it."),),
 )
@@ -87,13 +87,13 @@ class UnreadableSiblingTests(SimpleTestCase):
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
         self.assertEqual(by_source["example.broken"].severity, "attention")
-        self.assertEqual(by_source["example.broken"].title, "Example broken could not be read")
+        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
 
     def test_an_item_with_a_status_outside_the_vocabulary_is_its_sources_failure(self):
         by_source = self.attention(lambda: (SimpleNamespace(status="urgent"),))
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
-        self.assertEqual(by_source["example.broken"].title, "Example broken could not be read")
+        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
 
     def test_an_insight_in_place_of_a_finding_is_its_sources_failure(self):
         # A queue row starts as a finding, so a card of the dashboard's shape
@@ -103,7 +103,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         by_source = self.attention(lambda: (Insight("serious", "Example", "Needs you", "1", "Body."),))
 
         self.assertEqual(by_source["example.good"], GOOD_ITEM)
-        self.assertEqual(by_source["example.broken"].title, "Example broken could not be read")
+        self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
 
     def test_the_stand_in_is_gated_on_what_a_reader_of_its_extension_holds(self):
         self.installed(
@@ -124,16 +124,16 @@ class UnreadableSiblingTests(SimpleTestCase):
             rule="certificate",
             subject="example.com",
             severity="attention",
-            title="Lapses in ten days",
+            claim="Lapses in ten days",
             explanation="Example.",
             steps=(Do("Look into it."),),
         )
-        sooner = replace(later, severity="serious", title="Lapsed")
+        sooner = replace(later, severity="serious", claim="Lapsed")
         other = Finding(
             rule="other",
             subject="",
             severity="attention",
-            title="Something else",
+            claim="Something else",
             explanation="Example.",
             steps=(Do("Look into it."),),
         )
@@ -142,7 +142,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         with self.assertLogs(LOGGER, "ERROR") as logs:
             gathered = [entry["finding"] for entry in plugins.plugin_attention_items()]
 
-        self.assertEqual(sorted(item.title for item in gathered), ["Lapsed", "Something else"])
+        self.assertEqual(sorted(item.said for item in gathered), ["Lapsed", "Something else"])
         (record,) = logs.records
         self.assertIn("example.broken", record.getMessage())
         self.assertIn("example.broken:finding:certificate:example.com", record.getMessage())
@@ -151,7 +151,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         unreadable = self.cards(broken)
 
         self.assertEqual(unreadable["value"], "Unreadable")
-        self.assertEqual(unreadable["status"], "attention")
+        self.assertEqual(unreadable["value"].tone, "attention")
 
     def test_a_card_the_host_cannot_draw_as_it_says_is_its_sources_failure(self):
         """An unknown key, a Counted beside a value, a count not given as a Counted, or one id twice."""
@@ -193,7 +193,7 @@ class KitNamesARefusedAnswerTests(TestCase):
     def test_the_kit_names_a_provider_giving_two_items_one_key(self):
         manifest, contribution = sibling(identifier="example.repeated", name="Repeated")
         repeated = replace(
-            contribution, attention=lambda: (GOOD_ITEM, replace(GOOD_ITEM, title="Good source item again"))
+            contribution, attention=lambda: (GOOD_ITEM, replace(GOOD_ITEM, claim="Good source item again"))
         )
 
         with installed((manifest, repeated)):

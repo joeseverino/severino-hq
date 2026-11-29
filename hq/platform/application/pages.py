@@ -23,9 +23,9 @@ from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .absence import Absent
-from .asks import Ask
+from .asks import Ask, operation_ask
 from .fragments import FragmentMixin
-from .tone import Tone
+from .tone import Tone, Toned
 from .ui import PageNavigation, button_classes
 from .url_query import with_query
 lazy from .action_links import command_url
@@ -37,8 +37,8 @@ lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
 lazy from .refusal_status import Refusal, refusal_of
-lazy from .request_context import current as current_request
-lazy from .request_identity import signed_in
+lazy from .request.context import current as current_request
+lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
 lazy from .security import AuthorizationError, Capability, web_principal
@@ -98,6 +98,9 @@ class PageAction:
     sends: Mapping[str, str] = dataclasses.field(default_factory=dict, init=False, hash=False)
     # The press on the command's own confirmation, loud where it destroys.
     confirms: bool = dataclasses.field(default=False, init=False)
+    # A lone press that asks the controller for an operation, drawn as the
+    # ask that says how that operation stands (``_followed``).
+    asked: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
 
     @classmethod
     def command(
@@ -118,7 +121,8 @@ class PageAction:
         unusable, saying why, while the command would be refused for ``target``.
         """
 
-        return cls._offered(name, target, variant, query, refused, primary=primary)
+        offered = cls._offered(name, target, variant, query, refused, primary=primary)
+        return offered and _followed(name, target, offered)
 
     @classmethod
     def post(
@@ -137,17 +141,9 @@ class PageAction:
         ``target``, built as ``command`` builds its control; ``confirms`` makes
         it the press on its view's confirmation."""
 
-        return cls._offered(
-            name,
-            target,
-            variant,
-            query,
-            refused,
-            primary=primary,
-            posts=True,
-            sends=dict(sends or {}),
-            confirms=confirms,
-        )
+        sent = {"sends": dict(sends or {}), "confirms": confirms}
+        offered = cls._offered(name, target, variant, query, refused, primary=primary, posts=True, **sent)
+        return offered and _followed(name, target, offered)
 
     @classmethod
     def dialog(
@@ -203,14 +199,15 @@ class PageAction:
     @classmethod
     def of(cls, link: Any) -> PageAction:
         """An ``ActionLink`` as a page control, drawn unusable, saying why,
-        while its command would be refused."""
+        while its command would be refused; a press that asks the controller
+        for an operation says how it stands (``asks.operation_ask``)."""
 
         if isinstance(link, PageAction):
             return link
         values = dataclasses.asdict(link) if dataclasses.is_dataclass(link) else dict(link)
         method = values.get("method", "GET").lower()
         refusal = values.get("refusal", "")
-        return cls._built(
+        built = cls._built(
             label=values["label"],
             url=values["url"],
             primary=values.get("recommended", False),
@@ -219,6 +216,7 @@ class PageAction:
             method=method,
             danger=values.get("effect") == Effect.DESTRUCTIVE,
         )
+        return _followed(values.get("capability", ""), values.get("target", ""), built)
 
     @classmethod
     def _built(cls, **values: Any) -> PageAction:
@@ -344,6 +342,17 @@ class RowOrder:
         )
 
 
+def _followed(name: str, target: Target, action: PageAction) -> PageAction:
+    """``action``, a command's lone press that asks the controller for an
+    operation carrying the ask that says how it stands (``asks.operation_ask``)."""
+
+    if action.method == "post" and not (action.disabled or action.sends or action.confirms):
+        subject = "" if isinstance(target, Mapping) else str(target)
+        asked = operation_ask(name, subject, action.label, action.url, title=action.title, primary=action.primary)
+        object.__setattr__(action, "asked", asked)
+    return action
+
+
 def _pressed(label: str, url: str, *, title: str, sends: Mapping[str, str] | None = None) -> PageAction:
     """A row's own press on the address its command reached (``_reached_by``)."""
 
@@ -352,9 +361,10 @@ def _pressed(label: str, url: str, *, title: str, sends: Mapping[str, str] | Non
 
 @dataclass(frozen=True, slots=True)
 class PageBadge:
-    """A short fact beside a page's title: its reach, that it is read-only."""
+    """A short fact beside a page's title: its state, a pill; or its reach,
+    that it is read-only, words in a tone."""
 
-    label: str
+    state: Toned | str
     tone: Tone | None = None
     title: str = ""
 
@@ -851,12 +861,6 @@ def declared_runs(view: Callable[..., Any]) -> tuple[tuple[str, str], ...]:
     if isinstance(declared, RouteNamed):
         return ()
     return tuple((each, "") if isinstance(each, str) else each for each in declared)
-
-
-def declares_runs(view: Callable[..., Any]) -> bool:
-    """Whether the routed ``view`` says what it runs: its commands, or the one its route names."""
-
-    return bool(_declared(view))
 
 
 def _declared(view: Callable[..., Any]) -> Runs:

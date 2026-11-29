@@ -5,13 +5,14 @@ from functools import cached_property
 from typing import override
 
 from django.http import Http404
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin, RouteNamed
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone
@@ -23,7 +24,7 @@ lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import RUN, operation_of
+lazy from hq.platform.application.work_runs import RUN, operation_of, run_word
 
 from .models import Job, JobState
 
@@ -57,7 +58,7 @@ class JobListView(ListPageMixin, TemplateView):
             "failed",
             css="key-col",
             kind="status",
-            cell=lambda row: Cell(row["state_label"], tone=str(row["tone"])),
+            cell=lambda row: Cell.state(run_word(row["state_label"])),
         ),
         TableColumn("Started", "created_at", cell=lambda row: Cell(moment=moment(row["created_at"]))),
         TableColumn("Duration", kind="numeric", cell=lambda row: Cell(_ran_for(row["duration_seconds"]))),
@@ -131,7 +132,7 @@ class RunView(RecordPageMixin, TemplateView):
         cancel = cancel_action(
             run["operation_id"], playbook, run["state"], run["effect"], web_principal(self.request.user)
         )
-        # Its playbook again as it was asked (``finding_runs.run_again``), once it has ended, while that playbook is adopted.
+        # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that playbook is adopted.
         again = (
             PageAction.command(run["capability"], variant=AGAIN, query={"again": str(run["operation_id"])})
             if not self.following_run and playbook and capability_spec(run["capability"])
@@ -142,7 +143,7 @@ class RunView(RecordPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["page_badges"] = (PageBadge(self.record["state_label"], Tone(self.record["tone"])),)
+        context["page_badges"] = (PageBadge(run_word(self.record["state_label"])),)
         context["following_run"] = self.following_run
         context.update(run_context(self.record, user=self.request.user))
         return context

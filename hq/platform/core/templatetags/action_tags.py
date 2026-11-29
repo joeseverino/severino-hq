@@ -14,10 +14,10 @@ lazy from dataclasses import asdict, is_dataclass
 from django import template
 from django.middleware.csrf import get_token
 from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
+from hq.platform.application.routes import reverse
 from hq.platform.application.tone import Tone
 from hq.platform.core.held_values import format_html, format_html_join
 from hq.platform.core.part_examples import tags
@@ -28,9 +28,10 @@ lazy from hq.platform.application import action_items, asks, decisions
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.capabilities import capability_words
 lazy from hq.platform.application.dashboard import gathered_rows
+lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, offered_now
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query
@@ -534,11 +535,11 @@ def show_newer():
 
 
 def _read_set(name: str) -> str:
-    return name and live_reads.region(name) and name
+    return name and region(name) and name
 
 
 def live_region(
-    name: Annotated[str, Describe("The read set it is drawn from (`core.live`)."), Reads(_read_set)],
+    name: Annotated[str, Describe("The read set it is drawn from (`derived_inputs`)."), Reads(_read_set)],
     drawn: Annotated[Any, Describe("Whether it follows that set now.")] = True,
     at: Annotated[str | None, Describe("Its own address; the page's own when empty.")] = None,
 ):
@@ -651,7 +652,7 @@ slotted(
         about="The hooks of a part of a page that is drawn again as what it is drawn from commits.",
         rules="""
         The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
-        `data_fragment_live` is; its set is one `core.live` declares (`hand_drawn`'s live-region shape).
+        `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
         """,
         function=live_region,
         example=Example('<div{% live_region "estate" at="" %}>An example line.</div>'),

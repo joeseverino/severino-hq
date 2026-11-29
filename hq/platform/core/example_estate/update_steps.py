@@ -1,5 +1,5 @@
 """An app update's way through its steps, as each seed leaves it: its
-approval queued, refused, applied or held on its host, and the Open PR of an
+approval queued, refused, applying or applied on its host, and the Open PR of an
 app Renovate holds, from its press to the pull request its run opened."""
 
 from datetime import timedelta
@@ -13,7 +13,12 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderInventory,
 )
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND, PROVIDER, PULL_REQUEST_KIND
+from hq.domains.control_plane.observations.github import (
+    DEPENDENCY_RUN_KIND,
+    PROVIDER,
+    PULL_REQUEST_KIND,
+    REPOSITORY_KIND,
+)
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
 from .names import GITHUB, MACHINE, hexed, iso
@@ -22,8 +27,13 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
-# apply refused, held on the pull unit it started, or applied.
-PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, HELD = "queued", "preview-failed", "not-applied", "held"
+# apply refused, that and a commit merged since that leaves the app alone,
+# still applying, applied, or applied by a merge that changed the machine's
+# own half, which only a host run installs.
+PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
+MERGED_SINCE, HOST_CHANGED = "not-applied-merged-since", "applied-host-changed"
+# What the machine says only a host run installs, and the command that runs it.
+_HOST_HALF = {"host_changed": ["roles/apps_pull"], "host_run": f"ansible-playbook host.yml --limit {MACHINE}"}
 # The steps a run stops on when the host refuses to start the pull.
 _REFUSED = (
     ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
@@ -31,35 +41,72 @@ _REFUSED = (
 )
 
 
-def _held(applied, merged: str) -> None:
-    """``applied`` held on the pull unit its playbook started, a minute in,
-    while the updated app's container is recreated on HQ's machine."""
+def _applying(applied) -> None:
+    """``applied`` taken by the playbook worker a minute ago and still running."""
 
-    from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, OperationRequest
-    from hq.domains.control_plane.observations.host import DOCKER_CONTAINER
-    from hq.platform.application.resource_operations import HANDOFF
+    from hq.domains.control_plane.models import OperationRequest
 
-    now = timezone.now()
-    claimed = now - timedelta(minutes=1)
+    claimed = timezone.now() - timedelta(minutes=1)
     OperationRequest.objects.filter(pk=applied.pk).update(
         state=OperationRequest.State.CLAIMED,
         claimed_by="example-worker",
         claimed_at=claimed,
         completed_at=None,
         lease_expires_at=claimed + timedelta(seconds=1500),
-        result={HANDOFF: {MACHINE: f"example-pull@{merged}.service"}},
+        result={},
     )
-    for number, (event, ago) in enumerate((("destroy", 40), ("start", 35), ("health_status: healthy", 20)), start=1):
-        InboundEvent.objects.create(
-            provider="host",
-            event=f"{DOCKER_CONTAINER}.{event}",
-            subject=UPDATED_APP,
-            delivery_id=f"00000000-0000-4000-9000-{number:012d}",
-            source=InboundSource.HOST,
-            received_at=now - timedelta(seconds=ago),
-            applied_at=now - timedelta(seconds=ago),
-            outcome=InboundOutcome.APPLIED,
-        )
+
+
+def _moved_on(merged: str) -> None:
+    """A commit merged after ``merged`` that changes none of the apps: the default branch's head moves alone."""
+
+    repository = f"example/{APPS}"
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**each, "head": {"sha": hexed("since", merged, length=40)}}
+            if each.get("repository") == repository
+            else each
+            for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+        ),
+    )
+
+
+def _merged_on_main(update: dict, merged: str) -> None:
+    """GitHub read after ``update`` merged as ``merged``: its pull request
+    closed, and the default branch at that commit pinning what it moved."""
+
+    pulls = ProviderInventory.objects.get(kind=PULL_REQUEST_KIND)
+    store(PULL_REQUEST_KIND, *(each for each in pulls.records if each.get("number") != update["number"]))
+    pins = [
+        {"path": file["path"], "service": image["service"], "image": image["after"]}
+        for file, app in zip(update["files"], update["apps"], strict=True)
+        for image in app["images"]
+    ]
+    repository = f"example/{APPS}"
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**each, "head": {"sha": merged}, "compose_images": [*(each.get("compose_images") or ()), *pins]}
+            if each.get("repository") == repository
+            else each
+            for each in held
+        ),
+    )
+
+
+def _stopped() -> None:
+    """The updated app's container as HQ read it after its apply failed: stopped."""
+
+    inventory = ProviderInventory.objects.get(kind="portainer.container")
+    inventory.records = [
+        {**record, "state": "exited", "status": "Exited (1) 4 minutes ago"}
+        if record.get("name") == UPDATED_APP
+        else record
+        for record in inventory.records
+    ]
+    inventory.save(update_fields=["records"])
 
 
 def approval(owner, ended: str) -> None:
@@ -67,7 +114,9 @@ def approval(owner, ended: str) -> None:
     queued as its approval queues it and ended as its worker leaves it."""
 
     from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import applier
+    from hq.platform.application.app_update_approval import applier, correlation
+    from hq.platform.application.app_update_flow import UPDATE
+    from hq.platform.application.app_updates import app_updates
     from hq.platform.application.automation_runs import CHECK, resource_key
     from hq.platform.application.resource_operations import THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
@@ -77,11 +126,18 @@ def approval(owner, ended: str) -> None:
     # The playbook the real approval previews and applies with.
     manifest = applier()
     playbook = ManagedResource.objects.get(key=resource_key(manifest.id))
+    # What the real approval carries for each update the pull request makes.
+    targets = [
+        [each.app, target]
+        for each in app_updates()
+        if (each.repository, each.number) == (repository, update["number"])
+        for target in each.targets
+    ]
     applies = {
         "operation": manifest.id,
         "revision": manifest.revision,
         "hosts": [MACHINE],
-        "correlation": f"{repository}#{update['number']}@{update['head'][:12]}",
+        "correlation": correlation(repository, targets, update["head"]),
     }
     events = [
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
@@ -96,22 +152,35 @@ def approval(owner, ended: str) -> None:
         OperationRequest.objects.filter(pk=operation.pk).update(**finished)
         return operation
 
-    merging = {"head_sha": update["head"], "apps": [UPDATED_APP], THEN: applies}
-    previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: merging}
+    carried = {key: applies[key] for key in ("operation", "revision", "hosts")}
+    merging = {
+        "head_sha": update["head"],
+        "apps": [UPDATED_APP],
+        THEN: UPDATE.then(**carried, repository=repository, targets=targets),
+    }
+    previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}
     if ended == PREVIEW_QUEUED:
         enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)))
         return
     if ended == PREVIEW_FAILED:
         record(playbook, "run", "failed", asked=previewed, result={"message": "A task failed.", "events": events})
         return
-    record(playbook, "run", "succeeded", asked=previewed, result={})
+    # The machine has never pulled, as a host first applied to says.
+    first = {"revision": update["head"], "last_attempt": "", "ok": False}
+    record(
+        playbook,
+        "run",
+        "succeeded",
+        asked=previewed,
+        result={"stated": {"readings": {MACHINE: {"apps.receipt": [first]}}}},
+    )
     pull = ManagedResource.objects.create(
         key=f"example-pull-request-{APPS}-{update['number']}",
         kind=delivery.PULL_REQUEST_KIND,
         spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
     )
     merged = hexed("merged", APPS, length=40)
-    failed = ended == NOT_APPLIED
+    failed = ended in (NOT_APPLIED, MERGED_SINCE)
     applied = record(
         playbook,
         "run",
@@ -121,12 +190,28 @@ def approval(owner, ended: str) -> None:
         if failed
         else {
             "stated": {
-                "readings": {MACHINE: {"apps.receipt": [{"revision": merged, "last_attempt": merged, "ok": True}]}}
+                "readings": {
+                    MACHINE: {
+                        "apps.receipt": [
+                            {
+                                "revision": merged,
+                                "last_attempt": merged,
+                                "ok": True,
+                                **(_HOST_HALF if ended == HOST_CHANGED else {}),
+                            }
+                        ]
+                    }
+                }
             }
         },
     )
-    if ended == HELD:
-        _held(applied, merged)
+    if ended == APPLYING:
+        _applying(applied)
+    if failed:
+        _merged_on_main(update, merged)
+        _stopped()
+    if ended == MERGED_SINCE:
+        _moved_on(merged)
     record(
         pull,
         "merge",
@@ -148,7 +233,6 @@ def opening(owner, at: str) -> None:
     app's pull request."""
 
     from hq.platform.application.capabilities import run_capability
-    from hq.platform.application.read_requests import forced_reads, take
     from hq.platform.application.refusal_status import refused
     from hq.platform.application.security import web_principal
 
@@ -158,8 +242,6 @@ def opening(owner, at: str) -> None:
         raise RuntimeError(f"The estate's Open PR was refused: {answer.answer}")
     if at == ASKED:
         return
-    # The controller's pass took the ask and handed the run off.
-    take(forced_reads())
     opened = {
         "repository": f"example/{APPS}",
         "branch": f"renovate/{HELD_APP}",

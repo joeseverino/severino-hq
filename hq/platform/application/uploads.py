@@ -5,7 +5,7 @@ and each command's file its own (``command_fields.Upload``), which the form
 drawn from that command takes and a call of it sends as base64, so what HQ
 takes is whatever is composed, extensions' forms included. The API and MCP
 hold each call's body to it, and the proxy in front of HQ to the largest
-(``proxy_findings``).
+(``findings.proxy``).
 """
 
 import math

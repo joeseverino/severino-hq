@@ -20,7 +20,7 @@ from .json_schemas import ObservedMoment
 from .labels import dotted, lower_first
 from .standards import Standing
 from .tone import Tone
-lazy from . import connection_tables
+lazy from .connections import tables as connection_tables
 lazy from .freshness import Freshness, freshness as reading_freshness
 lazy from .moments import when
 
@@ -226,7 +226,7 @@ class Hop:
     # On a path walked for a request (``hq_path(request)``): what the request
     # itself carried here, whether it agrees with the readings, and the
     # checks of the request standard decided at this hop (each its
-    # ``Check.hop``). See ``application.request_path``.
+    # ``Check.hop``). See ``application.request.path``.
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()

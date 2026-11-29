@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
+from .connections import Target
 from .secret_words import NAMED, NAMES, PRIVATE_KEY
 
 # The bridge contract's RunEvent bounds, and its report's.
@@ -37,6 +38,29 @@ _OUTCOMES = {
     "runner_on_skipped": "skipped",
     "runner_on_unreachable": "unreachable",
 }
+# A machine Ansible could not reach that answered and refused the login's key:
+# its unreachable result's msg carries OpenSSH's own words for that
+# (``sshconnect2.c``), as Ansible's ssh connection passes them on
+# (``ansible/plugins/connection/ssh.py``, ``_handle_failure``).
+LOGIN_REFUSED = "refused"
+_KEY_REFUSED = "Permission denied ("
+
+# ansible-runner names every result by the play's host (``awx_display.py``,
+# ``'host': result._host.get_name()``), whichever machine a task was delegated
+# to. ansible-core 2.22 puts that machine in the result as
+# ``_ansible_delegated_vars``' ``ansible_delegated_host`` once the task's action
+# returns (``executor/task_executor.py``, lines 637-652), but a result that
+# could not reach its machine is built from the connection's error instead
+# (``TaskExecutor._execute``, lines 325-329) and carries none; Ansible's own
+# callbacks then read the task's ``delegate_to`` (``plugins/callback/__init__.py``,
+# line 256), which ansible-runner does not pass on. So a machine not reached is
+# told by the address OpenSSH's words in its message name, the port it could not
+# connect to (``sshconnect.c``) or the login whose key it refused
+# (``sshconnect2.c``), held to the run's own logins.
+_DELEGATED = "_ansible_delegated_vars"
+_SSH_NAMED = re.compile(
+    r"connect to host (?P<host>\S+) port (?P<port>\d+):|(?P<user>[^\s@]+)@(?P<at>\S+): Permission denied \("
+)
 
 # The action of Ansible's own check of a role's arguments, which it runs
 # before every role that declares an argument spec. It is no task of the
@@ -65,6 +89,9 @@ class Event:
     # The task's message as JSON when it said data rather than words (a
     # debug of a variable), which ``message`` then leaves empty.
     data: str = ""
+    # The play's host, when the task acted on the other machine ``host``
+    # names: its start stands under the play's host (``Tasks``).
+    play_host: str = ""
 
     def as_report(self) -> dict[str, Any]:
         return {
@@ -113,9 +140,29 @@ def _one_line(value: Any) -> str:
     return " ".join(str(value).split())
 
 
-def from_ansible(event: Mapping[str, Any], secrets: Collection[str] = ()) -> Event | None:
+def _acted_on(play_host: str, result: Mapping[str, Any], said: Any, logins: Mapping[str, Target]) -> str:
+    """The machine a task acted on (``_DELEGATED``): the one it was delegated
+    to, or else the one login of ``logins`` its message names, else the play's host."""
+
+    delegated = result.get(_DELEGATED)
+    if isinstance(delegated, Mapping) and isinstance(found := delegated.get("ansible_delegated_host"), str) and found:
+        return found
+    named = _SSH_NAMED.search(said) if isinstance(said, str) else None
+    if named is None:
+        return play_host
+    host, port, user = named["host"] or named["at"], named["port"], named["user"]
+    reached = [
+        machine
+        for machine, target in logins.items()
+        if target.host == host and (port is None or int(port) == target.port) and user in (None, target.user)
+    ]
+    return reached[0] if len(reached) == 1 else play_host
+
+
+def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target], secrets: Collection[str] = ()) -> Event | None:
     """The outcome one ansible-runner event reports, ``STARTED`` for a task it
-    begins on a machine, or None for an event that is neither."""
+    begins on a machine, or None for an event that is neither; a task's
+    machine is the one of ``logins`` it acted on (``_acted_on``)."""
 
     outcome = _OUTCOMES.get(str(event.get("event", "")))
     data = event.get("event_data")
@@ -133,17 +180,21 @@ def from_ansible(event: Mapping[str, Any], secrets: Collection[str] = ()) -> Eve
     # "censored" is Ansible's own stand-in for the result of a task marked no_log.
     hidden = "censored" in result
     said = result.get("msg", "")
+    if outcome == "unreachable" and isinstance(said, str) and _KEY_REFUSED in said:
+        outcome = LOGIN_REFUSED
     message = HIDDEN if hidden else strike(_one_line(said), secrets) if isinstance(said, str) else ""
     returned = "" if hidden or isinstance(said, str) else strike(json.dumps(said, sort_keys=True, default=str), secrets)
-    host = strike(_one_line(data.get("host", "")), secrets)
+    play_host = _clip(strike(_one_line(data.get("host", "")), secrets), HOST_LIMIT)
+    host = _clip(strike(_one_line(_acted_on(play_host, result, said, logins)), secrets), HOST_LIMIT)
     task = strike(_one_line(data.get("task", "")), secrets)
     return Event(
-        _clip(host, HOST_LIMIT),
+        host,
         _clip(task, TASK_LIMIT),
         outcome,
         _clip(message, MESSAGE_LIMIT),
         () if hidden else tuple(_clip(strike(_one_line(each), secrets), MESSAGE_LIMIT) for each in warnings),
         _clip(returned, MESSAGE_LIMIT),
+        play_host if host != play_host else "",
     )
 
 
@@ -218,16 +269,10 @@ class Stopped:
 
 
 # The stats a playbook states with ``ansible.builtin.set_stats`` that a report
-# carries: its result, and its readings, preview and hand-off (``RunStated``).
+# carries: its result, and its readings and preview (``RunStated``).
 RESULT_STAT = "result"
 READINGS_STAT = "readings"
 PREVIEW_STAT = "preview"
-HANDOFF_STAT = "handoff"
-# A systemd unit's name, the contract's ``UnitName``: what a hand-off names.
-UNIT_NAME = re.compile(
-    r"^(?:[A-Za-z0-9:_.@-]|\\x[0-9a-f]{2})+\.(?:service|socket|mount|automount|swap|target|path|timer|slice)$"
-)
-UNIT_NAME_LIMIT = 255
 
 # The bridge contract's RunStated bounds: the compact JSON of all of it, the
 # records of one machine and kind (and the lines of one machine's preview),
@@ -242,26 +287,25 @@ KIND_LIMIT = 100
 # machine's preview, or everything a stat held for a machine the run is not on.
 ELSEWHERE = "for a machine it was not run on"
 PAST_BOUNDS = "past the bridge's bounds"
-MISSHAPEN = "not shaped as a reading, a preview or a hand-off"
+MISSHAPEN = "not shaped as a reading or a preview"
 
 
 @dataclass(frozen=True, slots=True)
 class Stated:
     """What a playbook stated as its run ended: its result in a line, its
-    readings (``{machine: {kind: [record]}}``), preview (``{machine:
-    [line]}``) and hand-off (``{machine: unit}``) on the run's machines
-    alone, and how many parts were left out and why."""
+    readings (``{machine: {kind: [record]}}``) and preview (``{machine:
+    [line]}``) on the run's machines alone, and how many parts were left out
+    and why."""
 
     result: str | None
     readings: dict[str, dict[str, list[Any]]]
     preview: dict[str, list[str]]
     left_out: dict[str, int]
-    handoff: dict[str, str]
 
     def as_report(self) -> dict[str, Any]:
         """The report's ``stated``: each stat that holds anything."""
 
-        said = {READINGS_STAT: self.readings, PREVIEW_STAT: self.preview, HANDOFF_STAT: self.handoff}
+        said = {READINGS_STAT: self.readings, PREVIEW_STAT: self.preview}
         return {name: value for name, value in said.items() if value}
 
 
@@ -352,15 +396,6 @@ class _Parts:
                     found.setdefault(machine, {})[kind] = kept
         return found
 
-    def handoff(self, stat: Any) -> dict[str, str]:
-        found: dict[str, str] = {}
-        for machine, unit in self.by_machine(stat).items():
-            if isinstance(unit, str) and len(unit) <= UNIT_NAME_LIMIT and UNIT_NAME.fullmatch(unit):
-                found[machine] = unit
-            else:
-                self.leave_out(MISSHAPEN)
-        return found
-
     def preview(self, stat: Any) -> dict[str, list[str]]:
         found: dict[str, list[str]] = {}
         for machine, lines in self.by_machine(stat).items():
@@ -373,7 +408,7 @@ class _Parts:
 def stated(event: Mapping[str, Any], hosts: Collection[str] = (), secrets: Collection[str] = ()) -> Stated | None:
     """What a playbook stated as it ended, from the ``playbook_on_stats`` event, or None for any other event.
 
-    Only ``result``, ``readings``, ``preview`` and ``handoff`` are read. A machine outside
+    Only ``result``, ``readings`` and ``preview`` are read. A machine outside
     the run's ``hosts``, a misshapen part or one past ``RunStated``'s bounds is
     left out, and what is kept is struck of secrets.
     """
@@ -386,12 +421,11 @@ def stated(event: Mapping[str, Any], hosts: Collection[str] = (), secrets: Colle
     parts = _Parts(hosts, secrets)
     readings = parts.readings(artifact.get(READINGS_STAT))
     preview = parts.preview(artifact.get(PREVIEW_STAT))
-    handoff = parts.handoff(artifact.get(HANDOFF_STAT))
-    found = Stated(_result(artifact.get(RESULT_STAT), secrets), readings, preview, parts.left_out, handoff)
+    found = Stated(_result(artifact.get(RESULT_STAT), secrets), readings, preview, parts.left_out)
     if stated_bytes(found.as_report()) <= STATED_BYTES:
         return found
     parts.leave_out(PAST_BOUNDS, sum(map(len, readings.values())) + len(preview))
-    return Stated(found.result, {}, {}, parts.left_out, handoff)
+    return Stated(found.result, {}, {}, parts.left_out)
 
 
 def _result(result: Any, secrets: Collection[str]) -> str | None:
@@ -412,7 +446,7 @@ def _result(result: Any, secrets: Collection[str]) -> str | None:
 
 # The tasks a run's progress keeps first when it has more than it can carry:
 # what is under way, and what changed a machine or went wrong; and any that warned.
-_KEPT_FIRST = frozenset({STARTED, "changed", "failed", "unreachable"})
+_KEPT_FIRST = frozenset({STARTED, "changed", "failed", "unreachable", LOGIN_REFUSED})
 
 
 class Tasks:
@@ -428,7 +462,7 @@ class Tasks:
         self.changed = True
         for index in range(len(self._events) - 1, -1, -1):
             held = self._events[index]
-            if held.outcome == STARTED and (held.host, held.task) == (event.host, event.task):
+            if held.outcome == STARTED and (held.host, held.task) == (event.play_host or event.host, event.task):
                 self._events[index] = event
                 return
         self._events.append(event)

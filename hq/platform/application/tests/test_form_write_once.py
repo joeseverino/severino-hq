@@ -28,11 +28,12 @@ from hq.domains.calendars.models import Entry
 from hq.domains.calendars.views import EntryCreateView
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
+from hq.platform.application import capabilities
 from hq.platform.application.markup_testing import with_class
+from hq.platform.core import writes
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import operator
 
-from .. import capabilities, writes
 from ..capabilities import Ran, command_spec
 from ..plugin_testing import form_keyed
 from ..security import OPERATOR_CAPABILITIES, Principal

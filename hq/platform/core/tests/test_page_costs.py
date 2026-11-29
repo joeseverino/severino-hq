@@ -10,6 +10,7 @@ from django.contrib.sessions.models import Session
 from django.core.management import call_command
 from django.test import TestCase, modify_settings
 
+from hq.platform.application.plugin_testing import installed, sibling
 from hq.platform.core.example_estate.testing import as_production
 from hq.platform.core.testing import operator
 
@@ -39,6 +40,12 @@ class PageCostsTests(TestCase):
         self.assertGreater(drawn["html_bytes"], 0)
         self.assertEqual(said["pages"][MISSING]["status"], 404)
         self.assertFalse(Session.objects.exists(), "the walk's session outlived it")
+
+    def test_the_walk_names_each_extension_it_composed(self):
+        with installed(sibling(), alone=True):
+            said = walked()
+
+        self.assertEqual(said["extensions"], [{"id": "example.alpha", "version": "0.0.0"}])
 
     def test_with_no_operator_nothing_is_read(self):
         said = walked()

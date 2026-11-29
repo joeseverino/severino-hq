@@ -17,18 +17,16 @@ open problems whose fix is read here (`problems`).
     {% detail %}{% if worker.deployed_at %}<small>Deployed {{ worker.deployed_at|when }}</small>{% endif %}
     {% endfact %}
     {% if worker.deployed %}
-    {% fact "Routes" tone=worker.behind|yesno:"attention,good" %}{{ worker.behind|yesno:"Behind,Current" }}{% endfact %}
+    {% fact "Routes" %}{% if worker.behind %}{% status "Behind" tone="attention" %}{% else %}{% status "Current" tone="good" %}{% endif %}{% endfact %}
     {% endif %}
     {% fact "Invocations, 24 h" value=worker.requests %}
     {% fact "Errors, 24 h" value=worker.errors %}
     {% fact "CPU time, p50" %}{{ worker.cpu_time_p50_ms|measured:"ms,-1" }}{% detail %}{% if worker.cpu_time_p99_ms is not None %}<small>p99 {{ worker.cpu_time_p99_ms|measured:"ms,-1" }}</small>{% endif %}{% endfact %}
     {% for route in worker.routes %}
-    {% fact route.label|add:", 24 h" tone=route.refusing|yesno:"attention," %}{{ route.accepted }} <small>accepted</small>
-    {% detail %}{% for line in route.said %}<small>{{ line }}</small>{% endfor %}
-    {% endfact %}
+    {% fact route.label|add:", 24 h" value=route.said %}
     {% endfor %}
-    {% fact "Reading" tone=standing.tone %}{% if standing.read %}{% include "partials/_reading_age.html" with at=standing.age.observed_at only %}{% else %}{{ standing.label }}{% endif %}
-    {% detail %}{% if standing.sight.remedy %}<small>{{ standing.sight.remedy }}</small>{% endif %}
+    {% fact "Reading" %}{% if standing.read and standing.state != "partial" %}{% include "partials/_reading_age.html" with reading=standing.age at=standing.age.observed_at only %}{% else %}{% status standing.label tone=standing.tone %}{% endif %}
+    {% detail %}{% if standing.state == "partial" %}<small>{{ standing.age.observed_at|last_read }}</small>{% endif %}{% for line, cause in standing.sight.why %}<small>{% muted tip=cause %}{{ line|capfirst }}{% endmuted %}</small>{% endfor %}
     {% endfact %}
   {% endfacts %}
 {% endsection %}

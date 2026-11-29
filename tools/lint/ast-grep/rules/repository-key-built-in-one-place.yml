@@ -1,5 +1,5 @@
 # A repository is owner/name and GitHub ignores its case. How HQ compares
-# two is projects.repository_key: a second place that builds that key from a
+# two is github_public.repository_key: a second place that builds that key from a
 # URL is a second rule, and the copies drift, one lower-casing and the next
 # not, so a project cased unlike GitHub's name quietly stops matching. A key
 # is "/".join(parts).lower(), a lookup by a "/".join, or a mapping keyed by
@@ -9,8 +9,8 @@
 id: repository-key-built-in-one-place
 language: python
 severity: error
-message: A repository key is built outside projects.repository_key.
-note: Call repository_key(repository) from hq.platform.application.projects.
+message: A repository key is built outside github_public.repository_key.
+note: Call repository_key(repository) from hq.platform.application.github_public.
 utils:
   slash-join:
     kind: call
@@ -28,7 +28,7 @@ utils:
 ignores:
   - "*/tests/**"
   - "*/migrations/**"
-  - "hq/platform/application/projects.py"
+  - "hq/platform/application/github_public.py"
 rule:
   any:
     # "/".join(parts).lower()

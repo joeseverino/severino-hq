@@ -31,6 +31,7 @@ class EstateRunTests(TestCase):
             "done": self.runs(state=State.SUCCEEDED),
             "failed a task": self.runs(state=State.FAILED, result__outcome__ending="task_failed"),
             "machine unreached": self.runs(state=State.FAILED, result__outcome__ending="unreachable"),
+            "key refused": self.runs(state=State.FAILED, result__outcome__ending="key_refused"),
             "cancelled while it ran": self.runs(state=State.CANCELLED, result__events__isnull=False).exclude(
                 result__outcome__ending="unknown"
             ),
@@ -48,6 +49,24 @@ class EstateRunTests(TestCase):
             with self.subTest(run=run.pk):
                 self.assertTrue(run.result["events"])
                 self.assertEqual({event["host"] for event in run.result["events"]}, set(run.input["hosts"]))
+
+    def test_a_run_s_sentence_says_how_it_ended_and_never_a_task_s_warning(self):
+        from hq.platform.application.work_runs import run_row
+
+        warned = []
+        for run in self.runs(state__in=(State.SUCCEEDED, State.FAILED)):
+            with self.subTest(run=run.pk):
+                note = run_row(run).note
+                warnings = [warning for event in run.result["events"] for warning in event["warnings"]]
+                warned += warnings
+                self.assertTrue(note)
+                for warning in warnings:
+                    self.assertNotIn(warning, note)
+        self.assertTrue(warned)
+        refused = self.runs(result__outcome__ending="key_refused").get()
+        ended = refused.result["outcome"]
+        for named in (ended["host"], ended["message"]):
+            self.assertIn(named, run_row(refused).note)
 
     def test_each_run_names_its_machines_as_rows(self):
         for run in self.runs():

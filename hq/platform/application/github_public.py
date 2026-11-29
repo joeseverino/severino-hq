@@ -70,6 +70,19 @@ def github_repository(repository_url: str) -> tuple[str, str] | None:
     return (owner, repository) if owner and repository else None
 
 
+def repository_key(repository: str) -> str:
+    """How HQ compares repositories: ``owner/name``, lower-cased, as GitHub does.
+
+    Takes a repository's URL or its ``owner/name``. A URL that names no GitHub
+    repository has no key.
+    """
+
+    if "://" not in repository:
+        return repository.strip().lower()
+    parts = github_repository(repository)
+    return "/".join(parts).lower() if parts else ""
+
+
 def _repository_url(value: str) -> str:
     value = value.strip().removesuffix("/")
     if value and github_repository(value) is None:

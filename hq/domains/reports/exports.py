@@ -18,7 +18,7 @@ from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.absence import UNREPORTED, NoneHeld
-from hq.platform.application.expenses import cost_totals, costs_by_category
+from hq.platform.application.cost_sums import cost_totals, costs_by_category
 from hq.platform.application.labels import dotted
 from hq.platform.application.money import money
 from hq.platform.application.projection import iso

@@ -54,8 +54,11 @@ def went_live(deployment: Mapping[str, Any]) -> bool:
 
 
 def said(deployment: Mapping[str, Any]) -> tuple[str, Tone]:
-    """How it ended, in a few words, and in which tone."""
+    """How it ended, in a few words, and in which tone; a release a later
+    deploy replaced (``replaced``, which a release's record holds) says so."""
 
+    if deployment.get("replaced") and went_live(deployment):
+        return "Replaced", Tone.NEUTRAL
     declared_outcome = outcome(deployment)
     if declared_outcome is None:
         return _STATES.get(str(deployment.get("state") or ""), _GOING)

@@ -350,8 +350,8 @@ class DeclarationTests(SimpleTestCase):
             outbound_work.declared_work()
 
     def test_an_extension_cannot_declare_work_the_host_declares(self):
+        from hq.domains.projects.services import REFRESH
         from hq.platform.application import outbound_work
-        from hq.platform.application.projects import REFRESH
 
         with (
             offering_work(self.work(name=REFRESH)),
@@ -549,7 +549,7 @@ class HostWorkTests(TestCase):
         declare for it: an unknown name, an extension's, or work offered as a
         capability, which its own authorization guards."""
 
-        from hq.platform.application.projects import REFRESH
+        from hq.domains.projects.services import REFRESH
 
         with host_declares(own()), offering_work(own("example.theirs")):
             self.assertIn("example.theirs", outbound_work.declared_work())
@@ -639,7 +639,7 @@ class UnitFailureTests(TestCase):
         from hq.domains.control_plane.models import ReadRequest
         from hq.domains.control_plane.observations.host import UNIT_KIND
 
-        from .. import cadence
+        from .. import cadence, sweep_verdict
 
         with (
             mock.patch.object(cadence, "_ring", return_value=True) as doorbell,
@@ -660,7 +660,7 @@ class UnitFailureTests(TestCase):
             from hq.platform.application.inventory_testing import store
 
             store("host.firewall", {"record": "interface-binding"})
-            verdict = cadence.sweep_due("example-controller")
+            verdict = sweep_verdict.sweep_due("example-controller")
         self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, [UNIT_KIND]))
 
     def test_a_doorbell_that_cannot_be_rung_leaves_the_request_for_the_timer(self):

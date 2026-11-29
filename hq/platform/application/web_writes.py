@@ -27,7 +27,7 @@ from .forms import file_as_sent
 from .integration_specs import command_schema
 from .json_schemas import fields as whole_fields
 from .security import web_principal
-lazy from .records import records_for
+lazy from .records.commands import records_for
 
 # The hidden field the key travels in: a name no command declares, like the
 # command form's other fields of its own.

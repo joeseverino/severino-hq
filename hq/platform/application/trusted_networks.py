@@ -12,8 +12,8 @@ from django.conf import settings
 from hq.platform.core.network import parse_ip
 
 from .entity_links import EntityLink, entity_link
-from .finding_model import Finding, FindingEstate
-from .finding_steps import Do
+from .findings.model import Finding, FindingEstate
+from .findings.steps import Do
 from .reach import TAILNET
 from .tailnet import HQ_ADMITS_ONLY_NAMED
 from .tone import Tone
@@ -49,7 +49,7 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule="trusted-wider-than-tailnet",
                 subject=node.id,
-                title=f"HQ trusts all of {', '.join(map(str, wide))}, and the tailnet uses {uses}",
+                claim=f"HQ trusts all of {', '.join(map(str, wide))}, and the tailnet uses {uses}",
                 severity=Tone.NEUTRAL,
                 explanation=(
                     "HQ accepts requests from every address in the range. "
@@ -70,7 +70,7 @@ def wider_than_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
                 ),
             )
         )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _network(cidr: Any):

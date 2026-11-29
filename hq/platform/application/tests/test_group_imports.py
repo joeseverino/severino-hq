@@ -29,11 +29,13 @@ from tests.mise_tasks import body, mise_tasks
 ROOT = Path(__file__).resolve().parents[4]
 # The packages each of whose modules runs under one group.
 GROUP_PACKAGES = {
-    # The browser gates' package.
-    "browser": ROOT / "hq" / "platform" / "core" / "tests" / "browser",
+    # The browser gate's package and dev:look's, which the browser:* tasks and
+    # dev:look run. What HQ's own tests read of the browser checks ships in
+    # the image, so hq/platform/core/tests/browser is neither.
+    "browser": (ROOT / "tools" / "browser", ROOT / "tools" / "look"),
     # The automation worker: every module of it runs in its image, which the
     # runner group installs.
-    "runner": ROOT / "hq_runner",
+    "runner": (ROOT / "hq_runner",),
 }
 # What a run with a group executes: the labels that open the arguments of
 # `-m unittest` or `manage.py test`, or the module of `python -m <module>`,
@@ -226,13 +228,13 @@ class GroupImportTests(SimpleTestCase):
                 exempt = runs.get(group, set())
                 self.assertTrue(forbidden, f"the {group} group installs nothing the default groups do not")
                 self.assertTrue(exempt, f"no task runs a module of this checkout with --group {group}")
-                package = GROUP_PACKAGES.get(group)
+                packages = GROUP_PACKAGES.get(group, ())
 
                 offenders = sorted(
                     f"{path.relative_to(ROOT)}: {', '.join(sorted(found))}"
                     for path, found_in in self.imports.items()
                     if path not in exempt
-                    and not (package and path.is_relative_to(package))
+                    and not any(path.is_relative_to(package) for package in packages)
                     and (found := imported(found_in) & forbidden)
                 )
                 self.assertEqual(

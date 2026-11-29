@@ -175,7 +175,7 @@ func (r *Registry) adguardQueries(ctx context.Context) ([]any, error) {
 	found := []any{}
 	now := r.Now().UTC()
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
-		client := r.adguard(ref, true)
+		client := r.adguard(ref)
 		page := func(olderThan string) (adguardapi.QueryLog, error) {
 			params := adguardapi.QueryLogParams{Limit: new(adguardQueryPage)}
 			if olderThan != "" {

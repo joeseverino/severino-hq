@@ -71,3 +71,20 @@ class AppUpdateTests(TestCase):
 
         self.assertEqual([item["id"] for item in found.brings], ["CVE-new"])
         self.assertEqual(found.brings_said.tone, "serious")
+
+    def test_the_plan_a_card_weighs_is_of_the_move_its_pull_request_offers(self):
+        from django.urls import reverse
+
+        from hq.platform.core.testing import declare, operator
+
+        arranged(pull(moves=[moved()]))
+        # A major release published since Renovate opened the patch.
+        published(app_tags=("v1.2.0", "v1.2.1", "v2.0.0"))
+        operator(self.client)
+        spec = {"host": "example-box", "name": "app", "connection_ref": "example-portainer"}
+        declare("example-box-app", "portainer.container", spec)
+
+        container = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]
+
+        self.assertEqual((container["plan"].target_tag, container["plan"].change), ("v1.2.1", "patch"))
+        self.assertEqual(container["state"].move, "v1.2.0 to v1.2.1")

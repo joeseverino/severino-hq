@@ -367,7 +367,7 @@ is already root.
 The document is reported to HQ as data and decides nothing there. The worst a
 forged one can do is raise or hide the findings below.
 
-`hq/platform/application/render_status_findings.py` raises its rules on the
+`hq/platform/application/findings/render_status.py` raises its rules on the
 machine the controller runs on; the Checks page
 (`/infrastructure/findings/checks/`) lists each with its bars.
 

@@ -26,16 +26,18 @@ from .answer_fields import CallMessage
 from .asks import FAILED, REFRESHING, RUNNING, Standing
 from .card_items import Kpi
 from .command_fields import Checked, Describe, Reason, stored_in
-from .connections import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec, machines_once
-from .container_state import ContainerCount
+from .connections.reachable import ConnectionAbility, ConnectionInstance, ConnectionLink, ConnectionSpec
+from .containers.state import ContainerCount
 from .contracts import Effect
 from .freshness import freshness
 from .labels import dotted, human_bytes
+from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal
-from .tone import Tone
-from .ui import counted, measured, severity_tone
+from .tone import Phrase, Severity, Tone
+from .ui import counted, measured
+lazy from .entity_links import record_name
 lazy from .facts import kept_by, record_read_at
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
@@ -259,11 +261,11 @@ def select_dashboard_machine(
     if command.selected:
         last = DashboardMachine.objects.aggregate(value=Max("position"))["value"]
         placement = DashboardMachine(machine=resource, position=(last + 1) if last is not None else 0)
-        placement.audit_said = f"{resource.key} shown on the dashboard"
+        placement.audit_said = f"{record_name(resource.kind, resource.spec, resource.key)} shown on the dashboard"
         placement.save()
     else:
         placement = DashboardMachine.objects.select_related("machine").get(machine=resource)
-        placement.audit_gone = f"{resource.key} taken off the dashboard"
+        placement.audit_gone = f"{record_name(resource.kind, resource.spec, resource.key)} taken off the dashboard"
         placement.delete()
     return {"ok": True, "machine": resource.key if command.selected else ""}
 
@@ -384,8 +386,6 @@ def _panel(
         "outdated": found.stale,
         "unanswered": found.unanswered,
         "freshness": found,
-        # A panel is colored only for what needs a look; a healthy one reads in ink.
-        "tone": payload.get("status") if payload.get("status") in (Tone.ATTENTION, Tone.SERIOUS) else "",
         "readings": shown,
         "hours": payload.get("hours", ()),
         **_head(shown, spec),
@@ -404,7 +404,6 @@ def _failed(failure: str) -> dict[str, Any]:
     """A panel whose last reading failed and had nothing before it to keep."""
 
     return {
-        "status": Tone.SERIOUS,
         "summary": f"Refresh failed ({failure}).",
         "metrics": [],
         "refresh_failed": failure,
@@ -412,7 +411,7 @@ def _failed(failure: str) -> dict[str, Any]:
 
 
 def machine_words(machine: Machine, containers: ContainerCount | None = None) -> dict[str, Any]:
-    """A machine's reading as its panel and its page say it: a tone, a summary
+    """A machine's reading as its panel and its page say it: a summary
     and its metrics, each a label, a value and a detail, led by ``containers``
     where the panel says them."""
 
@@ -420,7 +419,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     counted_here = [_metric("Containers", measured(containers.running, ""), "running")] if containers else []
     if host := machine.host:
         return {
-            "status": Tone.GOOD,
             "summary": f"Host load {measured(host.load_1m, '', 2)}",
             "metrics": [
                 *counted_here,
@@ -440,7 +438,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         }
     if docker := machine.docker:
         return {
-            "status": Tone.GOOD,
             "summary": dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory"),
             "metrics": [
                 *counted_here,
@@ -457,7 +454,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     if failed:
         return _failed(machine.refresh_failed)
     return {
-        "status": Tone.ATTENTION,
         "summary": "No host telemetry connection is available.",
         "metrics": [],
     }
@@ -474,11 +470,11 @@ def _degrees(hour: Hour) -> str:
 def _alert_tone(weather: Weather) -> Tone:
     """The most severe tone among the alerts in force."""
 
-    return Tone.worst((severity_tone(alert.severity.lower()) for alert in weather.alerts), default=Tone.NEUTRAL)
+    return Tone.worst((Severity.of(alert.severity).tone for alert in weather.alerts), default=Tone.NEUTRAL)
 
 
 def weather_words(weather: Weather) -> dict[str, Any]:
-    """The forecast as the weather panel says it: a tone, the place, its
+    """The forecast as the weather panel says it: the place, its
     metrics, and the hours ahead as tiles."""
 
     hours = weather.hours
@@ -511,9 +507,9 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         metrics.append(_metric("Wind", wind, "NWS hourly forecast"))
     if alerts := weather.alerts:
         more = f" +{len(alerts) - 1}" if len(alerts) > 1 else ""
-        metrics.append(_metric("Alerts", (alerts[0].event or "Weather alert") + more, alerts[0].headline))
+        said = Phrase((alerts[0].event or "Weather alert") + more, _alert_tone(weather))
+        metrics.append(_metric("Alerts", said, alerts[0].headline))
     words = {
-        "status": _alert_tone(weather) if alerts else Tone.GOOD,
         "summary": ", ".join(part for part in (weather.city, weather.state) if part) or "National Weather Service",
         "metrics": metrics,
         # Each hour's time and temperature, and a chance of rain said only when

@@ -123,7 +123,9 @@ derives from its adapter's `DEFINITIONS`, `CONNECTIONS` and `OBSERVATIONS`
 
 Tests live in each package's `tests/` directory, and what one arranges (a
 person, a signed-in client, a declared resource, a provider connection, the
-standard principals, a drawn template) comes from `hq/platform/core/testing.py`. When a definition moves,
+standard principals, a drawn template) comes from `hq/platform/core/testing.py`, and
+a stand-in for one module's state (its clock, its stored sweep, its jobs)
+from the `testing.py` or `*_testing.py` beside that module. When a definition moves,
 retarget every `mock.patch` that named its old home, since a patch of a name
 no longer looked up there patches nothing. A check that walks a path (an
 architecture test, a glob) fails when its path matches nothing.
@@ -162,7 +164,7 @@ architecture test, a glob) fails when its path matches nothing.
   `tests/sdk_consumer/consumer.py` ([Plugins](docs/Plugins.md)).
 - The shared mechanisms (a list view's table, a command's link, the derived
   files, plugin imports) are held by the architecture tests, the
-  `lint:drift-*` gates and `hq.platform.application.plugin_validation`, whose
+  `lint:drift-*` gates and `hq.platform.core.plugin_validation`, whose
   failures name the one way to do it.
 - An href built from data HQ did not write (a reading, an attestation, a
   manifest, the public contact form) passes through `web_url`, in Python or as
@@ -219,8 +221,26 @@ than styling a page.
   whole (`from . import idempotency`), so it re-exports none of its names.
 - Python says a thing the one way HQ already has for it, never by hand:
   - a text cut to a length with an ellipsis is `Truncator(text).chars(n)`;
-  - a raised first letter is `capfirst(text)`;
+  - a raised first letter is `capfirst(text)`, a lowered one
+    `labels.lower_first(text)`, which leaves an acronym whole;
   - a list in words is `get_text_list(items, "and")`;
+  - a count's words are `ui.counted(n, one, many)` or `ui.agreed`, which
+    agree the verb too, never a plural chosen by `n != 1`;
+  - an amount is `money(value)`, and a figure with its unit or a share as a
+    percent `ui.measured` (`|measured` in a template, never `floatformat`);
+  - a moment is `moments.when`, a length of time `moments.Span`, and the
+    days to an expiry `expiry.days_until`;
+  - a tally of the states a list's rows stand in is `tone.Tally`, and any
+    other tally `collections.Counter`;
+  - a hostname compared is `names.normalized_hostname(name)`, and an
+    entity's page is addressed through `entity_links`;
+  - a control that reaches a command says its declared words
+    (`capability_words`), a toast that work was asked for says
+    `integration_specs.requested`, and when a reading was taken is
+    `freshness.LAST_READ` or `freshness.last_read(at)`;
+  - a principal's own write binds through
+    `audit_operation(operation=..., principal=...)`, and an ask's post is
+    answered by `asks.AskMixin`;
   - a value that must hold something is `RequiredText` or
     `Annotated[<type>, NonEmpty()]` from `command_fields`, never
     `min_length=1`;

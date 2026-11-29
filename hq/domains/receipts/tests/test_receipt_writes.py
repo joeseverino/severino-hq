@@ -15,10 +15,10 @@ from django.urls import reverse
 
 from hq.domains.expenses.models import Expense
 from hq.domains.receipts.models import Receipt
+from hq.domains.receipts.services import REPLACE, UPDATE, UPLOAD
 from hq.platform.application.capabilities import Ran, execute_capability
 from hq.platform.application.markup_testing import text
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.receipts import REPLACE, UPDATE, UPLOAD
 from hq.platform.application.security import OPERATOR_CAPABILITIES, Capability, Principal, cli_principal
 from hq.platform.core.models import AuditLog, IdempotencyRecord
 from hq.platform.core.testing import operator
@@ -229,7 +229,7 @@ class FormRefusalTests(_ReceiptForms):
         for post in (self.create, self.edit):
             with (
                 self.subTest(form=post.__name__),
-                mock.patch("hq.platform.application.writes.run_posted", return_value=Ran(refusal)),
+                mock.patch("hq.platform.core.writes.run_posted", return_value=Ran(refusal)),
             ):
                 response = post(file=a_new_file())
 

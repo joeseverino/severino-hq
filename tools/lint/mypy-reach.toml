@@ -60,7 +60,7 @@ module = [
     "hq.platform.application.labels",
     "hq.platform.application.moments",
     "hq.platform.application.record_errors",
-    "hq.platform.application.record_saves",
+    "hq.platform.application.records.saves",
     "hq.platform.application.resource_operations",
     "hq.platform.application.resource_refusals",
 ]

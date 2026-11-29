@@ -10,21 +10,21 @@ lazy from django.db.models import Max, Q
 
 from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_KIND, SystemdName
 lazy from hq.domains.jobs.models import Job as JobRow
-lazy from hq.platform.core.included_parts import DOTS
 
 from ..automation_workers import ProfileWorker, profile_workers, reached_by_profile, workers_table
-from ..backup_findings import OffSiteCopy, off_site_copies
 from ..drawings import Dot, Dots
+from ..findings.backup import OffSiteCopy, off_site_copies
 from ..moments import Span, moment, when_at
+from ..pieces import Partial
 from ..projection import iso, read_once
 from ..tables import Cell, DataTable, Piece, TableColumn
 from ..tone import Tone
 lazy from .. import outbound_work
 lazy from ..facts import stored_snapshots
+lazy from ..findings.render_status import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
+lazy from ..findings.unit import unit_state
 lazy from ..freshness import Freshness, freshness
-lazy from ..render_status_findings import FAILURE_CLASSES, UNKNOWN_FAILURE, UNREAD_REASONS, rendering
 lazy from ..routes import reverse
-lazy from ..unit_findings import unit_state
 lazy from ..work_runs import job_run
 
 
@@ -135,7 +135,7 @@ _JOB_COLUMNS = (
     TableColumn("Unit", kind="identifier", cell=_unit),
     TableColumn("Runs", kind="identifier", drop=3, cell=lambda job: Cell(job.runs, readout=job.runs_unit)),
     TableColumn("Last run", kind="status", drop=2, cell=lambda job: Cell(moment=job.last_run)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda job: Cell(job.result, tone=str(job.tone))),
+    TableColumn("Result", kind="status", css="key-col", cell=lambda job: Cell.toned(job.result, job.tone)),
     TableColumn("Next run", kind="status", css="optional-col", drop=1, cell=lambda job: Cell(moment=job.next_run)),
 )
 
@@ -145,14 +145,19 @@ def _runs(item: Scheduled) -> Cell:
 
     if not item.runs:
         return Cell()
-    return Cell(piece=Piece(DOTS, {"dots": item.runs}, words="•" * len(item.runs.shown)))
+    return Cell(piece=Piece(Partial.DOTS, {"dots": item.runs}, words="•" * len(item.runs.shown)))
 
 
 _SCHEDULED_COLUMNS = (
     TableColumn("Scheduled work", cell=lambda item: Cell(item.label)),
     TableColumn("Schedule", kind="status", css="optional-col", drop=2, cell=lambda item: Cell(item.every)),
     TableColumn("Recent runs", kind="status", drop=3, cell=_runs),
-    TableColumn("Last result", kind="status", css="key-col", cell=lambda item: Cell(item.result, tone=str(item.tone))),
+    TableColumn(
+        "Last result",
+        kind="status",
+        css="key-col",
+        cell=lambda item: Cell.toned(item.result, item.tone),
+    ),
     TableColumn(
         "Next due",
         kind="status",
@@ -163,7 +168,7 @@ _SCHEDULED_COLUMNS = (
 )
 _RENDERER_COLUMNS = (
     TableColumn("Credentials refresh", kind="identifier", cell=lambda item: Cell(item.name, readout=True)),
-    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell(item.result, tone=str(item.tone))),
+    TableColumn("Result", kind="status", css="key-col", cell=lambda item: Cell.toned(item.result, item.tone)),
     TableColumn("Tried", kind="status", drop=2, cell=lambda item: Cell(moment=item.attempted)),
     TableColumn("Last confirmed current", kind="status", drop=1, cell=lambda item: Cell(moment=item.succeeded)),
 )
@@ -350,7 +355,7 @@ RECENT = Dots.LIMIT
 def _run_dot(job: Any) -> Dot:
     return Dot(
         filled=job.state == JobRow.State.SUCCEEDED,
-        tip=f"{job_run(job).word}, {when_at(job.created_at)}",
+        tip=f"{job_run(job).word.label}, {when_at(job.created_at)}",
         url=reverse("jobs:list"),
     )
 
@@ -387,7 +392,7 @@ def _on_a_cadence() -> tuple[Scheduled, ...]:
         runs = recent.get(name, [])[:RECENT]
         if runs:
             latest = job_run(runs[0])
-            result, tone = latest.word, latest.tone
+            result, tone = str(latest.word.label), latest.tone
         else:
             result, tone = ("Not run lately", Tone.ATTENTION) if name in last_seen else ("Not done yet", Tone.NEUTRAL)
         last = succeeded.get(name)

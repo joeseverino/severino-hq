@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Annotated, Any
 from pydantic import Field, field_validator
 
 from hq.platform.application.command_fields import RequiredText, checked
-from hq.platform.application.container_standard import CHECK_IDS
+from hq.platform.application.containers.standard import CHECK_IDS
 from hq.platform.application.github_public import GitHubRepositoryURL
-from hq.platform.application.record_fields import one_of
+from hq.platform.application.records.fields import one_of
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..observations import portainer as readings
@@ -108,7 +108,7 @@ def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tu
     #
     # No "State" row either: what a container is doing comes from the sweep and
     # is on the card above, with its uptime.
-    return (("Container", spec.get("name", ""), status.get("container", "")),)
+    return (("Container", spec.get("name", ""), status.get("name", "")),)
 
 
 def _container_from_record(record: dict[str, Any]) -> dict[str, Any]:

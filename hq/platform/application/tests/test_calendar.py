@@ -9,6 +9,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.calendars.models import Entry
+from hq.domains.calendars.services import (
+    EntryCommand,
+    calendar_choices,
+    list_agenda,
+    occurrences,
+    save_entry,
+    upcoming,
+)
 from hq.platform.application.markup_testing import all_elements, hrefs, select, text, texts, with_class
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.writers import keyed
@@ -16,21 +24,13 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
 from ..calendar import (
+    CHOOSE_SOURCE,
     CalendarEvent,
     CalendarSource,
     calendar_day,
     calendar_month,
     calendar_sources,
     month_of,
-)
-from ..calendar_entries import (
-    CHOOSE_SOURCE,
-    EntryCommand,
-    calendar_choices,
-    list_agenda,
-    occurrences,
-    save_entry,
-    upcoming,
 )
 from ..calendar_sources import container_events, deploy_events
 from ..capabilities import execute_capability

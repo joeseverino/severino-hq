@@ -18,29 +18,28 @@ costs a pointer nothing.
     assistive technology whether it is open, closes it on Escape or a press
     outside, and returns focus to the button. On a wide screen the
     stylesheet sets the nav in the header's row and the button is hidden.
-    A group's links are a menu of their own (page.css, "Menus"): opening one
-    closes any other, and in the open drawer it opens in place, the
-    drawer staying open around it.
+    A group is a disclosure of its links, one of a set that opening one
+    closes the others of (`name`): on the bar its links hang beneath it, and
+    in the open drawer they open in place, every other section kept around
+    them, as an accordion does.
     {% endcomment %}
     {% button "" look="bar" icon="menu" popovertarget="primary-navigation" heard="Menu" %}
     <nav class="primary-nav" id="primary-navigation" aria-label="Sections" popover>
       {% for entry in nav_entries %}
         {% if entry.kind == "group" %}
-          {% with panel="nav-"|add:entry.label|slugify %}
-          <div class="nav-group" data-menu>
-            <button type="button" class="nav-group-button" popovertarget="{{ panel }}"{% if entry.active %} aria-current="true"{% endif %}>
+          <details class="nav-group" name="nav-sections">
+            <summary class="nav-group-button"{% if entry.active %} aria-current="true"{% endif %}>
               <span class="nav-group-label">
                 {{ entry.label }}
                 {% include "partials/_icon.html" with name="caret" only %}
               </span>
-            </button>
-            <div class="nav-group-panel" id="{{ panel }}" popover>
+            </summary>
+            <div class="nav-group-panel">
               {% for item in entry.items %}
                 <a href="{% url item.url %}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
               {% endfor %}
             </div>
-          </div>
-          {% endwith %}
+          </details>
         {% else %}
           <a href="{% url entry.url %}"{% if entry.active %} aria-current="page"{% endif %}>{{ entry.label }}</a>
         {% endif %}

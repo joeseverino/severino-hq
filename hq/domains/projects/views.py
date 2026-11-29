@@ -1,7 +1,7 @@
 from dataclasses import replace
 from typing import override
 
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils.functional import cached_property
 from django.utils.text import Truncator, get_text_list, slugify
 from django.views.generic import (
@@ -14,43 +14,44 @@ from django.views.generic import (
 lazy from django.template.defaultfilters import linebreaksbr
 lazy from django.template.loader import render_to_string
 
-from hq.domains.projects.github import github_repository
+from hq.domains.docs_index.services import related_documents
+from hq.domains.projects.services import (
+    DEPENDENCY_UPDATES,
+    REFRESH,
+    hq_sections,
+)
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, NotRead
 from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
-from hq.platform.application.documentation import related_documents
+from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
 from hq.platform.application.github_profile import READ_NOW, profile, standing
+from hq.platform.application.github_public import github_repository, repository_key
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
-from hq.platform.application.projects import (
-    DEPENDENCY_UPDATES,
-    REFRESH,
-    hq_sections,
-    projects_by_repository,
-    repository_key,
-)
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.references import Kind
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
-from hq.platform.application.ui import counted, severity_tone
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
+from hq.platform.application.tone import Phrase, Severity, Tone
+from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 lazy from hq.platform.application import standards
-lazy from hq.platform.application.connection_setup import docs_url
+lazy from hq.platform.application.connections.setup import docs_url
 lazy from hq.platform.application.dashboard import finding_rows
+lazy from hq.platform.application.findings.repository import REPOSITORY_STANDARD, repositories_measured
 lazy from hq.platform.application.github_estate import check_state, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of, postures
 lazy from hq.platform.application.linked_accounts import GITHUB, linked_login
 lazy from hq.platform.application.outbound_work import ask
 lazy from hq.platform.application.page_reads import Remedy
-lazy from hq.platform.application.repository_findings import REPOSITORY_STANDARD, repositories_measured
 
 from .models import PROJECT_CATEGORY_CHOICES, Project
 
@@ -110,24 +111,18 @@ def _updates(row) -> tuple[Cell, ...]:
 
     repository, found = row["repository"], []
     if row["repository_url"]:
-        found.append(Cell("On", tone="good") if row["dependency_updates"] else Cell("Off", muted=True))
+        found.append(Cell.toned("On", "good") if row["dependency_updates"] else Cell("Off", muted=True))
         if pulls := len(repository.update_pulls) if repository else 0:
             found.append(Cell.of(replace(row["updates_link"], label=counted(pulls, "open update", "open updates"))))
     if repository and repository.open_alerts:
-        found.append(
-            Cell(
-                status=StatusMark(
-                    counted(repository.open_alerts, "open alert", "open alerts"), tone="attention", pill=False
-                )
-            )
-        )
+        found.append(Cell.toned(counted(repository.open_alerts, "open alert", "open alerts"), "attention"))
     return tuple(found)
 
 
 def _chips(names) -> Cell:
     """Each of a project's technologies, a chip."""
 
-    chips = [Cell(status=StatusMark(name, chip=True)) for name in names]
+    chips = [Cell.chip(name) for name in names]
     return replace(chips[0], parts=tuple(chips[1:])) if chips else Cell()
 
 
@@ -143,7 +138,7 @@ def _repository(row) -> tuple[Cell, ...]:
         found = [Cell(NotRead("GitHub"))] if row["repository_url"] else []
     if row["repository"] and row["repository"].failing:
         failed = check_state("failure")
-        found.append(Cell(f"Checks {failed.word.lower()}", tone=failed.tone))
+        found.append(Cell.toned(f"Checks {failed.word.lower()}", failed.tone))
     return tuple(found)
 
 
@@ -231,7 +226,7 @@ class ProjectDetailView(RecordPageMixin, TemplateView):
         # Its state beside its name, as a service shows its reach; the category
         # leads the line of facts under it.
         state = Project.Status(self.record["status"])
-        context["page_badges"] = (PageBadge(state.label, state.tone),)
+        context["page_badges"] = (PageBadge(state),)
         context["page_facts"] = self.facts()
         return context
 
@@ -318,8 +313,8 @@ def _advisories(repo) -> Cell:
 
     advisories = repo["advisories"]
     lines = [
-        Cell(
-            status=StatusMark(item.get("severity") or "advisory", tone=severity_tone(item.get("severity"))),
+        replace(
+            Cell.state(Severity.of(item.get("severity"))),
             parts=(
                 Cell(item["id"], item["url"], external=True),
                 Cell(Quoted(Truncator(item["summary"]).chars(90))),
@@ -396,6 +391,7 @@ class WatchingView(PageMixin, TemplateView):
         context["app_repositories"] = self.app_repositories
         # Why the account is yours, on hover beside its name: the sign-in
         # names it, and the App installed on it says so from GitHub's side.
+        context["account_badge"] = Phrase("Your account", Tone.GOOD)
         context["account_tip"] = "\n".join(
             (
                 "This is your GitHub account, according to your sign-in.",
@@ -411,7 +407,7 @@ class WatchingView(PageMixin, TemplateView):
 
         owner = self.login.lower()
         # The HQ project each repository is, when one names it, so a row links there.
-        projects = projects_by_repository()
+        projects = by_repository()
         return [
             {"repo": repo, "project": projects.get(repository_key(repo.name))}
             for repo in sorted(
@@ -473,19 +469,15 @@ def _access(subject) -> Cell:
         return Cell("Access not read", muted=True)
     others = len(access["collaborators"]) - 1
     reach = (
-        Cell(
-            status=StatusMark(
-                counted(others, "other person has", "other people have"), "access", tone="serious", pill=False
-            )
-        )
+        Cell.toned(f"{counted(others, 'other person has', 'other people have')} access", "serious")
         if others > 0
         else Cell("Only you")
     )
     parts = []
     for key in access["deploy_keys"]:
-        parts.append(Cell(status=StatusMark(key["title"], icon="lock", pill=False, ink="context"), dot=True))
+        parts.append(replace(Cell.toned(key["title"], "", icon="lock", ink="context"), dot=True))
         if not key["read_only"]:
-            parts.append(Cell(status=StatusMark("Can write", tone="serious", pill=False), dot=True))
+            parts.append(replace(Cell.toned("Can write", "serious"), dot=True))
         used = moment(key.get("last_used") or "")
         parts.append(Cell(f"used {when(used)}" if used else "never used", dot=True))
     if not access["deploy_keys"]:
@@ -498,8 +490,8 @@ def _access(subject) -> Cell:
 
 def _met(posture) -> Cell:
     short = get_text_list([result.check.label for result in posture.short], "and")
-    mark = StatusMark(posture.met, "of", posture.measured, tone=posture.tone, pill=False, tip=short)
-    return Cell(status=mark, sort=str(posture.met))
+    met = Cell.toned(f"{posture.met} of {posture.measured}", posture.tone, tip=short)
+    return replace(met, sort=str(posture.met))
 
 
 _POSTURE_COLUMNS = (
@@ -522,14 +514,10 @@ class PostureView(PageMixin, TemplateView):
     page_reads = ("github.repository",)
 
     @override
-    def get_page_lede(self) -> str:
-        return "Each repository, checked against your rules."
-
-    @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         found = sorted(postures(), key=lambda item: (not item.unmet, item.subject.private, item.subject.name))
-        projects = projects_by_repository()
+        projects = by_repository()
         context["repositories"] = [
             {"posture": item, "project": projects.get(repository_key(item.subject.name))} for item in found
         ]

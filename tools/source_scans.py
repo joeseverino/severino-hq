@@ -9,7 +9,7 @@ Git file lists: git quotes a name holding a backslash, a double quote or a
 newline in a list of lines, core.quotepath or not, so a reader that splits on
 lines drops or mangles it (systemd's escaping writes such names under
 deploy/systemd). In Python a list goes through
-``hq.platform.core.tests.task.names``, which asks for ``-z`` itself; a command
+``tools.task.names``, which asks for ``-z`` itself; a command
 line elsewhere carries ``-z``.
 
 Mise state: mise records each config it trusts or loads in its state
@@ -17,7 +17,7 @@ directory, and its reshim walks every record there, so a run that trusts a
 throwaway project through ``MISE_TRUSTED_CONFIG_PATHS`` and leaves
 ``MISE_STATE_DIR`` alone adds a record that outlives the project. The trust is
 set in one place per language, which sets the state beside it:
-``trusted_mise`` in ``hq.platform.core.tests.task`` and ``mise_trust`` in
+``trusted_mise`` in ``tools.task`` and ``mise_trust`` in
 ``tests/shell/mise-state.sh``.
 
 Reachable endpoints: this repository is public, so an address, a host key or a
@@ -218,7 +218,7 @@ SCANS = {
             }
         ),
         "these read git's file names one per line, which quotes a name holding a backslash: "
-        "pass -z and split on NUL (hq.platform.core.tests.task.names in Python, "
+        "pass -z and split on NUL (tools.task.names in Python, "
         "tr '\\0' '\\n' or perl -0 in sh)",
     ),
     "mise state": Scan(
@@ -227,7 +227,7 @@ SCANS = {
             {
                 *HERE,
                 # The two helpers, which set the state beside it.
-                "hq/platform/core/tests/task.py",
+                "tools/task.py",
                 "tests/shell/mise-state.sh",
                 # Each runs in a container whose state goes with it: the images,
                 # and the Playwright container, whose HOME is a volume of its own.
@@ -240,7 +240,7 @@ SCANS = {
             }
         ),
         "these trust a mise config and leave its records in the Mac's mise state: use "
-        "hq.platform.core.tests.task.trusted_mise in Python or mise_trust from "
+        "tools.task.trusted_mise in Python or mise_trust from "
         "tests/shell/mise-state.sh in sh, which keep MISE_STATE_DIR in the run's own directory",
     ),
     "reachable endpoints": Scan(

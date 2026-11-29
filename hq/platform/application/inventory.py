@@ -25,7 +25,14 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.providers import OBSERVATION_KINDS, PROVIDERS, read_spec, record_spec, registry_label
+from hq.domains.control_plane.providers import (
+    OBSERVATION_KINDS,
+    PROVIDERS,
+    observation,
+    read_spec,
+    record_spec,
+    registry_label,
+)
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
@@ -35,10 +42,13 @@ from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
 from .conditions import DEGRADED, DRIFTED, READY, stamped
+from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
-from .credential_mint import parse_expiry, store_references
+from .tone import Phrase
 from .ui import counted, ended
-lazy from .credential_sight import READABLE, standing
+lazy from . import readings
+lazy from .connections.credential_sight import READABLE, standing
+lazy from .entity_links import record_name
 lazy from .facts import inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso
@@ -57,6 +67,26 @@ def record_token(kind: str, identity: tuple[str, ...]) -> str:
     return hashlib.sha256("\x1f".join((kind, *identity)).encode()).hexdigest()[:16]
 
 
+def begin_pass(controller_id: str) -> None:
+    """Note that ``controller_id``'s pass begins now, as it asks which
+    readings are due: everything it reports before its next pass begins was
+    read no earlier."""
+
+    readings.record(_BEGUN + controller_id, {})
+
+
+_BEGUN = "controller-pass."
+
+
+def _read_at(controller_id: str) -> datetime:
+    """When what ``controller_id`` reports now was read, at the latest: when
+    its pass began, on HQ's clock, so no controller's clock is trusted. A report
+    with no pass begun is read now."""
+
+    began = readings.stored(_BEGUN + controller_id)
+    return began.observed_at if began is not None else timezone.now()
+
+
 @transaction.atomic
 def record_inventory(
     payload: dict[str, Any], *, controller_id: str = "", asked: Mapping[str, str] | None = None
@@ -72,7 +102,7 @@ def record_inventory(
     creation context of the read that asked for the kind (``read_requests.askers``).
     """
 
-    observed_at = timezone.now()
+    observed_at = _read_at(controller_id)
     stored = []
     summary: dict[str, dict[str, Any]] = {}
     # Each member is read as the type the contract gives it.
@@ -115,7 +145,7 @@ def _record_carried(kind: str, report: dict[str, Any], controller_id: str, obser
     parts = clean_refused_parts(kind, report.get("refused_parts"))
     if parts:
         ProviderInventory.objects.filter(kind=kind).update(
-            refused_parts=parts, controller_id=controller_id, updated_at=observed_at
+            refused_parts=parts, controller_id=controller_id, read_at=observed_at, updated_at=timezone.now()
         )
     return bool(parts)
 
@@ -138,7 +168,14 @@ def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, f
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)
     ProviderInventory.objects.update_or_create(
-        kind=kind, defaults={"records": [*others, *found], "reachable": reachable, "error": failed[:500], **answered}
+        kind=kind,
+        defaults={
+            "records": [*others, *found],
+            "reachable": reachable,
+            "error": failed[:500],
+            "read_at": read_at,
+            **answered,
+        },
     )
 
 
@@ -159,6 +196,7 @@ def _record_report(kind: str, report: dict[str, Any], controller_id: str, observ
         # A refused read refuses every part; only a read that answered has some.
         "refused_parts": clean_refused_parts(kind, report.get("refused_parts")) if reached else [],
         "controller_id": controller_id,
+        "read_at": observed_at,
     }
     seen = {"records": records, "observed_at": observed_at}
     before = _last_records(kind) if reached else None
@@ -288,11 +326,12 @@ def confirm_observed(payload: dict[str, Any]) -> int:
             # One whose observation changed is saved, so the change is audited
             # and indexed; the rest take the moment in one statement for the
             # whole sweep, with no save, no event and nothing to index.
+            observed = observation(kind, found, record)
             if drift := _differences(kind, resource.spec, found):
-                _record_drift(resource, drift, record)
+                _record_drift(resource, drift, observed)
                 unchanged.append(resource.pk)
                 continue
-            if not _observe(resource, found, seen):
+            if not _observe(resource, observed, seen):
                 unchanged.append(resource.pk)
             confirmed += 1
     if unchanged:
@@ -315,10 +354,9 @@ def _live_specs(kind: str, records: list[Any]) -> dict[tuple[str, ...], tuple[di
     return live
 
 
-def _observe(resource: ManagedResource, found: dict[str, Any], seen: datetime) -> bool:
+def _observe(resource: ManagedResource, status: dict[str, Any], seen: datetime) -> bool:
     """Save what the sweep found when it differs from what is stored; whether it did."""
 
-    status = dict(found)
     conditions = stamped(
         resource.conditions,
         [
@@ -354,7 +392,8 @@ def _observe(resource: ManagedResource, found: dict[str, Any], seen: datetime) -
 
 def retire_departed(payload: dict[str, Any]) -> list[str]:
     """Forget declarations a complete listing of their part of the estate no
-    longer holds, for each kind a sweep lists whole (``listed_whole``).
+    longer holds, for each kind a sweep lists whole (``listed_whole``), and
+    every declaration of a kind no admitted provider declares.
 
     A container's listing includes stopped ones, so one missing from it was
     deleted, not stopped; HQ cannot create it again (its compose file defines
@@ -363,7 +402,13 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
     departs, and one that returns under its name is adopted again.
     """
 
-    retired = []
+    # A kind no admitted adapter declares any more is read by nothing, so its
+    # declarations go with the adapter that retired it.
+    retired = [
+        resource.key
+        for resource in ManagedResource.objects.exclude(kind__in=tuple(PROVIDERS))
+        if _forget(resource, f"no admitted provider declares {resource.kind}")
+    ]
     for kind, provider in PROVIDERS.items():
         report = payload.get(kind)
         part = provider.listed_whole
@@ -382,16 +427,23 @@ def retire_departed(payload: dict[str, Any]) -> list[str]:
             within = part(resource.spec)
             if within is None or within not in parts or record_identity(kind, resource.spec) in listed:
                 continue
-            # Its finished operations go with it, each act already in the
-            # audit log; one still queued or running keeps it until it ends.
-            operations = resource.operations.all()
-            if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
-                continue
-            operations.delete()
-            retired.append(resource.key)
-            resource.audit_gone = f"Forgot {resource.key}: no longer on its machine"
-            resource.delete()
+            if _forget(resource, "no longer on its machine"):
+                retired.append(resource.key)
     return retired
+
+
+def _forget(resource: ManagedResource, why: str) -> bool:
+    """Delete a declaration and its finished operations, each act already in
+    the audit log, unless one is still queued or running: it keeps the
+    declaration until it ends."""
+
+    operations = resource.operations.all()
+    if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
+        return False
+    operations.delete()
+    resource.audit_gone = f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}"
+    resource.delete()
+    return True
 
 
 def live_spec(kind: str, spec: dict[str, Any]) -> dict[str, Any] | None:
@@ -495,7 +547,7 @@ def _canonical_document(text: str) -> str:
     return canonical(parsed)
 
 
-def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], ...], record: Any) -> None:
+def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], ...], status: dict[str, Any]) -> None:
     """Say what the sweep found instead, rather than leaving the last good word.
 
     Named field by field, since which side is wrong is the operator's to
@@ -508,17 +560,11 @@ def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], 
     # nothing looks at.
     # Stamped, so the drift keeps the moment it was first seen however many
     # sweeps find it again: that is what lets a finding say what happened then.
-    condition = _difference_condition(resource.kind, drift)
-    conditions = stamped(resource.conditions, [condition])
-    status = dict(record) if condition["reason"] == REPORTED else resource.status
+    conditions = stamped(resource.conditions, [_difference_condition(resource.kind, drift)])
     if (conditions, status) == (resource.conditions, resource.status):
         return
     resource.conditions, resource.status = conditions, status
     resource.save(update_fields=["conditions", "status"])
-
-
-# The reason a difference in the thing's own report raises.
-REPORTED = "Reported"
 
 
 def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) -> dict[str, Any]:
@@ -536,7 +582,7 @@ def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) ->
         return {
             "type": DEGRADED,
             "status": True,
-            "reason": REPORTED,
+            "reason": "Reported",
             "message": " ".join(ended(said) for said in reported),
         }
     fields = provider.spec_type.model_fields
@@ -626,7 +672,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     """
 
     controller_id = admission(admitted).controller_id
-    observed_at = timezone.now()
+    observed_at = _read_at(controller_id)
     stored = []
     for connection in payload:
         connection_ref = connection["connection_ref"].strip()
@@ -790,8 +836,8 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
                 "detail": snapshot.detail,
                 "age": seen.age,
                 "state": seen.state,
-                "state_label": seen.label,
-                "tone": "" if seen.state == READABLE else str(seen.tone),
+                # Its state in its tone, none while it reads.
+                "state_label": Phrase(seen.label, "" if seen.state == READABLE else seen.tone),
                 "refused": get_text_list([refused.phrase for refused in refused_parts(snapshot)], "and"),
             }
         )

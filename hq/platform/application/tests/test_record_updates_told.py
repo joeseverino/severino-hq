@@ -10,7 +10,7 @@ from django.test import SimpleTestCase
 from ..capabilities import capability_registry
 from ..domains import host_records
 from ..integration_specs import CapabilitySpec, capability_schema, command_schema, kept_by, takes_sent_fields
-from ..records import KEPT
+from ..records.commands import KEPT
 
 
 def _keeping_specs():

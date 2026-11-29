@@ -24,7 +24,7 @@ def store(kind: str, *, age: timedelta = timedelta(0), **fields) -> None:
         defaults={"records": [{}, {}], "reachable": True, "observed_at": timezone.now() - age, **fields},
     )
     # Tried when it was read: storing it just now is not an attempt.
-    ProviderInventory.objects.filter(kind=kind).update(updated_at=timezone.now() - age)
+    ProviderInventory.objects.filter(kind=kind).update(read_at=timezone.now() - age)
 
 
 @SWEEPS
@@ -50,9 +50,8 @@ class ControllerPageTests(TestCase):
         page = controller_page()
 
         self.assertEqual([(work.record.identity, work.state) for work in page.queue], [("example-dns", "Waiting")])
-        self.assertEqual(page.queue_tone, "attention")
         self.assertEqual([read.record.kind for read in page.asked], ["adguard.rewrite"])
-        self.assertEqual(page.waiting_said, "1 change and 1 refresh")
+        self.assertEqual(page.pending.short, "1 change and 1 refresh")
 
     def test_the_page_shows_a_controller_that_has_gone_quiet(self):
         controller_arrived(ago=timedelta(hours=26))

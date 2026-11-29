@@ -16,6 +16,7 @@ from hq.platform.core.testing import declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
 from ..conditions import held_since, stamped
+from ..entity_links import entity_link
 from ..history import chain, moments, near
 from ..inventory import READING_AUDIT_TYPE, record_inventory
 from ..topology_facts import add_observed_facts
@@ -369,6 +370,15 @@ class StepPageTests(TestCase):
             [line.opens for line in chain(declared)],
             [reverse("control_plane:detail", kwargs={"key": "example-web"})],
         )
+
+    def test_a_declaration_is_named_by_what_it_stands_for(self):
+        declared = uuid7().hex
+        with operation_context(interface="web", actor="owner", operation="example.declare", operation_id=declared):
+            declare("example-rewrite", "adguard.rewrite", {"domain": "app.example.test", "answer": "192.0.2.10"})
+
+        (line,) = chain(declared)
+        self.assertEqual(line.title, entity_link("resource", "example-rewrite").label)
+        self.assertNotIn("example-rewrite", line.title)
 
 
 class NoSecondHistoryTests(TestCase):

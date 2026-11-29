@@ -2,11 +2,18 @@
 record was read under, and which repositories are due a full read."""
 
 from datetime import UTC, datetime, timedelta
+from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
-from hq.domains.control_plane.observations.github import FULL_READ_EVERY, REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import (
+    FULL_READ_EVERY,
+    PULL_REQUEST_KIND,
+    REPOSITORY_KIND,
+    WORKFLOW_RUN_KIND,
+)
 
 from ..github_repositories import due, plan
 from ..inventory import record_inventory
@@ -38,6 +45,89 @@ class PlanTests(TestCase):
         held = {entry["repository"]: entry for entry in plan(READ_AT + timedelta(minutes=1))["held"]}
 
         self.assertEqual((held["example/alpha"]["fingerprint"], held["example/beta"]["fingerprint"]), ("f1", ""))
+
+    def test_the_plan_hands_back_what_a_read_need_not_ask_again(self):
+        failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
+        check = {"name": "test", "status": "completed", "conclusion": "failure"}
+        sweep(read("example/alpha"))
+        record_inventory(
+            {
+                WORKFLOW_RUN_KIND: {
+                    "ok": True,
+                    "records": [
+                        {
+                            "connection_ref": "github",
+                            "repository": "example/alpha",
+                            "failures": {"test": failure, "lint": {"error": "no workflow's", "job": 0}},
+                        }
+                    ],
+                },
+                PULL_REQUEST_KIND: {
+                    "ok": True,
+                    "records": [
+                        {
+                            "connection_ref": "github",
+                            "repository": "example/alpha",
+                            "number": 5,
+                            "head": "bbbb",
+                            "check_runs": [check],
+                            "checks": {"failures": {"test": failure}},
+                            "alerts": {"code_scanning": {"high": 1}},
+                        },
+                        {"connection_ref": "github", "repository": "example/alpha", "number": 6, "head": "eeee"},
+                    ],
+                },
+            }
+        )
+
+        (held,) = plan(READ_AT + timedelta(minutes=1))["held"]
+
+        self.assertEqual([failure["job"] for failure in held["failures"]], [61])
+        self.assertEqual(
+            held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
+        )
+
+    def test_a_code_scanning_alert_event_leaves_the_alerts_it_told_of_to_read_afresh(self):
+        from .. import cadence
+        from ..inbound import apply_events
+
+        read_at = timezone.now() - timedelta(minutes=1)
+        sweep(read("example/alpha", read_at=read_at))
+        scanned = {"connection_ref": "github", "repository": "example/alpha", "head": "bbbb"}
+        scanned["alerts"] = {"code_scanning": {"high": 1}}
+        record_inventory(
+            {PULL_REQUEST_KIND: {"ok": True, "records": [{**scanned, "number": 5}, {**scanned, "number": 6}]}}
+        )
+
+        def told(action, state, ref):
+            # As the Worker forwards a code_scanning_alert delivery: its body's
+            # top-level ref, which GitHub's webhook payload docs say is empty
+            # when a person closed or reopened the alert, and its alert's state.
+            arrived = {
+                "provider": "github_app",
+                "event": f"code_scanning_alert.{action}",
+                "subject": "example/alpha",
+                "delivery_id": action,
+                "received_at": "2026-01-15T12:00:00Z",
+                "about": ref,
+                "said_at": "2026-01-15T12:00:00Z",
+                "fact": {"state": state, "url": "https://github.com/example/alpha/security/code-scanning/10"},
+            }
+            with mock.patch.object(cadence, "_ring", return_value=True), self.captureOnCommitCallbacks(execute=True):
+                apply_events({"source": "worker", "events": [arrived]})
+
+        def held():
+            (repository,) = plan()["held"]
+            return [pull["number"] for pull in repository["pulls"]]
+
+        told("fixed", "fixed", "refs/pull/5/merge")
+        self.assertEqual(held(), [6])
+
+        told("closed_by_user", "dismissed", "")
+        self.assertEqual(held(), [])
+
+        sweep(read("example/alpha", read_at=timezone.now() + timedelta(seconds=1)))
+        self.assertEqual(held(), [5, 6])
 
     def test_the_plan_is_empty_before_the_first_read(self):
         self.assertEqual(plan(), {"held": []})

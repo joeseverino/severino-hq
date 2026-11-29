@@ -11,13 +11,17 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.app_updates import UpdateKind, managed_by, update_state
-lazy from hq.platform.application.container_findings import needs_you
-lazy from hq.platform.application.container_tally import tally
-lazy from hq.platform.application.containers import BEHIND, VULNERABLE, containers, standing_of
+lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_state
+lazy from hq.platform.application.containers.findings import UPDATE, needs_you
+lazy from hq.platform.application.containers.running import BEHIND, VULNERABLE, containers, standing_of
+lazy from hq.platform.application.containers.standard import HARDENING
+lazy from hq.platform.application.containers.tally import tally
+lazy from hq.platform.application.findings.derived import rule_of
+lazy from hq.platform.application.findings.model import CONTAINERS_CARD
 lazy from hq.platform.application.machines import container_context
+lazy from hq.platform.application.problems import About, grouped, problems_by_part
 lazy from hq.platform.application.resource_capabilities import offered_changes
-lazy from hq.platform.application.upgrades import plan_for
+lazy from hq.platform.application.security import web_principal
 
 from .container_tables import every_container, need_table
 
@@ -43,14 +47,15 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
             "act": None,
             "managed": None,
             "edit": None,
+            "problems": None,
         }
     host = machine.name if machine is not None else resource.spec.get("host", "")
     item = next(
         (each for each in containers() if each.machine.name == host and each.running.name == running.name),
         None,
     )
-    plan = plan_for(item) if item is not None else None
     state = update_state(item) if item is not None else None
+    plan = state.plan if state is not None else None
     # A move under way stands with no newer release listed: an update open, or a pin merged it does not run yet.
     if plan is None and state is not None and state.kind not in (UpdateKind.OPEN, UpdateKind.MERGED):
         state = None
@@ -65,6 +70,30 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         "managed": managed_by(item) if item is not None and item.standing.built_here else None,
         # Where the operator names what its image is built from, when the image does not say.
         "edit": offered_changes([resource])[resource.key].edit(resource.key, next=request.get_full_path()),
+        "problems": _problems(item, request),
+    }
+
+
+def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
+    """The queue's rows about the container, each where its page draws it:
+    a hardening one under Runtime and the rest its card holds under Source,
+    each beside the notes of the checks no row there raises, and the others
+    above the page (``page``). An update is the Upgrade section's to say."""
+
+    url = request.path
+    parts = {"page": About(urls=(url,))}
+    if item is not None:
+        parts = {CONTAINERS_CARD: About(urls=(url,), cards=(CONTAINERS_CARD,)), **parts}
+    found = grouped(problems_by_part(parts, web_principal(request.user)))
+    card = [(rule_of(row["key"]), row) for row in found.get(CONTAINERS_CARD, ())]
+    drawn = {rule for rule, _row in card}
+    return {
+        "page": found.get("page", ()),
+        "source": (
+            *(row for rule, row in card if rule not in (HARDENING, UPDATE)),
+            *(item.supply_chain.notes(drawn) if item else ()),
+        ),
+        "runtime": (*(row for rule, row in card if rule == HARDENING), *(item.posture.notes(drawn) if item else ())),
     }
 
 

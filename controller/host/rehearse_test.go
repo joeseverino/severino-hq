@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The rehearsal's container and volumes, written out so these tests read the
@@ -20,6 +22,10 @@ const (
 	walkCall        = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
 	// walked is a walk in which every page answered.
 	walked = `{"revision": "", "pages": {"/": {"status": 200}, "/example-moved/": {"status": 302}}}`
+	// What the web container's cgroup holds before the walk, and its peak.
+	heldBefore, heldAtPeak = 104857600, 209715200
+	// How long before its first ready answer the web container started.
+	startedBefore = 3 * time.Second
 )
 
 // rehearsal is how the host answers a rehearsal's checks. Its zero value is a
@@ -65,6 +71,12 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 			return answer("ok\n", false)
 		case call == "docker exec "+rehearsed+" hq-controller job no.such.job":
 			return answer("", !r.runsAnyJob)
+		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.current":
+			return answer(strconv.Itoa(heldBefore)+"\n", false)
+		case call == "docker exec "+rehearsed+" cat /sys/fs/cgroup/memory.peak":
+			return answer(strconv.Itoa(heldAtPeak)+"\n", false)
+		case call == "docker inspect --format {{.State.StartedAt}} "+rehearsed:
+			return answer(time.Now().Add(-startedBefore).Format(time.RFC3339Nano)+"\n", false)
 		case call == "docker inspect --format {{.State.OOMKilled}} "+rehearsed:
 			return answer(strconv.FormatBool(r.killed)+"\n", false)
 		case call == walkCall:
@@ -206,13 +218,23 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if err != nil || kept.Mode().Perm() != 0o600 {
 		t.Fatalf("the walk was not kept for root alone: %v %v", kept, err)
 	}
-	if data, _ := os.ReadFile(f.machine.RehearsalPagesPath()); strings.TrimSpace(string(data)) != walked {
+	var printed, document WalkedPages
+	data, _ := os.ReadFile(f.machine.RehearsalPagesPath())
+	if err := json.Unmarshal([]byte(walked), &printed); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &document); err != nil || len(document.Pages) != len(printed.Pages) ||
+		document.Pages["/example-moved/"] != printed.Pages["/example-moved/"] {
 		t.Errorf("the kept walk is not the one printed: %q", data)
+	}
+	if document.MemoryBefore != heldBefore || document.MemoryPeak != heldAtPeak ||
+		document.ReadyMS <= 0 || document.ReadyMS > startedBefore.Milliseconds() {
+		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %q", data)
 	}
 	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, "systemctl stop severino-hq-secrets.timer", "systemctl restart "+hostcore.WebUnit)
-	data, _ := os.ReadFile(f.machine.ReleasePath())
+	data, _ = os.ReadFile(f.machine.ReleasePath())
 	if strings.TrimSpace(string(data)) != next {
 		t.Errorf("the release is %q", data)
 	}

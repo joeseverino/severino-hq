@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, NotRequired, TypedDict, TypeIs
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.http import HttpResponse
 from pydantic import Field, ValidationError as PydanticValidationError
 
 from hq.platform.core.errors import UpstreamUnavailable
@@ -229,6 +230,13 @@ def refusal_of(outcome: dict[str, Any] | Exception, *, name: str = "", principal
             device=principal.device,
         )
     return refusal
+
+
+def refusal_response(answer: dict[str, Any]) -> HttpResponse:
+    """A refused answer as the whole response, for a post no page is drawn for: its sentence, at its status."""
+
+    refusal = refusal_of(answer)
+    return HttpResponse(refusal.message, status=refusal.status, content_type="text/plain; charset=utf-8")
 
 
 def _mapped(exc: Exception, name: str) -> Refusal:

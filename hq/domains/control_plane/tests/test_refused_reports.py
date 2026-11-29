@@ -5,7 +5,7 @@ import json
 from django.apps import apps
 from django.test import TestCase
 
-from hq.platform.application.findings import findings
+from hq.platform.application.findings.derived import findings
 from hq.platform.application.security import Capability, Principal
 
 from . import bridge_client

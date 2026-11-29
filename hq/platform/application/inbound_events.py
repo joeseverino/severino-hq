@@ -5,6 +5,7 @@ The reading side of ``inbound``, which alone writes them, so a page or a
 finding reads here without being able to say an event happened.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -21,18 +22,20 @@ lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings
 from .absence import Absent, NoneHeld
+from .card_items import Answer
 from .derivations import passed
 from .entity_links import provider_label
 from .moments import moment
 from .projection import read_once
 from .record_errors import worded
+from .tone import Phrase, Tone
 lazy from .cadence import WorkerStanding, WorkerState
-lazy from .connection_setup import docs_url
-lazy from .credential_sight import standing
+lazy from .connections.credential_sight import standing
+lazy from .connections.setup import docs_url
 lazy from .facts import stored_snapshots
 
 if TYPE_CHECKING:
-    from .credential_sight import Standing
+    from .connections.credential_sight import Standing
 
 # What each channel's reader is called in a sentence about it, as its
 # channel's label (``InboundSource``) says it at the head of one.
@@ -120,7 +123,8 @@ class Taken:
     source: InboundSource
     # Its channel's standing now.
     heard: WorkerState
-    events: tuple[str, ...]
+    # The events, each in its declaration's words.
+    said: tuple[str, ...]
     reads: tuple[str, ...]
     # Those of ``reads`` the declaration keeps current while its channel is heard.
     kept: tuple[str, ...]
@@ -138,7 +142,14 @@ def taken() -> tuple[Taken, ...]:
             alike.setdefault(reads, []).append(event)
         source = arrives_by(spec)
         found += (
-            Taken(provider, source, heard[source], tuple(events), reads, tuple(k for k in reads if k in spec.complete))
+            Taken(
+                provider,
+                source,
+                heard[source],
+                tuple(map(spec.said, events)),
+                reads,
+                tuple(k for k in reads if k in spec.complete),
+            )
             for reads, events in alike.items()
         )
     return tuple(found)
@@ -177,13 +188,16 @@ class RouteAnswers:
         return self.unsigned_last_hour >= REFUSING_AT and not self.accepted_last_hour
 
     @property
-    def said(self) -> tuple[str, ...]:
-        """The detail under its count: what was refused, and for what."""
+    def said(self) -> Answer:
+        """Its count over what was refused and for what, led by the refusals
+        while it is refusing."""
 
-        lines = [f"{self.refused} refused"]
-        if self.unsigned:
-            lines.append(f"{self.unsigned} not matching {self.secret}")
-        return tuple(lines)
+        unsigned = f"{self.unsigned} not matching {self.secret}" if self.unsigned else ""
+        return Answer.of(
+            f"{self.accepted} accepted",
+            Phrase(unsigned, Tone.ATTENTION if self.refusing else ""),
+            f"{self.refused} refused",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,3 +326,21 @@ def told(provider: str, subject: str, since: datetime | None) -> dict[str, tuple
         if (fact := told_fact(event)) is not None:
             found.setdefault(event.about, []).append(Told(event.said_at, fact))
     return {about: tuple(facts) for about, facts in found.items()}
+
+
+def told_of(provider: str, event: str, read_at: Mapping[str, datetime | None]) -> dict[str, set[str]]:
+    """What each of ``provider``'s ``event`` arrivals since its subject's read
+    at ``read_at`` was about, by subject, "" for one that named nothing:
+    what a read of each subject takes afresh. HQ's own clock orders them,
+    since what moved is what arrived after the read began, whenever its
+    sender says it was said."""
+
+    events = InboundEvent.objects.filter(provider=provider, subject__in=read_at, event__startswith=event)
+    found: dict[str, set[str]] = {}
+    for subject, name, about, applied_at in events.values_list("subject", "event", "about", "applied_at"):
+        # Stored with its action after a dot.
+        if name.partition(".")[0] != event:
+            continue
+        if (since := read_at[subject]) is None or applied_at > since:
+            found.setdefault(subject, set()).add(about)
+    return found

@@ -20,7 +20,7 @@ from . import tailnet, tailscaled
 from .command_fields import Describe
 from .record_errors import RecordNotFound
 from .refusal_codes import Code
-from .security import AGENT_SURFACES, AuthorizationError, Principal, person
+from .security import AGENT_SURFACES, AuthorizationError, Capability, Principal, person, person_of
 from .tone import Tone, TonedChoices
 lazy from .agent_registry import TOUCH_INTERVAL
 lazy from .hq_self import site_url
@@ -290,3 +290,15 @@ def _locked(key: str) -> AgentDevice:
     if row is None:
         raise RecordNotFound("No agent has called HQ from that device.")
     return row
+
+
+def awaiting(principal: Principal) -> QuerySet[AgentDevice]:
+    """Each device whose agent's calls wait for ``principal``'s approval: their
+    own, and a machine's, which anyone who governs agents approves."""
+
+    viewer = person_of(principal) if principal.permits(Capability.GOVERN_AGENTS) else None
+    if viewer is None:
+        return AgentDevice.objects.none()
+    return AgentDevice.objects.filter(
+        Q(person__isnull=True) | Q(person=viewer), approved_at__isnull=True, blocked_at__isnull=True
+    ).select_related("identity")

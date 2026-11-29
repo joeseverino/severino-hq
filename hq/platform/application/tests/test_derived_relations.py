@@ -8,7 +8,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.platform.application.markup_testing import hrefs, with_class
 from hq.platform.core.testing import connection, operator
 
-from ..connection_context import connections_context
+from ..connections.context import connections_context
 from ..entity_links import entity_link
 from ..security import cli_principal
 from .host_only import host_only

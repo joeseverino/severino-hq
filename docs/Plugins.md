@@ -140,7 +140,7 @@ derived read is kept with `hq_sdk.reads.derivation` ([Derived
 reads](#derived-reads)). The check refuses four habits, the first three by the
 host's `cell-read-by-its-text`, `absent-text-read-from-the-text` and
 `page-read-by-what-it-says` rules (`tools/lint/ast-grep/rules`) and the last
-by the host's source check (`hq.platform.application.plugin_validation`):
+by the host's source check (`hq.platform.core.plugin_validation`):
 
 | Refused | Why | Instead |
 | --- | --- | --- |
@@ -632,6 +632,9 @@ attention item. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
 `Kpi` given one does; a count given as a value, an int or text, is refused.
+A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
+(`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
+tone.
 
 An attention provider emits `serious` or `attention` only for a decision that
 needs the operator, and `neutral` or `good` for observations. An item whose
@@ -684,7 +687,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.no_help_reason` | why HQ can offer no command for it |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
-| `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it, and `attention-why-restates-rating` one that closes on "which needs attention" or "which is urgent" |
+| `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it |
 | `Finding.clears` | what clears an item a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the why. The plugin check's `threshold-says-what-clears-it` fails a why that names a constant without it |
 
 An item the queue shows with none of a remedy, a step, a page, a reason or a
@@ -981,7 +984,8 @@ A page may fill `{% block print_footer %}` with the date and provenance its prin
 Where the page sits is declared too. `page_trail` is every crumb above it, from
 the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
 record's page adds its own crumb after them by naming it in
-`trail_label(record)`. One crumb written bare is refused where the view is
+`trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
+One crumb written bare is refused where the view is
 declared. `page_trail` holds the trail's crumbs from `PLUGIN_API_VERSION` 7.
 
 A block a frame does not list is the host's. An override of it is refused,
@@ -1023,10 +1027,14 @@ it was sent when it is bound, and its ids carry the row's key. With script
 the link, the form and its Cancel are answered in the table's region. The
 form posts `next`, the page with the editor closed, for the view to return to.
 
-A state is `{% status label tone=... %}`, a pill said in sentence case; with
-`pill=False` it is the label in its tone alone, as a figure that says which
-way it went (`{% status change tone="good" pill=False %}`). Neither is written
-by hand: the pill and tone classes are not public.
+A state is `{% status state %}`, a pill said in sentence case in the tone of
+the words it leads with: a `Phrase` or a `Toned` member carries its own. With
+`pill=False` it is the words in their tone alone, as a figure that says which
+way it went (`{% status change pill=False %}`). `tone=` is written only as one
+value with the words, a quoted tone beside quoted words (`{% status "Problem"
+tone="attention" %}`) or the tone of the value the words are read from
+(`{% status verdict.label tone=verdict.tone %}`); the tag refuses any other.
+Neither is written by hand: the pill and tone classes are not public.
 
 `PLUGIN_API_VERSION` 10 retires the `|sortable` filter and the `num-col`,
 `pill*` and `worth*` classes, each derived or drawn by the host.
@@ -1110,6 +1118,11 @@ hand.
 `PLUGIN_API_VERSION` 26 makes `Finding`'s `under_way` the `Standing` of the
 work under way on it, or None, in place of a bool: its row says where that
 work stands and links to its page.
+`PLUGIN_API_VERSION` 35 retires `Kpi`'s `tone` and `detail_tone`, `Answer`'s
+`tone`, a dashboard card's `status`, `{% fact %}`'s `tone` and
+`status_pill`'s `tone`: words in a tone are a `hq_sdk.ui.Phrase`, the words
+and their tone as one value, so a fact or a state is drawn only in the tone
+of the words it leads with.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

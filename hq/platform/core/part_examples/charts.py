@@ -120,7 +120,7 @@ CHART = Example(
     context=lambda: {"chart": readings("Example pace", "Example readings over a week, two of them.", "Easy", "Hard")}
 )
 # Releases one step apart, labeled by their dates: two on one day, and a
-# week with none closing to one step, the one marked last.
+# week with none closing to one step, the last marked twice, its labels one.
 RELEASED = tuple(
     datetime(2026, 1, day, hour, tzinfo=UTC) for day, hour in ((5, 9), (6, 9), (6, 15), (9, 11), (16, 10), (17, 12))
 )
@@ -133,7 +133,7 @@ CHART_STATES = {
                 "Example readings once each release went live.",
                 (("Memory", tuple(zip(RELEASED, (72.0, 74.0, 71.0, 73.0, 85.0, 83.0), strict=True)), 1),),
                 unit="MB",
-                marks=((RELEASED[-1], "abc1234"),),
+                marks=((RELEASED[-1], "abc1234"), (RELEASED[-1], "40 pages")),
                 in_order=True,
             )
         },

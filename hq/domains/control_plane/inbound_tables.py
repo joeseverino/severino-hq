@@ -7,31 +7,31 @@ from typing import Any
 from hq.domains.control_plane.models import InboundOutcome, InboundSource
 from hq.platform.application.entity_links import kind_label, provider_label
 from hq.platform.application.inbound_events import Taken
+from hq.platform.application.inbound_reads import subject_words
+from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
-
-from .provider_adapters import INBOUND
+lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 
 def _event(item: dict[str, Any]) -> Cell:
-    """The event by the provider's name for it, and who sent it. Plain text,
-    as a readout would draw "push" in words and "pull_request" in code."""
+    """The event in its declaration's words, and beneath them who sent it."""
 
-    return Cell(item["event"], lines=(Cell(item["provider_label"], muted=True),))
-
-
-def _subject(item: dict[str, Any]) -> str:
-    """The event's subject in the words its provider's declaration reads it in."""
-
-    spec = INBOUND.get(item["provider"])
-    return spec.worded(item["subject"]) if spec is not None else item["subject"]
+    event, spec = item["event"], INBOUND.get(item["provider"])
+    said = spec.said(event) if spec is not None else field_label(event)
+    return Cell(said, lines=(Cell(item["provider_label"], muted=True),))
 
 
 EVENT_COLUMNS = (
     TableColumn("Event", kind="identifier", cell=_event),
     # Text HQ did not write: shown as the provider wrote it, and never a link.
-    TableColumn("Subject", kind="identifier", drop=2, cell=lambda item: Cell(Quoted(_subject(item)), cut=True)),
+    TableColumn(
+        "Subject",
+        kind="identifier",
+        drop=2,
+        cell=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
+    ),
     TableColumn(
         "Made due", drop=3, cell=lambda item: Cell(", ".join(kind_label(kind) for kind in item["reads"]), muted=True)
     ),
@@ -65,8 +65,14 @@ def _channel(taken: Taken) -> Cell:
     return Cell(taken.source.label, parts=(replace(Cell.state(taken.heard), dot=True),))
 
 
+def _events(taken: Taken) -> Cell:
+    """The events in their declaration's words."""
+
+    return Cell(", ".join(taken.said))
+
+
 TAKEN_COLUMNS = (
-    TableColumn("Events", cell=lambda taken: Cell(", ".join(taken.events))),
+    TableColumn("Events", cell=_events),
     TableColumn("Makes due", cell=lambda taken: _kinds(taken.reads)),
     TableColumn("Kept current", drop=2, cell=lambda taken: _kinds(taken.kept, muted=True)),
     TableColumn("Channel", kind="status", drop=1, cell=_channel),

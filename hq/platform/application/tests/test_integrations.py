@@ -14,7 +14,7 @@ from hq.platform.application.projection import page_of
 from ..capabilities import CapabilitySpec, describe_capabilities
 from ..command_center import command_center
 from ..compiled_graph import compiled
-from ..connections import ConnectionAbility, ConnectionSpec, describe_connections
+from ..connections.reachable import ConnectionAbility, ConnectionSpec, describe_connections
 from ..integration_specs import ListRead
 from ..integration_testing import override_integration_graph
 from ..integrations import (
@@ -79,7 +79,7 @@ class IntegrationGraphTests(TestCase):
         from dataclasses import replace
         from unittest.mock import patch
 
-        from ..records import capability_specs
+        from ..records.commands import capability_specs
 
         specs = capability_specs()
         squatter = replace(specs[0], name="automation.example.check.run")

@@ -23,7 +23,7 @@ from ..machines import Machine
 from ..resource_operations import serialize_operation
 from ..security import Capability, PolicyDenied, Principal
 from .procedures import APPROVER, Supply, manifest
-from .test_app_updates import PINNED, UPDATER, arranged, moved, pull
+from .test_app_updates import PINNED, RUNNING, UPDATER, arranged, moved, pull
 from .test_github_estate import store
 
 APPROVE = "app_update.approve"
@@ -177,7 +177,7 @@ class ApproveUpdateTests(TestCase):
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         self.assertNotIn("then", claimed["input"])
         # An API or MCP reader sees what the page shows.
-        from ..container_reads import get_app_update
+        from ..containers.reads import get_app_update
 
         steps = {step["title"]: step["standing"] for step in get_app_update("example:alpha:7:app")["steps"]}
         self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))
@@ -208,7 +208,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.runs(input__check=True).count(), 2)
 
     def test_a_retried_press_neither_previews_nor_merges_twice(self):
-        from ..resource_operations import succeeded
+        from ..resource_operations import follow
 
         self.assertTrue(self.press()["ok"])
         self.assertTrue(self.press()["ok"])
@@ -220,7 +220,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((again["queued"], again["operation"]["id"]), (False, str(self.runs().get().pk)))
 
         preview = self.worked()
-        succeeded(preview)
+        follow(preview)
 
         self.assertEqual(self.merges().count(), 1)
         self.assertEqual(self.runs().count(), 1)
@@ -447,8 +447,10 @@ class ApproveUpdateTests(TestCase):
             (standing.title, standing.tone, standing.taken, standing.live), ("Apply", "serious", False, False)
         )
         self.assertIn("Start the pull unit", standing.words)
+        # Approved and merged already, so nothing presses Approve again before HQ reads the merge.
+        self.assertIsNone(self.container_page().context["container"]["act"])
         self.merged_on_main()
-        apply = self.container_page().context["container"]["act"]
+        apply = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]["act"]
         from .test_containers import named, queued
 
         # Its card keeps how it went, the run's page named by its standing.
@@ -531,7 +533,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((container["state"], container["act"]), (None, None))
 
     def test_run_again_of_a_preview_fills_no_run_that_acts(self):
-        from ..finding_runs import run_again
+        from ..findings.runs import run_again
 
         self.press()
         preview = self.worked(success=False, events=stopped())
@@ -551,18 +553,25 @@ class ApproveUpdateTests(TestCase):
         container = self.container_page().context["container"]
         self.assertEqual((container["state"].at_work, container["act"]), (True, None))
 
-    def test_an_apply_that_passes_asks_its_containers_read_so_its_health_stands_without_a_sweep(self):
-        from django.utils import timezone
+    def test_an_apply_that_fails_asks_its_containers_read_and_keeps_its_failure_beside_what_it_left(self):
+        from hq.domains.control_plane.models import ReadRequest
 
-        from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+        from .test_containers import inventory, running
 
         self.merged()
 
-        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
+        applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container", taken_at=None).exists())
-        ProviderInventory.objects.filter(kind="portainer.container").update(observed_at=timezone.now())
-        self.assertEqual((self.standing().title, self.standing().tone), ("Health check", "good"))
+        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
+        # The read that answers finds the app stopped.
+        inventory("portainer.container", [{**running("app", RUNNING), "state": "exited", "status": "Exited (0)"}])
+        self.merged_on_main()
+        from ..app_updates import merged_of, update_state
+        from ..work_runs import run_url
+
+        steps = {step.title: step.standing for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
+        self.assertEqual((steps["Apply"].state, steps["Apply"].url), ("failed", run_url(str(applied.pk))))
+        self.assertEqual((steps["Health check"].state, steps["Health check"].label), ("failed", "Exited"))
 
     def test_an_apply_whose_pull_did_not_release_every_app_does_not_stand_applied(self):
         self.merged()
@@ -621,11 +630,11 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.applies().count(), 2)
 
     def test_a_replayed_settle_queues_no_second_run(self):
-        from ..resource_operations import succeeded
+        from ..resource_operations import follow
 
         merge = self.merged()
 
-        succeeded(merge)
+        follow(merge)
 
         self.assertEqual(self.applies().count(), 1)
 

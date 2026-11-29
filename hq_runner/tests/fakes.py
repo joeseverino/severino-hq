@@ -135,6 +135,15 @@ WARNED: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_warned_ev
 # msg was data, a mapping then a list, not words; its paths are rewritten
 # under /srv/example.
 SAID_DATA: list[dict[str, Any]] = json.loads(Path(__file__).with_name("recorded_data_event.json").read_text("utf-8"))
+# A task ansible-runner 2.4.3 and ansible-core 2.22 recorded on a machine
+# whose ssh port refused the connection; its paths are rewritten under
+# /srv/example. Then the same task where the machine answered and refused the
+# login's key, its msg in the words OpenSSH says that in, as a live run said it.
+UNREACHED: dict[str, Any] = json.loads(Path(__file__).with_name("recorded_unreachable_event.json").read_text("utf-8"))
+KEY_REFUSED = copy.deepcopy(UNREACHED)
+KEY_REFUSED["event_data"]["res"]["msg"] = (
+    "Task failed: Failed to connect to the host via ssh: example-change@192.0.2.10: Permission denied (publickey)."
+)
 # Its task outcomes alone, one per task, so a test counts the tasks that ran.
 OUTCOMES = [event for event in RECORDED if event["event"] in ("runner_on_ok", "runner_on_failed", "runner_on_skipped")]
 

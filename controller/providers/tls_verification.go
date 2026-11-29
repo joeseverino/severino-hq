@@ -91,7 +91,7 @@ func daySpan(days int) string {
 
 // npmCoveredHosts is the serving proxy hosts with a name the certificate covers.
 func (r *Registry) npmCoveredHosts(ctx context.Context, certificateDomains []string) ([]npmapi.ProxyHostObject, error) {
-	hosts, err := npmProxyHostList(ctx, r.npm(ctx, "", false))
+	hosts, err := npmProxyHostList(ctx, r.npm(ctx, ""))
 	if err != nil {
 		return nil, err
 	}

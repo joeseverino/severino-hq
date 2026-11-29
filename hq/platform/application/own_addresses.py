@@ -11,7 +11,7 @@ from ipaddress import ip_address, ip_network
 
 from .locate import host_of
 from .reach import network_of, public_label
-lazy from . import connections
+lazy from . import machines
 lazy from .projection import read_once
 
 # A private network wide enough to hold one LAN, narrow enough not to join two.
@@ -88,5 +88,5 @@ def tailnet_sightings() -> Sightings:
 
     return read_once(
         "machines.sightings",
-        lambda: sightings(machine.presence for machine in connections.machines_once() if machine.presence is not None),
+        lambda: sightings(machine.presence for machine in machines.machines_once() if machine.presence is not None),
     )

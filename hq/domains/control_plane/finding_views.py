@@ -1,23 +1,20 @@
 """Infrastructure findings."""
 
-from collections import Counter
 from functools import cached_property
 from typing import override
 
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application.dashboard import finding_rows, waiting
-from hq.platform.application.finding_checks import checks, tones
-from hq.platform.application.findings import coverage, estate_findings, finding_rules, rule_for
+from hq.platform.application.dashboard import estate_rows, waiting
+from hq.platform.application.findings.checks import checks, tones
+from hq.platform.application.findings.derived import estate_findings
+from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.tone import Tally
 from hq.platform.core import queue_table
-from hq.platform.core.templatetags.status_tags import urgency_tone
-
-# The queue's source for findings: the domain whose pages they are about.
-SOURCE_ID, SOURCE = "hq.infrastructure", "Infrastructure"
 
 
 class FindingsView(PageMixin, TemplateView):
@@ -37,7 +34,7 @@ class FindingsView(PageMixin, TemplateView):
         every = estate_findings(principal=principal)
         raised = tuple(finding for finding in every if not active_rule or finding.rule == active_rule.name)
         # The queue's own cards: one renderer for a problem wherever it is drawn.
-        return principal, active_rule, every, raised, finding_rows(SOURCE_ID, SOURCE, raised)
+        return principal, active_rule, every, raised, estate_rows(raised)
 
     @override
     def get_page_actions(self):
@@ -55,9 +52,6 @@ class FindingsView(PageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal, active_rule, every, raised, entries = self._shown
 
-        # Counted by the tone each row's urgency is drawn in, so a notice
-        # counts as the note it reads as.
-        counts = Counter(urgency_tone(entry) for entry in entries)
         context.update(
             {
                 "finding_entries": entries,
@@ -71,7 +65,7 @@ class FindingsView(PageMixin, TemplateView):
                     or (active_rule and rule.name == active_rule.name)
                 ),
                 "active_rule": active_rule,
-                "finding_counts": counts,
+                "finding_counts": Tally(finding.urgency for finding in raised).tones,
                 # How far a page with none goes: a clean page over nothing read is not clean.
                 "finding_coverage": coverage() if not raised and not active_rule else None,
                 # The checks are one source of the queue; what else waits is

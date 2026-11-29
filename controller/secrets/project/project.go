@@ -17,8 +17,8 @@ import (
 )
 
 // ErrContent is every refusal of what the vault holds; match with errors.Is.
-// Messages name a connection by its validated ref, as the renderer always has,
-// and never carry a field's value.
+// Messages name a connection through refuseConnection and never carry a
+// field's value.
 var ErrContent = errors.New("the vault's content was refused")
 
 type contentError struct{ message string }
@@ -27,6 +27,13 @@ func (e *contentError) Error() string { return e.message }
 func (e *contentError) Unwrap() error { return ErrContent }
 
 func refuse(parts ...string) error { return &contentError{message: strings.Join(parts, "")} }
+
+// refuseConnection refuses one connection item, named so the operator can find
+// it in the vault: by its connection_ref, or by its position in id order while
+// the ref is unchecked, since an invalid one may carry anything.
+func refuseConnection(name string, parts ...string) error {
+	return refuse(append([]string{"Connection ", name}, parts...)...)
+}
 
 // Vault is the vault being rendered: how the host names it, and what Connect
 // says its identifier and name are.
@@ -86,8 +93,8 @@ func fields(item connectapi.FullItem) []connectapi.Field {
 }
 
 // byLabel is one field's value by label, or empty. Two fields with the label
-// are an error: which one answers must never depend on order.
-func byLabel(item connectapi.FullItem, label string) (string, error) {
+// are refused: which one answers must never depend on order.
+func byLabel(item connectapi.FullItem, name, label string) (string, error) {
 	found, value := 0, ""
 	for _, field := range fields(item) {
 		if Text(field.Label) == label {
@@ -96,7 +103,7 @@ func byLabel(item connectapi.FullItem, label string) (string, error) {
 		}
 	}
 	if found > 1 {
-		return "", refuse("Duplicate connection metadata.")
+		return "", refuseConnection(name, " has more than one ", label, " field.")
 	}
 	return value, nil
 }
@@ -205,10 +212,11 @@ func manages(value string) bool {
 	return false
 }
 
-// connection projects one connection item, or returns nil for an item that is
-// not a connection.
-func connection(input Input, item connectapi.FullItem) (*projected, error) {
-	ref, err := byLabel(item, "connection_ref")
+// connection projects the item at position in the read, or returns nil for an
+// item that is not a connection.
+func connection(input Input, item connectapi.FullItem, position int) (*projected, error) {
+	unchecked := "at position " + strconv.Itoa(position)
+	ref, err := byLabel(item, unchecked, "connection_ref")
 	if err != nil {
 		return nil, err
 	}
@@ -217,42 +225,42 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 	if ref == "" {
 		return nil, nil
 	}
+	if !connections.ValidRef(ref) {
+		return nil, refuseConnection(unchecked, " has an invalid connection_ref.")
+	}
 	// Every field, projected or not: a connection item holds single-line values.
 	for _, field := range fields(item) {
 		if strings.ContainsAny(Text(field.Value), "\x00\r\n") {
-			return nil, refuse("Invalid controller field value.")
+			return nil, refuseConnection(ref, " has a NUL byte or a line break in field ", strconv.Quote(Text(field.Label)), ".")
 		}
 	}
 	if item.Urls != nil {
-		for _, url := range *item.Urls {
+		for index, url := range *item.Urls {
 			if strings.ContainsAny(url.Href, "\x00\r\n") {
-				return nil, refuse("Invalid controller field value.")
+				return nil, refuseConnection(ref, " has a NUL byte or a line break in URL ", strconv.Itoa(index), ".")
 			}
 		}
 	}
-	if !connections.ValidRef(ref) {
-		return nil, refuse("Connection has an invalid connection_ref.")
-	}
-	name, err := byLabel(item, "projection")
+	name, err := byLabel(item, ref, "projection")
 	if err != nil {
 		return nil, err
 	}
-	prefix, err := byLabel(item, "env_prefix")
+	prefix, err := byLabel(item, ref, "env_prefix")
 	if err != nil {
 		return nil, err
 	}
 	if name == "" || prefix == "" {
-		return nil, refuse("Connection ", ref, " declares no projection or env_prefix.")
+		return nil, refuseConnection(ref, " declares no projection or env_prefix.")
 	}
 	if !connections.ValidName(prefix) {
-		return nil, refuse("Connection has an invalid env_prefix.")
+		return nil, refuseConnection(ref, " has an invalid env_prefix.")
 	}
 	if reserved(prefix) {
-		return nil, refuse("Connection ", ref, " declares an env_prefix the controller's own settings use.")
+		return nil, refuseConnection(ref, " declares an env_prefix the controller's own settings use.")
 	}
 	projection, known := input.Registry.Projections[name]
 	if !known {
-		return nil, refuse("Connection ", ref, " names an unknown projection.")
+		return nil, refuseConnection(ref, " names an unknown projection.")
 	}
 	found := connections.Connection{Ref: ref}
 	// A projected value is a secret until it is written where it is used, so
@@ -283,7 +291,7 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 			if matched == 0 && entry.Optional {
 				value = secret.New(entry.Default)
 			} else if matched != 1 {
-				return nil, refuse("Connection ", ref, " must contain exactly one field ", kind, "=", selector, "; found ", strconv.Itoa(matched), ".")
+				return nil, refuseConnection(ref, " must contain exactly one field ", kind, "=", selector, "; found ", strconv.Itoa(matched), ".")
 			}
 		}
 		if value.IsZero() && entry.Optional {
@@ -293,13 +301,13 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 			if entry.Optional {
 				continue
 			}
-			return nil, refuse("Connection ", ref, " is missing ", variable, ".")
+			return nil, refuseConnection(ref, " is missing ", variable, ".")
 		}
 		if value.Holds(hasControl) {
-			return nil, refuse("Connection ", ref, " has a control character in ", variable, ".")
+			return nil, refuseConnection(ref, " has a control character in ", variable, ".")
 		}
 		if value.Holds(func(value string) bool { return strings.Contains(value, "op://") }) {
-			return nil, refuse("Refusing: an unresolved reference survived injection.")
+			return nil, refuseConnection(ref, " holds an unresolved reference in ", variable, ".")
 		}
 		switch variable {
 		case RefVariable:
@@ -317,7 +325,7 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 	}
 	typed, err := found.WithSettings(name, settings)
 	if err != nil {
-		return nil, refuse("Connection ", ref, " names a projection the controller does not read.")
+		return nil, refuseConnection(ref, " names a projection the controller does not read.")
 	}
 	found = typed
 	// Where the credential is kept, so HQ can name the item a replacement is
@@ -326,7 +334,7 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 	if hasControl(input.Vault.Configured) || input.Vault.Configured == "" {
 		return nil, refuse("The vault name is not a single line.")
 	}
-	bootstrap, err := byLabel(item, "bootstrap")
+	bootstrap, err := byLabel(item, ref, "bootstrap")
 	if err != nil {
 		return nil, err
 	}
@@ -344,23 +352,25 @@ func connection(input Input, item connectapi.FullItem) (*projected, error) {
 func inventory(input Input) (connections.Document, error) {
 	items := append([]connectapi.FullItem{}, input.Items...)
 	slices.SortFunc(items, func(a, b connectapi.FullItem) int { return cmp.Compare(Text(a.Id), Text(b.Id)) })
-	refs, prefixes := map[string]bool{}, map[string]bool{}
+	// Each env_prefix by the ref that declared it first.
+	refs, prefixes := map[string]bool{}, map[string]string{}
 	document := connections.Document{SchemaVersion: connections.SchemaVersion, Connections: []connections.Connection{}}
-	for _, item := range items {
-		found, err := connection(input, item)
+	for position, item := range items {
+		found, err := connection(input, item, position)
 		if err != nil {
 			return connections.Document{}, err
 		}
 		if found == nil {
 			continue
 		}
-		if refs[found.connection.Ref] {
-			return connections.Document{}, refuse("More than one 1Password item declares connection_ref=", found.connection.Ref, ".")
+		ref := found.connection.Ref
+		if refs[ref] {
+			return connections.Document{}, refuseConnection(ref, " is declared by more than one 1Password item.")
 		}
-		if prefixes[found.prefix] {
-			return connections.Document{}, refuse("More than one connection declares the same env_prefix.")
+		if first, taken := prefixes[found.prefix]; taken {
+			return connections.Document{}, refuseConnection(ref, " declares the env_prefix connection ", first, " declares.")
 		}
-		refs[found.connection.Ref], prefixes[found.prefix] = true, true
+		refs[ref], prefixes[found.prefix] = true, ref
 		document.Connections = append(document.Connections, found.connection)
 	}
 	return document, nil
@@ -372,7 +382,7 @@ func inventory(input Input) (connections.Document, error) {
 func checkBootstrap(vault Vault, ref, bootstrap string) error {
 	rest, ok := strings.CutPrefix(bootstrap, "op://")
 	if !ok || hasControl(bootstrap) {
-		return refuse("Connection ", ref, " has an invalid bootstrap reference.")
+		return refuseConnection(ref, " has an invalid bootstrap reference.")
 	}
 	parts := strings.Split(rest, "/")
 	// 1Password resolves a vault name without regard to case, and a stray
@@ -380,16 +390,16 @@ func checkBootstrap(vault Vault, ref, bootstrap string) error {
 	inVault := strings.TrimSpace(parts[0])
 	for _, own := range []string{vault.Configured, vault.ID, vault.Name} {
 		if own = strings.TrimSpace(own); own != "" && strings.EqualFold(inVault, own) {
-			return refuse("Connection ", ref, " keeps its bootstrap credential in the vault the controller reads.")
+			return refuseConnection(ref, " keeps its bootstrap credential in the vault the controller reads.")
 		}
 	}
 	switch {
 	case len(parts) >= 3:
-		return refuse("Connection ", ref, " names a bootstrap field; name the item: op://<vault>/<item>.")
+		return refuseConnection(ref, " names a bootstrap field; name the item: op://<vault>/<item>.")
 	case len(parts) == 2 && parts[0] != "" && parts[1] != "":
 		return nil
 	}
-	return refuse("Connection ", ref, " has an invalid bootstrap reference.")
+	return refuseConnection(ref, " has an invalid bootstrap reference.")
 }
 
 // Project renders one read of the vault. Any refusal refuses the whole render.

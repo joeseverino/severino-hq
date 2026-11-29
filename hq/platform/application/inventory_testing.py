@@ -15,13 +15,15 @@ def store(kind: str, *records: Any, age: timedelta = timedelta(0), **fields: Any
     ``refused_parts`` and the rest.
     """
 
+    read_at = timezone.now() - age
     ProviderInventory.objects.update_or_create(
         kind=kind,
         defaults={
             "records": list(records),
             "reachable": True,
             "connected": True,
-            "observed_at": timezone.now() - age,
+            "observed_at": read_at,
+            "read_at": read_at,
             "controller_id": "example-controller",
             **fields,
         },

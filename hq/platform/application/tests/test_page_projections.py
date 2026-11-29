@@ -17,7 +17,7 @@ from hq.platform.application.markup_testing import select, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import READER, connection, operator
 
-from ..connection_context import ConnectionsContext, connections_context
+from ..connections.context import ConnectionsContext, connections_context
 from ..field_masks import WHOLE_RECORD
 from ..record_errors import RecordNotFound
 from ..resources import (

@@ -14,8 +14,9 @@ from django.core.exceptions import ImproperlyConfigured
 
 from hq.platform.application.routes import reverse
 
-from .finding_model import Finding, FindingRule, opens, written_fact
-from .findings import estate_findings, finding_rules, rule_for
+from .findings.derived import estate_findings
+from .findings.model import Finding, FindingRule, opens, written_fact
+from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import lower_first
 from .projection import read_once
@@ -23,6 +24,7 @@ from .references import Kind
 from .security import cli_principal, internal_principal
 from .tone import Tone
 from .ui import counted, ended
+lazy from .agent_devices import awaiting, device_anchor
 lazy from .approval_review import asked, preview
 lazy from .approvals import Offer, offers, pending, reads_every_hold
 lazy from .domains import host_domains
@@ -45,7 +47,7 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
     if rule is None and finding.why:
         return finding.why
     quoted = finding.evidence[:_WHY_EVIDENCE]
-    read = "; ".join(f"{label}: {value}" for label, value in quoted) or finding.title
+    read = "; ".join(f"{label}: {value}" for label, value in quoted) or finding.said
     more = len(finding.evidence) - len(quoted)
     if more:
         read += f" (and {more} more)"
@@ -89,10 +91,16 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
     health_by_key = {resource.key: resource_health(resource) for resource in resources}
     found: dict[str, list[Finding]] = {}
     for finding in _findings_to_raise(resources, health_by_key):
-        rule = rule_for(finding.rule)
-        section = (rule.domain if rule is not None else "") or INFRASTRUCTURE
-        found.setdefault(section, []).append(finding)
+        found.setdefault(raising_section(finding), []).append(finding)
     return {domain: tuple(items) for domain, items in found.items()}
+
+
+def raising_section(finding: Finding) -> str:
+    """The host section that raises ``finding``: its rule's, else Infrastructure.
+    Its queue item's key starts with it, wherever the finding is drawn."""
+
+    rule = rule_for(finding.rule)
+    return (rule.domain if rule is not None else "") or INFRASTRUCTURE
 
 
 def _findings_to_raise(resources, health_by_key: dict[str, dict[str, str]]) -> tuple[Any, ...]:
@@ -153,8 +161,8 @@ def waiting_for_approval() -> tuple[Finding, ...]:
                 rule=APPROVAL,
                 subject=str(held.id),
                 severity=Tone.ATTENTION,
-                title=str(sentence),
-                # A title that says the whole change leaves the hold itself to say.
+                claim=str(sentence),
+                # A claim that says the whole change leaves the hold itself to say.
                 explanation=("" if sentence.whole else _asked_change(shown)) or HELD,
                 why="An agent asked for this change. " + HELD,
                 primary=opens("", _approval_entry(held)),
@@ -163,6 +171,32 @@ def waiting_for_approval() -> tuple[Finding, ...]:
             )
         )
     return tuple(items)
+
+
+def devices_awaiting(principal) -> tuple[Finding, ...]:
+    """One item per device whose agent waits for ``principal``'s approval
+    (``agent_devices.awaiting``). Its calls do nothing until a person
+    approves or blocks it, so it is decided, never dismissed."""
+
+    page = reverse("agent_policy")
+    return tuple(
+        Finding(
+            rule=APPROVAL,
+            subject=device_anchor(device.pk),
+            severity=Tone.ATTENTION,
+            claim=f"{device.identity.client_id} wants to act from {device.name or device.node_id}",
+            explanation=DEVICE_HELD,
+            why="An agent called from a device no person has approved. " + DEVICE_HELD,
+            primary=opens("Open agents", f"{page}#{device_anchor(device.pk)}"),
+            since=device.first_seen,
+            held=True,
+        )
+        for device in awaiting(principal)
+    )
+
+
+# What a device awaiting approval means, said by its item.
+DEVICE_HELD = "Its agent's calls from it do nothing until you approve or block it."
 
 
 def readable_by[Item: Mapping[str, Any]](principal, items: list[Item]) -> list[Item]:

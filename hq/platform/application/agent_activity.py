@@ -123,15 +123,31 @@ class DevicePrompt:
 
 
 @dataclass(frozen=True, slots=True)
-class Streams:
-    """The listen streams an agent holds open now, against how many it may.
+class Watched:
+    """One resource an open stream watches, and when it last changed, None before it has."""
 
-    Counted by this process's limits, which hold every stream, since HQ serves
+    resource: str
+    changed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Streams:
+    """The listen streams an agent holds open now, against how many it may,
+    and each resource they watch.
+
+    Held by this process's limits, which hold every stream, since HQ serves
     from one process.
     """
 
     open: int = 0
     cap: int = 0
+    watching: tuple[Watched, ...] = ()
+
+    @classmethod
+    def of(cls, subject: str) -> Streams:
+        held = agent_limits.limits().streams(subject)
+        watching = tuple(Watched(resource, slot.last_changed(resource)) for slot in held for resource in slot.watching)
+        return cls(len(held), settings.SEVERINO_AGENT_STREAMS_AT_ONCE, watching)
 
     @property
     def full(self) -> bool:
@@ -192,7 +208,6 @@ def standings(viewer=None) -> list[AgentStanding]:
     clients = sorted({identity.client_id for identity in identities})
     activity = recent_activity(clients)
     devices = device_rows(identities, viewer)
-    cap = settings.SEVERINO_AGENT_STREAMS_AT_ONCE
     found = []
     for identity in identities:
         subject = subject_of(identity.client_id, identity.person_key)
@@ -202,7 +217,7 @@ def standings(viewer=None) -> list[AgentStanding]:
                 subject=subject,
                 label=str(identity),
                 devices=devices.get(identity.pk, ()),
-                streams=Streams(agent_limits.limits().listening(subject), cap),
+                streams=Streams.of(subject),
             )
         )
     return found

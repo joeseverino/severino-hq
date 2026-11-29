@@ -1,6 +1,6 @@
 """The analytics page. A delivery adapter and nothing else.
 
-Every number here is computed in ``application.analytics``; this chooses the
+Every number here is computed in ``services``; this chooses the
 window, asks once, and renders. Nothing is joined or summed in a template.
 """
 
@@ -8,7 +8,7 @@ from typing import override
 
 from django.views.generic import TemplateView
 
-from hq.platform.application.analytics import DEFAULT_WINDOW_DAYS, overview
+from hq.domains.analytics.services import DEFAULT_WINDOW_DAYS, overview
 from hq.platform.application.pages import PageMixin
 
 # Each vital by the name a reader knows it by, its abbreviation after it.

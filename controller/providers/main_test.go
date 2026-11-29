@@ -19,7 +19,13 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	stop, err := startAuthorities()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	code := m.Run()
+	stop()
 	if err := os.RemoveAll(run); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		code = 1

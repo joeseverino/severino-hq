@@ -18,15 +18,14 @@ from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.specs import UPDATES_ON
 
 from .card_items import Counted
+from .cost_sums import cost_totals
 from .derivations import passed, today as local_today
-from .expenses import cost_totals
 from .money import money
 from .projection import iso, read_once
 from .ui import counted
-lazy from .github_estate import repository_for
+lazy from .github_estate import last_push, repository_for
 lazy from .github_profile import accounts, profile, profiles
 lazy from .moments import moment
-lazy from .projects import last_push
 
 # The display projection of a reading, in the shape an extension emits, so the
 # dashboard renders host and extension cards through one loop and a new section

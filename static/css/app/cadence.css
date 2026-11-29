@@ -83,9 +83,11 @@
    outside both the table's scroll box and main's clip, and scroll the whole
    page sideways. Each declaration is important, as Bootstrap's is, so no
    part's own rule (a tight table's wrapping pill, a mark's padding) reopens
-   the pixel and lays the text out a letter a line. */
+   the pixel and lays the text out a letter a line. An ask's note that a
+   line of its own says (`heard`, _ask.html) is heard alone, but in a page's
+   head with no reading line to say it, where it shows under the controls. */
 /* stylelint-disable-next-line declaration-property-value-disallowed-list -- text for a screen reader alone, clipped to a pixel on purpose */
-.visually-hidden { position: absolute !important; inset-block-start: 0 !important; inset-inline-start: 0 !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%) !important; white-space: nowrap !important; }
+:is(.visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)) { position: absolute !important; inset-block-start: 0 !important; inset-inline-start: 0 !important; width: 1px !important; height: 1px !important; margin: -1px !important; padding: 0 !important; overflow: hidden !important; clip-path: inset(50%) !important; white-space: nowrap !important; }
 /* Text only a screen reader hears has no lines for a name to hold, and no
    part of it draws a box past the one pixel that clips it. A mark hidden from
    the reader (a dot between parts) is then neither seen nor heard, so it is
@@ -153,11 +155,13 @@
 .toned-dot::before { content: "" / ""; background: var(--tone-mark); }
 /* A state led by its mark (`icon=`) in place of the dot: inline, so a cell
    still cuts its words beside it, set on the words' baseline, and in the
-   state's tone even where the words take the ink around them. */
-.toned > .icon { vertical-align: -0.15em; color: var(--tone-mark); }
+   state's tone even where the words take the ink around them. Before a name
+   it stands inside the name's box (line_breaks.led), so the name never
+   drops to the next line and leaves it alone. */
+.toned .icon { vertical-align: -0.15em; color: var(--tone-mark); }
 /* Its words are a state or a name, never a figure in a column of figures, so
    they keep the face's own digits and the cell no wider than they need. */
-.toned:has(> .icon) { font-variant-numeric: normal; }
+.toned:has(.icon) { font-variant-numeric: normal; }
 
 /* A path in its own coordinate system. An ordered band uses the same color
    for its stroke and its legend, and retraced paths remain visible. */

@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest, DashboardMachine
 from hq.domains.projects.models import Project
+from hq.domains.projects.services import DEPENDENCY_UPDATES
 from hq.platform.application.action_links import command_url
 from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.attention import waiting_for_approval
@@ -28,7 +29,6 @@ from hq.platform.application.integration_testing import override_integration_gra
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.markup_testing import select, within
 from hq.platform.application.plugins import plugin_capability_specs
-from hq.platform.application.projects import DEPENDENCY_UPDATES
 from hq.platform.application.security import Capability, could_hold
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
@@ -151,7 +151,7 @@ class EveryHeldRequestTests(TestCase):
         page = self.client.get(reverse("core:approval_entry", kwargs={"approval_id": held.id}), follow=True)
         # The card's heading is what was asked.
         card = next(element.words for element in within(page, "data-approval") if element.tag in ("h2", "h3"))
-        (bell,) = [item.title for item in waiting_for_approval() if item.subject == str(held.id)]
+        (bell,) = [item.said for item in waiting_for_approval() if item.subject == str(held.id)]
         return card, bell
 
     def test_every_command_an_agent_may_ask_for_says_what_it_wants_done(self):

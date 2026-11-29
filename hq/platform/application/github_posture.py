@@ -19,10 +19,10 @@ from hq.domains.control_plane.secret_words import NAMED
 
 from .derivations import passed
 from .github_estate import Repository, repositories
+from .github_public import repository_key
 from .moments import Span, moment
 from .standards import Check as _Check, Examples, Measurement, Reading, measure
 from .ui import ended
-lazy from .projects import repository_key
 
 BOTH = "both"
 PUBLIC = "public"

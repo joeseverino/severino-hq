@@ -17,7 +17,7 @@ lazy from hq.domains.docs_index.models import DocumentationRecord
 from .entity_links import EntityLink, container_link, entity_link
 from .projection import read_once
 lazy from . import services
-lazy from .containers import container_watchers
+lazy from .containers.running import container_watchers
 lazy from .infrastructure import enabled_resources
 lazy from .services import alias_target
 

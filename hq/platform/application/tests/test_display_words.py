@@ -3,7 +3,7 @@
 from django.test import SimpleTestCase, override_settings
 
 from ..display_words import in_words
-from ..finding_model import Finding
+from ..findings.model import Finding
 from ..service_context import Cell
 from ..tone import Tone
 
@@ -25,7 +25,7 @@ class ConstructionTests(SimpleTestCase):
             with self.subTest(text), self.assertLogs("severino.print", "ERROR") as logged:
                 cell = Cell(text)
                 finding = Finding("example", "", text, Tone.SERIOUS, "Example.", evidence=(("Example", text),))
-            self.assertEqual((cell.text, finding.title, finding.evidence[0][1]), (text, text, text))
+            self.assertEqual((cell.text, finding.claim, finding.evidence[0][1]), (text, text, text))
             self.assertNotIn(text, "".join(logged.output))
         with self.subTest("not text"), self.assertLogs("severino.print", "ERROR"):
             Cell(None, readout=True)

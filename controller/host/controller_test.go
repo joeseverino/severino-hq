@@ -38,6 +38,7 @@ var launchVariables = []string{
 	"HQ_CONTROLLER_CA_FILE", "SEVERINO_TAILNET_STATUS", "SEVERINO_TAILNET_LOCK",
 	"SEVERINO_HOST_FIREWALL", "SEVERINO_RENDER_STATUS", "SEVERINO_HOST_UNITS", "SEVERINO_HOST_FOREIGN_UNITS", "SEVERINO_HOST_FILESYSTEMS", "SEVERINO_HOST_REBOOT",
 	"HQ_CONTROLLER_OUT", "SEVERINO_DEPENDENCY_RUN", "SEVERINO_REHEARSAL_PAGES", "SEVERINO_UNIT_SOCKET", "HQ_CONTROLLER_GRANTS",
+	"SEVERINO_CONTROLLER_DOORBELL",
 }
 
 type launch struct {
@@ -265,16 +266,26 @@ func TestTheDocumentIsCopiedUnderTheSharedLock(t *testing.T) {
 	}
 }
 
+// Of what HQ writes, an applying pass is given only the doorbell's
+// directory, read-only: a ring it hears, never one it rings.
 func TestNothingOfHQsOwnIsGivenToTheController(t *testing.T) {
 	l := newLaunch(t)
 
 	l.run(t, Apply)
 
 	joined := strings.Join(l.args, "\n")
-	for _, absent := range []string{"target=/data", hostcore.AppEnvName, "sentinel-application-secret", "doorbell", "source=" + hostcore.RunDir + ",", "docker.sock"} {
+	for _, absent := range []string{"target=/data", hostcore.AppEnvName, "sentinel-application-secret", "docker.sock"} {
 		if strings.Contains(joined, absent) {
 			t.Errorf("the controller is given %q", absent)
 		}
+	}
+	for i, arg := range l.args {
+		if arg == "--mount" && strings.Contains(l.args[i+1], "source="+hostcore.RunDir+",") && l.args[i+1] != readOnly(hostcore.RunDir, "/run/hq-doorbell") {
+			t.Errorf("the controller is given HQ's doorbells as %s", l.args[i+1])
+		}
+	}
+	if !slices.Contains(l.envs(), "SEVERINO_CONTROLLER_DOORBELL=/run/hq-doorbell/controller-doorbell") {
+		t.Errorf("the pass is not told where it hears its doorbell: %v", l.envs())
 	}
 	for _, volume := range Volumes {
 		if volume.Target != filepath.Dir(BridgeSocket) && strings.Contains(joined, volume.Name) {

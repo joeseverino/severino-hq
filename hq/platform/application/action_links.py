@@ -22,7 +22,7 @@ from .ui import ended
 from .url_query import with_query
 from .workflow_contracts import ActionLink
 lazy from . import capabilities, outbound_work
-lazy from .connection_catalog import permissions_missing
+lazy from .connections.catalog import permissions_missing
 lazy from .pages import command_reach
 
 

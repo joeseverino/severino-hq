@@ -7,8 +7,7 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application.connections import machines_once
-from hq.platform.application.container_state import ContainerCount
+from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
 from hq.platform.application.machine_context import (
@@ -17,7 +16,7 @@ from hq.platform.application.machine_context import (
     sections_for as machine_sections,
     serves_links,
 )
-from hq.platform.application.machines import Machine, in_states, machine
+from hq.platform.application.machines import Machine, MachineState, in_states, machine, machines_once
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageDialog, PageMixin, RecordListMixin, RecordPageMixin
 from hq.platform.application.resource_capabilities import (
@@ -30,16 +29,16 @@ from hq.platform.application.resource_capabilities import (
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.service_context import RUNS_SECTION
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.tailnet_context import TailnetContext, tailnet_context
 from hq.platform.application.visit_refresh import page_visit
 lazy from hq.platform.application import tailnet
 lazy from hq.platform.application.automation_runs import HERE, RUN_HERE, PlaybookHere, playbooks_on
-lazy from hq.platform.application.container_tally import on_machine
+lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import grouped, problems_by_part
-lazy from hq.platform.application.request_channel import forwarding_of
+lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
 
@@ -107,7 +106,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
     """A machine's row: its name and roles, the connections that read it, its
     containers, what it serves and its one state."""
 
-    roles = tuple(Cell(status=StatusMark(role["label"], chip=True, title=role["detail"])) for role in item["roles"])
+    roles = tuple(Cell.chip(role["label"], role["detail"]) for role in item["roles"])
     name = Cell.of(entity_link("machine", item["name"]))
     unanswered = set(item["unanswered"])
     if item["containers"]:
@@ -127,7 +126,6 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             lines=tuple(
                 replace(
                     Cell.of(entity_link("connection", ref)),
-                    readout=True,
                     parts=(Cell("not answering", muted=True),) if ref in unanswered else (),
                 )
                 for ref in item["reached_by"]
@@ -135,7 +133,10 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
         ),
         containers,
         Cell(parts=serves, fit=True),
-        Cell(item["state"], tone=item["tone"], lines=(Cell(moment=since, form="since", muted=True),) if since else ()),
+        replace(
+            Cell.state(MachineState(item["state"])),
+            lines=(Cell(moment=since, form="since", muted=True),) if since else (),
+        ),
     )
 
 
@@ -479,6 +480,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         # carries every address the machine answers at.
         context["is_this_device"] = forwarding_of(self.request).reported in record["addresses"]
         context["hq_label"] = HQ_LABEL
+        context["state"] = MachineState(record["state"])
         context["page_aside"] = "control_plane/_machine_status.html"
         context["page_visit"] = page_visit("machine", record["name"])
 

@@ -20,7 +20,7 @@ and those that hold across parts in [Design](Design.md).
 | --- | --- | --- | --- |
 | `partials/_activity_calendar.html` | `calendar` | `calendar_id` | One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`. |
 | `partials/_allocation.html` | `allocation` | `legend`, `stacked` | Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`. |
-| `partials/_ask.html` | `ask` | `extra`, `heard` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
+| `partials/_ask.html` | `ask` | `extra`, `heard`, `place` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
@@ -32,7 +32,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_form_actions.html` | `verb` | `bar`, `cancel_url`, `choice_field`, `choices`, `gap`, `in_place`, `live`, `note` | A form's closing row: its one verb, Cancel, and what saving does. |
 | `partials/_form_errors.html` | nothing | `form` | What was wrong with a submitted form as a whole, above its fields. |
 | `partials/_icon.html` | `name` | nothing | One of the host's icons, by `name`, the height of the text beside it. |
-| `partials/_identity.html` | `name`, `url` | `about`, `badge`, `handle`, `picture`, `tip`, `tone` | An account's picture, name and handle. |
+| `partials/_identity.html` | `name`, `url` | `about`, `badge`, `handle`, `picture`, `tip` | An account's picture, name and handle. |
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
@@ -60,7 +60,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% facts %}` | nothing | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
-| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status "High" tone="serious" %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
@@ -70,7 +70,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% referenced_by %}` | nothing | Everything that names a thing, for that thing's page, a card per kind of reference. | `{% referenced_by "machine" machine.name %}` |
 | `{% row_editor %}` | nothing | The way into a row's editor, and the editor itself under the row where the page's address opens it. | `{% row_editor form row.pk label="Edit" action=row.edit_url verb="Save" %}` |
 | `{% section %}` | `lead`, `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
-| `{% status %}` | nothing | One short state, drawn in its tone and said in sentence case, the one way a page draws a state. | `{% status "Blocked" tone="attention" %}` |
+| `{% status %}` | nothing | One short state, drawn in its tone and said in sentence case, the one way a page draws a state. | `{% status state %}` |
 | `{% with_query %}` | nothing | An address with a query added to its own, each value encoded: written where it stands, or kept with `as` for the part that links it. | `{% with_query "/example/" kind="host" as hosts_url %}{% button "Hosts" hosts_url %}` |
 | `{% words %}` | nothing | What a button for a command says, from its declaration, for prose that names the one to press. | `Press {% words "agent.access.set" %}.` |
 | `{% write_token %}` | nothing | What every write form carries in place of `{% csrf_token %}`, so the form sent twice acts once. | `<form method="post">{% write_token %}...</form>` |
@@ -123,17 +123,15 @@ and those that hold across parts in [Design](Design.md).
 | `fact` | `label`, first and unnamed | required |  | Its label. |
 | `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
 | `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
-| `fact` | `detail` |  |  | The words under the value, or a list of them, a line each. |
-| `fact` | `detail_tone` |  |  | A status tone the words under the value are colored by. |
+| `fact` | `detail` |  |  | The words under the value, in the tone they carry, or a list of them, a line each. |
 | `fact` | `detail_url` |  |  | The page the words under the value lead to. |
 | `fact` | `drawing` |  |  | What its value looks like, beside it: `Dots` for a part of a whole, `Trend` for a direction, or under it an `AllocationBar` with its legend. |
 | `fact` | `icon` |  |  | The icon beside it. |
 | `fact` | `id` |  |  | The id of the panel its value opens in place, given a `panel` part. |
 | `fact` | `modal` |  |  | The dialog its value's link opens where script runs. |
 | `fact` | `title` |  |  | What pointing at it says. |
-| `fact` | `tone` |  |  | A status tone the fact is colored by, for what it means. |
 | `fact` | `url` |  |  | The page in HQ its value links to; an outside one is the block form's `{% entity %}`. |
-| `fact` | `value` |  |  | Its value, which makes it one tag with no end; an `Answer` gives its short answer as the value, its reasons as the detail's lines and its tone. |
+| `fact` | `value` |  |  | Its value, which makes it one tag with no end, in the tone its words carry (a `Phrase`, a `Toned` state); an `Answer` gives its short answer as the value and its reasons as the detail's lines. |
 | `fact` | `zero` |  |  | Its value is nothing counted, drawn quiet. |
 | `fact` | `data_*` | | | Each a `data-` attribute. |
 | `facts` | `items` |  |  | Figures (`Kpi`) to draw as its facts, which makes it one tag with no end. |
@@ -227,13 +225,13 @@ and those that hold across parts in [Design](Design.md).
 | `status` | `css` |  |  | The classes of where it stands. |
 | `status` | `dot` | `False` |  | Its words after a steady dot in its tone. |
 | `status` | `href` |  |  | Where it leads. |
-| `status` | `icon` |  |  | Its words after an icon in its tone, beside `pill=False`. |
+| `status` | `icon` |  |  | Its words after an icon in its tone. |
 | `status` | `ink` | `"tone"` | `tone`, `context` | Whose ink its words take beside a dot or an icon: its tone's or the text's. |
-| `status` | `pill` | `True` |  | A pill; with `False`, its words in its tone. |
+| `status` | `pill` | `True` |  | A declared state's pill; with `False`, its words in its tone. |
 | `status` | `shown` | `True` |  | Its words shown; with `False`, its icon alone, the words said aloud. |
 | `status` | `tip` |  |  | What a press or a hover shows. |
 | `status` | `title` |  |  | Its `title`. |
-| `status` | `tone` |  |  | Its tone, or a subject's state in its own words and tone. |
+| `status` | `tone` |  |  | The tone of the quoted words it is written beside. |
 | `status` | `**data` |  |  | Each a `data-` attribute. |
 | `with_query` | `url`, first and unnamed | required |  | The address, which may hold a query of its own. |
 | `with_query` | `**query` |  |  | Each name=value added to it. |
@@ -263,7 +261,7 @@ Script hooks: `data-sort`, `data-submit-busy`, `data-submit-label`, `data-submit
 | `form-control` | A form, a field or a label drawn by hand, where the form, field and filter bar parts draw it. | `{% include "partials/_form.html" %}` of a Django form, or `{% filter_bar %}` for what a list keeps |
 | `list` | A list or a band of facts drawn by hand, where the list or the facts part draws it. | `{% list kind="down\|dots\|prose\|chips\|codes\|labeled" %}``<li>`...`</li>``{% endlist %}`, or `{% facts %}` |
 | `record-link` | A link to a record's page drawn by hand, where the entity tag names the record by its model's page. | `{% entity row\|record label=row.name %}`, or row\|record:"section" for a part of its page |
-| `run-state` | How work stands is drawn by hand, where the ask or the status part draws it. | an Ask (`partials/_ask.html`), or `{% status run.word tone=run.tone data_ask_label=True %}` |
+| `run-state` | How work stands is drawn by hand, where the ask or the status part draws it. | an Ask (`partials/_ask.html`), or `{% status run.word data_ask_label=True %}` |
 | `empty-said-quietly` | An empty line drawn by hand, where the empty state part draws it. | `{% include "partials/_empty_state.html" with message="..." %}`, or a `{% section %}`'s `{% empty %}` |
 | `missing-value` | A missing value's mark drawn by an if, where the value's own tag or filter draws it. | {{ x\|or_empty }}, a value filter alone for a figure or a moment, or `{% present x %}` |
 | `query` | A query added to an address by hand, where the with_query tag adds and encodes it. | `{% with_query url name=value as named_url %}`, or `{% with_query url name=value %}` where it stands |
@@ -429,8 +427,8 @@ count: its title, what it says and when (`newest_at`).
 ### control_plane/_credential_fix.html (host only)
 
 **A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
-`application.credential_mint` approves, a warning notice a connection's row opens to; the row's
-own line says what is missing.
+`application.connections.credential_mint` approves, a warning notice a connection's row opens
+to; the row's own line says what is missing.
 
 ### core/_policy_setting.html (host only)
 
@@ -686,7 +684,10 @@ region of the page's own (`data-fragment`, its id from its label), so an editor 
 closes in place.
 
 What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
-`note`, said once beneath its rows and never repeated in each row's open line.
+`note`, said once beneath its rows and never repeated in each row's open line. A state every row
+of two or more says alike (a column of states, or of pills, past the one naming the row, each
+cell the same one word or pill) is said once above the rows by its heading, its column gone
+(`DataTable.shared`), so no column repeats one word down the table.
 
 ### django/forms/field.html (host only)
 
@@ -738,9 +739,17 @@ band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
 or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
 and a tone other than neutral or good says why there. A value a domain object words is an
 `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's lines
-(words, a link, or `Code`), its `tone` the fact's. So a sentence has nowhere to go but the
-detail: an `Answer` whose short is a sentence, or whose attention or serious tone has no reason,
-is refused where it is built, and a reason that opens with the short answer again is dropped.
+(words, a link, or `Code`). So a sentence has nowhere to go but the detail: an `Answer` whose
+short is a sentence, or whose attention or serious tone has no reason, is refused where it is
+built, and a reason that opens with the short answer again is dropped.
+
+**A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
+drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
+an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
+severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
+("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
+warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
+`Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
 A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
 A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
@@ -774,9 +783,9 @@ carry none. A drawing repeats what the value and its note already say, so the wo
 that is only decoration is not announced. Nothing is drawn against a measure the domain does not
 have: a date that runs out shows the date, not a bar across an invented span.
 
-A figure that is itself a change takes `tone`, a status tone its value is drawn in, at any size,
-so a rise and a fall never read alike. A figure that is a level says how it moved in its line,
-which takes `detail_tone` the same way. `detail_url` links the line where it counts things with a
+A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
+size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
+line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
 page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
 
 ### facts
@@ -787,8 +796,9 @@ a page or a part, each a cell with its label and mark over its value over its de
 are sized by what they hold: a wrapping row where each cell starts at its own widest line, a
 row's cells share the room left over, and a cell takes the next row only when the band has no
 room for it. So a label wraps only in a band too narrow for it on one line. A band holding an
-identifier (a version, a tag) counts its rows on a floor as wide as one, so a short version
-stands whole on its line (*Gate:* `split identifiers`). Each cell is its own
+identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
+to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
+on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
 stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
 across cells is better than a gap inside one.
 
@@ -872,9 +882,9 @@ while there is room, a popover once there is none (base.css). A bar with no sear
 after it, keeps its controls in a box of their own, the button beside their last line, so it
 never takes a line alone.
 
-The summary is the part's words: "`shown` of `total` shown." Then comes what the page holds back
-without being asked (`held=`, each part counted, as the map's main lanes hold back its context),
-and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
+The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none. Then
+comes what the page holds back without being asked (`held=`, each part counted, as the map's main
+lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
 summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
 the sentence. A list's table toolbar is the same bar, its count its pager's. A state no control
 holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
@@ -991,7 +1001,7 @@ own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.
 ### live_region (host only)
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
-`data_fragment_live` is; its set is one `core.live` declares (`hand_drawn`'s live-region shape).
+`data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
 
 ### muted
 
@@ -1043,8 +1053,8 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 ("Last read …", `partials/_reading_age.html`) says it, over the words the server drew there, which
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
-drawn again, its line saying the new reading's age. A head with no reading line says it on the
-busy button alone.
+drawn again, its line saying the new reading's age. A head with no reading line says it on one
+line in the gap beneath the head, as wide as the head, cut there and whole in its title.
 
 Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
 the work's capability, stores the ask and answers at once with the page it was pressed on, which
@@ -1068,10 +1078,11 @@ each time it tries the stream.
   never twice running; then it offers the reading as a link.
 - A failure is said in the note, where it was asked.
 
-In a table's row the note's line is as wide as the button, so there it says the state's word alone
-("Waiting", "Failed") and the row keeps its height. The sentence is the button's title, and the
-line the row opens to says the word and the sentence under the button's label, so a reader with no
-title to hover still reads why.
+In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
+"Failed"), and the button says the state in its own box, busy while the work is live and, once it
+failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
+The sentence is the button's title, and the line the row opens to says the word and the sentence
+under the button's label, so a reader with no title to hover still reads why.
 
 Each thing is said once. A sentence that only says the state's word again ("Waiting" and
 "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
@@ -1083,9 +1094,8 @@ is stored. So a page loaded while the work is live says so and follows it.
 
 A job's panel (`_job_progress.html`) and the readings a page asks for when it opens
 (`_visit_refresh.html`, answered alone by `control_plane:visit`) are the same ask drawn
-differently; one behavior in `ask.js` lands all three. *Gates:* `lint:ast-grep`
-(`ask-answered-by-ask-mixin.yml`); `FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`;
-`PressedRefreshBrowserTests`;
+differently; one behavior in `ask.js` lands all three. *Gates:*
+`FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`; `PressedRefreshBrowserTests`;
 `ComponentLayoutTests.test_a_rows_ask_says_its_sentence_on_the_line_its_row_opens_to`;
 `hq/platform/core/tests/test_action_budgets.py`.
 
@@ -1163,7 +1173,7 @@ it, and `search` offers the search field.
 connection includes this part. On a live HQ it renders nothing; on a saved copy
 (`SEVERINO_RENDERED_COPY`, set only in code by whatever renders the copy, as the demo does) it
 marks the line as an example connection, not the reader's. *Gate:*
-`demo/check.py` on the built demo.
+`tools/demo_check.py` on the built demo.
 
 ### partials/_form.html
 
@@ -1335,8 +1345,9 @@ tone of its part's problems.
 
 **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
 its age is this part, over the reading's `Freshness` where the page has one. A reading on time says
-nothing; past the line `application.freshness` draws for its kind it says "Last read 3 days ago"
-with "out of date" beside it, or with when it was tried where that try failed (`tried`). A kind whose
+nothing; past the line `application.freshness` draws for its kind it leads with what is wrong, "Out
+of date", or "Could not be read" where a try failed (`tried`), in the attention tone, and the
+moment follows in none: "Last read 3 days ago", with when it was tried. A kind whose
 moment is the fact, a liveness heartbeat such as the controller's, declares it on its cadence
 (`ReadCadence.heartbeat`) and is said while current too. `at`, the moment alone, is for the place
 a reading's moment is what is shown (a "Last read" column or band); how often a kind is read is
@@ -1432,9 +1443,9 @@ its own content, and the bar's controls all take their size from `--control-size
 person's control shows their name beside the mark at any width whose bar has room for it, cut
 past four controls, and only the mark where there is none.
 
-**A section opens in place.** On the bar, a section's links hang beneath its button. In the
-toggle's menu, the menu gives way to the section: its row stays at the top to close it, and its
-links run on beneath at the menu's width, one box with it, never a panel beside the menu.
+**A section opens in place.** A section is a disclosure, and opening one closes any other. On
+the bar, its links hang beneath its button. In the toggle's menu, its links run on beneath its
+row, a step in, and every other row stays where it was, as an accordion's do.
 
 **The user menu says whose session it is first.** It shows the person's picture, kept by HQ from
 sign-on and never loaded from the provider by a page. Then come their name, what the account may
@@ -1540,10 +1551,11 @@ as every table does. It reads, in order:
 - its first line (`row-line`): the title and, only when it is urgent, the word "Urgent" after it
   in its tone (the words are `decisions.URGENCY`; a row that needs attention carries no mark, its
   word kept for a screen reader), then what it means (`row-gist`), quiet. The title states what is
-  wrong and links to the thing it is about. It is what a reader presses, so it leads; a domain's
-  heading, a family's name and their counts read below it. What it means is one line cut at its
-  end, on the title's line where both fit, released in place by the row's toggle; a held
-  request's says what is asked, the whole change its buttons decide one press away;
+  wrong and links to the thing it is about, whose name leads it, but on that thing's own page,
+  which names it already (`Finding.claim`). It is what a reader presses, so it leads; a domain's
+  heading, a family's name and their counts read below it. What it means wraps whole, on the
+  title's line where both fit; a held request's says what is asked, the whole change its
+  buttons decide one press away;
 - quiet under it, once out of date, how old the reading it is drawn from is
   (`Insight(observed_at=...)`). An out-of-date reading never asserts a live condition: its owner
   says what was read, in the past tense, as a notice. These are words under the title, not a
@@ -1710,7 +1722,7 @@ region refreshed in place).
 `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
 errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
 a fold inside another part's line (a step's checks): its heading and aside the one summary line,
-its body under it, with no heading element and no frame. What it holds sits on
+the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
 a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
 folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
 landmark that never pads itself, whatever `css` names: the frame holds the padding.
@@ -1757,27 +1769,30 @@ only from `every=`.
 
 **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
 from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
-Docker's "exited" reads "Exited" beside a model's "Done". Its color is one of the four tones
-(`good`, `attention`, `serious`, `neutral`), never a word of its own: `tone` takes a `Tone`, and a
-subject's state is a `Toned` member that carries its words and its tone (a machine's
-`MachineState`, a model's stored status declared as `TonedChoices`, `ARCHIVED = "archived",
-Tone.NEUTRAL, "Archived"`). Any other word is refused, a literal as its template compiles. Several parts are one
-label (`{% status "HQ expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and
-`data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
+`Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
+`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
+`Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
+a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
+value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
+holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
+expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
 line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
 whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
 a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
-tone, so no template writes a `.tag` by hand. With `pill=False` it is the state's words in its
-tone, as a headline or a line of text says a state. The sentence that says what a state means
+tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
+its tone, as a headline or a line of text says a state. The sentence that says what a state means
 takes the same tone beside it. A record's title line is "Working · Matches HQ's config.", both
 green, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
-wraps under it where it does not. With `icon=` beside `pill=False` a mark (`partials/_icon.html`)
+wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
 leads those words in their tone. So a table cell says its state by its mark as well as its
 color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
 mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
 to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
-that is a state carries its tone (`Cell(word, tone=...)`) and is drawn by it. *Catalog:*
-`status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
+that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
+wraps between its words and never inside one. *Catalog:*
+`status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
 the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
 written as a class.
 
@@ -1786,7 +1801,7 @@ written as a class.
 A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
 no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says; `tone` colors the
 icon (a numbered step's number) by how a check stands, `done` draws a finished step quiet, and `title` is its tooltip. Steps
-done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, so
+done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
 its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
 `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never
 runs it, and it carries no secret.

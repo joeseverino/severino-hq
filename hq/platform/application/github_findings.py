@@ -26,8 +26,8 @@ from hq.domains.control_plane.provider_adapters import INBOUND
 from .absence import NoneHeld
 from .entity_links import web_url
 from .facts import records_for_connection
-from .finding_model import Finding, FindingEstate, FindingRule, opens
-from .finding_steps import ByHand, Do, Why
+from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import ByHand, Do, Why
 from .moments import moment, when, when_at
 from .tone import Tone
 from .ui import counted
@@ -108,7 +108,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     rule=RULE,
                     subject=node.id,
                     part=account,
-                    title=f"Something besides HQ spent {spent} GitHub requests{on}",
+                    claim=f"Something besides HQ spent {spent} GitHub requests{on}",
                     severity=Tone.ATTENTION,
                     explanation="Check whether its key or a token leaked.",
                     evidence=(
@@ -120,11 +120,11 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
                     fixes=STEPS,
                 )
             )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 # Each event HQ takes from the App, by the name the App's settings tick it under.
-_TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
+TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
 
 
 def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
@@ -133,9 +133,9 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     An App never pointed at HQ is not set up, which is nothing to raise."""
 
     subscribed = set(record.get("events") or ())
-    if not record.get("deliveries") and not subscribed & set(_TAKEN):
+    if not record.get("deliveries") and not subscribed & set(TAKEN):
         return ()
-    return tuple(event for event in _TAKEN if event not in subscribed)
+    return tuple(event for event in TAKEN if event not in subscribed)
 
 
 def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
@@ -148,21 +148,21 @@ def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
     facts: list[tuple[str, str]] = []
     if failing:
         newest = Delivery.model_validate(record.get("newest") or {"event": ""})
-        title = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
+        claim = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
         facts += [
             ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),
             ("Event", newest.event),
             ("Delivered", when(newest.delivered_at, now=now)),
         ]
     else:
-        title = f"The GitHub App does not send {events}"
+        claim = f"The GitHub App does not send {events}"
     if missing:
         facts.append(("Not subscribed", events))
     return Finding(
         rule=WEBHOOK_RULE,
         subject=subject,
         part=str(record.get("app", "")),
-        title=title,
+        claim=claim,
         severity=Tone.ATTENTION,
         explanation="Changes on GitHub show only once HQ next reads them.",
         evidence=tuple(facts),

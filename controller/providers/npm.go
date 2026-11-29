@@ -72,7 +72,7 @@ func (r *Registry) npmSession(ctx context.Context, ref string) (string, string, 
 	if err != nil {
 		return "", "", nil, err
 	}
-	token, err := cached(ctx, r, "npm-token:"+base+":"+connection.Ref, func() (string, error) {
+	token, err := cached(ctx, "npm-token:"+base+":"+connection.Ref, func() (string, error) {
 		signIn := &npmapi.ClientWithResponses{ClientInterface: &npmapi.API{Server: base, Client: vendorDoer{r: r}}}
 		answer, err := json200(signIn.RequestTokenWithResponse(ctx, npmapi.RequestTokenJSONRequestBody{Identity: login.Username, Secret: login.Password.Reveal()}))
 		if err != nil {
@@ -91,17 +91,14 @@ func (r *Registry) npmSession(ctx context.Context, ref string) (string, string, 
 	return connection.Ref, base, map[string]string{"Authorization": "Bearer " + token}, nil
 }
 
-// npm is the generated client for one NPM connection, signed in. A sweep's
-// client reads each list once whichever kinds need it; a write's reads fresh.
-// A sign-in that fails fails every call, as npmSessionFailed.
-func (r *Registry) npm(ctx context.Context, ref string, sweep bool) *npmapi.ClientWithResponses {
+// npm is the generated client for one NPM connection, signed in. Within a
+// sweep it reads each list once whichever kinds need it (cached). A sign-in
+// that fails fails every call, as npmSessionFailed.
+func (r *Registry) npm(ctx context.Context, ref string) *npmapi.ClientWithResponses {
 	held, base, headers, err := r.npmSession(ctx, ref)
-	doer := vendorDoer{r: r, headers: headers}
+	doer := vendorDoer{r: r, headers: headers, cache: "npm:" + held}
 	if err != nil {
 		doer.err = npmSessionFailed{err}
-	}
-	if sweep {
-		doer.cache = "npm:" + held
 	}
 	return &npmapi.ClientWithResponses{ClientInterface: &npmapi.API{Server: base, Client: doer}}
 }
@@ -180,7 +177,7 @@ func npmFetchFailure(err error, what, needs string) error {
 
 // npmRead is one list endpoint's records, read through the sweep's snapshot.
 func npmRead[T any](ctx context.Context, r *Registry, ref string, src npmSource[T]) ([]T, error) {
-	items, err := src.list(ctx, r.npm(ctx, ref, true))
+	items, err := src.list(ctx, r.npm(ctx, ref))
 	if err != nil {
 		return nil, npmFetchFailure(err, src.what, src.needs)
 	}
@@ -331,7 +328,7 @@ func npmUpdate(body npmProxyHostRequest) (npmapi.UpdateProxyHostJSONRequestBody,
 const npmDuplicateHosts = "npm holds more than one proxy host for the domain set"
 
 func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, observed NPMProxyHostObserved, apply bool) (Result, error) {
-	client := r.npm(ctx, spec.ConnectionRef, false)
+	client := r.npm(ctx, spec.ConnectionRef)
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
 		return Result{}, err
@@ -394,7 +391,7 @@ func (r *Registry) npmReconcile(ctx context.Context, spec NPMProxyHostSpec, obse
 }
 
 func (r *Registry) npmDelete(ctx context.Context, spec NPMProxyHostSpec, _ struct{}, apply bool) (Result, error) {
-	client := r.npm(ctx, spec.ConnectionRef, false)
+	client := r.npm(ctx, spec.ConnectionRef)
 	hosts, err := npmProxyHostList(ctx, client)
 	if err != nil {
 		return Result{}, err
@@ -435,7 +432,7 @@ func npmClients(list npmapi.AccessListObject) []NPMAccessRule {
 // or unreachable read, which the transport answers as a ProviderError, leaves
 // it out; a malformed one fails the inventory.
 func npmEnrichment[T any](ctx context.Context, r *Registry, src npmSource[T]) ([]T, error) {
-	items, err := src.list(ctx, r.npm(ctx, "", true))
+	items, err := src.list(ctx, r.npm(ctx, ""))
 	if _, refused := errors.AsType[*ProviderError](err); refused {
 		return []T{}, nil
 	}
@@ -446,7 +443,7 @@ func npmEnrichment[T any](ctx context.Context, r *Registry, src npmSource[T]) ([
 }
 
 func (r *Registry) npmInventory(ctx context.Context) ([]any, error) {
-	hosts, err := npmProxyHostList(ctx, r.npm(ctx, "", true))
+	hosts, err := npmProxyHostList(ctx, r.npm(ctx, ""))
 	if err != nil {
 		return nil, err
 	}

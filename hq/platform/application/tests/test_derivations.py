@@ -31,6 +31,7 @@ from hq.platform.application.tests.host_only import host_only
 from hq.platform.application.tests.test_code_identity import FIRST, PACKAGE, SECOND, importable
 from hq.platform.core import revisions
 from hq.platform.core.bench import seed
+from hq.platform.core.example_estate.names import HQ
 from hq.platform.core.models import ActionItemRead, Revision, UpstreamReading
 from hq.platform.core.testing import operator
 
@@ -524,7 +525,7 @@ class ClockTests(SimpleTestCase):
 SAMPLES = {
     "estate.topology": lambda s: _of("topology", "_derive")(cli_principal()),
     "estate.relations": lambda s: _of("topology", "relation_graph")(principal=cli_principal()),
-    "estate.findings": lambda s: _of("findings", "estate_findings")(principal=web_principal(s.user)),
+    "estate.findings": lambda s: _of("findings.derived", "estate_findings")(principal=web_principal(s.user)),
     "estate.services": lambda s: _of("services", "_service_catalog")(),
     "attention.queue": lambda s: _of("domains", "host_attention")(),
     "attention.by_subject": lambda s: _of("problems", "_by_subject")(),
@@ -535,7 +536,7 @@ SAMPLES = {
     "dashboard.highlights": lambda s: _of("dashboard", "dashboard_highlights")(web_principal(s.user)),
     "dashboard.snapshot": lambda s: _of("dashboard", "_operating_snapshot")(web_principal(s.user)),
     "dashboard.links": lambda s: _of("outward_links", "offered_links")(),
-    "calendar.mine": lambda s: _of("calendar_entries", "entry_events")(*WINDOW),
+    "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))
         for name in ("certificates", "registrations", "deploys", "containers", "changes")
@@ -546,7 +547,7 @@ SAMPLES = {
 def _of(module: str, name: str):
     from importlib import import_module
 
-    return getattr(import_module(f"hq.platform.application.{module}"), name)
+    return getattr(import_module(module if module.startswith("hq.") else f"hq.platform.application.{module}"), name)
 
 
 def _clock_read_directly():
@@ -563,6 +564,9 @@ def _clock_read_directly():
     return derivations.clock()
 
 
+# Served at a name, as production is, so HQ's own service is listed and each
+# derivation that reaches its health reads HQ's own findings.
+@override_settings(SEVERINO_SITE_HOST=HQ, ALLOWED_HOSTS=[HQ])
 class DeclaredDerivationTests(TestCase):
     """Every host derivation, held to what it declared."""
 
@@ -700,10 +704,10 @@ class ActionItemCountTests(TestCase):
     def test_a_queue_an_extension_reports_work_to_carries_a_validator(self):
         from hq.platform.application.composed_providers import provided
         from hq.platform.application.domains import Domain, all_domains
-        from hq.platform.application.finding_model import Finding
+        from hq.platform.application.findings.model import Finding
         from hq.platform.application.plugins import PluginIntegration
 
-        item = Finding(rule="example", subject="", severity="attention", title="Something waits", explanation="Body.")
+        item = Finding(rule="example", subject="", severity="attention", claim="Something waits", explanation="Body.")
         extra = Domain(
             "example.extension",
             "Example",

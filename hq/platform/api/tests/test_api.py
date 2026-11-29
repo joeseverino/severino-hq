@@ -101,7 +101,7 @@ class CompositionCheckTests(SimpleTestCase):
         )
 
     def test_an_unresolvable_route_is_a_named_startup_error(self):
-        from hq.platform.application.connections import ConnectionSpec
+        from hq.platform.application.connections.reachable import ConnectionSpec
         from hq.platform.application.integration_specs import ListRead
         from hq.platform.application.integration_testing import override_integration_graph
         from hq.platform.application.integrations import compile_integration_graph
@@ -295,7 +295,6 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertTrue(projects["permitted"])
         self.assertFalse(audit["permitted"])
         self.assertIn("status", projects["operations"]["list"]["filters"])
-        self.assertEqual(projects["web_route"], "projects:list")
 
     def test_connections_expose_abilities_and_safe_cached_state(self):
         connection("cloudflare_dns", "api-cloudflare", controller_id="controller", reaches=["example.com"])

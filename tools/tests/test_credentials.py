@@ -14,10 +14,10 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
-from hq.platform.core.tests.task import Usage
 from tests.mise_tasks import body, mise_tasks
 from tools import credentials
 from tools.credentials import Call, OnePassword, Programs, Refused, Session
+from tools.task import Usage
 
 ROOT = Path(__file__).resolve().parents[2]
 BOOTSTRAP = "bootstrap-secret-0123456789"

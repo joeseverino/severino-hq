@@ -110,7 +110,6 @@
 
 /* How old the reading behind it is: quiet while current, in the attention
    tone once out of date. */
-.reading-age.is-stale { color: var(--tone-ink); }
 /* The reason it cannot be done from here, in a row's opened line. */
 [data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
 /* What raised an item, opened from its urgency: a small modal over the page,
@@ -158,7 +157,9 @@
 /* Under the line that leads it, set apart as a section's parts are. */
 * + .step-list.is-sequence { margin-block-start: var(--stack-gap); }
 .step-list.is-numbered:has(.table-scroll, .command, > li:only-child) > li > div { flex: 1; min-inline-size: 0; }
-.step-list.is-numbered > li { gap: var(--space-3); counter-increment: step; }
+/* Its number sits on its title's baseline, wherever the title's line starts
+   (a step whose parts fold has a full target's line). */
+.step-list.is-numbered > li { align-items: baseline; gap: var(--space-3); counter-increment: step; }
 .step-list.is-numbered > li::before { content: counter(step) "."; min-inline-size: 1.5em; color: var(--muted); font-weight: 650; font-variant-numeric: tabular-nums; }
 /* A numbered step's tone colors its number, where an icon's would be. */
 .step-list.is-numbered > li:is(.tone-good, .tone-attention, .tone-serious)::before { color: var(--tone-ink); }

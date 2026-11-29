@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -25,14 +26,31 @@ import (
 // and HQ shows it as text.
 
 // GitHubFailure is why one job failed: the step it failed at, the error
-// GitHub's log marks there, and the step's last lines of output before it.
-// A log GitHub would not hand out leaves both unsaid, and is a refused
-// job_logs part.
+// GitHub's log marks there, the step's last lines of output before it, and
+// the annotations its check run carries. A log GitHub would not hand out
+// leaves the error and lines unsaid, and is a refused job_logs part. Job is
+// the job's id once its log was read: a job that ended never changes, so HQ's
+// plan hands the failure back by it and no later read asks again.
 type GitHubFailure struct {
-	Step  string   `json:"step"`
-	Error string   `json:"error"`
-	Log   []string `json:"log"`
+	Step        string             `json:"step"`
+	Error       string             `json:"error"`
+	Log         []string           `json:"log"`
+	Annotations []GitHubAnnotation `json:"annotations,omitempty"`
+	Job         int                `json:"job,omitempty"`
 }
+
+// GitHubAnnotation is one annotation of a failing job's check run, in
+// GitHub's words: the file and line it names, its level and its message.
+type GitHubAnnotation struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
+
+// githubAnnotationsKept is the most annotations a failure keeps, from the
+// record's schema: one page of them, GitHub's first.
+var githubAnnotationsKept = api.MustLimit("GitHubOpenPullRequestJobFailure", "properties", "annotations", "maxItems")
 
 // The bounds of what a failure keeps: lines of output before the error, each
 // said as runtime.Line, and the bytes of a step's log read to find them.
@@ -48,10 +66,15 @@ var (
 	githubTerminal = regexp.MustCompile(`\x1b\[[0-9;?]*[\x20-\x2f]*[\x40-\x7e]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[\x40-\x5f]`)
 )
 
-// failure is why a workflow run's job failed, from the first step that did;
-// none for a job that failed before any step did.
+// failure is why a workflow run's job failed, from the first step that did,
+// and the annotations its check run carries; none for a job that failed
+// before any step did.
 func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure, error) {
 	answer, err := json200(g.api.ActionsGetJobForWorkflowRunWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job)))
+	if err != nil {
+		return GitHubFailure{}, err
+	}
+	annotations, err := g.annotations(ctx, job)
 	if err != nil {
 		return GitHubFailure{}, err
 	}
@@ -59,7 +82,7 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 		if !githubFailed[step.Conclusion] {
 			continue
 		}
-		found := GitHubFailure{Step: step.Name, Log: []string{}}
+		found := GitHubFailure{Step: step.Name, Log: []string{}, Annotations: annotations}
 		said, lines, err := g.stepLog(ctx, job, step.Number)
 		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
 			// A spent allowance ends the read, as on any other call.
@@ -69,10 +92,30 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
 			return found, nil
 		}
-		found.Error, found.Log = said, lines
+		found.Error, found.Log, found.Job = said, lines, job
 		return found, nil
 	}
 	return GitHubFailure{}, nil
+}
+
+// annotations is what a job's check run, the job's own id, says where it
+// failed: each annotation's path, line, level and message, one line each,
+// GitHub's first page of them.
+func (g *githubRepository) annotations(ctx context.Context, job int) ([]GitHubAnnotation, error) {
+	listed, err := json200(g.api.ChecksListAnnotationsWithResponse(ctx, g.owner, g.repo, strconv.Itoa(job), &githubapi.ChecksListAnnotationsParams{PerPage: new(githubAnnotationsKept)}))
+	if err != nil {
+		return nil, err
+	}
+	found := make([]GitHubAnnotation, 0, min(len(listed), githubAnnotationsKept))
+	for _, each := range listed[:min(len(listed), githubAnnotationsKept)] {
+		found = append(found, GitHubAnnotation{
+			Path:    runtime.Line(each.Path),
+			Line:    each.StartLine,
+			Level:   each.AnnotationLevel,
+			Message: runtime.Line(githubLogLine(strings.Join(strings.Fields(each.Message), " "))),
+		})
+	}
+	return found, nil
 }
 
 // stepLog is the error one step's log marks and its output before it, read

@@ -191,6 +191,30 @@ func (e GitHubDeliveryProduction) Valid() bool {
 	}
 }
 
+// Defines values for GitHubFailingConclusion.
+const (
+	GitHubFailingConclusionActionRequired GitHubFailingConclusion = "action_required"
+	GitHubFailingConclusionFailure        GitHubFailingConclusion = "failure"
+	GitHubFailingConclusionStartupFailure GitHubFailingConclusion = "startup_failure"
+	GitHubFailingConclusionTimedOut       GitHubFailingConclusion = "timed_out"
+)
+
+// Valid indicates whether the value is a known member of the GitHubFailingConclusion enum.
+func (e GitHubFailingConclusion) Valid() bool {
+	switch e {
+	case GitHubFailingConclusionActionRequired:
+		return true
+	case GitHubFailingConclusionFailure:
+		return true
+	case GitHubFailingConclusionStartupFailure:
+		return true
+	case GitHubFailingConclusionTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubMergeRefusal.
 const (
 	GitHubMergeRefusalChecksFailing GitHubMergeRefusal = "checks_failing"
@@ -1108,6 +1132,7 @@ const (
 	RunEventOutcomeChanged     RunEventOutcome = "changed"
 	RunEventOutcomeFailed      RunEventOutcome = "failed"
 	RunEventOutcomeOK          RunEventOutcome = "ok"
+	RunEventOutcomeRefused     RunEventOutcome = "refused"
 	RunEventOutcomeSkipped     RunEventOutcome = "skipped"
 	RunEventOutcomeStarted     RunEventOutcome = "started"
 	RunEventOutcomeUnreachable RunEventOutcome = "unreachable"
@@ -1121,6 +1146,8 @@ func (e RunEventOutcome) Valid() bool {
 	case RunEventOutcomeFailed:
 		return true
 	case RunEventOutcomeOK:
+		return true
+	case RunEventOutcomeRefused:
 		return true
 	case RunEventOutcomeSkipped:
 		return true
@@ -1137,6 +1164,7 @@ func (e RunEventOutcome) Valid() bool {
 const (
 	RunOutcomeEndingCancelled   RunOutcomeEnding = "cancelled"
 	RunOutcomeEndingErrored     RunOutcomeEnding = "errored"
+	RunOutcomeEndingKeyRefused  RunOutcomeEnding = "key_refused"
 	RunOutcomeEndingLeaseLost   RunOutcomeEnding = "lease_lost"
 	RunOutcomeEndingPaused      RunOutcomeEnding = "paused"
 	RunOutcomeEndingRefused     RunOutcomeEnding = "refused"
@@ -1153,6 +1181,8 @@ func (e RunOutcomeEnding) Valid() bool {
 	case RunOutcomeEndingCancelled:
 		return true
 	case RunOutcomeEndingErrored:
+		return true
+	case RunOutcomeEndingKeyRefused:
 		return true
 	case RunOutcomeEndingLeaseLost:
 		return true
@@ -2075,6 +2105,9 @@ type GitHubDependencyRunRecord struct {
 	StartedAt    string                      `json:"started_at,omitempty"`
 }
 
+// GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
+type GitHubFailingConclusion string
+
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
 
@@ -2084,6 +2117,16 @@ type GitHubMergeStatus struct {
 
 	// Refused Why GitHub refused a merge, as a refused merge's status says it.
 	Refused GitHubMergeRefusal `json:"refused,omitempty"`
+}
+
+// GitHubOpenPullRequestAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubOpenPullRequestAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
 }
 
 // GitHubOpenPullRequestCheckRun One check as its last run stands: a workflow run's job, another app's
@@ -2110,14 +2153,17 @@ type GitHubOpenPullRequestChecks struct {
 }
 
 // GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, and the step's last lines
-// of output before it; for any other check, no step, its output's title as
-// the error and its summary as the log. Each is the check's own words,
-// bounded (“github_failures.go“, “github_checks.go“).
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
 type GitHubOpenPullRequestJobFailure struct {
-	Error string   `json:"error,omitempty"`
-	Log   []string `json:"log,omitempty"`
-	Step  string   `json:"step,omitempty"`
+	Annotations []GitHubOpenPullRequestAnnotation `json:"annotations,omitempty"`
+	Error       string                            `json:"error,omitempty"`
+	Job         int                               `json:"job,omitempty"`
+	Log         []string                          `json:"log,omitempty"`
+	Step        string                            `json:"step,omitempty"`
 }
 
 // GitHubOpenPullRequestPullFile One file a pull request changes.
@@ -2129,8 +2175,9 @@ type GitHubOpenPullRequestPullFile struct {
 	Status    string `json:"status,omitempty"`
 }
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). For one Renovate opened (its branch under “renovate/“), “checks“ is the head's with why each failing job failed, “files“ each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
+	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
 	Apps            []map[string]any                `json:"apps,omitempty"`
 	ArtifactProblem []string                        `json:"artifact_problem,omitempty"`
 	Author          string                          `json:"author,omitempty"`
@@ -2185,6 +2232,14 @@ type GitHubProfileRecord struct {
 	Website     string           `json:"website,omitempty"`
 }
 
+// GitHubPullHeld One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.
+type GitHubPullHeld struct {
+	CheckRuns    []GitHubOpenPullRequestCheckRun `json:"check_runs"`
+	CodeScanning map[string]int                  `json:"code_scanning"`
+	Head         string                          `json:"head"`
+	Number       int                             `json:"number"`
+}
+
 // GitHubPullRequestSpec A github.pull_request declaration: what a merge merges.
 type GitHubPullRequestSpec struct {
 	// HeadSha The head commit approved; GitHub refuses the merge once it moves.
@@ -2203,6 +2258,16 @@ type GitHubPullRequestSpecRepository = string
 // GitHubRepositoriesPlan Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
 type GitHubRepositoriesPlan struct {
 	Held []GitHubRepositoryHeld `json:"held"`
+}
+
+// GitHubRepositoryAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubRepositoryAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
 }
 
 // GitHubRepositoryChecks A commit's checks, each standing as its last run did, and why each
@@ -2230,24 +2295,29 @@ type GitHubRepositoryDeployKey struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), and whether a full read is due.
+// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.
 type GitHubRepositoryHeld struct {
-	Due         bool   `json:"due"`
-	Fingerprint string `json:"fingerprint"`
+	Due         bool                              `json:"due"`
+	Failures    []GitHubOpenPullRequestJobFailure `json:"failures"`
+	Fingerprint string                            `json:"fingerprint"`
+	Pulls       []GitHubPullHeld                  `json:"pulls"`
 
 	// Repository owner/name, as GitHubRepositoryRecord's repository.
 	Repository string `json:"repository"`
 }
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
-// at, the error GitHub's log of that step marks, and the step's last lines
-// of output before it; for any other check, no step, its output's title as
-// the error and its summary as the log. Each is the check's own words,
-// bounded (“github_failures.go“, “github_checks.go“).
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
 type GitHubRepositoryJobFailure struct {
-	Error string   `json:"error,omitempty"`
-	Log   []string `json:"log,omitempty"`
-	Step  string   `json:"step,omitempty"`
+	Annotations []GitHubRepositoryAnnotation `json:"annotations,omitempty"`
+	Error       string                       `json:"error,omitempty"`
+	Job         int                          `json:"job,omitempty"`
+	Log         []string                     `json:"log,omitempty"`
+	Step        string                       `json:"step,omitempty"`
 }
 
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
@@ -2373,6 +2443,16 @@ type GitHubWebhookRecord struct {
 	Owner         string                `json:"owner"`
 }
 
+// GitHubWorkflowRunAnnotation One annotation of a failing job's check run: the file and line it
+// names, its level (“failure“, “warning“, “notice“) and its message,
+// in GitHub's words.
+type GitHubWorkflowRunAnnotation struct {
+	Level   string `json:"level,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Message string `json:"message,omitempty"`
+	Path    string `json:"path,omitempty"`
+}
+
 // GitHubWorkflowRunCheckRun One check as its last run stands: a workflow run's job, another app's
 // check, or a commit status, in GitHub's words, lower-cased, with when it
 // started and finished and its page where GitHub says them.
@@ -2385,21 +2465,36 @@ type GitHubWorkflowRunCheckRun struct {
 	URL         string `json:"url,omitempty"`
 }
 
-// GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, and each of its jobs. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
+// GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
+// at, the error GitHub's log of that step marks, the step's last lines of
+// output before it, and the annotations its check run carries; for any
+// other check, no step, its output's title as the error and its summary as
+// the log. Each is the check's own words, bounded (“github_failures.go“,
+// “github_checks.go“).
+type GitHubWorkflowRunJobFailure struct {
+	Annotations []GitHubWorkflowRunAnnotation `json:"annotations,omitempty"`
+	Error       string                        `json:"error,omitempty"`
+	Job         int                           `json:"job,omitempty"`
+	Log         []string                      `json:"log,omitempty"`
+	Step        string                        `json:"step,omitempty"`
+}
+
+// GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
 type GitHubWorkflowRunRecord struct {
-	Branch        string                      `json:"branch,omitempty"`
-	Carried       bool                        `json:"carried,omitempty"`
-	Conclusion    string                      `json:"conclusion,omitempty"`
-	ConnectionRef string                      `json:"connection_ref"`
-	CreatedAt     string                      `json:"created_at,omitempty"`
-	Event         string                      `json:"event,omitempty"`
-	ID            int                         `json:"id,omitempty"`
-	Jobs          []GitHubWorkflowRunCheckRun `json:"jobs,omitempty"`
-	Name          string                      `json:"name,omitempty"`
-	Repository    string                      `json:"repository"`
-	Sha           string                      `json:"sha,omitempty"`
-	Status        string                      `json:"status,omitempty"`
-	URL           string                      `json:"url,omitempty"`
+	Branch        string                                 `json:"branch,omitempty"`
+	Carried       bool                                   `json:"carried,omitempty"`
+	Conclusion    string                                 `json:"conclusion,omitempty"`
+	ConnectionRef string                                 `json:"connection_ref"`
+	CreatedAt     string                                 `json:"created_at,omitempty"`
+	Event         string                                 `json:"event,omitempty"`
+	Failures      map[string]GitHubWorkflowRunJobFailure `json:"failures,omitempty"`
+	ID            int                                    `json:"id,omitempty"`
+	Jobs          []GitHubWorkflowRunCheckRun            `json:"jobs,omitempty"`
+	Name          string                                 `json:"name,omitempty"`
+	Repository    string                                 `json:"repository"`
+	Sha           string                                 `json:"sha,omitempty"`
+	Status        string                                 `json:"status,omitempty"`
+	URL           string                                 `json:"url,omitempty"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.
@@ -2602,10 +2697,31 @@ type HostRebootRecord struct {
 	Since string `json:"since,omitempty"`
 }
 
+// HostRehearsalComposedExtension An extension a release's image composed, as its manifest names it.
+type HostRehearsalComposedExtension struct {
+	// ID Its id.
+	ID string `json:"id"`
+
+	// Version Its version.
+	Version string `json:"version"`
+}
+
 // HostRehearsalRecord What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (“controller/host/rehearse.go“) and the launcher gives the controller a copy.
 type HostRehearsalRecord struct {
+	// Extensions Each extension its image composed.
+	Extensions []HostRehearsalComposedExtension `json:"extensions,omitempty"`
+
+	// MemoryBefore Its web container's cgroup memory.current before the walk, in bytes.
+	MemoryBefore int `json:"memory_before,omitempty"`
+
+	// MemoryPeak Its web container's cgroup memory.peak after the walk, in bytes.
+	MemoryPeak int `json:"memory_peak,omitempty"`
+
 	// Pages Each page it walked, by path.
 	Pages []HostRehearsalRehearsedPage `json:"pages,omitempty"`
+
+	// ReadyMs Milliseconds from its web container's start to its first ready answer.
+	ReadyMs int `json:"ready_ms,omitempty"`
 
 	// Reason Why the walk measured no page; empty when it measured them.
 	Reason string `json:"reason,omitempty"`
@@ -3282,9 +3398,11 @@ type ResourceKind string
 // RunEvent One task on one machine: started while it is under way, else how it ended.
 type RunEvent struct {
 	// Data The task's message as JSON when it said data rather than words, with message empty; empty when it said words or nothing.
-	Data    string          `json:"data"`
-	Host    string          `json:"host"`
-	Message string          `json:"message"`
+	Data    string `json:"data"`
+	Host    string `json:"host"`
+	Message string `json:"message"`
+
+	// Outcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 	Outcome RunEventOutcome `json:"outcome"`
 	Task    string          `json:"task"`
 
@@ -3292,7 +3410,7 @@ type RunEvent struct {
 	Warnings []string `json:"warnings"`
 }
 
-// RunEventOutcome defines model for RunEvent.Outcome.
+// RunEventOutcome How the task ended on its machine, or started while it is under way: refused where the machine answered and refused the login's key, unreachable where it could not be reached at all.
 type RunEventOutcome string
 
 // RunInput What a claimed run binds to, as it was asked for and approved.
@@ -3324,20 +3442,20 @@ type RunInput struct {
 
 // RunOutcome How a run ended, as its worker saw it, which HQ words its result from.
 type RunOutcome struct {
-	// Ending How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
+	// Ending How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 	Ending RunOutcomeEnding `json:"ending"`
 
-	// Host The machine it failed on or could not reach; empty unless a task failed or a machine could not be reached.
+	// Host The machine it failed on, could not reach or that refused its login's key; empty for any other ending.
 	Host string `json:"host"`
 
-	// Message The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start or why its lease was lost; empty for any other ending.
+	// Message The ending's own words, as written: the result its playbook stated, Ansible's error, why it could not start, why its lease was lost or the login whose key was refused; empty for any other ending.
 	Message string `json:"message"`
 
 	// Task The task that failed first; empty unless a task failed.
 	Task string `json:"task"`
 }
 
-// RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
+// RunOutcomeEnding How it ended: its playbook ran to the end; a task failed or a machine could not be reached, which task and host name; a machine refused the key of its login, which host and message name; Ansible stopped it with an error before any task failed; it ran past its timeout; HQ cancelled it, or asked it to stop because its asker is paused or blocked; its lease could not be renewed; it could not be started; or its worker stopped before it reported.
 type RunOutcomeEnding string
 
 // RunProgress What a claimant says of its work as it renews the lease: a run's tasks so far.
@@ -3348,9 +3466,6 @@ type RunProgress struct {
 
 // RunStated What a playbook stated with set_stats beside its result, keyed by the machines of its run alone. Its compact JSON is at most StatedBytes' maxLength bytes.
 type RunStated struct {
-	// Handoff Each machine's systemd unit the run started and left running, whose job's end HQ settles the run at, by a read its procedure names (settled_by). The worker holds it to UnitName; the contract holds no pattern a request's string could be struck out of.
-	Handoff map[string]string `json:"handoff,omitempty"`
-
 	// Preview Each machine's lines of what a change would do.
 	Preview map[string][]string `json:"preview,omitempty"`
 
@@ -3513,9 +3628,6 @@ type TailscaleUserRecord struct {
 	Role        string `json:"role,omitempty"`
 	Status      string `json:"status,omitempty"`
 }
-
-// UnitName A systemd unit's name, as systemd spells it.
-type UnitName = string
 
 // UnpinnedPath A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.
 type UnpinnedPath struct {

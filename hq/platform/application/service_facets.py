@@ -5,20 +5,21 @@ from typing import Any
 
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.names import in_zone
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import NameContext
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 
 from .absence import NOT_SET_UP, Absent
-from .containers import Running
+from .containers.running import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
 from .facts import Joined
 from .labels import dotted, lower_first
 from .moments import moment
 from .projection import read_once
 from .service_declarations import Claim
-from .tone import Tone
-lazy from .connections import connection_rows
+from .tone import Phrase, Tone
+lazy from .connections.rows import connection_rows
 lazy from .naming import public_zones_declared
 
 
@@ -103,7 +104,7 @@ class ServiceFacet:
         return tuple(lines)
 
     @property
-    def not_visible(self) -> str:
+    def not_visible(self) -> Phrase:
         """Why nothing HQ reads could show this facet, or "" when something could.
 
         "" when a connected kind supplies the facet: then an empty facet means
@@ -114,7 +115,7 @@ class ServiceFacet:
         kinds: list[str] = []
         providers: list[str] = []
         for kind, provider in PROVIDERS.items():
-            if provider.facet == self.id and provider.sweeps:
+            if (provider.facet == self.id and provider.sweeps) or kind in SWEPT_INTO.get(self.id, ()):
                 kinds.append(kind)
                 providers.extend(provider.connection_providers)
         for kind, spec in OBSERVATIONS.items():
@@ -122,13 +123,13 @@ class ServiceFacet:
                 kinds.append(kind)
                 providers.append(spec.provider)
         if not providers or connected_kinds() & set(kinds):
-            return ""
+            return Phrase("")
         held = {row.provider for row in connection_rows()}
         missing = [provider_label(p) for p in dict.fromkeys(providers) if p not in held]
         if missing:
-            return f"Connect {' or '.join(missing)} to see it."
+            return Phrase(f"Connect {' or '.join(missing)} to see it.", Tone.NEUTRAL)
         unread = [provider_label(p) for p in dict.fromkeys(providers)]
-        return f"Not read through {' or '.join(unread)} yet."
+        return Phrase(f"Not read through {' or '.join(unread)} yet.", Tone.NEUTRAL)
 
     @property
     def declarable(self) -> tuple[tuple[str, str], ...]:
@@ -242,3 +243,7 @@ def connected_kinds() -> frozenset[str]:
 RUNTIME_FACET = "runtime"
 DNS_FACET = "dns"
 CERTIFICATE_FACET = "certificate"
+
+# The sweeps that fill a facet without declaring one: a container names a
+# machine and a container, not a hostname, and the origin ties it to a name.
+SWEPT_INTO = {RUNTIME_FACET: (CONTAINER_KIND,)}

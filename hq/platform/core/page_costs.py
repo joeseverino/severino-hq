@@ -12,7 +12,7 @@ site's own host.
 """
 
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from typing import Any, NamedTuple, override
@@ -21,11 +21,12 @@ lazy from django.conf import settings
 lazy from django.contrib.auth import get_user_model
 lazy from django.db import connection
 lazy from django.test import Client
-lazy from django.urls import reverse
 
 lazy from hq.platform.application.pages import listed_routes
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.plugins import installed_plugins
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.roles import Role
+lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core import redirects
 lazy from hq.platform.core.dev_sign_in import new_session
 
@@ -49,10 +50,14 @@ def listed_pages() -> list[str]:
 
 
 def walk(pages: list[str]) -> dict[str, Any]:
-    """The document `page_costs` prints: the release's revision, and each page's costs by its
-    address, or why none was measured."""
+    """The document `page_costs` prints: the release's revision, the extensions it composed, and
+    each page's costs by its address, or why none was measured."""
 
-    said: dict[str, Any] = {"revision": settings.SEVERINO_HQ_REVISION, "pages": {}}
+    said: dict[str, Any] = {
+        "revision": settings.SEVERINO_HQ_REVISION,
+        "extensions": [{"id": plugin.id, "version": plugin.version} for plugin in installed_plugins()],
+        "pages": {},
+    }
     operator = (
         get_user_model()._default_manager.filter(person_role__role=Role.OPERATOR, is_active=True).order_by("pk").first()
     )
@@ -120,28 +125,6 @@ def repeated(sent: Counter[str]) -> int:
     """Each statement ``sending`` counted after the first of its text."""
 
     return queries(sent) - len(sent)
-
-
-# What a page costs once, apart from what it costs per record it draws, read from what ``cost``
-# measured, so a page that drew more records reads as more rows, never as a heavier page.
-
-
-def page_queries(measured: Mapping[str, int]) -> int:
-    """The first of each statement it sent; every repeat is its ``repeated_queries``."""
-
-    return measured["queries"] - measured["repeated_queries"]
-
-
-def page_bytes(measured: Mapping[str, int]) -> int:
-    """Its HTML outside its records' rows."""
-
-    return measured["html_bytes"] - measured["row_html_bytes"]
-
-
-def bytes_per_row(measured: Mapping[str, int]) -> float | None:
-    """The HTML each record's rows take, on average; None where it drew none."""
-
-    return measured["row_html_bytes"] / measured["rows"] if measured.get("rows") else None
 
 
 def _answer(client: Client, page: str):

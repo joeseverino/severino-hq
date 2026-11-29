@@ -5,16 +5,14 @@ from typing import Annotated, TypedDict
 
 from django.db.models import Q
 
-from hq.platform.application import assets, expenses
+from hq.domains.assets import services as assets
+from hq.domains.assets.services import AssetRow
+from hq.domains.expenses import services as expenses
 from hq.platform.application.answer_fields import (
     LinkedContent,
     LinkedDocs,
     LinkedExpenses,
-    PageUrl,
-    RecordSlug,
-    UpdatedAt,
 )
-from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.describe import Describe
 from hq.platform.application.integration_specs import (
     DetailRead,
@@ -24,7 +22,6 @@ from hq.platform.application.integration_specs import (
     ListToggle,
     ResourceSpec,
 )
-from hq.platform.application.record_fields import Notes
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
 from hq.platform.application.security import Capability
@@ -71,27 +68,6 @@ UNPRICED = ListToggle(
     Q(status=Asset.Status.ACTIVE) & (Q(purchase_date__isnull=True) | Q(total_cost__isnull=True)),
     _unpriced,
 )
-
-
-class AssetRow(TypedDict):
-    """One asset: what it is, what it cost and what it is to the business."""
-
-    slug: RecordSlug
-    url: PageUrl
-    item_name: assets.AssetName
-    vendor: assets.AssetVendor
-    category: assets.AssetCategory
-    status: assets.AssetStatus
-    purchase_date: assets.PurchaseDate
-    total_cost: assets.AssetCostAmount
-    business_use_percentage: BusinessUseShare
-    estimated_deductible_amount: assets.AssetDeductible
-    payment_method: assets.PaymentMethod
-    serial_number: assets.SerialNumber
-    warranty_date: assets.WarrantyDate
-    notes: Notes
-    infrastructure: assets.AssetInfrastructure
-    updated_at: UpdatedAt
 
 
 class AssetLinks(TypedDict):

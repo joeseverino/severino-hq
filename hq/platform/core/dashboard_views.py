@@ -6,21 +6,20 @@ from typing import Any, ClassVar, override
 
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
-from django.urls import reverse
 from django.utils import timezone
 from django.views.generic import TemplateView, View
 
+from hq.domains.calendars.services import calendar_choices
 from hq.domains.contacts import inbox
 from hq.platform.application import action_items as queue_state, fragments, getting_started
 from hq.platform.application.asks import ASK, AskMixin
 from hq.platform.application.cadence import controller_standing
 from hq.platform.application.calendar import calendar_month, month_of
-from hq.platform.application.calendar_entries import calendar_choices
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.command_targets import CommandTargetOption
-from hq.platform.application.connection_setup import docs_url
+from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.dashboard import dashboard_highlights, operating_snapshot
 from hq.platform.application.derivations import every_revision
 from hq.platform.application.entity_links import entity_link, page_url
@@ -31,7 +30,8 @@ from hq.platform.application.outward_links import link_choices, outward_links
 from hq.platform.application.pages import PageVisit, page_context
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
-from hq.platform.application.request_path import request_path
+from hq.platform.application.request.path import request_path
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query

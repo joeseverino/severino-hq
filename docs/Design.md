@@ -35,7 +35,7 @@ the floor has, and `mise run audit:supports` what the gates' own engines
 answer.
 
 Each rule names its gate where one enforces it. A lower-case gate without
-`test_` is a rule of `LayoutBrowserTests` (`hq/platform/core/tests/browser/layout.py`), held on
+`test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
 every page at every width it applies to, each a subtest named for the rule,
 the page and the width. The browser gate holds only what a reader would see
 break: content past its box or the page's edge, content cut or out of reach,
@@ -45,7 +45,7 @@ something moving once it is drawn. Alignment, evenness, placement and
 proportion are taste, held by review and by looking (`mise run dev:look`),
 never by a number; [Held by eye](#held-by-eye) collects the ones a gate is
 most tempted to measure. So each check of the layout survey (`CHECKS` in
-`hq/platform/core/tests/browser/probes/`) says in its `reader_sees` what a
+`tools/browser/probes/`) says in its `reader_sees` what a
 reader sees when it fails, and one whose failure is only uneven does not
 belong there (`CheckRegistryTests`).
 
@@ -172,7 +172,7 @@ refuses a measure token and a width cap in `ch`). Never make an element holding 
 restyles its contents once the container is measured and runs their
 transitions from nothing, so every button fades in on load.
 *Gates:* the overflow sweep at a phone's width (402), 820 and 1360
-(`WIDTHS` in `hq/platform/core/tests/browser/widths.py`);
+(`WIDTHS` in `tools/browser/widths.py`);
 `test_viewport_breakpoints_only_go_down`, a ceiling that only falls.
 
 Text is cut in one sheet, `css/app/cuts.css`, in one of two ways that each
@@ -514,7 +514,7 @@ what the part shows (the dashboard does for its calendar and links). A part
 whose inputs are known by revision answers an unchanged question with 304.
 
 A live region names the read set it is drawn from, one that
-`hq/platform/core/live.py` declares, drawn by `{% live_region %}` or a part's
+`hq/platform/application/derived_inputs.py` declares, drawn by `{% live_region %}` or a part's
 `data_fragment_live` option, and never written by hand. The page holds one stream, `/live/`, while it is
 visible and shows a live region. Each event names the sets whose tables the
 keeper of derived answers found written since the change the page was drawn
@@ -531,7 +531,9 @@ the body holds itself does. A fold's part is walked by the browser gate at its
 (`estate.opened`).
 
 Pressing a control moves nothing else: its feedback is drawn in a line already
-reserved for it, never inserted beside the button or drawn over the page.
+reserved for it, in room nothing else holds (a head's gap beneath it), or in
+the control's own box (a table's row), never inserted beside the button or
+drawn over what the page says.
 
 A radio group shows where the keyboard is through its chosen state. Safari
 reaches radios only with Option-Tab, and WebKit stops matching
@@ -621,7 +623,7 @@ measured against the page's beneath, as the criterion leaves out a target
 tick box is hit through its labels too. The stylesheet's `--target-min` is
 held to the same size.
 *Gate:* the survey's `small targets` (`SMALL_TARGETS` in
-`hq/platform/core/tests/browser/probes/boxes.py`), on every page and width the
+`tools/browser/probes/boxes.py`), on every page and width the
 layout checks read.
 
 A printed page's provenance belongs in its frame's `print_footer` block;
@@ -640,8 +642,8 @@ Movement:
   the far end of this, the browser's Cumulative Layout Shift, on the Chromium
   legs, since WebKit keeps no record of shifts.
 - A note HQ shows beside something (an ask's answer, a page's readings, a
-  job's note) stands in the page's flow in a line reserved for it, so nothing
-  beside it moves and nothing is covered.
+  job's note) stands in room the page already holds for it, so nothing beside
+  it moves and nothing is covered; in a table's row its button says it.
 - Opening a disclosure moves nothing before it: the summary stays under the
   pointer that pressed it.
 

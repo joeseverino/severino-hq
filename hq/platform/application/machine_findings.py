@@ -10,7 +10,7 @@ Estate, about the machine's own node.
 from datetime import timedelta
 
 from .derivations import reached
-from .finding_model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone
@@ -45,7 +45,7 @@ def _offline(_estate: FindingEstate) -> tuple[Finding, ...]:
             Finding(
                 rule=OFFLINE,
                 subject=Kind.MACHINE.of(machine.name),
-                title=f"{machine.name} is offline",
+                claim="Offline",
                 severity=Tone.SERIOUS if serves or machine.roles or machine.runs_hq else Tone.ATTENTION,
                 explanation=f"It serves {counted(len(serves), 'name')}." if serves else "Nothing on it can be reached.",
                 evidence=(("Last seen by Tailscale", when(seen)), *((("Role", what),) if what else ())),

@@ -1,4 +1,4 @@
-"""Two requests HQ failed, kept as a running HQ keeps them (``server_errors``), so Errors and an error's page draw."""
+"""The requests HQ failed, kept as a running HQ keeps them (``server_errors``), so Errors and an error's page draw."""
 
 import linecache
 import logging
@@ -15,12 +15,17 @@ from .names import ZONE, back, hexed
 _VIEWS = "/srv/example/views.py"
 # Each failure: the request, how long ago, and the view that raised, compiled
 # under a file of its own so its traceback names no path of the machine building it.
+_MISSING = "def view():\n    return nodes()['example-host']\n\ndef nodes():\n    return {}\n"
+# One raised twice while the running release is live, and one only under a
+# release since replaced.
 FAILURES = (
+    ("get", "/infrastructure/topology/", timedelta(hours=2), _MISSING),
+    ("get", "/infrastructure/topology/", timedelta(hours=5), _MISSING),
     (
         "get",
-        "/infrastructure/topology/",
-        timedelta(hours=2),
-        "def view():\n    return nodes()['example-host']\n\ndef nodes():\n    return {}\n",
+        "/calendar/",
+        timedelta(days=7),
+        "def view():\n    raise ValueError('The example calendar sent no events.')\n",
     ),
     (
         "post",
@@ -48,7 +53,7 @@ def raised(owner) -> None:
     for method, path, age, source in FAILURES:
         request = getattr(RequestFactory(), method)(path)
         request.user = owner
-        request.request_id = hexed("server error", path, length=32)
+        request.request_id = hexed("server error", path, str(age), length=32)
         with outside_every_door():
             server_errors.keep(logging.makeLogRecord({"request": request}), _raised(source))
         ServerError.objects.filter(request_id=request.request_id).update(occurred_at=back(age, path))

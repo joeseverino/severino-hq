@@ -16,7 +16,7 @@ from hq.domains.contacts import inbox
 from hq.platform.application.url_query import with_query
 
 from . import sections
-from .attention import finding_why, readable_by
+from .attention import APPROVALS, devices_awaiting, finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -24,20 +24,22 @@ from .domains import (
     domain_attention_items,
     domain_dashboard_cards,
     domain_dashboard_sections,
+    host_domains,
     provided,
     reader_variant,
 )
-from .finding_fold import said_beneath
-from .finding_model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
-from .finding_steps import WrittenStep
-from .findings import finding_key, rule_for
+from .findings.derived import finding_key
+from .findings.fold import said_beneath
+from .findings.model import PLAYBOOK_INVESTIGATION, Finding, FindingEvidence, written_fact
+from .findings.rules import rule_for
+from .findings.steps import WrittenStep
 from .json_schemas import as_written
 from .plugins import source_overview
 from .projection import iso, projection_scope
 from .security import Capability, Principal
 from .workflows import WrittenAction
 lazy from .action_items import item_key, item_revision, waiting_count
-lazy from .estate_records import ActionItem
+lazy from .answers.estate import ActionItem
 lazy from .resources import list_resource
 lazy from .routes import reverse
 lazy from .ui import DomainOverview
@@ -110,9 +112,11 @@ def _reader(principal: Principal) -> tuple[Any, ...]:
 @derivation("attention.readable", reads=READER_QUEUE_READS, vary=_reader)
 def readable_queue(principal: Principal) -> list[QueueItem]:
     """The composed queue as ``principal`` may read it (``attention.readable_by``),
+    with each device waiting for their approval (``attention.devices_awaiting``),
     derived once per change, the one way each door reads it."""
 
-    return readable_by(principal, work_queue())
+    devices = finding_rows(APPROVALS, _section_label(APPROVALS), devices_awaiting(principal))
+    return [*readable_by(principal, work_queue()), *devices]
 
 
 def _count_variant(principal: Principal, user_pk: int) -> tuple[Any, ...]:
@@ -135,6 +139,8 @@ class QueueItem(TypedDict):
     source_id: str
     source: str
     label: str
+    # Its line on its subject's own page, which names the subject already (``Finding.claim``).
+    claim: str
     detail: str
     count: int
     status: str
@@ -186,6 +192,21 @@ def finding_rows(source_id: str, source: str, findings: Iterable[Finding]) -> tu
     return tuple(_queue_item(source_id, source, finding, url) for finding in findings)
 
 
+def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
+    """The estate's ``findings`` as the queue's rows, each under the section
+    that raises it (``attention.raising_section``), so a row drawn anywhere is the
+    queue's own item, by the same key."""
+
+    sections = [(raising_section(finding), finding) for finding in findings]
+    return tuple(
+        row for section, finding in sections for row in finding_rows(section, _section_label(section), (finding,))
+    )
+
+
+def _section_label(section: str) -> str:
+    return next(domain.label for domain in host_domains() if domain.id == section)
+
+
 def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:
     """Entries the queue gathered (``plugins.gather_attention``), each its
     finding as ``finding_rows`` words it, in the order gathered."""
@@ -204,10 +225,11 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "revision": item_revision(finding),
         "source_id": source_id,
         "source": source,
-        "label": finding.title,
+        "label": finding.said,
+        "claim": finding.said_here,
         "detail": finding.explanation,
         "count": finding.count or 1,
-        "status": finding.severity,
+        "status": finding.tone,
         "action": lead.label if lead else "",
         # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
         "url": primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else "",

@@ -10,14 +10,14 @@ from hq.domains.control_plane.providers import PROVIDERS
 
 from . import trusted_networks
 from .action_links import command_url
-from .finding_model import (
+from .findings.model import (
     Finding,
     FindingEstate,
     FindingRule,
     Said,
     per_connection,
 )
-from .finding_steps import Do, Does
+from .findings.steps import Do, Does
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants, moved_tests
 from .tone import Tone
 from .ui import agreed, counted, counted_forms, ended
@@ -30,7 +30,7 @@ def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]
         Finding(
             rule="devices-join-without-approval",
             subject=node.id,
-            title="New devices join the tailnet without approval",
+            claim="New devices join the tailnet without approval",
             severity=Tone.ATTENTION,
             explanation="Any valid auth key adds a device.",
             evidence=(("Device approval", "Off"),),
@@ -77,7 +77,7 @@ class _GrantedToNobody:
         one = len(names) == 1
         joined = ", ".join(names)
         return {
-            "title": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
+            "claim": self.one.format(names=joined) if one else f"{counted(len(names), *self.counted_as)} {self.many}",
             "explanation": self.because[0 if one else 1].format(names=joined),
             "fixes": (*remedies, Do(self.step.format(names=joined))),
         }
@@ -151,7 +151,7 @@ def _tailnet_dns_off_tailnet(estate: FindingEstate) -> tuple[Finding, ...]:
         severity=Tone.ATTENTION,
         shown_as="DNS server",
         says=lambda _node, resolvers: {
-            "title": (
+            "claim": (
                 f"Tailnet DNS points at {', '.join(resolvers)}, which "
                 f"{agreed(len(resolvers), 'is not a tailnet address', 'are not tailnet addresses')}"
             ),
@@ -184,7 +184,7 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
         rule=GRANT_REACHES_ONLY_LOOPBACK,
         subject=node.id,
         severity=Tone.NEUTRAL,
-        title=_loopback_title(grants),
+        claim=_loopback_title(grants),
         explanation=agreed(sum(len(item.ports) for item in grants), "It reaches nothing.", "They reach nothing."),
         evidence=tuple(
             evidence

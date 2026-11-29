@@ -22,7 +22,7 @@ from hq.platform.core.testing import managing_everything
 
 from ..adoption import AdoptCommand, adopt
 from ..controller import ControllerReport, claim_next_operation, report_operation
-from ..findings import derive_findings
+from ..findings.derived import derive_findings
 from ..infrastructure import ManagedResourceCommand, save_managed_resource
 from ..inventory import record_identity
 from ..record_errors import PolicyError, RecordNotFound

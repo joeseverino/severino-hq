@@ -1,9 +1,6 @@
-"""What a provider declaration is made of, and nothing that declares one.
-
-Every provider module builds its declaration from these, and the registry in
-``control_plane.providers`` derives everything else from what they emit. Kept
-apart from both so a provider can import its vocabulary without importing the
-registry that collects it.
+"""What a provider declaration is made of, and nothing that declares one,
+so a provider imports its vocabulary without the registry in
+``control_plane.providers`` that collects and derives from it.
 """
 
 import logging
@@ -27,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, field_label
 from hq.platform.application.moments import span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
@@ -251,7 +248,9 @@ class SignatureScheme:
 @dataclass(frozen=True, slots=True)
 class EventFact:
     """What one event's signed body says, which HQ shows as told until the
-    next read of what it is about, and never stores in a reading or acts on.
+    next read of what it is about, and never stores in a reading. What it
+    says asks for its event's readings only where ``asks_when`` names it, or
+    always where it ``narrows``.
 
     The Worker forwards the text at each pointer, bounded by the bridge
     contract, and never the body. ``shape`` is what HQ reads the values as.
@@ -268,12 +267,29 @@ class EventFact:
     # One body as the provider sends it, which the Worker's test and HQ's
     # walk to this fact.
     example: Mapping[str, Any]
+    # The values, by field, a fact asks for its event's readings at, each
+    # field one of its own; with none, a fact only draws. ``asking`` is one
+    # body that asks, as ``example`` is one that draws.
+    asks_when: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    asking: Mapping[str, Any] = field(default_factory=dict)
+    # Whether its event asks whatever it says, what it is about naming the
+    # part a read takes afresh; one that names nothing it is about keeps none.
+    narrows: bool = False
 
     def __post_init__(self) -> None:
         if not self.values or not set(self.values) <= set(self.shape.model_fields):
             raise ValueError(f"A fact names its values by the fields of {self.shape.__name__}.")
         if not (self.about and self.said_at and self.example):
             raise ValueError("A fact says what it is about, when it was said, and one body it is read from.")
+        drawn = self.narrows or not self.asks(self.read(self.example)["fact"])
+        asking = self.asks(self.read(self.asking)["fact"]) if self.asking else not self.asks_when
+        if not set(self.asks_when) <= set(self.values) or not drawn or not asking:
+            raise ValueError("A fact asks only at values it reads; its example draws, and its asking body asks.")
+
+    def asks(self, fact: Mapping[str, Any]) -> bool:
+        """Whether ``fact``, as the Worker forwarded it, asks for its event's readings."""
+
+        return self.narrows or (bool(self.asks_when) and all(fact.get(n) in said for n, said in self.asks_when.items()))
 
     def read(self, body: Any) -> dict[str, Any]:
         """What the Worker forwards of ``body``: the text at each pointer, a
@@ -345,10 +361,15 @@ class InboundSpec:
     # An event's subject as a person reads it, from the provider's own name
     # for it, which matching and asking keep.
     worded: Callable[[str], str] = str
+    # Each event in words, by the provider's name for it: what a page heads
+    # it by, the name beneath.
+    named: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.events or not all(self.events.values()):
             raise ValueError("An inbound declaration names each event's readings.")
+        if set(self.named) != set(self.events) or not all(self.named.values()):
+            raise ValueError("An inbound declaration words each event it takes, and only those.")
         if not set(self.facts) <= set(self.events) or (self.facts and not self.path):
             raise ValueError("A fact is a declared event's, read from a body the Worker receives.")
         if not set(self.complete) <= {kind for kinds in self.events.values() for kind in kinds}:
@@ -369,12 +390,19 @@ class InboundSpec:
         name = event if event in self.events else event.rpartition(".")[0]
         return name if name in self.events else ""
 
-    def reads(self, event: str) -> tuple[str, ...]:
-        """The readings ``event`` makes due; none for one HQ does not take,
-        or one with a fact, which only draws."""
+    def said(self, event: str) -> str:
+        """``event`` in words, its action after them; its name as words for one HQ does not take."""
 
-        entry = self.declared(event)
-        return () if not entry or entry in self.facts else self.events[entry]
+        if not (entry := self.declared(event)):
+            return field_label(event)
+        return f"{self.named[entry]} {event.removeprefix(entry + '.')}" if entry != event else self.named[entry]
+
+    def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+        """The readings ``event`` makes due; none for one HQ does not take,
+        or one with a fact, which only draws unless what ``fact`` says asks."""
+
+        told = self.facts.get(entry := self.declared(event))
+        return self.events[entry] if entry and (told is None or told.asks(fact or {})) else ()
 
 
 class ProviderModel(Closed):
@@ -386,12 +414,9 @@ class ProviderModel(Closed):
     @classmethod
     @checked
     def _settle_line_endings(cls, value: Any) -> Any:
-        """Store one newline, whatever the browser sent.
-
-        HTML submits a textarea as CRLF and every provider returns LF, so a multi-line
-        field saved through a form would never equal the document read back. Asked of
-        every string field rather than the ones that have textareas today.
-        """
+        """Store one newline, whatever the browser sent: a textarea submits
+        CRLF and every provider returns LF, so a saved field would never equal
+        what is read back."""
 
         if isinstance(value, str) and "\r" in value:
             return value.replace("\r\n", "\n").replace("\r", "\n")
@@ -511,13 +536,9 @@ SERVICE_FACETS: tuple[tuple[ServiceFacet, str], ...] = tuple(
 
 @dataclass(frozen=True, slots=True)
 class NameContext:
-    """What HQ already knows about a hostname, offered to the next question.
-
-    Each field was worked out on the way in and is passed rather than re-derived,
-    because a form that cannot see it asks again, or proposes a failure (a Let's
-    Encrypt certificate for a name in no public zone). Built in the application
-    layer, which may touch the database; every field defaults, so a caller that
-    knows nothing yet is a legal caller.
+    """What HQ already knows about a hostname, offered to the next question,
+    so a form neither asks again nor proposes a failure (a Let's Encrypt
+    certificate for a name in no public zone). Every field defaults.
     """
 
     hostname: str = ""
@@ -635,6 +656,10 @@ class ProviderSpec:
     # changed. A difference in one is a problem said in those words. It is
     # never "changed outside HQ", so nothing offers to keep or restore a side.
     reported_fields: tuple[str, ...] = ()
+    # Fields of a swept record its observation keeps beside the spec the
+    # record reproduces (``providers.observation``), for a reader the spec
+    # cannot answer. Every other field of the record stays in the sweep's.
+    observed_fields: tuple[str, ...] = ()
     # Why nothing sweeps this kind, said exactly where ``_from_record`` is
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.
@@ -689,7 +714,7 @@ class ProviderSpec:
     forwarding_headers: tuple[str, str] | tuple[()] = ()
     # The spec field holding the largest request body a proxy of this kind
     # lets through, in MiB, 0 for the proxy's own limit. A proxy serving HQ
-    # is held to the largest request HQ takes (``proxy_findings``).
+    # is held to the largest request HQ takes (``findings.proxy``).
     body_limit: str = ""
     # The certificate declaration an ingress serves its names with, by
     # resource key, or "" when it names none. A covering certificate applies
@@ -945,13 +970,7 @@ class ProviderResolutionContext:
 
 
 def expiry_phrase(stamp: str | datetime) -> str:
-    """An expiry a person can act on: the date, and how long that leaves.
-
-    The raw ISO timestamp is what the provider reports and the wrong thing to
-    print. "2026-10-23T22:00:38+00:00" has to be read and subtracted from today
-    before it means anything, and the number it resolves to (how many days are
-    left) is the entire reason anyone looks at it.
-    """
+    """An expiry a person can act on: the date, and the days it leaves."""
 
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:

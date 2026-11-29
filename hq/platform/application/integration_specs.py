@@ -30,8 +30,9 @@ from .reasons import declared_only
 from .search_contracts import SearchDefinition
 from .security import Capability, Principal, Requires
 from .ui import ended
-lazy from . import records, stored_columns
+lazy from . import stored_columns
 lazy from .labels import human_label, lower_first
+lazy from .records import commands as records
 lazy from .refusal_status import RefusalEnvelope
 lazy from .resources import PageNumber, WholeLimit, several_of
 

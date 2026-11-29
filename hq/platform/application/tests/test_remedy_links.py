@@ -23,7 +23,7 @@ from hq.platform.core.testing import connection, declare, operator
 from ..action_links import command_url
 from ..capabilities import capability_registry, capability_words
 from ..dashboard import work_queue
-from ..findings import estate_findings
+from ..findings.derived import estate_findings
 from ..paths import routed_names
 from ..projection import MAX_PAGE_SIZE, projection_scope
 from ..resource_capabilities import UPDATE_CAPABILITY

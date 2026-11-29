@@ -57,7 +57,7 @@ class MeasureTests(SimpleTestCase):
 
 
 class GapTests(SimpleTestCase):
-    def test_gaps_are_the_queues_rows_serious_first_and_by_design_last(self):
+    def test_a_page_notes_each_gap_no_row_of_the_queue_drawn_beside_it_raises(self):
         from dataclasses import replace
 
         measurement = Measurement(
@@ -66,21 +66,23 @@ class GapTests(SimpleTestCase):
                 CheckResult(_check("Alerts on", "Alerts are off"), Reading.unmet()),
                 CheckResult(_check("Port kept", "A host port is open"), Reading.unmet(), "It answers DNS."),
                 CheckResult(replace(_check("Only you", "Others have access"), serious=True), Reading.unmet()),
+                CheckResult(replace(_check("Pinned", "Run by tag"), raised_by="example-unpinned"), Reading.unmet()),
                 CheckResult(_check("Main protected", "Main is unprotected"), Reading.met()),
             ),
         )
 
-        rows = measurement.finding_rows
+        rows = measurement.notes({"example-unpinned"})
 
         self.assertEqual(
             [(row["label"], row["status"]) for row in rows],
             [
-                ("Others have access", "serious"),
-                ("Alerts are off", "attention"),
+                ("Others have access", "neutral"),
+                ("Alerts are off", "neutral"),
                 ("A host port is open by design", "good"),
             ],
         )
         self.assertEqual(rows[2]["detail"], "It answers DNS.")
+        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes()])
 
 
 class RaisesTests(SimpleTestCase):
@@ -90,7 +92,7 @@ class RaisesTests(SimpleTestCase):
     def test_each_way_a_standard_raises(self):
         from dataclasses import replace
 
-        from ..standard_findings import Measured, Per, Standard
+        from ..findings.standard import Measured, Per, Standard
         from ..tone import Tone
 
         drift, reach, unread, kept = (
@@ -124,7 +126,7 @@ class RaisesTests(SimpleTestCase):
             ).rule()
             self.assertTrue(rule.gathered, "its rule reads beyond the projection")
             return {
-                (found.subject, found.part): (found.title, found.severity, dict(found.evidence).get("Not met in"))
+                (found.subject, found.part): (found.said, found.severity, dict(found.evidence).get("Not met in"))
                 for found in rule.detect(None)
             }
 
@@ -142,11 +144,11 @@ class RaisesTests(SimpleTestCase):
                 "by subject",
                 raised(Per.SUBJECT),
                 {
-                    alpha: ("alpha: drift is off, reach is off", Tone.SERIOUS, None),
-                    ("beta", "beta"): ("beta: drift is off", Tone.ATTENTION, None),
+                    alpha: ("alpha: Drift is off, reach is off", Tone.SERIOUS, None),
+                    ("beta", "beta"): ("beta: Drift is off", Tone.ATTENTION, None),
                 },
             ),
-            ("only its checks", raised(Per.SUBJECT, (reach,)), {alpha: ("alpha: reach is off", Tone.SERIOUS, None)}),
+            ("only its checks", raised(Per.SUBJECT, (reach,)), {alpha: ("alpha: Reach is off", Tone.SERIOUS, None)}),
         )
         for policy, found, expected in cases:
             with self.subTest(policy):
@@ -163,11 +165,14 @@ class ExamplesTests(TestCase):
     def test_every_example_of_every_standard(self):
         from django.test import override_settings
 
-        from .. import connection_security, container_standard, github_posture, request_standard, supply_chain
+        from .. import github_posture, supply_chain
+        from ..connections import security as connection_security
+        from ..containers import running as containers_running
+        from ..request import standard as request_standard
         from ..standards import Break
 
         for examples in (
-            container_standard.EXAMPLES,
+            containers_running.EXAMPLES,
             github_posture.EXAMPLES,
             supply_chain.EXAMPLES,
             connection_security.EXAMPLES,
@@ -216,7 +221,7 @@ class UnmetCheckRowTests(SimpleTestCase):
         check = replace(_check("Alerts on", "Alerts are off"), fix="Turn the alerts on.")
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
-        (row,) = measurement.finding_rows
+        (row,) = measurement.notes()
 
         self.assertIn("Turn the alerts on.", str(row["steps"]))
         self.assertEqual(row["action"], "")

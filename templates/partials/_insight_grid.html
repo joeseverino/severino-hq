@@ -26,7 +26,7 @@ same eyebrow in the same state.
   {% for item in items %}
     <article class="insight-card">
       <div class="insight-head">
-        {% ifchanged item.eyebrow item.status %}{% if item.eyebrow %}{% status item.eyebrow tone=item.status|default:"neutral" %}{% endif %}{% endifchanged %}
+        {% ifchanged item.eyebrow item.status %}{% if item.eyebrow %}{% status item.eyebrow tone=item.status %}{% endif %}{% endifchanged %}
         {% if item.value %}<strong class="insight-value">{{ item.value }}</strong>{% endif %}
       </div>
       <h{{ level|default:3 }} class="insight-title">

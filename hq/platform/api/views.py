@@ -15,7 +15,7 @@ from typing import Annotated, Any, Concatenate, TypedDict, Union, cast, get_args
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse
-from django.urls import URLPattern, reverse
+from django.urls import URLPattern
 from django.views.decorators.csrf import csrf_exempt
 from pydantic import (
     BaseModel,
@@ -45,10 +45,10 @@ from hq.platform.application.capabilities import (
     key_required,
     run_capability,
 )
-from hq.platform.application.connections import ConnectionCatalog, describe_connections
+from hq.platform.application.connections.reachable import ConnectionCatalog, describe_connections
 from hq.platform.application.contracts import DOTTED_NAME, Effect
 from hq.platform.application.describe import Describe
-from hq.platform.application.findings import Findings, FindingsQuery, findings as application_findings
+from hq.platform.application.findings.derived import Findings, FindingsQuery, findings as application_findings
 from hq.platform.application.held_answer import AwaitingApproval
 from hq.platform.application.integration_specs import (
     CURRENT_API_VERSION,
@@ -66,7 +66,7 @@ from hq.platform.application.pages import page_refusal
 from hq.platform.application.projection import QueryRefusal
 from hq.platform.application.refusal_codes import Code, Door, answered_by
 from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, capability_doors, refusal_of
-from hq.platform.application.request_identity import signed_in
+from hq.platform.application.request.identity import signed_in
 from hq.platform.application.resources import (
     ResourceCatalog,
     ResourceCollection,
@@ -75,6 +75,7 @@ from hq.platform.application.resources import (
     list_resource as list_application_resource,
     resource_registry,
 )
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import API_INTERFACE, Capability, Principal, web_principal
 from hq.platform.application.tokens import is_configured
 from hq.platform.application.topology import TopologyQuery, topology as application_topology

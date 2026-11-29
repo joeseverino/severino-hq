@@ -5,30 +5,30 @@ from typing import Annotated, Any, cast
 
 from pydantic import Field, SkipValidation
 
+from hq.domains.reports.services import (
+    ExportFormat,
+    YearSummary,
+    export_year_summary as export_application_year_summary,
+)
 from hq.platform.application import read_models
 from hq.platform.application.access import ANYONE, READS_A_LIST, READS_A_RECORD, RUNS_A_CAPABILITY, holding
 from hq.platform.application.capabilities import (
     Performed,
     execute_capability as execute_application_capability,
 )
-from hq.platform.application.connections import (
+from hq.platform.application.connections.reachable import (
     ConnectionCatalog,
     describe_connections as describe_application_connections,
 )
 from hq.platform.application.contracts import effect_glossary
-from hq.platform.application.findings import FindingsQuery
+from hq.platform.application.findings.derived import FindingsQuery
 from hq.platform.application.held_answer import HeldCall
 from hq.platform.application.input_errors import unknown_field_errors
 from hq.platform.application.integration_specs import FIELD_MASK, PAGE_FIELD
 from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.read_models import SystemHealth
-from hq.platform.application.record_fields import MOST_INTEGER, RecordId
+from hq.platform.application.records.fields import MOST_INTEGER, RecordId
 from hq.platform.application.registry import RegistryAudit, audit_registry as audit_application_registry
-from hq.platform.application.reports import (
-    ExportFormat,
-    YearSummary,
-    export_year_summary as export_application_year_summary,
-)
 from hq.platform.application.resources import (
     PAGING,
     InvalidResourceInput,

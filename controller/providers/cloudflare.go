@@ -74,7 +74,7 @@ func (r *Registry) cloudflareZoneID(ctx context.Context, zone string) (string, e
 }
 
 func (r *Registry) cloudflareRecords(ctx context.Context, zoneID string) ([]cfRecord, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
 	return cloudflarePages[cfRecord]("DNS record", cloudflarePerPage, func(page int) (vendorReply, error) {
 		return client.DNSRecordsForAZoneListDNSRecordsWithResponse(ctx, zoneID, &cfapi.DNSRecordsForAZoneListDNSRecordsParams{Page: new(float32(page)), PerPage: new(float32(cloudflarePerPage))})
 	})
@@ -254,7 +254,7 @@ func (r *Registry) cloudflareRecordReconcile(ctx context.Context, spec Cloudflar
 	if err != nil {
 		return Result{}, err
 	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
 	if live == nil {
 		if apply {
 			if live, err = writtenRecord(cloudflareResult(client.DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, desired))); err != nil {
@@ -303,7 +303,7 @@ func (r *Registry) cloudflareRecordDelete(ctx context.Context, spec CloudflareDN
 		return result(false, status, "Absent", "No such record in Cloudflare.", "Public DNS record was already absent."), nil
 	}
 	if apply {
-		if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false).DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
+		if _, err := cloudflareRead(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "").DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, zoneID, live.ID)); err != nil {
 			return Result{}, err
 		}
 	}
@@ -335,7 +335,7 @@ func (r *Registry) cloudflareRegistrations(ctx context.Context) ([]cfapi.Registr
 	if err != nil {
 		return nil, err
 	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "", true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	return cloudflareCursorPages[cfapi.RegistrarAPIRegistration]("registration", func(cursor *string) (vendorReply, error) {
 		return client.RegistrarDomainRegistrationListWithResponse(ctx, account, &cfapi.RegistrarDomainRegistrationListParams{Cursor: cursor, PerPage: new(cloudflareAccountPerPage)})
 	})
@@ -349,7 +349,7 @@ func (r *Registry) cloudflareZonePosture(ctx context.Context, zoneID, zone strin
 	if zoneID == "" {
 		return found
 	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "", true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, "")
 	for _, setting := range zonePostureSettings {
 		raw, err := cloudflareResult(client.ZoneSettingsGetSingleSettingWithResponse(ctx, zoneID, setting))
 		var item cfStringSetting
@@ -470,7 +470,7 @@ func (r *Registry) cloudflareAPIProbe(ctx context.Context, ref string) (ProbeRes
 // cloudflareTokenExpiry verifies a credential and says when it expires; empty
 // when it does not.
 func (r *Registry) cloudflareTokenExpiry(ctx context.Context, provider runtime.ConnectionProvider, ref string) (string, error) {
-	body, err := replyBody(r.cloudflare(provider, ref, false).UserAPITokensVerifyTokenWithResponse(ctx))
+	body, err := replyBody(r.cloudflare(provider, ref).UserAPITokensVerifyTokenWithResponse(ctx))
 	if err != nil {
 		return "", err
 	}

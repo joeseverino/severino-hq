@@ -3,6 +3,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/joeseverino/severino-hq/controller/api"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -62,7 +64,8 @@ const (
 )
 
 var (
-	githubFailed  = map[string]bool{"failure": true, "timed_out": true, "action_required": true, "startup_failure": true}
+	// The conclusions that fail a check, as HQ declares them.
+	githubFailed  = nameSet(api.MustWords("GitHubFailingConclusion", "enum"))
 	githubRunning = map[string]bool{"queued": true, "in_progress": true, "requested": true, "pending": true, "waiting": true}
 )
 
@@ -142,11 +145,12 @@ type GitHubOpenPullRequestRecord struct {
 	// HeadRepository is the repository its head branch lives in, as
 	// owner/name: another repository's for a fork, "" once the fork is gone.
 	HeadRepository string `json:"head_repository"`
-	// Checks is the head commit's checks, Files what it changes (one page of
-	// githubPullFilesPage) and ChangedFiles how many files GitHub says it
-	// changes, and Apps the images it moves, read for an update's pull
-	// request (its branch under githubUpdateBranch) and nil or 0 for any
-	// other; Apps is read in a repository opted in to updates.
+	// Checks is the head commit's checks, as CheckRuns are, nil for no head
+	// or where that part is refused. Files is what it
+	// changes (one page of githubPullFilesPage), ChangedFiles how many files
+	// GitHub says it changes, and Apps the images it moves, read for an
+	// update's pull request (its branch under githubUpdateBranch) and nil or
+	// 0 for any other; Apps is read in a repository opted in to updates.
 	Checks       *GitHubChecks     `json:"checks"`
 	Files        []GitHubPullFile  `json:"files"`
 	ChangedFiles int               `json:"changed_files"`
@@ -155,6 +159,9 @@ type GitHubOpenPullRequestRecord struct {
 	// (githubArtifactProblem), read for an update's pull request whose
 	// checks fail.
 	ArtifactProblem []string `json:"artifact_problem,omitempty"`
+	// Alerts is the open code scanning alerts on its merge ref by severity
+	// (pullAlerts), nil where they were not read.
+	Alerts map[runtime.ReadingPartName]map[string]int `json:"alerts,omitempty"`
 	// MergeableState, ReviewState and CheckRuns are what GitHub's GraphQL
 	// says of it (github_pulls.go), left empty where that part is refused.
 	MergeableState string           `json:"mergeable_state"`
@@ -184,8 +191,10 @@ type GitHubWorkflowRunRecord struct {
 	ConnectionRef string `json:"connection_ref"`
 	Repository    string `json:"repository"`
 	GitHubRun
-	Jobs    []GitHubCheckRun `json:"jobs"`
-	Carried bool             `json:"carried"`
+	Jobs []GitHubCheckRun `json:"jobs"`
+	// Failures is why each failing job failed, by its name (githubFailure).
+	Failures map[string]GitHubFailure `json:"failures,omitempty"`
+	Carried  bool                     `json:"carried"`
 }
 
 // githubRunBranchesKept is the most branches besides the default one whose
@@ -256,7 +265,7 @@ type githubPass struct {
 func (r *Registry) githubPassReaders() {
 	share := func(kind runtime.ResourceKind, records func(githubPass) []any, owns func(runtime.ReadingPartName) bool) {
 		r.reader(kind, func(ctx context.Context) ([]any, error) {
-			pass, _ := cached(ctx, r, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
+			pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
 			if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 				ledger.mu.Lock()
 				for _, refused := range pass.refused {
@@ -322,14 +331,20 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
-	read := func(i int) {
+	// A read takes from HQ's plan what it holds that cannot have moved, the
+	// plan leaving out what an event told of since; one only HQ's clock asked
+	// for reads every pull request's alerts afresh. It is stamped as it
+	// starts, so an event that arrives during it is one HQ's next plan takes.
+	read := func(i int, due bool) {
 		if failures[i] = ctx.Err(); failures[i] != nil {
 			return
 		}
 		g := r.githubRepository(ctx, c, names[i])
 		g.updater = updater
+		g.holding(held[names[i]], due)
+		readAt := r.Now().UTC().Format(time.RFC3339)
 		found, err := g.read(ctx)
-		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], r.Now().UTC().Format(time.RFC3339)
+		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], readAt
 		records[i], failures[i] = &found, err
 	}
 	var group errgroup.Group
@@ -338,13 +353,13 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	for i, name := range names {
 		if told != nil {
 			if reads(name) {
-				group.Go(func() error { read(i); return nil })
+				group.Go(func() error { read(i, false); return nil })
 			}
 			continue
 		}
 		standing, isHeld := held[name]
 		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
-			group.Go(func() error { read(i); return nil })
+			group.Go(func() error { read(i, false); return nil })
 			continue
 		}
 		if standing.Due {
@@ -357,10 +372,10 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	// stay carried and due, leaving room for the reconciles after the sweep.
 	slices.SortFunc(due, func(a, b int) int { return cmp.Compare(order[names[a]], order[names[b]]) })
 	for _, i := range due {
-		if r.GitHubSpent() >= githubSweepCeiling/2 {
+		if r.GitHubSpent() >= githubWaitsPast {
 			break
 		}
-		read(i)
+		read(i, true)
 	}
 	if err := ctx.Err(); err != nil {
 		return githubPass{err: err}
@@ -425,6 +440,44 @@ type githubRepository struct {
 	// read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
 	suitesAt map[int][]githubapi.CheckRun
+	// failed is why each failing check run failed, by its id, read once: a
+	// pull request's head and its branch's runs share their jobs, and what
+	// HQ holds is never read again.
+	failed map[int]GitHubFailure
+	// alerted is each open pull request HQ holds the code scanning alerts of,
+	// by its number.
+	alerted map[int]runtime.GitHubPullHeld
+}
+
+// holding takes what HQ holds of the repository that a read need not ask
+// again: every failure of a job, and, for a read that was not only due, each
+// pull request's alerts. GitHub ties a conditional request's ETag to the
+// token that was answered (https://github.com/orgs/community/discussions/75228,
+// https://github.com/github/docs/issues/34689), and each pass mints its own,
+// so HQ's own record is what spares a second request.
+func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
+	failures, _ := recast[[]GitHubFailure](held.Failures)
+	g.failed = map[int]GitHubFailure{}
+	for _, failure := range failures {
+		g.failed[failure.Job] = failure
+	}
+	if !due {
+		g.alerted = map[int]runtime.GitHubPullHeld{}
+		for _, pull := range held.Pulls {
+			g.alerted[pull.Number] = pull
+		}
+	}
+}
+
+// recast is a value of a type the bridge contract generates as the reading's
+// own type that names the same JSON.
+func recast[T any](from any) (T, error) {
+	var found T
+	data, err := json.Marshal(from)
+	if err == nil {
+		err = json.Unmarshal(data, &found)
+	}
+	return found, err
 }
 
 // githubRepositoryRead is what one repository's read reports: its record, its
@@ -468,20 +521,19 @@ func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingP
 // so a 403 is a feature the repository does not offer, never a permission to grant.
 // A part is read from a repository the token already reached, so its 404 is the
 // same: GitHub answers a feature that is off (code scanning never set up) as not found.
-// GitHub's own words say which (a plan without it, a setting left off); an
-// answer with none is said as either.
+// GitHub's own words say which (a plan without it, a setting left off), kept
+// as its cause.
 func asRepositoryRefusal(err error) error {
 	failure, _, _ := runtime.Classify(err)
 	answered, _ := errors.AsType[*ProviderError](err)
 	if failure != runtime.FailureClassPermission && (answered == nil || answered.HTTPStatus != http.StatusNotFound) {
 		return err
 	}
+	off := &ProviderError{Message: "not available on this repository (its plan or settings leave it off)"}
 	if answered != nil {
-		if said := githubSaid(answered.Body); said != "" {
-			return &ProviderError{Message: said}
-		}
+		return off.Told(githubSaid(answered.Body))
 	}
-	return &ProviderError{Message: "not available on this repository (its plan or settings leave it off)"}
+	return off
 }
 
 func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, error) {
@@ -544,10 +596,10 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	pulls = githubPulls(g.c.ref, g.name, listed)
-	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, aside, githubWorkflowSuites(slices.Concat(page.WorkflowRuns, read)), layout); err != nil {
+	heads := g.pullStates(ctx, pulls)
+	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, layout); err != nil {
 		return record, runs, pulls, err
 	}
-	g.pullStates(ctx, pulls)
 	if record.Waiting, err = g.waiting(ctx, page.WorkflowRuns); err != nil {
 		return record, runs, pulls, err
 	}
@@ -562,6 +614,9 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	record.Alerts, record.DependabotAlerts = g.alerts(ctx)
+	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
+		return record, runs, pulls, err
+	}
 	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubRunsPage)}))
 	if err != nil {
 		return record, runs, pulls, err
@@ -607,7 +662,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		}
 		return names, err
 	})
-	return record, runs, pulls, nil
+	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
 }
 
 func githubHead(commit githubapi.Commit) GitHubHead {
@@ -732,11 +787,11 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	}
 	found := []GitHubWorkflowRunRecord{}
 	for _, run := range chosen {
-		jobs, err := g.jobsOf(ctx, run)
+		jobs, failures, err := g.jobsOf(ctx, run)
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs})
+		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs, Failures: failures})
 	}
 	return found, nil
 }

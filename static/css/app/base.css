@@ -92,13 +92,14 @@ pre code { background: transparent; padding: 0; color: inherit; }
    line wraps at the seams the filter marks; a hyphenated part (`.whole`) or one
    with no seams breaks inside only when it alone is longer than its line. A
    part that cuts it instead (a chip cut at its end, cuts.css) sets it inline.
-   What a row's toggle opens or cuts (its open line, its gist) lays out its
-   own identifiers (figures.css, cuts.css), except code in a sentence there.
+   What a row's toggle opens (its open line) lays out its own identifiers
+   (figures.css), except code in a sentence there; a row's gist wraps whole,
+   so its identifiers are held as any cell's.
    One behind a lead (`.led`) runs as text: a box held whole could only drop
    to the next line and leave the lead alone. The word a value opens on is
    held inside the box after it instead (`data-led`, line_breaks). */
-:is(code, .token, .whole):not(pre *, .led *, tr.row-detail *, .row-gist *),
-:is(tr.row-detail, .row-gist) :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose]) :is(code, code .token, code .whole):not(pre *) {
+:is(code, .token, .whole):not(pre *, .led *, tr.row-detail *),
+tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data], [data-cell~=prose]) :is(code, code .token, code .whole):not(pre *) {
   display: inline-block; max-width: 100%; overflow-wrap: break-word; text-decoration: inherit;
   /* As wide as what it says: a sized item is not stretched to its column,
      and still sits where its container aligns its items. */

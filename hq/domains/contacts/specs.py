@@ -4,20 +4,16 @@ from typing import Annotated, NotRequired, TypedDict
 
 from pydantic import Field, create_model
 
+from hq.domains.contacts import services as contact_submissions
+from hq.domains.contacts.services import ContactReviewCommand, execute_contact_delete, execute_contact_review
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
-from hq.platform.application import contact_submissions
 from hq.platform.application.answer_fields import PageUrl
-from hq.platform.application.contact_submissions import (
-    ContactReviewCommand,
-    execute_contact_delete,
-    execute_contact_review,
-)
 from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand
 from hq.platform.application.describe import Describe
 from hq.platform.application.integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
-from hq.platform.application.record_fields import RecordId
-from hq.platform.application.records import DELETE
+from hq.platform.application.records.commands import DELETE
+from hq.platform.application.records.fields import RecordId
 from hq.platform.application.resources import STATUS_FILTER, TEXT_FILTER, BoundedQuery, one_of
 from hq.platform.application.security import Capability
 

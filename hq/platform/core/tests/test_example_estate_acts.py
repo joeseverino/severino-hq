@@ -9,7 +9,7 @@ from hq.domains.contacts import inbox
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application import adoption
-from hq.platform.application.connections import connection_rows
+from hq.platform.application.connections.rows import connection_rows
 from hq.platform.application.page_reads import pages_reading, readers
 from hq.platform.application.resource_capabilities import resource_capabilities
 from hq.platform.core import seeds

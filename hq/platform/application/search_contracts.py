@@ -1,29 +1,37 @@
 """Transport-neutral contracts for records projected into global search."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Self
 lazy from datetime import date
 
 lazy from django.db.models import Model
 
+from .labels import field_label
 
-def search_lines(value: Any) -> Iterator[str]:
+
+def search_lines(value: Any, labels: Mapping[str, str] = MappingProxyType({})) -> Iterator[str]:
     """One readable line per leaf of a field value, whatever shape it has.
 
     A body is read by the index and by a person: the snippet under a result
     is cut straight out of it. ``str()`` on a ``JSONField`` serves neither: it
     renders Python, and the punctuation carrying the meaning is what the
     tokenizer discards, so a key and its value would index as unrelated words.
+    Each key is said as its field is labeled (``labels`` the titles a
+    declaration gives them), and a list of plain values under one key is one
+    line, so a snippet reads as the record's own page does.
     """
-
-    # Keys stay verbatim; FTS5 already splits ``key_expiry_disabled`` on the
-    # underscores.
 
     if isinstance(value, dict):
         for key, item in value.items():
-            for line in search_lines(item):
-                yield f"{key}: {line}"
+            label = field_label(str(key), labels.get(key))
+            leaves = list(search_lines(item))
+            if _plain(item) and leaves:
+                yield f"{label}: {', '.join(leaves)}"
+                continue
+            for line in leaves:
+                yield f"{label}: {line}"
     elif isinstance(value, (list, tuple, set, frozenset)):
         for item in value:
             yield from search_lines(item)
@@ -40,6 +48,14 @@ def search_lines(value: Any) -> Iterator[str]:
         text = " ".join(str(value).split())
         if text:
             yield text
+
+
+def _plain(value: Any) -> bool:
+    """Whether ``value`` is a list of values with no keys of their own."""
+
+    return isinstance(value, (list, tuple, set, frozenset)) and not any(
+        isinstance(item, (dict, list, tuple, set, frozenset)) for item in value
+    )
 
 
 def looked_up(instance: Model, lookup: str) -> Any:

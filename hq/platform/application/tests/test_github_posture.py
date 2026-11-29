@@ -14,10 +14,10 @@ from hq.platform.core.testing import SignedInTestCase
 
 from ..absence import NotRead
 from ..attention import raised
-from ..finding_steps import ByHand, Do
-from ..findings import finding_key
+from ..findings.derived import finding_key
+from ..findings.repository import PROJECTS
+from ..findings.steps import ByHand, Do
 from ..github_posture import EXAMPLES, PINS_CALLED, PINS_UNREAD, STANDARD, postures
-from ..repository_findings import PROJECTS
 from ..standards import INTENDED, Standing
 from .test_github_estate import store
 
@@ -57,7 +57,7 @@ class PostureViewTests(SignedInTestCase):
         gaps = [gap["label"] for gap in response.context["unmet"]]
         self.assertEqual(gaps, [checks["token-read-only"].unmet, checks["no-secret-variables"].unmet])
         self.assertIn("only-you", [check.id for check in response.context["everywhere"]])
-        self.assertContains(response, "6 of 8")
+        self.assertContains(response, "6\xa0of 8")
         self.assertContains(response, "DEPLOY_TOKEN")
         # A failing check is titled by what is wrong, never by what passing is.
         titles = [element.words for element in select(response, "data-attention-title")]

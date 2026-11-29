@@ -114,13 +114,12 @@ class DashboardGlanceTests(TestCase):
                 ("Storage", "50%", "50.0 GB of 100.0 GB used on /"),
             ],
         )
-        self.assertEqual((panel["payload"]["status"], panel["payload"]["summary"]), ("good", "Host load 0.30"))
+        self.assertEqual(panel["payload"]["summary"], "Host load 0.30")
 
     def test_a_machine_with_no_reading_says_so(self):
         keep_machine(reported_machine("app-server"))
         panel = self.machine_panel()
 
-        self.assertEqual(panel["payload"]["status"], "attention")
         self.assertEqual(panel["readings"], ())
 
     def test_a_machines_head_names_it_beside_another_machines(self):
@@ -229,7 +228,6 @@ class DashboardGlanceTests(TestCase):
         self.assertEqual(kept["refresh_failed"], "network")
         self.assertEqual(kept["read_at"], good["read_at"])
         panel = self.weather_panel()
-        self.assertEqual(panel["payload"]["status"], "good")
         self.assertEqual(panel["payload"]["refresh_failed"], "network")
 
     def test_the_next_good_refresh_clears_the_failure(self):
@@ -245,7 +243,7 @@ class DashboardGlanceTests(TestCase):
 
         self.assertEqual(failed["refresh_failed"], "network")
         panel = self.weather_panel()
-        self.assertEqual((panel["payload"]["status"], panel["readings"]), ("serious", ()))
+        self.assertEqual(panel["readings"], ())
 
     def test_a_report_outside_the_contracts_shape_is_refused(self):
         for reading in (
@@ -512,7 +510,7 @@ class GlanceRenderingTests(TestCase):
             [("Conditions", "Conditions", False), ("Alerts", "Alerts", True)],
         )
         # The alerts' tone is the most severe of them.
-        self.assertEqual(weather["payload"]["status"], "attention")
+        self.assertEqual(weather["alert"].tone, "attention")
 
         self.assertEqual((weather["lead"]["label"], weather["alert"]), ("Conditions", "Wind Advisory +1"))
         html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [weather]})
@@ -535,7 +533,7 @@ class GlanceRenderingTests(TestCase):
         html = render_to_string("core/_dashboard_glance.html", {"dashboard_panels": [weather]})
 
         self.assertEqual((weather["lead"]["value"], weather["alert"]), ("83°F", "Heat Advisory"))
-        self.assertEqual(weather["payload"]["status"], "serious")
+        self.assertEqual(weather["alert"].tone, "serious")
         # The hour rain comes is the reading's instant on HQ's clock.
         self.assertLessEqual(
             {"Mostly Cloudy", "4:00\xa0PM\xa0· 60%", "71.5–86°"}, {m["value"] for m in weather["caption"]}

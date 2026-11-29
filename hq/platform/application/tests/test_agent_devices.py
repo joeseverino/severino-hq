@@ -389,6 +389,25 @@ class WhoMayApproveTests(Doors, TestCase):
         self.assertTrue(approved["ok"], approved)
         self.assertEqual(AgentDevice().objects.get(pk=key).approved_by, self.person)
 
+    def test_a_device_waits_on_the_queue_of_whoever_approves_it_until_approved(self):
+        from ..dashboard import readable_queue
+        from ..projection import projection_scope
+
+        key = self._key()
+
+        def queued(user):
+            with projection_scope():
+                return [item for item in readable_queue(web_principal(user)) if item["url"].endswith(f"#device-{key}")]
+
+        self.assertTrue(queued(self.person))
+        self.assertFalse(queued(self.other))
+        answer = execute_capability(
+            APPROVE, keyed({"approved": True}), principal=web_principal(self.person), target=key
+        )
+
+        self.assertTrue(answer["ok"], answer)
+        self.assertFalse(queued(self.person))
+
     def test_a_machine_agents_device_is_approved_by_whoever_governs_agents(self):
         key = self._key(person=False)
 

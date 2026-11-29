@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
@@ -17,8 +19,8 @@ from .action_links import command_url
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
-from .finding_model import Finding, FindingEstate, FindingRule, opens
-from .finding_steps import Does
+from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.steps import Does
 from .labels import lower_first
 from .moments import expiry_words, moment
 from .references import Kind
@@ -32,6 +34,7 @@ lazy from .topology_estate import machine_nodes, readers_of
 # certificate still inside three weeks of expiry missed that renewal.
 WARN_DAYS = Threshold(21, "days")
 SERIOUS_DAYS = Threshold(7, "days")
+RULE = "certificate-expiring"
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +171,7 @@ def judged(found: Iterable[tuple[Any, HeldCertificate]], now: datetime) -> tuple
             _finding(node, certificate, days, apart=said(node, certificate) if said else ("", ""))
             for node, certificate, days in group
         ]
-    return tuple(sorted(findings, key=lambda item: item.title))
+    return tuple(sorted(findings, key=lambda item: item.said))
 
 
 def _served_as(node, certificate: HeldCertificate) -> tuple[Any, ...]:
@@ -188,7 +191,7 @@ def _label(kind: str) -> str:
 
 
 def _reads_as(certificate: HeldCertificate, days: int) -> tuple[str, str, str]:
-    """What a finding's title says of a certificate before it is told apart."""
+    """What a finding's claim says of a certificate before it is told apart."""
 
     return _label(certificate.kind), certificate.title, expiry_words(days)
 
@@ -231,9 +234,9 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     label = f"{lead} {lower_first(label)}" if lead else label
     day = when.date().isoformat() if (when := moment(stamp)) else stamp
     return Finding(
-        rule="certificate-expiring",
+        rule=RULE,
         subject=node.id,
-        title=" ".join(filter(None, (label, title, tail, said))),
+        claim=" ".join(filter(None, (label, title, tail, said))),
         # One connection can hold several certificates for one name, each its
         # own matter in the queue. The day stands for the expiry, since a key
         # holds no time stamp (display_words).
@@ -274,10 +277,11 @@ def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple
             continue
         findings.append(
             Finding(
-                rule="certificate-expiring",
+                rule=RULE,
                 subject=node.id,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-                title=f"{expiry.subject} {expiry_words(days)}",
+                claim=capfirst(expiry_words(days)),
+                part_label=expiry.subject,
                 explanation="Its renewal has not run.",
                 evidence=(("Expires", expiry_phrase(expiry.expires)),),
                 primary=opens("Open certificate", expiry.url),
@@ -291,7 +295,7 @@ def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple
 # where it is held does.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
-        "certificate-expiring",
+        RULE,
         # Its family holds certificates still to expire and those already past.
         "Certificate near or past expiry",
         Tone.ATTENTION,

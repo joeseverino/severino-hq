@@ -7,7 +7,7 @@ lazy from datetime import UTC, date, datetime, timedelta
 lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
@@ -16,22 +16,22 @@ lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
-lazy from hq.platform.application.connection_context import Read
-lazy from hq.platform.application.credential_sight import Sight
+lazy from hq.platform.application.connections.context import Read
+lazy from hq.platform.application.connections.credential_sight import Sight
 lazy from hq.platform.application.dashboard import finding_rows
 lazy from hq.platform.application.decisions import decision
 lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.finding_model import Finding, opens
-lazy from hq.platform.application.finding_steps import ByHand, Do, Why
+lazy from hq.platform.application.findings.model import Finding, opens
+lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
+lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.relationships import Relationships
 lazy from hq.platform.application.tables import Cell, Piece, TableColumn
 lazy from hq.platform.application.topology_model import RelationGroup, Relationship
-lazy from hq.platform.core import included_parts
 
 
 def _holding(entry: CalendarEvent) -> Callable[[date, date], tuple[CalendarEvent, ...]]:
@@ -65,8 +65,15 @@ def _month_gone_by():
     return calendar_month(month, today=today, sources=sources)
 
 
-def _problems(*titles, family="", status="attention"):
-    """The queue's items about a thing, each with its meaning."""
+# The thing an example page of problems is about, and its page.
+HOST = "example-host-01"
+HOST_PAGE = f"/example/{HOST}/"
+
+
+def _problems(*claims, about=HOST, family="", status="attention"):
+    """The queue's items about a thing, each with its meaning: on that
+    thing's page each says its claim alone, and elsewhere the thing's name
+    leads it."""
 
     return list(
         finding_rows(
@@ -75,13 +82,14 @@ def _problems(*titles, family="", status="attention"):
             tuple(
                 Finding(
                     rule="example",
-                    subject=title,
+                    subject=f"{about} {claim}",
                     severity=status,
-                    title=title,
+                    claim=claim,
                     explanation="What it means for the thing this page is about, in one sentence.",
                     family=family,
+                    subject_link=read_link("subject", about, f"/example/{about}/"),
                 )
-                for title in titles
+                for claim in claims
             ),
         )
     )
@@ -106,7 +114,7 @@ def _images():
 
     def change(old, new, url=""):
         words = f"{old} to {new}"
-        return Cell(piece=Piece(included_parts.CHANGE, {"from": old, "to": new, "url": url, "code": True}, words=words))
+        return Cell(piece=Piece(Partial.CHANGE, {"from": old, "to": new, "url": url, "code": True}, words=words))
 
     return table(
         "Example images",
@@ -158,8 +166,7 @@ def _inventory() -> tuple[dict, ...]:
             "error": "",
             "age": Freshness(CURRENT, DRAWN_AT - timedelta(minutes=5), hourly),
             "state": "readable",
-            "state_label": "Readable",
-            "tone": "",
+            "state_label": Phrase("Readable"),
             "refused": "",
         },
         {
@@ -170,8 +177,7 @@ def _inventory() -> tuple[dict, ...]:
             "error": "",
             "age": Freshness(STALE, DRAWN_AT - timedelta(days=2), hourly),
             "state": "stale",
-            "state_label": "Out of date",
-            "tone": "attention",
+            "state_label": Phrase("Out of date", Tone.ATTENTION),
             "refused": "Example addresses not read",
         },
         {
@@ -182,22 +188,24 @@ def _inventory() -> tuple[dict, ...]:
             "error": "The example provider refused the credential.",
             "age": Freshness(NEVER, None, hourly),
             "state": "refused",
-            "state_label": "Refused",
-            "tone": "serious",
+            "state_label": Phrase("Refused", Tone.SERIOUS),
             "refused": "",
         },
     )
 
 
 # The open problems about the thing a page shows: an urgent one in its
-# box above, and the rest in a card of their own.
+# box above, and the rest in a card of their own, each said without the
+# thing's name but one about another thing, which its name leads.
 PROBLEMS = Example(
     context=lambda: {
         "problems": [
-            *_problems("example-host-01 is out of disk", status="serious"),
-            *_problems("example-web-01 runs an image by tag alone", "example-worker-02 restarts often"),
+            *_problems("Out of disk", status="serious"),
+            *_problems("example-web-01 runs an image by tag alone"),
+            *_problems("Restarts often", about="example-worker-02"),
         ]
     },
+    address=HOST_PAGE,
 )
 
 
@@ -213,6 +221,7 @@ PROBLEMS_STATES = {
                 family="Example images by tag",
             )
         },
+        address=HOST_PAGE,
     ),
 }
 
@@ -613,7 +622,7 @@ DOTS_STATES = {
             "table": table(
                 "Example work",
                 (TableColumn("Name", kind="identifier"), "Runs"),
-                ("example.read", Cell(piece=Piece(included_parts.DOTS, {"dots": runs()}, words="Example runs"))),
+                ("example.read", Cell(piece=Piece(Partial.DOTS, {"dots": runs()}, words="Example runs"))),
             )
         },
     ),
@@ -785,7 +794,7 @@ def _reads(*reads):
     """An example connection's Reads, each drawn as its part, opened where it says more."""
 
     pieces = tuple(
-        Cell(piece=Piece(included_parts.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
+        Cell(piece=Piece(Partial.CONNECTION_READ, {"read": read}, read.label, more=read.opens)) for read in reads
     )
     return table(
         "Example connections",
@@ -876,7 +885,8 @@ def opened_problems():
                     rule="example",
                     subject="example-host-01",
                     severity=Tone.ATTENTION,
-                    title="example-host-01 waits on a restart",
+                    claim="Waits on a restart",
+                    subject_link=read_link("subject", HOST, HOST_PAGE),
                     explanation="An installed update takes effect only once the machine restarts.",
                     evidence=facts,
                     investigations=_INVESTIGATIONS,
@@ -901,7 +911,7 @@ def opened_problems():
                     rule="example",
                     subject="example.com",
                     severity=Tone.SERIOUS,
-                    title="Example certificate expired",
+                    claim="Example certificate expired",
                     explanation="It serves no name, so nothing breaks when it expires.",
                     evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
                     fixes=(Do("Renew the certificate where it is held."),),

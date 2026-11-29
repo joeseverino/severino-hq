@@ -18,9 +18,9 @@ import tempfile
 from pathlib import Path
 
 from hq.platform.application.ui import counted
-from hq.platform.core.tests.task import Usage, usage
 from tools.gate.tree import working_tree
 from tools.structural.classify import similar_pairs
+from tools.task import Usage, usage
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("baseline.txt")

@@ -148,8 +148,28 @@ def dotted_html(*parts: object) -> SafeString:
 # The tags a drawn part closes on, its link and bold among them: the box the
 # dot after it is drawn in. A box is a place a line may break even before a
 # no-break space (WebKit, as CSS Text says), so a dot written after it could
-# open the next line.
+# open the next line. A painted box (a pill, a chip) is the one exception:
+# the dot inside it would be drawn on its paint, so it goes after it, inside
+# whatever box holds it, the two held together (`.joined`, base.css).
 _CLOSING = re.compile(r"(?:</(?:span|a|strong)>)*$")
+_TAG = re.compile(r"<(/?)([a-z]+)\b([^>]*)>")
+_PAINTED = re.compile(r'\bclass="(?:pill|tag)\b')
+_VOID = frozenset({"br", "img", "input", "wbr"})
+
+
+def _dot_at(drawn: str) -> tuple[int, int]:
+    """Where the dot after ``drawn`` goes, inside its last box, and where the
+    painted box it follows starts, or -1 where it follows none."""
+
+    at, held = len(_CLOSING.sub("", drawn)), -1
+    opened: list[tuple[bool, int]] = []
+    for tag in _TAG.finditer(drawn):
+        if not tag[1]:
+            if tag[2] not in _VOID:
+                opened.append((bool(_PAINTED.search(tag[3])), tag.start()))
+        elif (box := opened.pop())[0] and tag.start() >= at:
+            at, held = tag.end(), box[1]
+    return at, held
 
 
 def dot_after(drawn: str, css: str = "") -> SafeString:
@@ -160,5 +180,9 @@ def dot_after(drawn: str, css: str = "") -> SafeString:
     mark = DOT_MARKUP.rstrip()
     if css:
         mark = f'<span class="{css}">{mark}</span>'
-    at = len(_CLOSING.sub("", drawn))
+    at, held = _dot_at(drawn)
+    if held >= 0:
+        # Held to the painted box it follows, so the dot never opens a line.
+        drawn, at = f'{drawn[:held]}<span class="joined">{drawn[held:at]}', at + len('<span class="joined">')
+        mark = f"{mark}</span>"
     return mark_safe(f"{drawn[:at]}{mark}{drawn[at:]} ")  # noqa: S308 - markup already drawn, and HQ's own literal

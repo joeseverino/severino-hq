@@ -34,8 +34,10 @@ drawn from it, and a page of one map takes the topology page's own.
   {% comment %}
     A card names the node and selects it. Its details render once, in the
     panel beside the lanes, never inside the card. A lane's first card is its
-    section's lead, kept in one box with the lane's heading. A card stands in
-    a slot, the box that holds the space above it.
+    section's lead, kept in one box with the lane's heading, where lanes run
+    down columns side by side; a map of one lane runs its cards down columns
+    of its own under its heading, so it has no lead. A card stands in a slot,
+    the box that holds the space above it.
   {% endcomment %}
   {% partialdef topology_card %}
   <div class="topology-node-slot"><article
@@ -59,9 +61,9 @@ drawn from it, and a page of one map takes the topology page's own.
     {% for group in topology_groups %}{% if group.items %}
       {% section group.label counts=group.items id=map_parts|add:"-"|add:group.kind css="topology-lane" data_topology_lane=group.kind %}
         <div class="topology-node-list">
-          {% for item in group.items|slice:"1:" %}{% partial topology_card %}{% endfor %}
+          {% for item in group.items %}{% if not forloop.first or topology_groups|length == 1 %}{% partial topology_card %}{% endif %}{% endfor %}
         </div>
-      {% lead %}{% with item=group.items.0 %}{% partial topology_card %}{% endwith %}
+      {% lead %}{% if topology_groups|length > 1 %}{% with item=group.items.0 %}{% partial topology_card %}{% endwith %}{% endif %}
       {% aside %}<span class="swatch topology-kind-mark topology-kind-{{ group.kind }}" aria-hidden="true"></span>
       {% endsection %}
     {% endif %}{% empty %}

@@ -17,8 +17,8 @@ from hq.platform.core.testing import operator
 from hq.platform.core.tests.forwarding import arrived
 
 from .. import cadence
-from ..request_connection import connection
-from ..request_path import request_path
+from ..request.connection import connection
+from ..request.path import request_path
 from ..standards import Standing
 from .connection_requests import A_TAILNET_ADDRESS, a_device, a_request, a_tailnet
 
@@ -31,7 +31,7 @@ def read(*devices, age: timedelta = timedelta(0)) -> None:
 
     taken = timezone.now() - age
     a_tailnet(*({**device, "last_handshake": (taken - timedelta(minutes=2)).isoformat()} for device in devices))
-    ProviderInventory.objects.filter(kind="tailscale.device").update(observed_at=taken, updated_at=taken)
+    ProviderInventory.objects.filter(kind="tailscale.device").update(observed_at=taken, read_at=taken)
 
 
 def laptop(**extra):

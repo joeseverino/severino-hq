@@ -27,7 +27,7 @@ EXAMPLE = ConnectionKind("Example", "scoped", API_TOKEN)
 def events(name: str = "example.changed"):
     """A synthetic provider's events, each making an example reading due."""
 
-    return provider_spec.InboundSpec({name: ("example.thing",)})
+    return provider_spec.InboundSpec({name: ("example.thing",)}, named={name: "Example changed"})
 
 
 class ConnectionAdmissionTests(SimpleTestCase):

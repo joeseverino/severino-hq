@@ -401,6 +401,11 @@ REHEARSAL_PAGES = 400
 REHEARSAL_REVISION = r"^[0-9a-f]{40}$"
 REHEARSAL_UNREAD = r"^[ -~]*$"
 REHEARSAL_UNREAD_LENGTH = 200
+# An extension the rehearsed image composed, by its id and version, each a
+# short word of printable ASCII.
+REHEARSAL_NAME = r"^[!-~]+$"
+REHEARSAL_NAME_LENGTH = 100
+REHEARSAL_EXTENSIONS = 100
 
 
 class RehearsedPage(ObservationRecord):
@@ -416,6 +421,15 @@ class RehearsedPage(ObservationRecord):
     rows: int = Field(ge=0, description="The records its tables drew.")
     html_bytes: int = Field(ge=0, description="The bytes of HTML it answered.")
     row_html_bytes: int = Field(ge=0, description="The bytes of HTML its records' rows took.")
+
+
+class ComposedExtension(ObservationRecord):
+    """An extension a release's image composed, as its manifest names it."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
+
+    id: str = Field(pattern=REHEARSAL_NAME, max_length=REHEARSAL_NAME_LENGTH, description="Its id.")
+    version: str = Field(pattern=REHEARSAL_NAME, max_length=REHEARSAL_NAME_LENGTH, description="Its version.")
 
 
 class HostRehearsalRecord(ObservationRecord):
@@ -435,6 +449,18 @@ class HostRehearsalRecord(ObservationRecord):
     )
     pages: tuple[RehearsedPage, ...] = Field(
         default=(), max_length=REHEARSAL_PAGES, description="Each page it walked, by path."
+    )
+    extensions: tuple[ComposedExtension, ...] = Field(
+        default=(), max_length=REHEARSAL_EXTENSIONS, description="Each extension its image composed."
+    )
+    memory_before: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup memory.current before the walk, in bytes."
+    )
+    memory_peak: int | None = Field(
+        default=None, ge=0, description="Its web container's cgroup memory.peak after the walk, in bytes."
+    )
+    ready_ms: int | None = Field(
+        default=None, ge=0, description="Milliseconds from its web container's start to its first ready answer."
     )
 
 
@@ -531,9 +557,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
 
 # What HQ's own host jobs say happened: a unit that failed, which every
 # severino-hq unit's OnFailure= reports (``host_work.units.read``); a job
-# systemd ended on HQ's host, for any unit, with its result after a dot; and a
-# container on HQ's host that changed, with Docker's action after a dot. The
-# last two are what severino-hq-events.service hears.
+# systemd ended on HQ's host, with its result after a dot; and a container on
+# HQ's host that changed, with Docker's action after a dot. The last two are
+# what severino-hq-events.service hears.
 UNIT_FAILED = "unit.failed"
 # What a container's change on a machine makes due: the list, each one's
 # inspect and the images pulled, since a sweep of only the environments reads
@@ -544,28 +570,23 @@ DOCKER_CONTAINER = "docker.container"
 # A job of the dependency run's unit that ended, told apart from any other so
 # its end reads the run's outcome at once (``controller/host/renovate.go``).
 DEPENDENCY_RUN = "dependency_run"
-# The runs held on a unit their playbook left running on HQ's host, which HQ
-# reads itself by asking each its settling read (``host_work``).
-AUTOMATION_HELD = "automation.held"
-# Each end of a job HQ is told of, by systemd's result, and what it makes due:
-# any end may be a held run's unit's, and one that did not succeed leaves its
-# unit failed, which the machine's units say.
-JOB_ENDS = {
-    "done": (AUTOMATION_HELD,),
-    **dict.fromkeys(("failed", "timeout", "canceled"), (UNIT_KIND, AUTOMATION_HELD)),
-}
-# The events that say a job ended, by its result.
-UNIT_ENDS = tuple(f"{UNIT_JOB}.{result}" for result in JOB_ENDS)
+# Each end of a job HQ is told of, as said after what ended. Each reads the
+# units again, so a unit HQ holds failed clears once a job of it ends done.
+_ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
+JOB_ENDS = tuple(_ENDED)
 INBOUND = {
     PROVIDER: InboundSpec(
         {
             UNIT_FAILED: (UNIT_KIND,),
-            **dict(zip(UNIT_ENDS, JOB_ENDS.values(), strict=True)),
-            **{
-                f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, *(kind for kind in kinds if kind == UNIT_KIND))
-                for result, kinds in JOB_ENDS.items()
-            },
+            **{f"{UNIT_JOB}.{result}": (UNIT_KIND,) for result in JOB_ENDS},
+            **{f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, UNIT_KIND) for result in JOB_ENDS},
             DOCKER_CONTAINER: CONTAINER_CHANGED,
+        },
+        named={
+            UNIT_FAILED: "Unit failed",
+            **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in JOB_ENDS},
+            **{f"{DEPENDENCY_RUN}.{result}": f"Dependency run {_ENDED[result]}" for result in JOB_ENDS},
+            DOCKER_CONTAINER: "Container changed",
         },
         # A unit's event names it as systemd does; a container's name holds
         # no escape, so it reads the same.
@@ -580,8 +601,7 @@ SHARED = (
         (UNIT_JOB, DEPENDENCY_RUN, DOCKER_CONTAINER),
         "An event HQ's own host tells it of from the controller.",
     ),
-    SharedValue("HostJobResult", tuple(JOB_ENDS), "How a job HQ's host tells it of ended, as systemd says it."),
-    SharedValue("UnitName", UnitName, "A systemd unit's name, as systemd spells it."),
+    SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),
     SharedValue(
         "StatusWord",
         Annotated[str, Field(pattern=STATUS_WORD)],

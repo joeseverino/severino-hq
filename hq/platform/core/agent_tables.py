@@ -8,8 +8,9 @@ from typing import Any
 from django.utils.text import capfirst
 
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
+from hq.platform.application.agent_devices import DeviceStanding
 from hq.platform.application.moments import when
-from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
 
@@ -45,7 +46,7 @@ def agents(found: Sequence[tuple[AgentStanding, Any]]) -> DataTable:
 def _agent(standing: AgentStanding, actions: Any) -> Row:
     identity = standing.identity
     data = {"agent": standing.subject, "client": identity.client_id}
-    blocked = (Cell(status=StatusMark("Blocked", tone="attention")),) if identity.blocked_at else ()
+    blocked = (Cell.toned(DeviceStanding.BLOCKED, "attention"),) if identity.blocked_at else ()
     if identity.blocked_at:
         data["blocked"] = ""
     name = Cell(
@@ -60,7 +61,7 @@ def _agent(standing: AgentStanding, actions: Any) -> Row:
     if standing.beyond_role:
         granted.append(Cell(f"{len(standing.beyond_role)} beyond its person's role", muted=True))
     if standing.missing:
-        granted.append(Cell(status=StatusMark(len(standing.missing), "not granted", tone="attention", pill=False)))
+        granted.append(Cell.toned(f"{len(standing.missing)} not granted", "attention"))
     cells = (
         name,
         Cell(lines=tuple(granted), sort=str(len(standing.in_force))),
@@ -107,6 +108,9 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
     if streams.open and not streams.full:
         said = f"{streams.open} of {counted(streams.cap, 'live update stream,live update streams')} open."
         lines.append(Cell(said, data={"streams": "open"}))
+    for watched in streams.watching:
+        changed = (Cell("changed"), Cell(moment=watched.changed_at)) if watched.changed_at else ()
+        lines.append(Cell("Watching", parts=(_code(watched.resource), *changed), data={"watching": watched.resource}))
     if standing.in_force:
         lines.append(Cell("Permissions:", parts=_codes(standing.in_force)))
     if standing.beyond_role:
@@ -149,23 +153,17 @@ def _activity(activity: Activity, streams: Streams | None) -> Cell:
 
     lines = [Cell(counted(activity.changes, "change"))]
     if activity.refused:
-        refused = StatusMark(measured(activity.refused, "refused"), tone="attention", pill=False)
+        refused = Cell.toned(measured(activity.refused, "refused"), "attention")
         too_much = "for calling too much"
         if activity.limited and activity.limited != activity.refused:
             too_much = f"{activity.limited} {too_much}"
         reason = (Cell(too_much, muted=True),) if activity.limited else ()
-        lines.append(Cell(status=refused, parts=reason))
+        lines.append(replace(refused, parts=reason))
     if streams is not None and streams.full:
-        full = StatusMark(
-            streams.open,
-            "of",
-            counted(streams.cap, "stream"),
-            "open",
-            tone="attention",
-            pill=False,
-            data_streams="full",
+        full = Cell.toned(
+            f"{streams.open} of {counted(streams.cap, 'stream')} open", "attention", data={"streams": "full"}
         )
-        lines.append(Cell(status=full, parts=(Cell("so another is refused", muted=True),)))
+        lines.append(replace(full, parts=(Cell("so another is refused", muted=True),)))
     return Cell(lines=tuple(lines), sort=str(activity.changes))
 
 
@@ -203,7 +201,7 @@ def _device(device: DeviceRow, actions: Any) -> Row:
     elif device.refusal:
         said.append(Cell(capfirst(device.refusal.said), data={"unplaced": ""}))
     name = Cell(device.name, header=True, lines=_dotted(said), below=_record(device.record))
-    approval = [Cell(status=StatusMark(device.standing))]
+    approval = [Cell.state(device.standing)]
     if device.waits_for:
         approval.append(Cell(f"For {device.waits_for}", muted=True))
     cells = (

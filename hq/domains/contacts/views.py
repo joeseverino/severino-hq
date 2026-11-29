@@ -5,33 +5,30 @@ review or a deletion waits for the controller to apply it, the message showing
 it as waiting until then, and every change is recorded in the audit log.
 """
 
+from dataclasses import replace
 from functools import cached_property
 from typing import Any, override
 from urllib.parse import quote
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
+from hq.domains.contacts.services import DELETE, REVIEW, change_gap, find_submission
 from hq.domains.control_plane.provider_adapters.cloudflare import SubmissionStatus
 from hq.platform.application.asks import WAITING
 from hq.platform.application.capabilities import command_spec
 from hq.platform.application.command_forms import command_form_class
-from hq.platform.application.contact_submissions import (
-    DELETE,
-    REVIEW,
-    change_gap,
-    find_submission,
-)
 from hq.platform.application.entity_links import page_url
 from hq.platform.application.labels import dotted
 from hq.platform.application.moments import moment, when
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context, runs_here
 from hq.platform.application.references import Kind
+from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, safe_next
-from hq.platform.application.tables import Cell, DataTable, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 from hq.platform.application.web_writes import execute_posted
@@ -46,7 +43,7 @@ GONE = "That message was not found."
 def submission_state(submission: dict) -> SubmissionStatus | str:
     """A stored message's status as the member its pill is drawn from, unread
     when it has none; a word the table holds that HQ does not know stays a
-    word, drawn in no tone."""
+    word, drawn as words in no tone."""
 
     status = str(submission.get("status") or SubmissionStatus.UNREAD)
     return SubmissionStatus(status) if status in SubmissionStatus.values else status
@@ -112,8 +109,8 @@ def _sender(submission: dict) -> Cell:
 def _status(submission: dict) -> Cell:
     """Its review state, and that a change to it waits for the controller."""
 
-    waiting = (Cell("Waiting", tone="attention"),) if submission.get("pending") else ()
-    return Cell(status=StatusMark(submission_state(submission)), parts=waiting)
+    waiting = (replace(Cell.toned(WAITING, "attention"), dot=True),)
+    return replace(Cell.toned(submission_state(submission), ""), parts=waiting if submission.get("pending") else ())
 
 
 _MESSAGE_COLUMNS = (
@@ -158,7 +155,7 @@ class ContactListView(RecordListMixin, TemplateView):
         status_tabs = [
             {"value": value, "label": label, "count": count, "current": (value or "") == selected_status}
             for value, label, count in (
-                (None, "All", sum(current.counts.values())),
+                (None, "All", current.counts.total()),
                 *((value, label, current.counts.get(value, 0)) for value, label in SubmissionStatus.choices),
             )
         ]
@@ -191,7 +188,7 @@ class ContactListView(RecordListMixin, TemplateView):
             ),
             # What the search narrows: the messages of the tab it was asked on.
             "status_total": next(tab["count"] for tab in status_tabs if tab["current"]),
-            "total_count": sum(current.counts.values()),
+            "total_count": current.counts.total(),
             "problem": current.problem,
             "observed_at": current.observed_at,
             "waiting_note": _waiting_note(current),

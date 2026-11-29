@@ -18,18 +18,20 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.models import InboundSource, OperationRequest
 from hq.domains.jobs.models import JobState
 
-from .cadence import WorkerStanding, controller_standing, every_sweep, sweep_due
-from .credential_sight import Standing
+from .cadence import WorkerStanding, controller_standing, every_sweep
+from .card_items import Answer
+from .connections.credential_sight import Standing
 from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
 from .moments import Span
 from .read_requests import ForcedRead, forced_reads
 from .references import Kind
-from .tone import Tone
+from .sweep_verdict import sweep_due
+from .tone import Phrase, Tone
 from .ui import counted
 lazy from . import inbound_findings
 lazy from .capabilities import capability_words
-lazy from .findings import estate_findings, finding_key
+lazy from .findings.derived import estate_findings, finding_key
 lazy from .hq_context.sight_part import sight
 lazy from .problems import About, problems_of
 lazy from .security import Principal
@@ -70,11 +72,12 @@ class ControllerPage:
         return self.queue + self.asked
 
     @property
-    def waiting_said(self) -> str:
-        """What waits, counted in words, or "" when nothing does."""
+    def pending(self) -> Answer:
+        """What waits, counted in words: the controller's next work, calm,
+        since its lateness is the next read's to say."""
 
         counts = ((len(self.queue), "change"), (len(self.asked), "refresh"))
-        return get_text_list([counted(count, noun) for count, noun in counts if count], "and")
+        return Answer(get_text_list([counted(count, noun) for count, noun in counts if count], "and") or "Nothing")
 
     @property
     def cadence(self) -> str:
@@ -86,12 +89,8 @@ class ControllerPage:
         return f"{every:,} of {counted(len(self.readings), 'reading')} are read every {self.sweep_every}"
 
     @property
-    def overdue_tone(self) -> str:
-        return Tone.SERIOUS if self.overdue else ""
-
-    @property
-    def queue_tone(self) -> str:
-        return Tone.ATTENTION if self.queue else ""
+    def overdue_said(self) -> Phrase:
+        return Phrase("Overdue", Tone.SERIOUS)
 
 
 def controller_page(now: datetime | None = None) -> ControllerPage:

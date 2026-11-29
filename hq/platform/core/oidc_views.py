@@ -5,7 +5,7 @@ from typing import override
 from django.contrib import auth
 from mozilla_django_oidc.views import OIDCAuthenticationCallbackView
 
-from hq.platform.application.request_identity import signed_in
+from hq.platform.application.request.identity import signed_in
 
 from .oidc import SSO_FAILURE_SESSION_KEY
 

@@ -7,6 +7,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.card_items import Badge, ListRow, RowTitle
 lazy from hq.platform.application.drawings import AllocationBar, Share
 lazy from hq.platform.application.tables import TableColumn
+lazy from hq.platform.application.tone import Phrase, Tone
 
 SECTION_STATES = {
     # Folds drawn as one line inside a box, one closed and one the server drew open.
@@ -73,9 +74,10 @@ SECTION_STATES = {
     "band": Example(
         '{% section "Example repository" %}{% facts layout="band" %}'
         '{% fact "Example commit" value="Example" detail="An example detail" icon="commit" %}'
-        '{% fact "Example checks" value="Passing" detail="An example detail" icon="check-circle" tone="good" %}'
+        '{% fact "Example checks" value=passing detail="An example detail" icon="check-circle" %}'
         '{% fact "Example alerts" value="Clear" icon="shield" %}'
-        "{% endfacts %}<p>An example line after the band.</p>{% endsection %}"
+        "{% endfacts %}<p>An example line after the band.</p>{% endsection %}",
+        lambda: {"passing": Phrase("Passing", Tone.GOOD)},
     ),
     # A section that stands out while in a state, its tone down its frame's
     # starting edge: framed whole as a held request's card is, and framed by

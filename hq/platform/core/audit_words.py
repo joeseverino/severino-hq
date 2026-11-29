@@ -15,11 +15,11 @@ from django.utils.text import Truncator
 from hq.platform.application.payload_words import STEP, ChangeRow, path_words, value_words
 from hq.platform.application.ui import counted
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.domains.reports.services import EXPORT
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.approvals import LAPSE, REQUEST
 lazy from hq.platform.application.automation_sources import SCAN
 lazy from hq.platform.application.outbound_work import job_names
-lazy from hq.platform.application.reports import EXPORT
 lazy from hq.platform.application.security import MCP_OPERATION
 
 lazy from .models import AuditLog

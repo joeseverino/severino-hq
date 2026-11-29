@@ -65,8 +65,8 @@
     control.querySelector("[data-ask-note]") ||
     [...control.querySelectorAll("form")].flatMap((form) => [...form.elements]).find((field) => field.matches("[data-ask-note]"));
 
-  // A note and a label take the state's tone class, as the server draws them
-  // (`tone_class`, work_runs.TONES), and no color of their own.
+  // A note, its control and a label take the state's tone class, as the
+  // server draws them (`tone_class`, work_runs.TONES), and no color of their own.
   const retone = (element, tone) => {
     const toned = [...element.classList].filter((name) => name.startsWith("tone-"));
     element.classList.remove(...toned);
@@ -95,7 +95,14 @@
   };
   const echo = (control, said) => {
     const line = lineOf(control);
-    if (!line) return;
+    if (!line) {
+      // A head with no reading line says the note itself, cut to one line
+      // (pages.css), so the note holds the whole of it in its title.
+      const note = control.closest(".page-head") && noteOf(control);
+      if (note && said) note.title = said;
+      else note?.removeAttribute("title");
+      return;
+    }
     const state = control.dataset.askState;
     const shown =
       state === "failed" ? said : state === "idle" || unpressed(control) ? "" : document.body.dataset.askRefreshing;
@@ -119,6 +126,8 @@
   // again apart from its row clones its entry, or the whole line, from the
   // frame `{% open_line %}` draws (_ask.html), once, and the row is marked as
   // holding a block there (`data-below`), which shows its toggle (tables.css).
+  // Its note gone, the row keeps the mark while its line holds another block
+  // or a part only the open line shows, as table_layout marks it.
   const sayBelow = (control, said) => {
     const row = control.closest(".data-table > tbody > tr:not(.row-detail)");
     const button = control.querySelector("[data-ask-button]");
@@ -129,7 +138,8 @@
       .flatMap((root) => [...root.querySelectorAll("[data-ask-why]")].filter((why) => why.dataset.askWhy === key));
     if (!said) {
       copies.forEach((why) => (why.closest(".row-columns > *") || why).remove());
-      row.toggleAttribute("data-below", Boolean(detail?.querySelector(".row-below")));
+      const held = detail?.querySelector(".row-below") || row.querySelector(".row-more, .line-rest");
+      row.toggleAttribute("data-below", Boolean(held));
       return;
     }
     if (copies.length) {
@@ -200,8 +210,9 @@
       offered.querySelector("a").href = window.location.href;
       note.replaceChildren(offered);
       retone(note, "");
+      retone(control, "");
       note.hidden = false;
-      note.closest(".visually-hidden")?.classList.remove("visually-hidden");
+      note.closest("[data-heard]")?.removeAttribute("data-heard");
       control.dataset.askState = "idle";
       echo(control, "");
     };
@@ -283,9 +294,19 @@
     failed.querySelector(".ask-sentence").textContent = said;
     note.replaceChildren(...failed.childNodes);
     retone(note, toneOf(failed));
+    retone(control, toneOf(failed));
     control.dataset.askState = "failed";
     control.querySelector("[data-ask-button]")?.setAttribute("title", said);
     drawn(control);
+  });
+
+  // A control the page no longer draws (its row's finding resolved) takes
+  // the part its result shows in with it: that part is drawn again.
+  document.addEventListener("hq:gone", (event) => {
+    const control = event.target.closest("[data-ask]");
+    if (!control) return;
+    event.preventDefault();
+    land(control);
   });
 
   placed(document);

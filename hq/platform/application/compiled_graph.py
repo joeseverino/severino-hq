@@ -14,7 +14,7 @@ from .process_caches import kept
 lazy from . import automation_adoption, automation_runs, outbound_work, plugins
 lazy from .domains import host_specs
 lazy from .plugins import plugin_capability_specs, plugin_search_definitions
-lazy from .records import capability_specs as record_capability_specs
+lazy from .records.commands import capability_specs as record_capability_specs
 
 
 # One graph at a time, keyed by the composition and the adopted catalog's

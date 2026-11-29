@@ -9,7 +9,7 @@ and the table it summarizes is kept beside it.
 from collections.abc import Callable
 from typing import Any
 
-from hq.platform.core.page_costs import bytes_per_row, page_bytes, page_queries
+from hq.platform.application.page_measures import bytes_per_row, page_bytes, page_queries
 from tools.perf.measure import TYPES, past_spread, uncompressed
 
 Report = dict[str, Any]

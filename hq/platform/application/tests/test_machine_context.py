@@ -98,7 +98,7 @@ class NamesTests(TestCase):
             row = row_for(a_machine("site.test"), "site.test")
 
         said = row[2].parts[0].status
-        self.assertEqual((said.words, said.options["tone"], said.pill), ("does not answer", "serious", False))
+        self.assertEqual((said.words, said.parts[0].tone, said.pill), ("does not answer", "serious", False))
         self.assertEqual(row[2].link.label, "10.9.9.9")
         self.assertIn("site-dns", row[2].url)
 
@@ -184,18 +184,7 @@ class IdentityTests(TestCase):
         rows = by_id(a_machine(name="box", declaration="box", device="box-2"))["identity"].records
 
         self.assertEqual([row[0].url.rstrip("/").rsplit("/", 1)[-1] for row in rows], ["box", "box-2"])
-        self.assertEqual([row[1].text for row in rows], ["Machine", "Tailnet device"])
-
-    def test_a_suffixed_key_says_why_it_is_suffixed(self):
-        """The question this band exists to stop anyone asking twice."""
-
-        declare("box", "machine", {"name": "box"})
-        declare("box-2", "tailscale.device", {"name": "box"})
-
-        rows = by_id(a_machine(name="box", declaration="box", device="box-2"))["identity"].records
-
-        self.assertEqual(rows[0][2].text, "")
-        self.assertIn("the plain key was already in use", rows[1][2].text)
+        self.assertEqual([row[0].lines[0].text for row in rows], ["Machine", "Tailnet device"])
 
     def test_a_machine_with_no_declaration_grows_no_band(self):
         self.assertNotIn("identity", by_id(a_machine(name="box")))

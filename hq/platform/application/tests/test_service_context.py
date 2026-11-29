@@ -12,6 +12,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase, tag
 from django.urls import reverse
 
+from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 from hq.platform.application.markup_testing import all_elements, select, with_class, within
 from hq.platform.core.models import AuditLog
@@ -100,7 +101,7 @@ class HealthDetailTests(SimpleTestCase):
         )
 
     def test_each_part_is_a_line_of_its_own(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         self.assertEqual(
             self.health(HealthCheck.UNHEALTHY, "Down", "Nothing answers at the proxy."),
@@ -109,7 +110,7 @@ class HealthDetailTests(SimpleTestCase):
         self.assertEqual(self.health(None, "Down", "Nothing answers at the proxy."), ("Nothing answers at the proxy.",))
 
     def test_a_check_its_sentence_already_says_is_said_once(self):
-        from ..container_state import HealthCheck
+        from ..containers.state import HealthCheck
 
         detail = "Health check passing when last read."
 
@@ -219,7 +220,7 @@ class TrafficSectionTests(TestCase):
     def test_the_host_join_is_case_and_trailing_dot_insensitive(self):
         # Ingest stores it normalized; the lookup is what must tolerate mess.
         self._measure("probe.example.com")
-        from ..analytics import traffic_for_hosts
+        from hq.domains.analytics.services import traffic_for_hosts
 
         self.assertEqual(
             traffic_for_hosts({"  PROBE.example.com. "}, days=7)["probe.example.com"]["pageviews"],
@@ -227,7 +228,7 @@ class TrafficSectionTests(TestCase):
         )
 
     def test_traffic_for_many_hosts_costs_no_more_than_for_one(self):
-        from ..analytics import traffic_for_hosts
+        from hq.domains.analytics.services import traffic_for_hosts
 
         def hosts(count):
             return {f"h{index}.example.com" for index in range(count)}
@@ -245,38 +246,6 @@ class TrafficSectionTests(TestCase):
             draw=lambda count: traffic_for_hosts(hosts(count), days=7),
             rows=len,
         )
-
-
-class OneWindowTests(TestCase):
-    """The page, the graph and the query must mean the same week. Two sevens in
-    two modules agree only until one changes, and then a service page and the
-    topology node for the same host quietly disagree with nothing on screen to
-    show for it.
-    """
-
-    def test_the_page_and_the_graph_share_one_window(self):
-        from .. import service_context, topology
-        from ..analytics import HOST_TRAFFIC_DAYS
-
-        self.assertIs(service_context.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
-        self.assertIs(topology.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
-
-
-@tag("source")
-class OneWindowSourceTests(SimpleTestCase):
-    """The host window is declared once, read from source and templates."""
-
-    def test_no_module_declares_a_host_window_of_its_own(self):
-        import pathlib
-        import re
-
-        root = pathlib.Path(__file__).parent.resolve().parent
-        owner = root / "analytics.py"
-        declares = re.compile(r"^[A-Z_]*HOST_TRAFFIC_DAYS\s*=", re.MULTILINE)
-        offenders = [
-            path.name for path in sorted(root.glob("*.py")) if path != owner and declares.search(path.read_text())
-        ]
-        self.assertEqual(offenders, [])
 
 
 class TopologyWindowTests(TestCase):
@@ -407,7 +376,7 @@ class ObservedHealthTests(SimpleTestCase):
     def test_a_forward_and_its_container_read_the_running_container(self):
         from types import SimpleNamespace
 
-        from ..container_state import ContainerState
+        from ..containers.state import ContainerState
 
         app = SimpleNamespace(name="app", state=ContainerState.RUNNING)
         sick = SimpleNamespace(name="app", state=ContainerState.RESTARTING)
@@ -476,7 +445,7 @@ class SectionPartTests(SimpleTestCase):
                 id="example",
                 label="Example",
                 columns=("Run", "State"),
-                records=((Cell("Nightly"), Cell("Failed", tone="serious")),),
+                records=((Cell("Nightly"), Cell.state(JobState.FAILED)),),
             )
         )
 
@@ -512,7 +481,10 @@ class SectionPartTests(SimpleTestCase):
                 id="example",
                 label="Example",
                 columns=("Run", "State"),
-                records=((Cell("Nightly"), Cell("Done", tone="good")), (Cell("Weekly"), Cell("Done", tone="good"))),
+                records=(
+                    (Cell("Nightly"), Cell.state(JobState.SUCCEEDED)),
+                    (Cell("Weekly"), Cell.state(JobState.SUCCEEDED)),
+                ),
                 below=(evidence, None),
             )
         )

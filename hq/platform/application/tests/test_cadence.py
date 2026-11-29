@@ -6,6 +6,7 @@ sweeping must not cost a provider call a minute for records that change monthly.
 
 import os
 import tempfile
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,12 +37,12 @@ from ..cadence import (
     recently_used,
     request_boot_reads,
     request_controller_sweep,
-    sweep_due,
     sweep_interval,
 )
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
 from ..security import cli_principal
+from ..sweep_verdict import sweep_due
 
 
 def markers():
@@ -60,7 +61,7 @@ def swept(age_seconds, kind="adguard.rewrite", tried_seconds=None):
         kind=kind, defaults={"records": [], "reachable": True, "observed_at": at}
     )
     tried = at if tried_seconds is None else timezone.now() - timedelta(seconds=tried_seconds)
-    ProviderInventory.objects.filter(kind=kind).update(updated_at=tried)
+    ProviderInventory.objects.filter(kind=kind).update(updated_at=tried, read_at=tried)
 
 
 class SweepPolicyTests(TestCase):
@@ -171,23 +172,26 @@ class SweepPolicyTests(TestCase):
 
     @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=60)
     def test_the_oldest_sweep_decides(self):
-        """A provider swept an hour ago is due even if another was swept now.
+        """A provider swept an hour ago is due even if another was swept now,
+        and that pass reads it alone; one nearly due too makes it the whole
+        sweep.
 
         Taking the newest, one cheap provider refreshing often would report the
         whole estate as current while an expensive one went stale for a day.
+        Reading everything again, a kind a sweep carried would cost every
+        provider a second sweep.
         """
 
         swept(age_seconds=3600)
-        ProviderInventory.objects.update_or_create(
-            kind="npm.proxy_host",
-            defaults={
-                "records": [],
-                "reachable": True,
-                "observed_at": timezone.now(),
-            },
-        )
+        swept(age_seconds=0, kind="npm.proxy_host")
 
-        self.assertTrue(sweep_due()["due"])
+        verdict = sweep_due()
+        self.assertTrue(verdict["due"])
+        self.assertIn("adguard.rewrite", verdict["only_kinds"])
+        self.assertNotIn("npm.proxy_host", verdict["only_kinds"])
+
+        swept(age_seconds=45, kind="npm.proxy_host")
+        self.assertEqual(sweep_due()["only_kinds"], [], "a kind due within half an interval joins the whole sweep")
 
 
 class DoorbellTests(TestCase):
@@ -616,7 +620,7 @@ class PassDueTests(TestCase):
         sweep = cadence.next_due()
         for moment, due in ((sweep - timedelta(seconds=1), False), (sweep, True)):
             with self.subTest(due=due), mock.patch("django.utils.timezone.now", return_value=moment):
-                self.assertIs(cadence.sweep_due()["due"], due)
+                self.assertIs(sweep_due()["due"], due)
 
     def test_a_dashboard_reading_asked_for_belongs_to_the_glance_pass_alone(self):
         from hq.domains.control_plane.models import DashboardRefreshRequest
@@ -781,43 +785,73 @@ class AskedReadCarryTests(TestCase):
 
 
 class AnsweredReadTests(TestCase):
-    """A read is answered only by what was stored after a pass took it."""
+    """A read is answered only by readings read after it was asked."""
 
     def setUp(self):
-        self.asked = timezone.now() - timedelta(minutes=1)
+        self.start = timezone.now()
+        settings_override, directory = markers()
+        self.enterContext(settings_override)
+        self.enterContext(override_settings(SEVERINO_CONTROLLER_HEARTBEAT=str(directory / "controller-heartbeat")))
+
+    @contextmanager
+    def at(self, seconds):
+        with mock.patch("django.utils.timezone.now", return_value=self.start + timedelta(seconds=seconds)):
+            yield
 
     def ask(self, **subject):
-        ReadRequest.objects.create(requested_at=self.asked, taken_at=self.asked, **subject)
+        ReadRequest.objects.create(requested_at=self.start, **subject)
 
-    def store(self, kind, at):
+    def read(self, kind, seconds):
         ProviderInventory.objects.update_or_create(
-            kind=kind, defaults={"records": [], "reachable": True, "observed_at": at}
+            kind=kind, defaults={"records": [], "reachable": True, "read_at": self.start + timedelta(seconds=seconds)}
         )
-        ProviderInventory.objects.filter(kind=kind).update(updated_at=at)
+
+    def test_a_refresh_asked_while_a_pass_reads_waits_for_the_next_pass(self):
+        from hq.domains.control_plane.tests import bridge_client
+
+        from ..asks import DONE, read_standing
+
+        kind, controller = "adguard.rewrite", {"controller_id": "example-controller"}
+        cadence.note_controller()
+        with self.at(0):
+            bridge_client.call("sweep-due", **controller)
+        with self.at(1):
+            asked = cadence.ask(reads=(kind,), activity=True)
+        # The pass that began before the ask stores after it.
+        with self.at(2):
+            bridge_client.call("inventory", {kind: {"ok": True, "records": []}}, **controller)
+            self.assertEqual([read.kind for read in read_requests.forced_reads()], [kind])
+            self.assertTrue(read_standing((kind,), asked).live)
+        with self.at(3):
+            bridge_client.call("sweep-due", **controller)
+        with self.at(4):
+            bridge_client.call("inventory", {kind: {"ok": True, "records": []}}, **controller)
+            self.assertEqual(read_requests.forced_reads(), ())
+            self.assertEqual(read_standing((kind,), asked).state, DONE)
 
     def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
-        connection("tailscale", "example-tailnet", observed_at=self.asked)
+        connection("tailscale", "example-tailnet", observed_at=self.start)
         self.ask(connection_ref="example-tailnet")
         for kind in read_requests.forced_kinds("example-tailnet", ""):
-            self.store(kind, self.asked + timedelta(seconds=5))
+            self.read(kind, 5)
 
         self.assertEqual(len(read_requests.forced_reads()), 1)
 
-        ProviderConnection.objects.update(observed_at=self.asked + timedelta(seconds=5))
+        ProviderConnection.objects.update(observed_at=self.start + timedelta(seconds=5))
         self.assertEqual(read_requests.forced_reads(), ())
 
-    def test_everything_is_answered_by_a_sweep_stored_after_the_ask(self):
+    def test_everything_is_answered_by_a_sweep_read_after_the_ask(self):
         self.ask()
-        self.store("adguard.rewrite", self.asked)
+        self.read("adguard.rewrite", 0)
 
         self.assertEqual(len(read_requests.forced_reads()), 1)
 
-        self.store("adguard.rewrite", self.asked + timedelta(seconds=1))
+        self.read("adguard.rewrite", 1)
         self.assertEqual(read_requests.forced_reads(), ())
 
     def test_settling_an_answered_read_says_what_was_read(self):
         self.ask(kind="adguard.rewrite")
-        self.store("adguard.rewrite", self.asked + timedelta(seconds=1))
+        self.read("adguard.rewrite", 1)
 
         self.assertEqual(read_requests.settle_read_requests(), 1)
 
@@ -827,7 +861,7 @@ class AnsweredReadTests(TestCase):
     def test_an_unanswered_read_forces_sweeps_for_its_lifetime_only(self):
         self.ask(kind="adguard.rewrite")
         lifetime = read_requests.read_request_lifetime()
-        now = self.asked + lifetime
+        now = self.start + lifetime
 
         with mock.patch("django.utils.timezone.now", return_value=now):
             self.assertEqual(len(read_requests.forced_reads()), 1)

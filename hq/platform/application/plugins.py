@@ -20,22 +20,22 @@ from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, 
 from .derivations import forget, holds_until, present
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
-from .tone import Tone
+from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview
-lazy from . import finding_model, finding_steps
 lazy from .action_items import item_key
-lazy from .findings import finding_key
+lazy from .findings import model as finding_model, steps as finding_steps
+lazy from .findings.derived import finding_key
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .security import host_capabilities
 
 if TYPE_CHECKING:
-    from .finding_model import Finding
+    from .findings.model import Finding
     from .freshness import ReadCadence
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 33
+PLUGIN_API_VERSION = 35
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -508,7 +508,7 @@ def source_attention(
                 rule=UNREADABLE,
                 subject=source_id,
                 severity=Tone.ATTENTION,
-                title=f"{label} could not be read",
+                claim=f"{label} could not be read",
                 explanation="What it reports is missing from this queue until it reads again. The failure is logged.",
                 why="Asking this source for its items raised an error, so anything it would report is missing.",
                 fixes=(
@@ -536,10 +536,9 @@ def source_cards(
             {
                 "id": f"{source_id}.unreadable",
                 "label": label,
-                "value": "Unreadable",
+                "value": Phrase("Unreadable", Tone.ATTENTION),
                 "url": url,
                 "detail": "Could not be read",
-                "status": Tone.ATTENTION,
             },
         ),
     )
@@ -563,8 +562,8 @@ def checked_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, 
         # the page the work is done on, the reason HQ cannot help, or a held
         # request's decision.
         helped = item.steps or item.fixes or item.primary or item.no_help_reason.strip() or item.held
-        if item.severity.acted_on and not helped:
-            raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.title!r}.")
+        if item.asks and not helped:
+            raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
     return items
 
 
@@ -630,6 +629,16 @@ def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any
     )
 
 
+def card_tone(card: Mapping[str, Any]) -> str:
+    """The tone a card's words carry: its value's, else its line's, as a reader of its data reads it."""
+
+    return next((tone for said in (card.get("value"), card.get("detail")) if (tone := _tone_of_words(said))), "")
+
+
+def _tone_of_words(said: object) -> str:
+    return words_and_tone(said)[1] if isinstance(said, str) else ""
+
+
 def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:
     if overview is not None and not isinstance(overview, DomainOverview):
         raise ImproperlyConfigured(f"{source_id!r} overview must return DomainOverview.")
@@ -648,10 +657,11 @@ SOURCE_CHECKS: dict[str, Callable[[str, Any], Any]] = {
 # once, so a card must be cheap to produce and safe to show beside any other.
 # A card that counts things gives a ``Counted`` as its label and no value, so a
 # line that sets the label after the count says "1 Draft", never "1 Drafts".
+# Its value and its detail carry their tone in their words, a ``Phrase``.
 CARD_REQUIRED_KEYS = frozenset({"id", "label", "url"})
-CARD_OPTIONAL_KEYS = frozenset({"value", "detail", "status", "trend"})
+CARD_OPTIONAL_KEYS = frozenset({"value", "detail", "trend"})
 # Direction of travel, not a judgment: whether "up" is good is the domain's
-# business, which is what `status` is for.
+# business, which the tone of its words says.
 CARD_TREND_VALUES = frozenset({"up", "down", "flat"})
 
 
@@ -718,9 +728,6 @@ def _validate_dashboard_cards(cards: Iterable[object]) -> None:
         value = card.get("value", "")
         if not isinstance(value, str) or value.replace(",", "").isdigit():
             raise ImproperlyConfigured(f"A dashboard card's count is a Counted as its label; got {value!r}.")
-        status = card.get("status")
-        if status is not None and status not in Tone:
-            raise ImproperlyConfigured(f"Dashboard card status must be one of {', '.join(Tone)}; got {status!r}.")
         trend = card.get("trend")
         if trend is not None and trend not in CARD_TREND_VALUES:
             raise ImproperlyConfigured(
@@ -748,9 +755,7 @@ def gather_attention(
         if provider is None:
             continue
         for item in source_attention(source_id, label, provider, read_capabilities):
-            # Only what someone can act on now: never context, and never what
-            # waits on a fix that does not exist yet.
-            if not item.severity.acted_on or item.awaiting_fix:
+            if not item.asks:
                 continue
             gathered.append({"finding": item, "source": label, "source_id": source_id})
     return ordered_attention(gathered)
@@ -772,7 +777,7 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
             since is None,
             since.timestamp() if since is not None else 0.0,
             entry["source"],
-            item.title,
+            item.said,
         )
 
     return tuple(sorted(entries, key=order))

@@ -2,8 +2,8 @@ import json
 
 from hq.platform.core.testing import connection, declare
 
-from ...finding_steps import Do
-from . import Example, Examples, Raised
+from ...findings.steps import Do
+from . import Example, Examples, Raised, on
 
 POLICY = "tailscale.policy"
 LOCK = "host.tailnet_lock"
@@ -114,11 +114,12 @@ EXAMPLES = (
             # One unworn tag is named.
             Example(
                 readings=granted("tag:worn", "tag:unworn"),
-                raises=("tag:unworn is granted access but no device has it",),
+                raises=(on("Tailscale", "tag:unworn is granted access but no device has it"),),
             ),
             # Several are counted, and each is named in the step.
             Example(
-                readings=granted("tag:one", "tag:two"), raises=("2 tags are granted access but no device has them",)
+                readings=granted("tag:one", "tag:two"),
+                raises=(on("Tailscale", "2 tags are granted access but no device has them"),),
             ),
         ),
         quiet=(Example(readings=granted("tag:worn")),),
@@ -132,7 +133,7 @@ EXAMPLES = (
                     DEVICES: ({"name": "example-host", "addresses": ["100.64.0.53", "fd7a:115c:a1e0::35"]},),
                     DNS: ({"record": "dns", "nameservers": ["100.64.0.53", "192.0.2.53"]},),
                 },
-                raises=("Tailnet DNS points at 192.0.2.53, which is not a tailnet address",),
+                raises=(on("Tailscale", "Tailnet DNS points at 192.0.2.53, which is not a tailnet address"),),
             ),
         ),
         quiet=(
@@ -151,12 +152,12 @@ EXAMPLES = (
         fires=(
             Example(
                 readings=policy(settings={"devicesApprovalOn": False}, grants=[{"src": ["*"], "dst": ["*"]}]),
-                raises=("New devices join the tailnet without approval",),
+                raises=(on("Tailscale", "New devices join the tailnet without approval"),),
             ),
             # With lock off, approval off is what lets a device in.
             Example(
                 readings=policy(settings={"devicesApprovalOn": False}, lock={"enabled": False}),
-                raises=("New devices join the tailnet without approval",),
+                raises=(on("Tailscale", "New devices join the tailnet without approval"),),
             ),
         ),
         quiet=(
@@ -185,7 +186,7 @@ EXAMPLES = (
                     ],
                     grants=[{"src": ["group:empty", "group:admins"], "dst": ["tag:server"], "ip": ["tcp:22"]}],
                 ),
-                raises=("group:empty has no members but is still granted access",),
+                raises=(on("Tailscale", "group:empty has no members but is still granted access"),),
             ),
             # A shell rule counts as a grant.
             Example(
@@ -193,7 +194,7 @@ EXAMPLES = (
                     groups=[{"name": "group:ops", "members": []}],
                     ssh_rules=[{"action": "check", "src": ["group:ops"], "dst": ["tag:server"], "users": ["root"]}],
                 ),
-                raises=("group:ops has no members but is still granted access",),
+                raises=(on("Tailscale", "group:ops has no members but is still granted access"),),
             ),
             # Several are counted, and each is named in the step.
             Example(
@@ -201,7 +202,7 @@ EXAMPLES = (
                     groups=[{"name": "group:one", "members": []}, {"name": "group:two", "members": []}],
                     grants=[{"src": ["group:one", "group:two"], "dst": ["tag:server"], "ip": ["tcp:22"]}],
                 ),
-                raises=("2 groups have no members but are still granted access",),
+                raises=(on("Tailscale", "2 groups have no members but are still granted access"),),
             ),
         ),
         quiet=(
@@ -220,14 +221,24 @@ EXAMPLES = (
             loopback(
                 PROXY,
                 hq_at=("100.64.0.5",),
-                raises=("A grant opens tcp:8000 on example-host, where Severino HQ is bound only to 127.0.0.1",),
+                raises=(
+                    on(
+                        "Tailscale",
+                        "A grant opens tcp:8000 on example-host, where Severino HQ is bound only to 127.0.0.1",
+                    ),
+                ),
             ),
             # A port every container binds to loopback.
             loopback(
                 PROXY,
                 ("example-db", bound("127.0.0.1")),
                 grants=({**GRANT, "ip": ["tcp:443", "tcp:5432"]},),
-                raises=("A grant opens tcp:5432 on example-host, where example-db is bound only to 127.0.0.1",),
+                raises=(
+                    on(
+                        "Tailscale",
+                        "A grant opens tcp:5432 on example-host, where example-db is bound only to 127.0.0.1",
+                    ),
+                ),
             ),
             # Two grants crossing one test, a connection HQ reads over loopback
             # naming a port without serving it beyond: each grant edited, and
@@ -241,7 +252,7 @@ EXAMPLES = (
                 given=read_on_loopback,
                 raises=(
                     Raised(
-                        title="2 granted ports are bound only to loopback",
+                        on("Tailscale", "2 granted ports are bound only to loopback"),
                         steps=(
                             Do(
                                 "In the Tailscale admin console, open Access controls and replace the grant from "
@@ -303,27 +314,39 @@ EXAMPLES = (
                 TAILNET_V4,
                 addresses=("100.64.0.1", "100.64.0.2"),
                 routes=("192.0.2.0/24",),
-                raises=("HQ trusts all of 100.64.0.0/10, and the tailnet uses 2 device addresses and 1 subnet route",),
+                raises=(
+                    on(
+                        "Tailscale",
+                        "HQ trusts all of 100.64.0.0/10, and the tailnet uses 2 device addresses and 1 subnet route",
+                    ),
+                ),
             ),
             # Only a wide range a device address falls in is narrowed.
             trusting(
                 "::1/128",
                 TAILNET_V6,
                 addresses=("100.64.0.1", "fd7a:115c:a1e0::1"),
-                raises=("HQ trusts all of fd7a:115c:a1e0::/48, and the tailnet uses 1 device address",),
+                raises=(
+                    on("Tailscale", "HQ trusts all of fd7a:115c:a1e0::/48, and the tailnet uses 1 device address"),
+                ),
             ),
             trusting(
                 TAILNET_V4,
                 TAILNET_V6,
                 addresses=("100.64.0.1",),
-                raises=("HQ trusts all of 100.64.0.0/10, fd7a:115c:a1e0::/48, and the tailnet uses 1 device address",),
+                raises=(
+                    on(
+                        "Tailscale",
+                        "HQ trusts all of 100.64.0.0/10, fd7a:115c:a1e0::/48, and the tailnet uses 1 device address",
+                    ),
+                ),
             ),
             # An invalid trusted entry is skipped.
             trusting(
                 "not a network",
                 TAILNET_V4,
                 addresses=("100.64.0.1",),
-                raises=("HQ trusts all of 100.64.0.0/10, and the tailnet uses 1 device address",),
+                raises=(on("Tailscale", "HQ trusts all of 100.64.0.0/10, and the tailnet uses 1 device address"),),
             ),
         ),
         quiet=(

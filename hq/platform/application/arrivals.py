@@ -27,7 +27,7 @@ from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .inventory import record_inventory
 lazy from .moments import moment, when
-lazy from .request_channel import forwarding_of
+lazy from .request.channel import forwarding_of
 lazy from .tailnet_presence import tailnet_presence
 
 logger = logging.getLogger(__name__)

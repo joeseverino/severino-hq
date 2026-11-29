@@ -7,8 +7,8 @@ from hq.platform.core.testing import declare
 from ... import readings
 from ...inbound_events import channel
 from ...inbound_findings import READERS
-from . import AT, Example, Examples, Raised
-from .unit_findings import KIND as UNITS, failed
+from . import AT, Example, Examples, Raised, Says
+from .findings.unit import KIND as UNITS, failed
 
 SILENT = "The event listener stopped reporting"
 HOST_SILENT = "The host event reader stopped reporting"
@@ -20,7 +20,7 @@ def heard(
     *,
     units: tuple[dict, ...] = (),
     declared: bool = False,
-    raises: tuple[Raised | str, ...] = (),
+    raises: tuple[Says, ...] = (),
 ) -> Example:
     """``source`` last reported ``ago``, or never, on a machine whose ``units``
     were read, HQ declaring its reader's unit where ``declared``."""
@@ -93,7 +93,7 @@ EXAMPLES = (
                 InboundSource.HOST,
                 timedelta(hours=1),
                 declared=True,
-                raises=(Raised(title=HOST_SILENT, presses=("infrastructure.resource.start",)),),
+                raises=(Raised(HOST_SILENT, presses=("infrastructure.resource.start",)),),
             ),
         ),
         # Never set up; heard lately.

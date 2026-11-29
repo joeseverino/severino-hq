@@ -20,7 +20,7 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_s
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
-from .entity_links import EntityLink, entity_link, kind_label, web_url
+from .entity_links import EntityLink, entity_link, kind_label, record_name, web_url
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import dotted, lower_first
@@ -29,13 +29,14 @@ from .moments import Span
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
-lazy from . import connections, request_path, services
-lazy from .containers import container_watchers, standing_of, started_at, up_for
+lazy from . import machines, services
+lazy from .containers.running import container_watchers, standing_of, started_at, up_for
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .moments import moment
+lazy from .request import path as request_path
 lazy from .whereabouts import locate, machine_link, whereabouts
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -577,7 +578,7 @@ def _machine(address: str) -> Hop | None:
 def _machine_source(name: str) -> HopSource | None:
     """Where HQ knows a machine from: its tailnet reading, else its declaration."""
 
-    machine = next((item for item in connections.machines_once() if item.name == name), None)
+    machine = next((item for item in machines.machines_once() if item.name == name), None)
     if machine is None:
         return None
     presence = machine.presence
@@ -715,16 +716,17 @@ def _declared_served(name: str, role: str) -> Certificate | None:
         ),
         None,
     )
+    named = record_name(resource.kind, resource.spec or {}, resource.key)
     if checked is not None and checked.get("matches_expected") is False:
         return Certificate(
             role,
             source=source,
-            unread=f"not verified: {name} serves a certificate other than {resource.key}",
+            unread=f"not verified: {name} serves a certificate other than {named}",
             record=resource.key,
         )
     return Certificate(
         role,
-        name=resource.key,
+        name=named,
         issuer=str(status.get("issuer", "") or ""),
         expiry=expiry_phrase(str(status.get("not_after", "") or "")),
         source=source,
@@ -783,12 +785,12 @@ def _upstream(address: str, connector: tuple[str, ...] = (), on: str = "") -> li
 
 def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     """HQ's own path; for a request, from the caller's device, each hop joined
-    to what the request shows (``request_path.joined``), with ``found`` its
-    ``request_connection.Connection``. Only ``request_path`` asks with one, so
+    to what the request shows (``request.path.joined``), with ``found`` its
+    ``request.connection.Connection``. Only ``request_path`` asks with one, so
     every page that draws a request's path draws the one it reads.
     """
 
-    own = hq_service(request, catalog=connections.machines_once())
+    own = hq_service(request, catalog=machines.machines_once())
     if own is None:
         return None
     walked = path_to(_asked_for(request, own))
@@ -812,7 +814,7 @@ def _to_hq(name: str, routes: tuple[Route, ...]) -> tuple[Route, ...]:
     """Routes to one of HQ's own names, each ending at HQ; one via HQ's machine
     when no DNS answer leads there."""
 
-    own = hq_service(catalog=connections.machines_once())
+    own = hq_service(catalog=machines.machines_once())
     if own is None or name not in own.hostnames:
         return routes
     if not routes:

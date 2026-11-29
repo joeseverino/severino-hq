@@ -14,10 +14,10 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, T
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.application.url_query import with_query
 
-from .credential_sight import READABLE, Sight, credential_sight
+from .connections.credential_sight import READABLE, Sight, credential_sight
 from .entity_links import EntityLink, entity_link
-from .finding_model import Finding
-from .findings import estate_findings, serialize_finding
+from .findings.derived import estate_findings, serialize_finding
+from .findings.model import Finding
 from .integration_specs import ListRead, ResourceSpec
 from .json_schemas import as_written
 from .policy_links import PolicyName, PolicyNames, tagged
@@ -38,7 +38,7 @@ from .tailnet import (
 from .tailnet_ports import grant_ports
 from .tailnet_signers import Signer, signers
 from .topology import derive_topology
-lazy from .connection_records import PolicyRulePart, Tailnet, UnreadPart
+lazy from .connections.answers import PolicyRulePart, Tailnet, UnreadPart
 
 TAILNET_KINDS = (TAILNET_KIND, TAILNET_POLICY_KIND)
 

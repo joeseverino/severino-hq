@@ -1,7 +1,7 @@
 """Desired state and operation queue; credentials live only in the controller."""
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import override
 
 from django.conf import settings
@@ -30,7 +30,7 @@ lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.security import subject_parts
 
-lazy from .providers import registry_label, resource_home, validate_spec
+lazy from .providers import observed_spec, registry_label, resource_home, validate_spec
 
 
 # Choices as callables, which Django reads on first use: the contracts live in
@@ -81,7 +81,14 @@ class ManagedResource(TimestampedModel):
     desired_fingerprint = models.CharField(max_length=64, blank=True, default="")
     generation = models.PositiveIntegerField(default=1)
     observed_generation = models.PositiveIntegerField(default=0)
-    status = models.JSONField(default=dict, blank=True)
+    # What its kind's one observer last saw (``observed_by_sweep``): for a
+    # swept kind, what its sweep keeps of the live record
+    # (``providers.observation``); for any other, its reconcile's report.
+    status = StoredJSONField(
+        default=dict,
+        blank=True,
+        load=lambda resource: observed_spec(resource),  # noqa: PLW0108 - reads the lazy import as a row loads
+    )
     conditions = models.JSONField(default=list, blank=True)
     last_observed_at = models.DateTimeField(null=True, blank=True)
     # What this declaration points at, derived by the database from ``spec``
@@ -143,18 +150,6 @@ class ManagedResource(TimestampedModel):
         return registry_label(self.kind)
 
 
-def attempted_at(observed_at: datetime | None, updated_at: datetime) -> datetime:
-    """When a stored reading was last tried, from its two columns.
-
-    A failed read stores nothing new, so its try is ``updated_at``; a row no
-    read has answered has no ``observed_at``, and its last try stands alone.
-    Taken from the columns rather than a row, for the readers that ask
-    ``values_list`` for them.
-    """
-
-    return updated_at if observed_at is None else max(observed_at, updated_at)
-
-
 class ProviderInventory(TimestampedModel):
     """What a provider actually holds, as a controller last saw it.
 
@@ -183,6 +178,11 @@ class ProviderInventory(TimestampedModel):
     # able to say how old that moment is: the last read that answered, or none
     # when no read has.
     observed_at = models.DateTimeField(null=True, blank=True)
+    # When its provider was last asked, answered or not, never later than
+    # the read itself, so nothing asked after a read takes it for an answer
+    # (``application.read_requests.ReadMoments``). ``observed_at`` is this
+    # moment of the last read that answered.
+    read_at = models.DateTimeField(default=timezone.now)
     controller_id = models.CharField("controller ID", max_length=160, blank=True)
 
     class Meta:
@@ -240,7 +240,7 @@ class ProviderConnection(TimestampedModel):
     expires_at = models.DateTimeField(null=True, blank=True)
     # Where the credential is kept, as references: ``vault`` and ``item`` it
     # was rendered from, and the ``bootstrap`` item that may mint a replacement.
-    # Never a value; ``application.credential_mint`` builds the fix from these.
+    # Never a value; ``application.connections.credential_mint`` builds the fix from these.
     store = models.JSONField(default=dict, blank=True)
     # When it was last probed. An SSH connection is probed on its own slower
     # clock and carried between probes, so this can trail ``reported_at``.
@@ -339,7 +339,7 @@ class ReadRequest(TimestampedModel):
     repository).
 
     Blank ``connection_ref`` and ``kind`` is every connection. Answered once
-    a pass that took it stored every reading it forces; see
+    every reading it forces was read after it; see
     ``application.read_requests``.
     """
 
@@ -348,9 +348,6 @@ class ReadRequest(TimestampedModel):
     # What of the kind is to be read, as the provider names it; blank is all of it.
     subject = models.CharField(max_length=255, blank=True)
     requested_at = models.DateTimeField(default=timezone.now)
-    # When a controller's pass took it in its verdict, or None while no pass
-    # has since its latest ask.
-    taken_at = models.DateTimeField(null=True, blank=True)
     # The chain of its latest ask, which the sweep that answers it continues
     # (``sweep.record_sweep``).
     traceparent = queued_chain()

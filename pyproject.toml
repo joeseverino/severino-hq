@@ -99,12 +99,6 @@ name = "Nothing outside tools/ imports it: it is development and CI code the ima
 type = "forbidden"
 source_modules = ["hq", "hq_sdk", "hq_runner", "tests", "demo"]
 forbidden_modules = ["tools"]
-# dev:look is development code like the turn it runs in: it composes the set a
-# base can load, runs perf in its share, and holds the heavy turn.
-ignore_imports = [
-  "hq.platform.core.tests.look -> tools.**",
-  "hq.platform.core.tests.look_shares -> tools.**",
-]
 
 [[tool.importlinter.contracts]]
 name = "The MCP services reach no model: they read and write through an application service or projection"
@@ -209,6 +203,46 @@ forbidden_modules = ["hq.platform.api", "hq.platform.mcp"]
 # The application's tests drive a call through the doors end to end.
 ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
 
+[[tool.importlinter.contracts]]
+name = "A host domain's commands live in its app: the platform names them by string in the domain's descriptor and imports none"
+type = "forbidden"
+source_modules = ["hq.platform.application"]
+forbidden_modules = ["hq.domains.*.services"]
+allow_indirect_imports = true
+# The tests drive a domain's commands.
+ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
+
+[[tool.importlinter.contracts]]
+name = "The application sits under core's web half: a piece both need lives in the application, which the web half imports"
+type = "forbidden"
+source_modules = ["hq.platform.application"]
+forbidden_modules = [
+  "hq.platform.core.agent_tables",
+  "hq.platform.core.context_processors",
+  "hq.platform.core.drawn_tables",
+  "hq.platform.core.hand_drawn",
+  "hq.platform.core.included_actions",
+  "hq.platform.core.included_parts",
+  "hq.platform.core.included_queue",
+  "hq.platform.core.live",
+  "hq.platform.core.middleware",
+  "hq.platform.core.page_costs",
+  "hq.platform.core.part_examples",
+  "hq.platform.core.plugin_validation",
+  "hq.platform.core.queue_table",
+  "hq.platform.core.template_contract",
+  "hq.platform.core.template_engine",
+  "hq.platform.core.template_parts",
+  "hq.platform.core.templatetags",
+  "hq.platform.core.views",
+  "hq.platform.core.web_refusals",
+  "hq.platform.core.writes",
+]
+allow_indirect_imports = true
+ignore_imports = [
+  "hq.platform.application.tests.** -> hq.**",
+]
+
 # A low-level piece with one home lives in a module of its own, which only
 # that home imports, whole, so the home re-exports none of its names: a
 # second caller cannot be written.
@@ -246,7 +280,7 @@ allowed_importers = [
   "hq.domains.control_plane.bridge_application",
   "hq.platform.application.agent_registry",
   "hq.platform.application.capabilities",
-  "hq.platform.application.reports",
+  "hq.domains.reports.services",
   "hq.platform.application.sweep",
   "hq.platform.core.attribution",
   "hq.platform.core.example_estate",
@@ -280,6 +314,17 @@ allowed_importers = [
   "hq.platform.core.outbound",
 ]
 broken_contract_guidance = "A request answers from what HQ holds: ask the controller for a reading or start a job. A new place to wait is an entry in outbound_allowed.ALLOWED and an importer here."
+
+# A package under the application is a family named for its owner, so its
+# modules have a direction among them. The wildcard holds every package as it
+# is made; a flat module has no children and nothing to check. A package's
+# __init__ holds only its docstring: the contract cannot see a package's
+# imports of its own children.
+[[tool.importlinter.contracts]]
+name = "The modules of each package under the application import one another without a cycle"
+type = "acyclic_siblings"
+ancestors = ["hq.platform.application.*"]
+broken_contract_guidance = "Move what both modules need into the one beneath them, or pass it in, so the import runs one way."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
 # test-support module (testing.py, *_testing.py) defines it. A function a
@@ -414,6 +459,9 @@ check-typed-exception = true
 "django.utils.html.format_html_join".msg = "Build markup with hq.platform.core.held_values.format_html_join, which holds each value it prints as text."
 "django.template.defaultfilters.filesizeformat".msg = "Say a byte count with hq.platform.application.labels.human_bytes."
 "unittest.mock".msg ="Production code never patches: reach the code through a setting, an argument or a public name it reads. A stand-in only tests and demos use lives in a testing.py or *_testing.py module."
+"django.contrib.admin".msg = "HQ mounts no admin, whose forms would write around the capability runner's authorization and audit: write through a capability."
+"django.urls.include".msg = "Only hq/config/urls.py mounts a URL configuration: declare the mount (a domain's Mount, a manifest's url_prefix and urlconf) and it builds the path()."
+"django.urls.reverse".msg = "Resolve a route with hq.platform.application.routes.reverse, Django's remembered for the life of the process."
 
 [tool.ruff.lint.per-file-ignores]
 # OperationRequest distinguishes unknown legacy attribution (NULL) from a machine's known empty person key.
@@ -448,6 +496,10 @@ check-typed-exception = true
 # ssh), each as an argument list, and execs a known command in its own place.
 # A shell string (S602, S604, S605) stays refused here too.
 "tools/**" = ["S603", "S606", "S607"]
+# The browser gate and dev:look are tests the runner runs, each a TestCase over
+# the example estate, so they patch and resolve a route as a test does.
+"tools/browser/**" = ["TID251"]
+"tools/look/**" = ["TID251"]
 # Lint and build steps that run one tool of the toolchain by name, as an argument list.
 "hq/platform/core/plain_words.py" = ["S603", "S607"]
 "demo/build.py" = ["S607"]
@@ -497,7 +549,7 @@ files = [
     "hq/platform/application/sensitivity.py",
     "hq/platform/application/domains.py",
     "hq/platform/application/host_sections.py",
-    "hq/platform/application/records.py",
+    "hq/platform/application/records/commands.py",
     "hq/domains/control_plane/bridge_actions.py",
     "hq/domains/control_plane/bridge_application.py",
     "hq/domains/control_plane/bridge_contract.py",
@@ -518,10 +570,14 @@ files = [
     "hq_runner",
     "tools/credentials.py",
     "hq/platform/core/tests/browser",
-    "hq/platform/core/tests/look.py",
-    "hq/platform/core/tests/look_records.py",
-    "hq/platform/core/tests/look_report.py",
-    "hq/platform/core/tests/look_tables.py",
+    "tools/browser",
+    "tools/look/asked.py",
+    "tools/look/base.py",
+    "tools/look/look.py",
+    "tools/look/records.py",
+    "tools/look/report.py",
+    "tools/look/states.py",
+    "tools/look/tables.py",
 ]
 exclude = "(^|/)(tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
@@ -547,10 +603,14 @@ warn_return_any = true
 [[tool.mypy.overrides]]
 module = [
     "hq.platform.core.tests.browser.*",
-    "hq.platform.core.tests.look",
-    "hq.platform.core.tests.look_records",
-    "hq.platform.core.tests.look_report",
-    "hq.platform.core.tests.look_tables",
+    "tools.browser.*",
+    "tools.look.asked",
+    "tools.look.base",
+    "tools.look.look",
+    "tools.look.records",
+    "tools.look.report",
+    "tools.look.states",
+    "tools.look.tables",
 ]
 disallow_untyped_defs = false
 disallow_incomplete_defs = false

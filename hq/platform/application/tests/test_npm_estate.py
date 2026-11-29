@@ -15,7 +15,7 @@ from hq.platform.application.markup_testing import text
 from hq.platform.core.testing import READER, declare
 
 from ..derived_reads import get_reading, serialize_path
-from ..findings import findings
+from ..findings.derived import findings
 from ..inventory import record_inventory
 from ..inventory_testing import store
 from ..paths import path_to

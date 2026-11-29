@@ -24,7 +24,7 @@ def opted_in(slug: str, repository_url: str, *, enabled: bool = True) -> Project
     return Project.objects.create(name=slug, slug=slug, repository_url=repository_url, dependency_updates=enabled)
 
 
-def ran(*, started, outcome="ok", reachable=True, updated=None):
+def ran(*, started, outcome="ok", reachable=True, tried=None):
     """Hold a ``github.dependency_run`` reading as a sweep would have stored it."""
 
     record = {
@@ -36,8 +36,8 @@ def ran(*, started, outcome="ok", reachable=True, updated=None):
         "finished_at": "",
     }
     row = ProviderInventory.objects.create(kind=KIND, records=[record], observed_at=started, reachable=reachable)
-    if updated is not None:
-        ProviderInventory.objects.filter(pk=row.pk).update(updated_at=updated)
+    if tried is not None:
+        ProviderInventory.objects.filter(pk=row.pk).update(read_at=tried)
 
 
 class PlanTests(TestCase):
@@ -90,7 +90,7 @@ class PlanTests(TestCase):
     def test_a_hand_off_that_failed_is_not_tried_on_every_sweep(self):
         opted_in("app", "https://github.com/example/app")
         now = timezone.now()
-        ran(started=now - timedelta(days=2), reachable=False, updated=now)
+        ran(started=now - timedelta(days=2), reachable=False, tried=now)
 
         self.assertFalse(dependency_updates.plan()["due"])
         self.assertTrue(dependency_updates.plan(now + RETRY_AFTER)["due"])

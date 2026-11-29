@@ -27,14 +27,14 @@ from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-from hq.platform.core.tests import look_runs
-from hq.platform.core.tests.task import RefError, Usage, commit_of, git
 from tools.dev import extension_set
 from tools.gate import chain, fast, ran, room
 from tools.gate.room import GATE, LOCK, lock_file
 from tools.gate.tree import working_tree
 from tools.gate.turn import ALL, held_locks, inside
 from tools.gate.verdict import OUTPUT, TREE_LINE, shows_all
+from tools.look import runs
+from tools.task import RefError, Usage, commit_of, git
 
 ROOT = chain.ROOT
 # Where it runs, as git names a repository over SSH: <host>:<HQ's checkout there>.
@@ -67,7 +67,7 @@ LEFT = {
     ),
     "remote-host.sh names it to the run there": ("HQ_GATE_SENT",),
     "it keeps a run off this machine, so only a run here reads it": (THERE,),
-    "a run sent there is handed it, and one here reserves its own": (look_runs.RUN,),
+    "a run sent there is handed it, and one here reserves its own": (runs.RUN,),
     "mise, or mise.toml's env, sets it for the task that reads it": (
         *("HQ_DEV_ACCOUNT", "MISE_CONFIG_ROOT", "MISE_STATE_DIR", "MISE_TASK_LOCKS", "MISE_TASK_LOCK_TIMEOUT"),
         *("MISE_TASK_NAME", "PYTHON_VERSIONS"),
@@ -310,7 +310,7 @@ def run_there(task: str, host: str, checkout: str, values: dict[str, str], took:
     }
     if task == "dev:look":
         # Its shots come back into this checkout's runs, so their folder is named here, where every run lands.
-        carried[look_runs.RUN] = look_runs.new_run(ROOT / "var" / "look").name
+        carried[runs.RUN] = runs.new_run(ROOT / "var" / "look").name
     handed = [f"{name}={value}" for name, value in carried.items()]
     composed = [*(sent.extension or ("-", "", "")), sent.packages]
     asked = [sent.id, sender(), checkout, sent.tree, sent.commit, sent.head, *composed, "env", *handed]

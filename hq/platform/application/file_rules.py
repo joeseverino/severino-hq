@@ -24,7 +24,7 @@ lazy import django
 lazy from django.apps import apps
 lazy from django.utils.text import Truncator
 
-from hq.platform.core.interface_text import TEMPLATE_COMMENT
+from hq.platform.application.interface_text import TEMPLATE_COMMENT
 
 Finds = Callable[[str], Iterable[tuple[int, str]]]
 
@@ -248,7 +248,7 @@ _TABLE_TRACKS = re.compile(r"grid-template-columns:\s*var\(--lead,\)\s*\[name\]\
 
 
 def _table_tracks(text: str) -> Iterator[tuple[int, str]]:
-    from hq.platform.core.table_layout import TRACKS
+    from hq.platform.application.table_layout import TRACKS
 
     found = list(_TABLE_TRACKS.finditer(text))
     if [track[1] for track in found] != [str(TRACKS - 1)]:
@@ -279,7 +279,7 @@ def _lifecycle_restated(text: str) -> Iterator[tuple[int, str]]:
     dictionary's keys, or a string, f-string parts and joined literals
     whole, that spells the unreported marker."""
 
-    from hq.platform.application.connection_lifecycle import UNREPORTED_FACT, UNREPORTED_NODE, Lifecycle
+    from hq.platform.application.connections.lifecycle import UNREPORTED_FACT, UNREPORTED_NODE, Lifecycle
 
     states = {str(state) for state in Lifecycle}
     label = Lifecycle.UNREPORTED.label.lower()
@@ -339,11 +339,11 @@ RULES: dict[str, Rule] = {
         skips=("partials/_form_errors.html",),
     ),
     "tone-tag": Rule(
-        "Give the fact's projection a tone and write tone=<it> on {% fact %}",
+        "Give the fact's projection its words in their tone, a Phrase, and write value=<it> on {% fact %}",
         ("**/*.html",),
         matching(r"\{%\s*tone\s*%\}"),
         refuses=('{% fact "State" %}{% tone %}good{% endfact %}',),
-        passes=('{% fact "State" value tone=state.tone %}',),
+        passes=('{% fact "State" value=state.said %}',),
     ),
     "outside-link": Rule(
         "Write {% entity url|outside label=name %} or {% outside_link %}, which open a page outside HQ",
@@ -424,7 +424,7 @@ RULES: dict[str, Rule] = {
         skips=("auth/login.html",),
     ),
     "status-by-hand": Rule(
-        "Draw these with {% status ... %} (pill=False for a toned figure)",
+        "Draw these with {% status ... %}",
         ("**/*.html",),
         _statuses_by_hand,
         refuses=('<span class="pill tone-good">Up</span>', '<b class="control-{{ state }}">x</b>'),
@@ -551,7 +551,7 @@ RULES: dict[str, Rule] = {
         skips=(*_HOST_LEFT_OUT, "hq/platform/core/example_estate/**"),
     ),
     "lifecycle-vocabulary": Rule(
-        "A connection's lifecycle is said in connection_lifecycle.py: read its states and marker there",
+        "A connection's lifecycle is said in connections/lifecycle.py: read its states and marker there",
         _HOST_MODULES,
         _lifecycle_restated,
         refuses=(
@@ -562,7 +562,7 @@ RULES: dict[str, Rule] = {
             'NODE = "conne" "ction:unreported:"',
         ),
         passes=('ONE = ("reachable", "other")', "STATE = Lifecycle.REACHABLE"),
-        skips=(*_HOST_LEFT_OUT, "hq/platform/application/connection_lifecycle.py"),
+        skips=(*_HOST_LEFT_OUT, "hq/platform/application/connections/lifecycle.py"),
     ),
 }
 

@@ -9,8 +9,8 @@ from typing import Any
 
 from django.test import SimpleTestCase, tag
 
-from hq.platform.core.tests.task import changed_paths, overlay, trusted_mise, worktree
 from tests.mise_tasks import ROOT, body, mise_tasks, writes
+from tools.task import changed_paths, overlay, trusted_mise, worktree
 
 DRIFT = "lint:drift-"
 # The tag that makes a gate its files' declaration, the one fix:derived runs.

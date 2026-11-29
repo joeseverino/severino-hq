@@ -10,7 +10,7 @@ default branch failing, a serious alert, an admission about to lapse.
 """
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -21,6 +21,7 @@ from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
+    FAILING_CONCLUSIONS,
     LEAKED_CREDENTIALS,
     PROVIDER,
     PULL_REQUEST_KIND,
@@ -36,23 +37,23 @@ from hq.platform.application.labels import dotted
 from . import asks, deploy_outcomes
 from .action_links import read_link
 from .card_items import Badge, ListRow, RowTitle
+from .containers.image_findings import SERIOUS
 from .derivations import whole
 from .entity_links import web_url
 from .expiry import days_until
 from .freshness import Freshness, freshness
-from .image_findings import SERIOUS
+from .github_public import repository_key
 from .inbound_events import told
 from .moments import Span, moment, when
 from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
-from .tone import Tone
-from .ui import severity_tone
+from .tone import Phrase, Severity, Tone
+from .ui import counted
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import record_read_at, snapshots_of
 lazy from .images import GHCR, ImageRef
-lazy from .projects import repository_key
 
 # An admission artifact that lapses stops the composition admitting its
 # extension, and nothing else says so until a deploy fails.
@@ -78,20 +79,21 @@ class CheckState(NamedTuple):
 
 # Each word GitHub says a check in: its conclusion once it completed, else its
 # status, or the head's combined state; one it adds stands idle in its own words.
+_FAILED_WORDS = {
+    "failure": "Failed",
+    "timed_out": "Timed out",
+    "action_required": "Action required",
+    "startup_failure": "Failed to start",
+}
 CHECK_STATES = {
     "success": CheckState("Passed", asks.DONE),
-    "failure": CheckState("Failed", asks.FAILED),
-    "timed_out": CheckState("Timed out", asks.FAILED),
-    "action_required": CheckState("Action required", asks.FAILED),
-    "startup_failure": CheckState("Failed to start", asks.FAILED),
+    **{name: CheckState(_FAILED_WORDS[name], asks.FAILED) for name in sorted(FAILING_CONCLUSIONS)},
     "pending": CheckState("Running", asks.RUNNING),
     "in_progress": CheckState("Running", asks.RUNNING),
     "queued": CheckState("Queued", asks.QUEUED),
     "waiting": CheckState("Waiting", asks.QUEUED),
     "requested": CheckState("Queued", asks.QUEUED),
 }
-# A run's conclusions that fail it, as the reading's checks count them.
-FAILED = frozenset(name for name, each in CHECK_STATES.items() if each.state == asks.FAILED)
 
 
 def check_state(said: str) -> CheckState:
@@ -120,16 +122,33 @@ PRODUCTION = "production"
 
 def workflow_run(run: Mapping[str, Any]) -> ListRow:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
-    the workflow, what it came to (or where it is while it has not finished)
-    in its tone, then its branch, commit and age."""
+    the workflow, its failing jobs and why (``failing_said``), what it came
+    to (or where it is while it has not finished) in its tone, then its
+    branch, commit and age."""
 
     said = str(run.get("conclusion") or run.get("status") or "")
     state = check_state(said) if said else None
+    failing = [
+        str(job.get("name") or "") for job in run.get("jobs") or () if job.get("conclusion") in FAILING_CONCLUSIONS
+    ]
     return ListRow(
         RowTitle(str(run.get("name") or "Workflow"), web_url(run.get("url")), external=True),
+        detail=dotted(*failing_said(failing, run.get("failures") or {})),
         meta=dotted(str(run.get("branch") or ""), str(run.get("sha") or "")[:7], _age(run.get("created_at"))),
         state=Badge(state.word, state.tone) if state else None,
     )
+
+
+def failing_said(failing: Sequence[str], failures: Mapping[str, Any], *first: Mapping[str, Any]) -> tuple[str, str]:
+    """Failing checks as every page names them, and why in the failing tool's
+    own words: the first of ``first`` that says (an update run's artifact
+    problem), else the first failing check's cause (``failure_cause``)."""
+
+    causes = (
+        *(failure_cause(each) for each in first),
+        *(failure_cause(failures[job]) for job in failing if job in failures),
+    )
+    return ", ".join(failing), next((each for each in causes if each), "")
 
 
 def _age(stamp: object) -> str:
@@ -168,12 +187,10 @@ def pull_checks(pull: Mapping[str, Any]) -> PullChecks:
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
     if checks.get("state") != "failure":
         return PullChecks(badge, tone, "", "")
-    failures = checks.get("failures") or {}
-    causes = (
-        failure_cause({"log": pull.get("artifact_problem") or ()}),
-        *(failure_cause(failures[job]) for job in checks.get("failing") or () if job in failures),
+    failing, why = failing_said(
+        checks.get("failing") or (), checks.get("failures") or {}, {"log": pull.get("artifact_problem") or ()}
     )
-    return PullChecks(badge, tone, ", ".join(checks.get("failing") or ()), next((each for each in causes if each), ""))
+    return PullChecks(badge, tone, failing, why)
 
 
 class PullCheck(NamedTuple):
@@ -283,11 +300,12 @@ class Repository:
         return self.record.get("checks", {}).get("state") == "failure"
 
     @property
-    def checks_tone(self) -> str:
-        """The head's checks as a tone: none while nothing runs on it."""
+    def checks_said(self) -> Phrase:
+        """The head's checks in a word and their tone: none while nothing runs on it."""
 
         said = str(self.record.get("checks", {}).get("state") or "")
-        return check_state(said).tone if said else ""
+        words = {"failure": "Failing", "pending": "Running", "success": "Passing"}.get(said, "None")
+        return Phrase(words, check_state(said).tone if said else "")
 
     @property
     def failing_runs(self) -> tuple[ActionLink, ...]:
@@ -295,7 +313,7 @@ class Repository:
 
         found = []
         for run in self.runs:
-            if run.get("branch") != self.default_branch or run.get("conclusion") not in FAILED:
+            if run.get("branch") != self.default_branch or run.get("conclusion") not in FAILING_CONCLUSIONS:
                 continue
             if url := web_url(run.get("url")):
                 name = run.get("name") or "Workflow"
@@ -331,14 +349,15 @@ class Repository:
         return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
 
     @property
-    def alerts_tone(self) -> str:
-        """The open alerts as a tone: none where GitHub offers no alerts."""
+    def alerts_said(self) -> Phrase:
+        """The open alerts counted in their tone: "Not available" where GitHub offers none."""
 
-        if self.serious_alerts:
-            return Tone.SERIOUS
-        if self.open_alerts:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.record.get("alerts") else ""
+        if not self.record.get("alerts"):
+            return Phrase("Not available")
+        if not self.open_alerts:
+            return Phrase("Clear", Tone.GOOD)
+        words = counted(self.open_alerts, "open alert", "open alerts")
+        return Phrase(words, Tone.SERIOUS if self.serious_alerts else Tone.ATTENTION)
 
     @property
     def update_pulls(self) -> list[dict[str, Any]]:
@@ -361,18 +380,27 @@ class Repository:
 
     @property
     def pull_rows(self) -> tuple[ListRow, ...]:
-        """``other_pulls`` as rows: each one's number, author and age, and
-        whether it is a draft."""
+        """``other_pulls`` as rows: each one's number, author, whether it is a
+        draft, its failing checks and why, the code scanning alerts open on its
+        merge ref, its age, and how its checks stand."""
 
-        return tuple(
-            _pull_row(
-                pull,
-                str(pull.get("author") or ""),
-                meta=_age(pull.get("updated_at")),
-                state=Badge("Draft") if pull.get("draft") else None,
+        rows = []
+        for pull in self.other_pulls:
+            checks = pull_checks(pull)
+            alerts = sum((pull.get("alerts") or {}).get("code_scanning", {}).values())
+            rows.append(
+                _pull_row(
+                    pull,
+                    str(pull.get("author") or ""),
+                    "draft" if pull.get("draft") else "",
+                    checks.failing,
+                    checks.why,
+                    counted(alerts, "code scanning alert", "code scanning alerts") if alerts else None,
+                    meta=_age(pull.get("updated_at")),
+                    state=Badge(checks.badge, checks.tone),
+                )
             )
-            for pull in self.other_pulls
-        )
+        return tuple(rows)
 
     @property
     def update_rows(self) -> tuple[ListRow, ...]:
@@ -394,7 +422,7 @@ class Repository:
             )
         for alert in self.unmatched_alerts:
             fixed = alert.get("first_patched_version")
-            severity = str(alert.get("severity") or "")
+            severity = Severity.of(alert.get("severity")) if alert.get("severity") else None
             rows.append(
                 ListRow(
                     RowTitle(str(alert.get("package") or ""), web_url(alert.get("url")), external=True),
@@ -403,7 +431,7 @@ class Repository:
                         f"fixed in {fixed}" if fixed else "no fixed version yet",
                         str(alert.get("manifest_path") or ""),
                     ),
-                    state=Badge(severity, severity_tone(severity)) if severity else None,
+                    state=Badge(severity, severity.tone) if severity else None,
                 )
             )
         return tuple(rows)
@@ -454,6 +482,12 @@ class Repository:
         return links[0].url if links else f"{self.url}/security"
 
     @property
+    def unrequired_said(self) -> Phrase:
+        """How many checks run without being required, in attention."""
+
+        return Phrase(counted(len(self.unrequired_checks), "check not required", "checks not required"), Tone.ATTENTION)
+
+    @property
     def unrequired_checks(self) -> list[str]:
         """Checks that run on a pull request but the default branch's rules do not
         require: the ones that could stop a merge and do not."""
@@ -495,22 +529,30 @@ class Repository:
         return next(iter(self.releases), None)
 
     @property
-    def production_said(self) -> str:
-        """How production's last deploy ended, in a few words: "" where there is none."""
+    def production_said(self) -> Phrase:
+        """How production's last deploy ended, in a few words and their tone: "" where there is none."""
 
-        return deploy_outcomes.said(self.production)[0] if self.production else ""
-
-    @property
-    def production_tone(self) -> str:
-        """Production's last deploy as a tone: none where there is none."""
-
-        return deploy_outcomes.said(self.production)[1] if self.production else ""
+        return Phrase(*deploy_outcomes.said(self.production)) if self.production else Phrase("")
 
     @property
-    def verified_tone(self) -> str:
-        """``production_verified`` as a tone: none where the deploy ran no check."""
+    def deploy_said(self) -> Phrase:
+        """Production's last deploy and whether it passed the checks it ran, in their tone."""
 
-        return {True: Tone.GOOD, False: Tone.SERIOUS}.get(self.production_verified, "")
+        if self.production_verified:
+            return Phrase("Verified", Tone.GOOD)
+        if self.production_verified is False:
+            return Phrase("Failed its checks", Tone.SERIOUS)
+        return Phrase("Deployed" if self.production else "No deploy found")
+
+    @property
+    def verification_said(self) -> Phrase:
+        """What the checks production's last deploy ran came to, where it ran any."""
+
+        if self.production_verified is None:
+            return Phrase("")
+        if self.production_verified:
+            return Phrase("Verified before deploying", Tone.GOOD)
+        return Phrase("Verification failed", Tone.SERIOUS)
 
     @property
     def deployed_cleanly(self) -> bool:
@@ -606,6 +648,14 @@ def repository_for(url: str) -> Repository | None:
 
     key = repository_key(url)
     return read_once("github_estate.by_key", load).get(key) if key else None
+
+
+def last_push(record: Any) -> datetime | None:
+    """When a record's repository last moved: GitHub's reading of it where the
+    App reads it, else the public read a refresh stored as its ``last_push_at``."""
+
+    repository = repository_for(record.repository_url)
+    return (moment(repository.pushed_at) if repository is not None else None) or record.last_push_at
 
 
 def build_of(image: str) -> dict[str, Any] | None:

@@ -8,6 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -26,7 +27,7 @@ from .security import Principal, person
 lazy from . import dashboard
 lazy from .decisions import decision
 lazy from .domains import attention_urls
-lazy from .finding_model import Finding
+lazy from .findings.model import Finding
 
 # How long a set-aside mark outlives its item before it is deleted. A mark
 # never hides an item raised again after it (``with_aside_state``).
@@ -71,7 +72,7 @@ class RestoreCommand:
 
 
 def item_key(source_id: str, key: str) -> str:
-    # An item is identified by what it is about: its source and its finding's key (``findings.finding_key``).
+    # An item is identified by what it is about: its source and its finding's key (``findings.fold.finding_key``).
     return f"{source_id}:{key}"[:ITEM_KEY_LENGTH]
 
 
@@ -296,7 +297,7 @@ def filter_items(
 ) -> list[dict[str, Any]]:
     """The items matching an exact status and source, and words in their text.
 
-    ``about`` keeps the items whose subject is the page at that address.
+    ``about`` keeps the items about the page at that address (``about_urls``).
     """
 
     query = query.strip().casefold()
@@ -308,9 +309,29 @@ def filter_items(
         for item in items
         if (not status or item["status"] == status)
         and (not source or item["source_id"] == source)
-        and (not about or (item.get("subject") or {}).get("url") == about)
+        and (not about or about in about_urls(item))
         and (not query or query in " ".join((item["source"], item["label"], item["detail"], item["action"])).casefold())
     ]
+
+
+def about_urls(item: Mapping[str, Any]) -> tuple[str, ...]:
+    """The pages an item is about: its subject's, and each of what follows
+    from it, so it stands on the page of each and is counted there."""
+
+    return tuple(_about(item))
+
+
+def about_choices(items: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, str], ...]:
+    """``(url, name)`` of each page any of ``items`` is about, what the
+    ``about`` filter narrows to, by name."""
+
+    named = {url: label for item in items for url, label in _about(item).items()}
+    return tuple(sorted(named.items(), key=lambda choice: choice[1].casefold()))
+
+
+def _about(item: Mapping[str, Any]) -> dict[str, str]:
+    subjects = (item.get("subject"), *(each.get("subject") for each in item.get("consequences", ())))
+    return {subject["url"]: subject["label"] for subject in subjects if subject and subject.get("url")}
 
 
 def _audit(user, message: str, count: int) -> None:

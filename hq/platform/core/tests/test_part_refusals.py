@@ -10,10 +10,10 @@ from django.test import RequestFactory, SimpleTestCase
 from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.pages import PageAction, RowOrder
 from hq.platform.application.printable import Unprintable
+from hq.platform.application.status_pill import status_pill
+from hq.platform.application.table_layout import TRACKS
 from hq.platform.application.tables import Cell, DataTable, Row, RowEditor, TableColumn
-from hq.platform.core.table_layout import TRACKS
 from hq.platform.core.templatetags.action_tags import MOST_BESIDE, head_actions
-from hq.platform.core.templatetags.status_tags import status_pill
 from hq.platform.core.templatetags.value_tags import or_empty
 from hq.platform.core.testing import leaving, render
 
@@ -106,22 +106,40 @@ class ButtonRefusalTests(SimpleTestCase):
 
 class StatusRefusalTests(SimpleTestCase):
     def test_a_pairing_of_options_a_state_cannot_draw_is_refused(self):
+        from hq.platform.application.tone import Phrase
+
         for options in (
             # Context ink is only for a dotted state.
-            {"tone": "good", "ink": "context"},
-            {"tone": "good", "ink": "context", "pill": False},
-            {"tone": "good", "ink": "other", "dot": True},
-            # A mark stands only before a state's words.
-            {"tone": "good", "icon": "check-circle"},
-            {"tone": "good", "icon": "check-circle", "pill": False, "dot": True},
-            {"tone": "good", "icon": "check-circle", "chip": True},
-            # A chip is a name, in no tone.
-            {"chip": True, "tone": "good"},
-            {"chip": True, "pill": False},
+            {"ink": "context"},
+            {"ink": "context", "pill": False},
+            {"ink": "other", "dot": True},
+            # A mark stands where a dot would.
+            {"icon": "check-circle", "dot": True},
+            {"icon": "check-circle", "chip": True},
+            # A chip is a name, with no dot.
             {"chip": True, "dot": True},
         ):
             with self.subTest(options), self.assertRaises(ValueError):
-                status_pill("Up", **options)
+                status_pill(Phrase("Up", "good"), **options)
+        # Its tone is its words': no option sets one beside them.
+        with self.assertRaises(TypeError):
+            status_pill("Up", tone="good")
+
+    def test_a_tone_is_written_only_as_one_value_with_its_words(self):
+        for source in (
+            '{% status words tone="attention" %}',
+            "{% status a.label tone=b.tone %}",
+            "{% status a tone=b %}",
+        ):
+            with self.subTest(source), self.assertRaises(TemplateSyntaxError):
+                Template(source)
+        for source in (
+            '{% status "Up" tone="good" %}',
+            "{% status a.label tone=a.tone %}",
+            "{% status a.b.label tone=a|t %}",
+        ):
+            with self.subTest(source):
+                Template(source.replace("|t", "|urgency_tone"))
 
     def test_a_word_that_is_no_tone_is_refused_wherever_a_tone_colors_words(self):
         """A misspelled tone fails where it is drawn, never drawn as neutral,
@@ -130,15 +148,17 @@ class StatusRefusalTests(SimpleTestCase):
 
         for source in (
             "{{ tone|tone_class }}",
-            '{% status "Example" tone=tone %}',
-            '{% status "Example" tone=tone dot=True %}',
-            '{% status "Example" tone=tone pill=False %}',
-            '{% status "Example" tone=tone icon="shield" pill=False %}',
+            "{% status x.label tone=x.tone %}",
+            "{% status x.label tone=x.tone dot=True %}",
+            "{% status x.label tone=x.tone pill=False %}",
+            '{% status x.label tone=x.tone icon="shield" pill=False %}',
         ):
             for word in ("goood", "archived", "drifted"):
                 refused = self.assertRaises((ValueError, TemplateSyntaxError))
                 with self.subTest(source, word=word), refused:
-                    engines["django"].from_string(source).render({"tone": word})
+                    engines["django"].from_string(source).render(
+                        {"tone": word, "x": {"label": "Example", "tone": word}}
+                    )
 
 
 class SectionRefusalTests(SimpleTestCase):

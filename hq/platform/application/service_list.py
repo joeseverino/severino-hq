@@ -11,15 +11,8 @@ from typing import Any
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 
 from .adoption import ADOPT, AdoptCommand, adopt
-from .contracts import Effect
-from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
-from .path_records import PathRecord
-from .projection import page_of, projection_scope, read_once
-from .record_errors import RecordNotFound
-from .resources import EmptyQuery
-from .security import Capability
-from .service_facets import zone_holding
-from .service_records import (
+from .answers.path import PathRecord
+from .answers.service import (
     AliasRecordPart,
     ExposurePart,
     FacetPart,
@@ -28,6 +21,13 @@ from .service_records import (
     ServiceRow,
     SummaryPart,
 )
+from .contracts import Effect
+from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
+from .projection import page_of, projection_scope, read_once
+from .record_errors import RecordNotFound
+from .resources import EmptyQuery
+from .security import Capability
+from .service_facets import zone_holding
 from .services import (
     CONTAINER_KIND,
     HQ_MARK,
@@ -40,11 +40,11 @@ from .services import (
     service_catalog,
 )
 from .tone import Tone
-lazy from . import connections, zones
+lazy from . import machines, zones
 lazy from .derived_reads import get_path, serialize_path
 lazy from .facts import readings
 lazy from .hq_self import hq_service
-lazy from .record_saves import row
+lazy from .records.saves import row
 lazy from .service_context import service_summary
 
 
@@ -61,7 +61,7 @@ def listed_services(favorites: tuple[str, ...] = ()) -> tuple[Service, ...]:
 
 def _listed(favorites: tuple[str, ...]) -> tuple[Service, ...]:
     catalog = service_catalog()
-    own = hq_service(catalog=connections.machines_once())
+    own = hq_service(catalog=machines.machines_once())
     own_names = frozenset(own.hostnames) if own is not None else frozenset()
     declared = {service.hostname for service in catalog}
     folded = {alias for service in catalog for alias in service.aliases}
@@ -84,9 +84,7 @@ def served_from() -> dict[tuple[str, str], tuple[str, ...]]:
 
 
 def _served_from() -> dict[tuple[str, str], tuple[str, ...]]:
-    named = {
-        alias: machine.name for machine in connections.machines_once() for alias in (machine.name, *machine.aliases)
-    }
+    named = {alias: machine.name for machine in machines.machines_once() for alias in (machine.name, *machine.aliases)}
     found: dict[tuple[str, str], list[str]] = {}
     for service in listed_services():
         answers = service.answers

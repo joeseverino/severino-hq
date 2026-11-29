@@ -44,7 +44,7 @@ from .security import Capability, Principal
 lazy from . import osv, services, zones
 lazy from .app_updates import app_updates
 lazy from .attestations import reduce
-lazy from .containers import containers
+lazy from .containers.running import containers
 lazy from .entity_links import https_url
 lazy from .github_public import GitHubReadError, get
 lazy from .images import ImageRef, newer, version
@@ -193,7 +193,7 @@ def _tags_of_untagged(image: ImageRef, pulled: Iterable[str]) -> tuple[str, ...]
 
 def wanted_upstreams() -> tuple[str, ...]:
     """``owner/repository`` for every GitHub repository a running image is
-    built from, however that is known (``application.containers.source_of``)."""
+    built from, however that is known (``application.containers.running.source_of``)."""
 
     return tuple(sorted({item.standing.upstream for item in containers() if item.standing.upstream}))
 

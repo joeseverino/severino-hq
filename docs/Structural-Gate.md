@@ -65,8 +65,11 @@ constructor. The constructors are read from the resource contract's modules
 (`CONTRACTS` in `tools/structural/classify.py`, `integration_specs.py` and
 `search_contracts.py`): every class either declares with
 `@dataclass(frozen=True)`, and every classmethod such a class declares. A frozen
-dataclass added to either module is a constructor from then on. Relative
-imports are resolved.
+dataclass added to either module is a constructor from then on. So is a class
+built on constructors alone whose body is a docstring and instance methods (no
+dunder, no decorator but `override`), defined in the declaring module or
+imported from one that defines it: constructing it is its bases' work, and it
+offers their classmethods. Relative imports are resolved.
 
 Constructor rebinding, lists and dicts, operators, control flow, starred
 arguments and computed calls do not qualify.
@@ -181,6 +184,7 @@ With the repository indexed in a code knowledge graph, ask:
 | Did I re-implement something? | `mise run lint:structural`, which compares every fingerprint (`f.fp`) at the bar's threshold; the graph's `SIMILAR_TO` edges hold only the pairs at 95% | no new executable pair outside tests; the classifications above |
 | Hidden O(n²)? | `MATCH (f) WHERE (f:Function OR f:Method) AND f.linear_scan_in_loop >= 1 RETURN f.qualified_name, f.linear_scan_in_loop` | every hit bounded by a fixed or small input |
 | Did I tangle the call graph? | `get_architecture(aspects: ["cycles"])` | no new confirmed cycle |
+| Which modules import each other in a cycle, and which imports would break it? | `mise run audit:cycle`, from grimp's graph rather than this one; the orchestrator runs it before briefing cycle work, and a review before measuring the cycle | no new module in a cycle |
 
 Index the checkout you work in before asking the graph anything; a worktree is
 its own checkout. Write the queries exactly as given, and mind the traps in
@@ -195,6 +199,7 @@ this engine:
 | `NOT <prop> CONTAINS "..."` returns **no rows at all** rather than the complement, so a negated filter reads as a clean bar when it measured nothing | filter positively, or return the rows and exclude test paths by eye |
 | `INHERITS` edges stop at the repository boundary, so the classes HQ extends from Django, pydantic or the standard library are not in the graph | `rg -o '^class \w+\(([A-Za-z_.]+)'` lists them |
 | Python's `.get()` on a dict resolves to any class method named `get`, so view classes turn up in cycles they have nothing to do with | confirm a cycle before believing it: read the function and check it really calls into the loop |
+| The engine reads every `lazy` import as a parse error, so about half the Python files are indexed as partial and their imports are missing | ask import questions of grimp: `mise run audit:layers` and `mise run audit:cycle` |
 | `trace_path`'s first hop is exact, but deeper hops resolve generic names (`get`, `handle`, `search`) optimistically | use it for blast radius, and verify before acting on a three-hop claim |
 
 Re-index after a change and re-run them. A result that moved the wrong way is

@@ -5,9 +5,8 @@ rule of a period with no data (drawn as its own mark, counted in no total) is
 in one short module.
 """
 
-lazy from hq.platform.core.included_parts import CADENCE_MARK
-
 from .display_words import display
+from .pieces import Partial
 from .tables import Cell, DataTable, Piece, Row, TableColumn
 lazy from .absence import NoneHeld
 
@@ -166,7 +165,7 @@ class CadenceMatrix:
                         lines=(Cell(row.detail, muted=True, shows="narrow-more"),) if row.detail else (),
                     ),
                     *(
-                        Cell(piece=Piece(CADENCE_MARK, {"week": week}, words=week.said or week.label))
+                        Cell(piece=Piece(Partial.CADENCE_MARK, {"week": week}, words=week.said or week.label))
                         for week in row.weeks
                     ),
                     Cell(row.tally),

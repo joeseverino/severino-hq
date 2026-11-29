@@ -79,6 +79,11 @@ const (
 	// rehearsalPagesBound bounds the walk of every page, inside the
 	// rehearsal's own bound.
 	rehearsalPagesBound = 3 * time.Minute
+	// rehearsalCgroup is the web container's own cgroup, as it sees it: the
+	// daemon runs each container in a private cgroup namespace
+	// (default-cgroupns-mode), so its /sys/fs/cgroup is its cgroup v2
+	// directory (the kernel's Documentation/admin-guide/cgroup-v2.rst).
+	rehearsalCgroup = "/sys/fs/cgroup/"
 )
 
 // The checks the rehearsal runs in the web process, as python one-liners.
@@ -159,6 +164,9 @@ type rehearsing struct {
 	log                  io.Writer
 	// own is the run every container of the rehearsal is labeled with.
 	own ownRun
+	// ready is how long the web container took from its start to answer
+	// ready; zero where that was not read.
+	ready time.Duration
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
@@ -207,7 +215,6 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "job", "no.such.job"); err == nil {
 		said.jobs = "failed"
 	}
-	_, _ = r.exec(ctx, "docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", rehearsalName)
 	said.memory = "killed"
 	if killed, err := r.exec(ctx, "docker", "inspect", "--format", "{{.State.OOMKilled}}", rehearsalName); err == nil && strings.TrimSpace(killed) == "false" {
 		said.memory = "ok"
@@ -215,17 +222,34 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	said.plan = r.plan(ctx)
 	// Last, so a second process in the web container's memory cannot trip
 	// the memory check or starve the bridge the plan asks.
-	said.pages = r.pages(ctx)
+	said.pages = r.pages(ctx, r.cgroupBytes(ctx, "memory.current"))
 	return said
 }
 
 // WalkedPages is the document `manage.py page_costs` prints
-// (hq.platform.core.page_costs.walk): the release's revision, and each page's
-// costs by its address, or why it read none.
+// (hq.platform.core.page_costs.walk): the release's revision, the extensions
+// its image composed, and each page's costs by its address, or why it read
+// none. The rehearsal adds what it measured of the web container around the
+// walk before it keeps the document.
 type WalkedPages struct {
-	Revision string              `json:"revision"`
-	Unread   string              `json:"unread,omitempty"`
-	Pages    map[string]PageCost `json:"pages"`
+	Revision   string              `json:"revision"`
+	Unread     string              `json:"unread,omitempty"`
+	Extensions []ComposedExtension `json:"extensions,omitempty"`
+	Pages      map[string]PageCost `json:"pages"`
+	// Bytes the web container's cgroup held before the walk (memory.current)
+	// and at most since it started, the walk included (memory.peak); zero
+	// where unread.
+	MemoryBefore int64 `json:"memory_before,omitempty"`
+	MemoryPeak   int64 `json:"memory_peak,omitempty"`
+	// ReadyMS is the milliseconds from the web container's start to its
+	// first ready answer; zero where unread.
+	ReadyMS int64 `json:"ready_ms,omitempty"`
+}
+
+// ComposedExtension is an extension the rehearsed image composed.
+type ComposedExtension struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
 }
 
 // PageCost is what one page cost to draw.
@@ -239,11 +263,12 @@ type PageCost struct {
 }
 
 // pages walks every page the release lists, in its web process on the copy,
-// and keeps the document in RehearsalPagesPath for the controller to read.
-// It is "ok" when every page answers 200 or a redirect, "<n>-failed" when n
-// answer anything else, and "unread" when the walk read nothing. Page names
-// go only to the private log and the root-only document.
-func (r *rehearsing) pages(ctx context.Context) string {
+// and keeps the document in RehearsalPagesPath for the controller to read,
+// with memoryBefore, the peak after the walk and the time to ready. It is
+// "ok" when every page answers 200 or a redirect, "<n>-failed" when n answer
+// anything else, and "unread" when the walk read nothing. Page names go only
+// to the private log and the root-only document.
+func (r *rehearsing) pages(ctx context.Context, memoryBefore int64) string {
 	kept := r.RehearsalPagesPath()
 	if err := os.Remove(kept); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintln(r.log, err)
@@ -266,9 +291,13 @@ func (r *rehearsing) pages(ctx context.Context) string {
 		fmt.Fprintf(r.log, "The walk printed no document: %q\n", document)
 		return "unread"
 	}
-	if err := os.MkdirAll(r.State, 0o755); err != nil {
+	walked.MemoryBefore, walked.MemoryPeak = memoryBefore, r.cgroupBytes(ctx, "memory.peak")
+	walked.ReadyMS = r.ready.Milliseconds()
+	if measured, err := json.Marshal(walked); err != nil {
 		fmt.Fprintln(r.log, err)
-	} else if err := atomicfile.WriteFile(kept, []byte(document+"\n"), 0o600); err != nil {
+	} else if err := os.MkdirAll(r.State, 0o755); err != nil {
+		fmt.Fprintln(r.log, err)
+	} else if err := atomicfile.WriteFile(kept, append(measured, '\n'), 0o600); err != nil {
 		fmt.Fprintln(r.log, err)
 	}
 	if walked.Unread != "" {
@@ -286,6 +315,20 @@ func (r *rehearsing) pages(ctx context.Context) string {
 		return strconv.Itoa(failed) + "-failed"
 	}
 	return "ok"
+}
+
+// cgroupBytes is one of the web container's cgroup memory files, read
+// inside it, in bytes; zero where it cannot be read.
+func (r *rehearsing) cgroupBytes(ctx context.Context, file string) int64 {
+	out, err := r.exec(ctx, "docker", "exec", rehearsalName, "cat", rehearsalCgroup+file)
+	if err != nil {
+		return 0
+	}
+	bytes, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if err != nil || bytes < 0 {
+		return 0
+	}
+	return bytes
 }
 
 // sandboxes starts each program a shipped service runs from the image's tree
@@ -406,7 +449,7 @@ func (r *rehearsing) startWeb(ctx context.Context) bool {
 		"--pids-limit", "512", "--memory", "1g",
 		"--mount", "type=volume,target="+Spool,
 		"--env", "TMPDIR="+Spool,
-		"--env", "SEVERINO_CONTROLLER_DOORBELL="+hostcore.RunDir+"/controller-doorbell",
+		"--env", "SEVERINO_CONTROLLER_DOORBELL="+ControllerDoorbell,
 		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket,
 		"--env", "SEVERINO_APP_ENV_PATH="+appEnv,
 		"--mount", "type=volume,source="+rehearsalData+",target=/data",
@@ -419,6 +462,7 @@ func (r *rehearsing) startWeb(ctx context.Context) bool {
 	ready := false
 	for deadline := time.Now().Add(rehearsalReady); time.Now().Before(deadline); {
 		if _, err := r.exec(ctx, "docker", "exec", rehearsalName, "hq-controller", "ready", rehearsalReadyURL); err == nil {
+			r.ready = r.sinceStart(ctx, time.Now())
 			ready = true
 			break
 		}
@@ -433,6 +477,20 @@ func (r *rehearsing) startWeb(ctx context.Context) bool {
 	}
 	_, _ = r.exec(ctx, "docker", "logs", "--tail", "200", rehearsalName)
 	return ready
+}
+
+// sinceStart is how long before at the web container started, as the daemon
+// recorded its start; zero where that is unread or after at.
+func (r *rehearsing) sinceStart(ctx context.Context, at time.Time) time.Duration {
+	out, err := r.exec(ctx, "docker", "inspect", "--format", "{{.State.StartedAt}}", rehearsalName)
+	if err != nil {
+		return 0
+	}
+	started, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(out))
+	if err != nil || started.After(at) {
+		return 0
+	}
+	return at.Sub(started)
 }
 
 // plan runs the image's controller in plan mode on copies of what the host

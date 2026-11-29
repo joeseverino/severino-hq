@@ -46,9 +46,26 @@ logger = logging.getLogger("severino.derivations")
 
 # The clock, as the module holds it. The host's derivations reach it only
 # through the functions below, which is what lets a test forbid every other way
-# in, and ``derivation_testing.frozen`` hold it still.
-clock = timezone.now
+# in, ``derivation_testing.frozen`` hold it still, and ``pinned`` hold it for
+# one read.
+_wall = timezone.now
 _localdate = timezone.localdate
+
+
+def clock() -> datetime:
+    """Now, or the moment the block in progress is ``pinned`` at."""
+
+    return _PINNED.get() or _wall()
+
+
+@contextmanager
+def pinned(moment: datetime) -> Iterator[None]:
+    """Read the clock at ``moment`` in the block, deriving every answer
+    afresh: one kept at another moment says that moment's words, and one
+    derived at ``moment`` is kept for no other reader."""
+
+    with _PINNED.set(moment), _UNCACHED.set(True):
+        yield
 
 
 # The longest an answer stands when its computation reads the instant itself,
@@ -108,6 +125,7 @@ def _bookkeeping() -> frozenset[str]:
 _BOOKKEEPING: list[frozenset[str]] = []
 _FRAME: ContextVar[_Frame | None] = ContextVar("hq_derivation_frame", default=None)
 _UNCACHED: ContextVar[bool] = ContextVar("hq_derivation_uncached", default=False)
+_PINNED: ContextVar[datetime | None] = ContextVar("hq_derivation_pinned", default=None)
 _AHEAD: ContextVar[bool] = ContextVar("hq_derivation_ahead", default=False)
 
 
@@ -242,7 +260,7 @@ def _local_day(value: datetime | None = None, timezone: Any = None) -> date:
     return _localdate(value, timezone)
 
 
-_django_now = clock
+_django_now = _wall
 timezone.now = _now
 timezone.localdate = _local_day
 
@@ -820,6 +838,18 @@ def asked_of(table: str) -> bool:
     with _ASKS_LOCK:
         asked = [name for name, asks in _ASKS.items() if asks]
     return any((declared := DERIVATIONS.get(name)) is not None and declared.reads_table(table) for name in asked)
+
+
+@contextmanager
+def tables_read() -> Iterator[set[str]]:
+    """The tables the block reads, as a learning derivation learns them: each
+    statement it runs, and every derivation it asks, answered from the cache
+    or not. Filled as the block runs, so a write to none of them leaves what
+    it read standing."""
+
+    frame = _Frame(frozenset(), learns=True)
+    with _FRAME.set(frame), projection_scope(seeded(), apart=True), connection.execute_wrapper(frame.note):
+        yield frame.undeclared
 
 
 def next_due() -> datetime | None:

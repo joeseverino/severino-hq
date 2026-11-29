@@ -6,7 +6,9 @@ Description=Start the Severino HQ controller when HQ has queued work
 # a forged or replayed doorbell causes a run that finds nothing to do.
 #
 # PathExists, as the glance's: the pass deletes the doorbell as it starts, so
-# work queued while it runs still rings when it ends.
+# a ring while it runs still stands when it ends. The pass hears that ring too,
+# through the doorbell's directory lent to it read-only, and claims the work
+# at once beside its sweep; the pass this starts then finds nothing due.
 
 [Path]
 PathExists=/run/severino-hq/controller-doorbell

@@ -8,21 +8,21 @@ from django.views.generic import (
     UpdateView,
 )
 
+from hq.domains.assets.services import managed_domain
+from hq.domains.docs_index.services import related_documents
+from hq.domains.expenses.services import said_totals
 from hq.platform.application import related
-from hq.platform.application.assets import managed_domain
-from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.expenses import said_totals
 from hq.platform.application.labels import dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of, referenced_by_row
 from hq.platform.application.security import web_principal
+from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
 from hq.platform.application.ui import measured
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
-from hq.platform.core.templatetags.status_tags import status_pill
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import ASSET_CATEGORY_CHOICES, PAYMENT_METHOD_CHOICES, Asset
 

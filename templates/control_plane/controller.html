@@ -21,21 +21,19 @@ Nothing here asks it anything.
   {% detail %}
     {% if listener.known %}<small>Last seen {{ listener.seen_at|when }}.</small>{% elif listener_guide %}<small>{% entity listener_guide|outside label="Setup guide" %}</small>{% endif %}
   {% endfact %}
-  {% fact "Reading" icon="eye" tone=sight.tone %}
-    {% include "partials/_reading_age.html" with at=controller.swept_at only %}
+  {% fact "Reading" icon="eye" %}
+    {% if controller.swept_at %}{% status sight.said %}{% else %}{% include "partials/_reading_age.html" with at=controller.swept_at only %}{% endif %}
   {% detail %}
-    {% if controller.swept_at %}<small>{{ sight.sees }}{% dot %}{{ sight.said }}</small>{% endif %}
+    {% if controller.swept_at %}<small>{{ sight.sees }}{% dot %}{% include "partials/_reading_age.html" with at=controller.swept_at only %}</small>{% endif %}
   {% endfact %}
-  {% fact "Next read" icon="clock" tone=controller.overdue_tone %}
-    {% if not standing.known %}After the first run{% elif controller.overdue %}Overdue{% elif controller.sweep_due %}Shortly{% elif controller.next_sweep_at %}In {{ controller.next_sweep_at|when:"length" }}{% else %}After the first run{% endif %}
+  {% fact "Next read" icon="clock" %}
+    {% if not standing.known %}After the first run{% elif controller.overdue %}{% status controller.overdue_said %}{% elif controller.sweep_due %}Shortly{% elif controller.next_sweep_at %}In {{ controller.next_sweep_at|when:"length" }}{% else %}After the first run{% endif %}
   {% detail %}
     {% if not standing.known %}<small>{{ controller.cadence }} once it runs.</small>
     {% elif controller.overdue %}{% list kind="dots" %}<li>{{ controller.oldest.sight.label }}</li><li>{% include "partials/_reading_age.html" with at=controller.oldest.sight.tried_at only %}</li>{% endlist %}<small>{{ controller.cadence }}.</small>
     {% elif controller.sweep_due or controller.next_sweep_at %}<small>{{ controller.cadence }}.</small>{% endif %}
   {% endfact %}
-  {% fact "Pending" icon="layers" tone=controller.queue_tone %}
-    {{ controller.waiting_said|default:"Nothing" }}
-  {% endfact %}
+  {% fact "Pending" icon="layers" value=controller.pending %}
 {% endfacts %}{% endcard %}
 {% comment %}
 Never run: what the controller is, and how to start it and see why it has not

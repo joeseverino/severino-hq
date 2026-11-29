@@ -167,7 +167,6 @@ type Registry struct {
 	held       map[string]heldSource
 	probes     map[runtime.ConnectionProvider]Probe
 	snapshotMu sync.Mutex
-	snapshot   map[string]*cachedRead
 	// githubLedger is what this sweep has spent of each GitHub App
 	// installation's hourly allowance (github_limit.go).
 	githubLedger *githubLedger
@@ -290,30 +289,41 @@ func (r *Registry) Coverage() Coverage {
 	return Coverage{Actions: actions, Readers: readers, Probes: probes}
 }
 
-func (r *Registry) BeginSnapshot() func() {
+// BeginSnapshot starts a sweep: what is read through the context it returns
+// is read once for the sweep (cached), and the sweep's ledgers start empty.
+// The snapshot rides that context alone, so an operation applied while the
+// sweep reads, on a context of its own, neither reads what the sweep cached
+// nor leaves its own reads there.
+func (r *Registry) BeginSnapshot(ctx context.Context) (context.Context, func()) {
 	r.snapshotMu.Lock()
-	r.snapshot = map[string]*cachedRead{}
 	r.refusedCredentials = map[string]string{}
 	r.githubLedger = nil
 	r.snapshotMu.Unlock()
-	return func() {
+	return context.WithValue(ctx, snapshotKey{}, &snapshot{reads: map[string]*cachedRead{}}), func() {
 		r.snapshotMu.Lock()
-		r.snapshot, r.refusedCredentials = nil, nil
+		r.refusedCredentials = nil
 		r.snapshotMu.Unlock()
 	}
 }
 
+type snapshotKey struct{}
+
+// snapshot is one sweep's reads, by key.
+type snapshot struct {
+	mu    sync.Mutex
+	reads map[string]*cachedRead
+}
+
 // cached is load's answer, read once per sweep under key, which names the
-// type it holds.
-func cached[T any](ctx context.Context, r *Registry, key string, load func() (T, error)) (T, error) {
-	r.snapshotMu.Lock()
-	if r.snapshot == nil {
-		r.snapshotMu.Unlock()
+// type it holds; outside a sweep's context, read each time.
+func cached[T any](ctx context.Context, key string, load func() (T, error)) (T, error) {
+	cache, _ := ctx.Value(snapshotKey{}).(*snapshot)
+	if cache == nil {
 		return load()
 	}
-	cache := r.snapshot
-	if found := cache[key]; found != nil {
-		r.snapshotMu.Unlock()
+	cache.mu.Lock()
+	if found := cache.reads[key]; found != nil {
+		cache.mu.Unlock()
 		select {
 		case <-found.ready:
 			value, _ := found.value.(T)
@@ -324,16 +334,16 @@ func cached[T any](ctx context.Context, r *Registry, key string, load func() (T,
 		}
 	}
 	found := &cachedRead{ready: make(chan struct{})}
-	cache[key] = found
-	r.snapshotMu.Unlock()
+	cache.reads[key] = found
+	cache.mu.Unlock()
 	value, err := load()
 	found.value, found.err = value, err
-	r.snapshotMu.Lock()
+	cache.mu.Lock()
 	if err != nil {
-		delete(cache, key)
+		delete(cache.reads, key)
 	}
 	close(found.ready)
-	r.snapshotMu.Unlock()
+	cache.mu.Unlock()
 	return value, err
 }
 

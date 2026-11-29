@@ -10,7 +10,9 @@ The tables written are the ones whose revisions moved (``core.revisions``),
 which every writer moves, in any process. The keeper of derived answers reads
 them in each pass and tells this hub after it has stored what they change
 (``core.ahead``), so a burst of commits is one change and a page asking again
-finds its answer stored.
+finds its answer stored. The hub has two subscribers: the pages' streams
+here, and the agents' listen streams (``mcp.listen``), which hear the tables
+written through ``HUB.hear`` and read each resource they watch again.
 
 Security:
 
@@ -30,7 +32,7 @@ import contextlib
 import secrets
 import threading
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from functools import cache
 from typing import Any
 
@@ -38,7 +40,7 @@ from django.apps import apps
 from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
 from django.views.decorators.http import require_GET
 
-lazy from hq.platform.application.derived_inputs import DASHBOARD_READS, ESTATE_READS, READER_QUEUE_READS
+lazy from hq.platform.application.derived_inputs import reads
 lazy from hq.platform.core import speculation
 
 # How long a stream lasts before the browser opens the next, in seconds.
@@ -61,27 +63,6 @@ KEPT = 512
 BOOT = secrets.token_hex(4)
 
 
-def _reads() -> dict[str, tuple[str, ...]]:
-    return {
-        "estate": (*ESTATE_READS, "control_plane.InboundEvent"),
-        "queue": READER_QUEUE_READS,
-        "dashboard": (*DASHBOARD_READS, "control_plane.DashboardRefreshRequest"),
-        "run": (
-            "jobs.Job",
-            "control_plane.OperationRequest",
-            "control_plane.OperationHost",
-            "control_plane.InboundEvent",
-        ),
-    }
-
-
-@cache
-def reads() -> dict[str, tuple[str, ...]]:
-    """What each part of a page can be drawn from, by the name it declares: model labels."""
-
-    return _reads()
-
-
 @cache
 def _sets_of() -> dict[str, frozenset[str]]:
     """Each table a read set reads, to the sets that read it."""
@@ -93,16 +74,6 @@ def _sets_of() -> dict[str, frozenset[str]]:
     return {table: frozenset(names) for table, names in found.items()}
 
 
-def region(name: str, drawn: bool = True) -> dict[str, str]:
-    """The ``data-`` hooks of a part of a page drawn from the read set
-    ``name`` while ``drawn``: a region of its page, asked for again when a
-    change to it commits; none once the server stops drawing them."""
-
-    if name not in reads():
-        raise ValueError(f"{name!r} is no read set: {', '.join(reads())}.")
-    return {"fragment": "", "fragment-live": name} if drawn else {}
-
-
 class _Hub:
     """The changes heard, numbered, and the streams waiting for the next."""
 
@@ -112,11 +83,28 @@ class _Hub:
         self._kept: deque[tuple[int, frozenset[str]]] = deque(maxlen=KEPT)
         self._waiting: dict[asyncio.Event, asyncio.AbstractEventLoop] = {}
         self._open: Counter[Any] = Counter()
+        self._hearing: list[Callable[[frozenset[str]], None]] = []
+
+    def hear(self, heard: Callable[[frozenset[str]], None]) -> None:
+        """Call ``heard`` with the tables of each change, on the keeper's thread, after the pages are told."""
+
+        with self._lock:
+            self._hearing.append(heard)
 
     def told(self, tables: Iterable[str]) -> None:
         """The tables one pass of the keeper found written: one change, for
-        every set that reads any of them."""
+        every set that reads any of them, and for each subscriber that hears."""
 
+        written = frozenset(tables)
+        if not written:
+            return
+        self._pulse(written)
+        with self._lock:
+            hearing = list(self._hearing)
+        for heard in hearing:
+            heard(written)
+
+    def _pulse(self, tables: frozenset[str]) -> None:
         sets_of = _sets_of()
         names = frozenset(name for table in tables for name in sets_of.get(table, ()))
         if not names:

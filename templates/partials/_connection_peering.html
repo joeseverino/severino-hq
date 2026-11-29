@@ -1,10 +1,10 @@
 {% comment %}
 How this request reaches HQ: You, the link and HQ, with the verdict on the
-link. Given ``connection`` (request_connection.Connection) and the estate's
+link. Given ``connection`` (request.connection.Connection) and the estate's
 ``posture``, if any. Its box is the container its narrow layout asks of, so
 it stacks wherever it is drawn.
 
-``#carriage``, given ``peering`` (request_connection.Peering), is a fact's
+``#carriage``, given ``peering`` (request.connection.Peering), is a fact's
 value: which network the link rides over, and for a link that crosses the
 internet, a lookup of the address it crosses from.
 {% endcomment %}

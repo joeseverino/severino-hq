@@ -15,7 +15,7 @@ from typing import Annotated
 from django.utils import timezone
 from pydantic import Field
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory, attempted_at
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
 from hq.domains.control_plane.names import HOSTNAME_LENGTH
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import FIREWALL_KIND, TAILNET_LOCK_KIND
@@ -32,8 +32,8 @@ from .read_requests import forced_reads
 from .record_errors import RecordNotFound
 from .security import Principal
 lazy from . import machines
-lazy from .connection_security import ingress_kinds
-lazy from .credential_sight import fed_kinds
+lazy from .connections.credential_sight import fed_kinds
+lazy from .connections.security import ingress_kinds
 lazy from .entity_links import entity_link
 lazy from .inbound_events import covers
 lazy from .service_list import listed_service
@@ -141,12 +141,7 @@ def _due(kinds: tuple[str, ...], now: datetime) -> list[str]:
     # Judged by the last attempt, not the last reading that worked: a provider
     # that is down or refusing stores nothing new, and judged by its last good
     # reading it would be due again the moment it was asked, without end.
-    attempted = {
-        kind: attempted_at(observed_at, updated_at)
-        for kind, observed_at, updated_at in ProviderInventory.objects.filter(kind__in=kinds).values_list(
-            "kind", "observed_at", "updated_at"
-        )
-    }
+    attempted = dict(ProviderInventory.objects.filter(kind__in=kinds).values_list("kind", "read_at"))
     return [
         kind
         # One no sweep has stored cannot be answered, so it is not asked for.

@@ -6,7 +6,7 @@ from hq.domains.control_plane.observations.host import RehearsedPage
 from hq.platform.core.models import ServerError
 
 from ...release_snapshots import ReleaseReadings, keep
-from . import Ago, Example, Examples, Raised, ago
+from . import Ago, Example, Examples, Raised, ago, on
 
 KIND = "github.repository"
 SOURCE = "https://github.com/example/hq"
@@ -129,12 +129,11 @@ def heavier(*deployments: dict) -> Example:
         },
         raises=(
             Raised(
-                title="2 pages heavier in release aaaaaaa than the release before",
+                on("Release aaaaaaa", "2 pages heavier than the release before"),
                 evidence=(
                     ("/search/", "Queries 17, up from 16"),
                     ("/infrastructure/topology/", "HTML per row 920 B, up from 800 B"),
                 ),
-                primary=("Open release", f"/hq/releases/{LIVE}/"),
             ),
         ),
     )
@@ -148,9 +147,8 @@ EXAMPLES = (
                 CHECK_FAILED,
                 raises=(
                     Raised(
-                        title="Release aaaaaaa went live with a check failed",
+                        on("Release aaaaaaa", "Went live with a check failed"),
                         evidence=(("Went live", "2\N{NO-BREAK SPACE}hours ago"),),
-                        primary=("Open release", f"/hq/releases/{LIVE}/"),
                     ),
                 ),
             ),
@@ -171,11 +169,8 @@ EXAMPLES = (
                 ),
                 raises=(
                     Raised(
-                        title="3 server errors since release aaaaaaa went live",
-                        evidence=(
-                            ("/infrastructure/topology/", "2 errors"),
-                            ("/domains/example.com/mail/", "1 error"),
-                        ),
+                        on("Release aaaaaaa", "3 server errors since it went live"),
+                        evidence=(("/infrastructure/topology/", "2 errors"), ("/domains/example.com/mail/", "1 error")),
                         primary=("Open errors", f"/hq/releases/{LIVE}/#errors"),
                     ),
                 ),
@@ -189,10 +184,7 @@ EXAMPLES = (
     ),
     Examples(
         "release-pages-heavier",
-        fires=(
-            heavier(CLEAN, EARLIER_CLEAN),
-            heavier(CLEAN, REDEPLOYED, EARLIER_CLEAN),
-        ),
+        fires=(heavier(CLEAN, EARLIER_CLEAN), heavier(CLEAN, REDEPLOYED, EARLIER_CLEAN)),
         # Every page within its bars, and a release before with no page measured.
         quiet=(
             hq(CLEAN, EARLIER_CLEAN, kept={LIVE: WITHIN, EARLIER: BEFORE}),

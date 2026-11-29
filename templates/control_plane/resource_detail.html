@@ -25,7 +25,7 @@ held request writes nothing and queues nothing by design.
   {% endnotice %}
 {% endif %}
 
-{% problems_about drawn=problems_drawn as problems %}{% include "partials/_problems.html" %}
+{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% problems_about as problems %}{% include "partials/_problems.html" %}{% endif %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the
@@ -37,7 +37,7 @@ declaration's machinery: the controller's actions are the buttons above, and
   {% if container.running.unit %}{% muted element="p" data_run_by_unit=container.running.unit %}The systemd unit <code>{{ container.running.unit }}</code> runs it, and Start, Stop and Restart go through that unit.{% endmuted %}{% endif %}
   {% if container.item %}
   {% partialdef upgrade inline %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan update=container.state.update state=container.state act=container.act %}{% endpartialdef %}
-  {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit %}
+  {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit problems=container.problems %}
   {% endif %}
 {% endif %}
 
@@ -110,7 +110,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     {% if resource.provider_machine %}
       {% muted element="p" %}Managed on {% entity "machine"|entity_of:resource.provider_machine.name %}{% if managing_connections %} through {% listed managing_connections kind="words" %}{% endif %}{% endmuted %}
     {% endif %}
-    {% if resource.origin_machine %}
+    {% if resource.origin_machine and not origin_row %}
       {% muted element="p" %}{{ origin_phrase }} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endmuted %}
     {% endif %}
     {% if service_links %}
@@ -153,7 +153,7 @@ where it is saved and how it relates follow, short cards sharing rows.
     {% if readout_rows %}
       {% facts %}
         {% for row_label, desired, observed, links in readout_rows %}
-          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
+          {% fact row_label %}{% if links %}{% listed links kind="codes" %}{% else %}{% with value=observed|default:desired %}{% present value %}{{ value|readout }}{% endpresent %}{% endwith %}{% endif %}{% if row_label == origin_row %} {% muted %}on{% endmuted %} {% entity "machine"|entity_of:resource.origin_machine.name %}{% endif %}{% if desired and observed and desired != observed %} {% status "HQ expects" desired tone="serious" %}{% endif %}{% endfact %}
         {% endfor %}
       {% endfacts %}
     {% endif %}

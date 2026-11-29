@@ -3,8 +3,8 @@
 from collections.abc import Iterable
 from dataclasses import replace
 
+from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Cell, Piece
-lazy from hq.platform.core.included_parts import CHANGE
 
 
 def run(values: Iterable[Cell]) -> Cell:
@@ -24,4 +24,4 @@ def change(was: str, now: str, *, url: str = "", code: bool = False) -> Cell:
     """A value and the one it changes into, as the change part draws them:
     identifiers with ``code``, the new one linked outside HQ with ``url``."""
 
-    return Cell(piece=Piece(CHANGE, {"from": was, "to": now, "url": url, "code": code}, f"{was} to {now}"))
+    return Cell(piece=Piece(Partial.CHANGE, {"from": was, "to": now, "url": url, "code": code}, f"{was} to {now}"))

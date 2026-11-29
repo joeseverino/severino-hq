@@ -35,19 +35,20 @@ from .conditions import DEGRADED, DRIFTED, READY, holding
 from .integration_specs import Kept, command_adapter, keeps
 from .projection import read_once
 from .record_errors import PolicyError
-from .record_saves import Held, as_sent, found, held, row, written
+from .records.saves import Held, as_sent, found, held, row, written
 from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Principal
 from .tone import Tone, Toned
 lazy from .absence import NOT_CHECKED
+lazy from .answers.managed import HealthPart, ManagedResourceItem
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consented, consent
 lazy from .delivery_progress import deploying_label
+lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
 lazy from .locate import names_by_connection
-lazy from .managed_records import HealthPart, ManagedResourceItem
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import OperationItem, ResourceSaved, queue_reconcile
@@ -595,13 +596,13 @@ def _save(
         advance_dependents(delivery_targets())
     applying = _apply_saved(resource, replaced, consented=consented) if changed and consented is not None else None
 
+    named = record_name(resource.kind, resource.spec, resource.key)
     return {
         "ok": True,
         "created": created,
         "resource": serialize_resource(resource),
         "applying": applying,
-        "message": f"{'Added' if created else 'Updated'} “{resource.key}”."
-        + (f" {APPLIES_SHORTLY}" if applying else ""),
+        "message": f"{'Added' if created else 'Updated'} “{named}”." + (f" {APPLIES_SHORTLY}" if applying else ""),
     }
 
 

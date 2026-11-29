@@ -11,7 +11,7 @@ from django.test import TestCase
 from hq.platform.core.testing import operator
 
 from .. import roles
-from ..connections import ConnectionInstance, ConnectionLink, ConnectionSpec
+from ..connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ..derivation_testing import uncached
 from ..inventory_testing import store
 from ..plugin_testing import offering

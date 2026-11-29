@@ -26,7 +26,7 @@ from .integration_specs import TARGET_KINDS, CapabilitySpec
 from .json_schemas import json_schema
 from .moments import moment
 from .reasons import declared_only
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .refusal_status import Refusal, refusal_of
 
 

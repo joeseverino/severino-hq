@@ -31,9 +31,13 @@ import (
 // pipeline's report of a deploy waits on.
 
 const (
-	// githubSweepCeiling is the most a round spends; repositories read only
-	// because they are due stop at half of it, so a round that reaches it is a bug.
+	// githubSweepCeiling is the most a round spends; what can wait for a later
+	// round stops at githubWaitsPast, so a round that reaches it is a bug.
 	githubSweepCeiling = 150
+	// githubWaitsPast is what a round spends before it leaves what can wait to
+	// a later one: a repository read only because it is due, and why a job
+	// failed, which no record holds yet and so the next read asks again.
+	githubWaitsPast = githubSweepCeiling / 2
 	// githubFloor is what the controller leaves an installation's other users:
 	// the deploy pipeline needs a few requests a deploy, the dependency update
 	// run some hundreds a day.
@@ -225,9 +229,9 @@ func githubSaid(body []byte) string {
 	return strings.TrimSpace(said.Message)
 }
 
-// githubRefusal is a refusal GitHub gave, in its own words: a plan that lacks
-// a feature or a setting that leaves one off is GitHub's to say, never a
-// status for HQ to guess at. One for an allowance, primary or secondary, is
+// githubRefusal is a refusal GitHub gave, its own words kept as the cause
+// behind HQ's (Told): a plan that lacks a feature or a setting that leaves one
+// off is GitHub's to say, a click deeper. One for an allowance, primary or secondary, is
 // the limit and when it lifts. GitHub answers a spent allowance with 403 or
 // 429, and says which by an allowance left at zero, a wait to keep, or its
 // message.
@@ -243,9 +247,7 @@ func githubRefusal(header http.Header, err error, now time.Time) error {
 		if said == "" {
 			return err
 		}
-		worded := *answered
-		worded.Message = said
-		return &worded
+		return answered.Told(said)
 	}
 	why := "GitHub refused the request for a secondary rate limit"
 	if spent {

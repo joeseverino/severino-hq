@@ -5,9 +5,9 @@ from hq.platform.core.template_parts import Example
 ENTRIES = {
     # A status as its words in its tone, among figures, as a change is drawn.
     "status/toned": Example(
-        '{% section "Example changes" %}<p>{% status "+$120.00" tone="good" pill=False %}'
-        ' {% status "−$40.00" tone="attention" pill=False %} {% status "−$900.00" tone="serious" pill=False %}'
-        ' {% status "$0.00" tone="neutral" pill=False %}</p>{% endsection %}'
+        '{% section "Example changes" %}<p>{% status "+$120.00" tone="good" %}'
+        ' {% status "−$40.00" tone="attention" %} {% status "−$900.00" tone="serious" %}'
+        ' {% status "$0.00" tone="neutral" %}</p>{% endsection %}'
     ),
     # A standing state after its dot: its words in its tone, then a heading's
     # own words in the ink around them, the dot alone toned.
@@ -23,18 +23,18 @@ ENTRIES = {
     # only the mark toned.
     "status/icon": Example(
         '{% section "Example standings" %}'
-        '<p>{% status "1 serious" tone="serious" pill=False icon="shield" tip="An example advisory" %}</p>'
-        '<p>{% status "v2.10.0-example-build-with-a-long-name" tone="attention" pill=False icon="deploy" %}</p>'
-        '<p>{% status "Up to date" tone="good" pill=False icon="check-circle" ink="context" %}</p>'
+        '<p>{% status "1 serious" tone="serious" icon="shield" tip="An example advisory" %}</p>'
+        '<p>{% status "v2.10.0-example-build-with-a-long-name" tone="attention" icon="deploy" %}</p>'
+        '<p>{% status "Up to date" tone="good" icon="check-circle" ink="context" %}</p>'
         "{% endsection %}"
     ),
     # A mark alone after the name it stands for, its words said aloud, as a
     # hop's certificate is: confirmed, then only declared.
     "status/mark": Example(
         '{% section "Example hops" %}'
-        '<p>example.com {% status "Example certificate, confirmed" tone="good" pill=False icon="check-circle"'
+        '<p>example.com {% status "Example certificate, confirmed" tone="good" icon="check-circle"'
         ' shown=False tip="Confirmed" %}</p>'
-        '<p>example.org {% status "Example certificate" tone="neutral" pill=False icon="check-circle"'
+        '<p>example.org {% status "Example certificate" tone="neutral" icon="check-circle"'
         ' shown=False tip="Not confirmed yet" %}</p>'
         "{% endsection %}"
     ),

@@ -23,7 +23,7 @@ import httpx2
 import jwt
 
 from hq.platform.application.http_read import UNREACHABLE
-from hq.platform.core.tests.task import Usage
+from tools.task import Usage
 lazy from hq.domains.control_plane.credential_reads import credential_permissions
 lazy from hq.platform.application.entity_links import https_url
 

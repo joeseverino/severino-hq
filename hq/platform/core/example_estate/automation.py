@@ -492,14 +492,18 @@ def _events(
 # that states no result reports none.
 DONE = Ended(
     Ending.SUCCEEDED,
-    events=(("Read what it holds", "ok", ""), ("Empty it", "changed", "Emptied."), ("Check it is empty", "ok", "")),
+    events=(
+        ("Read what the cache holds", "ok", ""),
+        ("Empty the cache", "changed", "Emptied."),
+        ("Check the cache is empty", "ok", ""),
+    ),
 )
 # A preview of it on the server, whose read warned that it could not examine two paths.
 PREVIEWED = Ended(
     Ending.SUCCEEDED,
     events=(
         (
-            "Read what it holds",
+            "Read what the cache holds",
             "ok",
             "Not all paths examined, check warnings for details",
             (
@@ -507,28 +511,42 @@ PREVIEWED = Ended(
                 "Skipped '/srv/example/spool' path due to this access issue: '/srv/example/spool' is not a directory",
             ),
         ),
-        ("Empty it", "changed", ""),
-        ("Check it is empty", "skipped", ""),
+        ("Empty the cache", "changed", ""),
+        ("Check the cache is empty", "skipped", ""),
     ),
 )
 FAILED = Ended(
     Ending.TASK_FAILED,
-    events=(("Read what it holds", "ok", ""), ("Empty it", "failed", "The service did not answer.")),
+    events=(("Read what the cache holds", "ok", ""), ("Empty the cache", "failed", "The service did not answer.")),
 )
-# One whose machine could not be reached, and one cancelled in HQ while it ran.
+# One whose machine could not be reached, one that refused its login's key,
+# and one cancelled in HQ while it ran.
 UNREACHABLE = Ended(
     Ending.UNREACHABLE,
-    events=(("Read what it holds", "unreachable", "Failed to connect to the host via ssh: Connection timed out"),),
+    events=(
+        ("Read what the cache holds", "unreachable", "Failed to connect to the host via ssh: Connection timed out"),
+    ),
+)
+KEY_REFUSED = Ended(
+    Ending.KEY_REFUSED,
+    message="example-cache-admin",
+    events=(
+        (
+            "Read what the cache holds",
+            "refused",
+            "Task failed: Failed to connect to the host via ssh: example-cache-admin@192.0.2.20: Permission denied (publickey).",
+        ),
+    ),
 )
 CANCELLED = Ended(
     Ending.CANCELLED,
-    events=(("Read what it holds", "ok", ""), ("Empty it", "changed", "Emptied.")),
+    events=(("Read what the cache holds", "ok", ""), ("Empty the cache", "changed", "Emptied.")),
 )
 # How far the working run has got: two tasks done, the third under way.
 UNDER_WAY = (
-    ("Read what it holds", "ok", ""),
-    ("Empty it", "changed", "Emptied."),
-    ("Check it is empty", "started", ""),
+    ("Read what the cache holds", "ok", ""),
+    ("Empty the cache", "changed", "Emptied."),
+    ("Check the cache is empty", "started", ""),
 )
 # How the read ended on the machine it last ran on: the result its playbook stated.
 REPORTED = Ended(
@@ -627,6 +645,7 @@ def runs(
         (person, _called_off(person), ""),
         (person, _outlived, ""),
         (person, _reported(UNREACHABLE), ""),
+        (person, _reported(KEY_REFUSED), ""),
         (agent, _reported(CANCELLED), ""),
     )
     count = len(endings) if past is None else past
@@ -776,7 +795,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
             outcome=ended_as(
                 ended.ending,
                 task=failed if ended.ending == Ending.TASK_FAILED else "",
-                host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE) else "",
+                host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE, Ending.KEY_REFUSED) else "",
                 message=ended.message,
             ),
             stated={"readings": {host: ended.readings}} if ended.readings else None,

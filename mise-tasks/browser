@@ -4,12 +4,12 @@
 #MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 # What every leg of a pull request's Browser job reads, which
 # tools/pipeline/legs.py matches its change against: the app, the demo, the
-# two files of elsewhere the app opens, the browser and lint-tool setup, and
-# the job's own definition.
+# two files of elsewhere the app opens, the gate and the demo's check, the
+# browser and lint-tool setup, and the job's own definition.
 #MISE sources=[
 #MISE   "hq/**/*", "hq_sdk/**/*", "templates/**/*", "static/**/*", "demo/**/*", "manage.py",
 #MISE   "controller/api/*.openapi.json", "deploy/systemd/severino-hq-secrets.timer",
-#MISE   "tools/lib/**/*", "tools/lint/package.json", "tools/lint/package-lock.json",
+#MISE   "tools/browser/**/*", "tools/demo_check.py", "tools/lib/**/*", "tools/lint/package.json", "tools/lint/package-lock.json",
 #MISE   "mise-tasks/setup/**/*", "mise-tasks/demo/**/*",
 #MISE   ".github/workflows/ci.yml", ".github/actions/toolchain/**/*",
 #MISE   "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env",

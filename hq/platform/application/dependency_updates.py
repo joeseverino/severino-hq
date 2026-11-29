@@ -24,6 +24,7 @@ from hq.domains.projects.models import Project
 
 from .asks import AskedAnswer, asked_read
 from .freshness import RETRY_AFTER, freshness
+from .github_public import repository_key
 from .projection import iso, read_once
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
@@ -32,7 +33,6 @@ from .tone import Tone
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
 lazy from .moments import moment
-lazy from .projects import repository_key
 lazy from .read_requests import forced_reads
 
 RUN_NOW = "project.dependency_updates.run"
@@ -221,7 +221,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     if "" in asked:
         due = True
-    elif snapshot is not None and not snapshot.reachable and now - snapshot.updated_at < RETRY_AFTER:
+    elif snapshot is not None and not snapshot.reachable and now - snapshot.read_at < RETRY_AFTER:
         due = False
     else:
         runs = _last_runs()

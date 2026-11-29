@@ -17,16 +17,16 @@ from typing import TYPE_CHECKING, Any
 from django.utils.text import capfirst
 
 from .card_items import Answer
-from .container_words import named
-from .containers import Container, containers, published_digest, standing_of
+from .containers.image_findings import ranked
+from .containers.running import Container, containers, published_digest, standing_of
+from .containers.words import named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_checks, repositories
-from .image_findings import ranked
 from .images import ImageRef
 from .projection import projection_scope, read_once
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import counted, ended
-from .upgrades import fixes_said, plan_for, weigh
+from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .app_update_approval import (
     APPLY,
     APPROVE,
@@ -36,14 +36,15 @@ lazy from .app_update_approval import (
     apply_target,
     approval_of,
     approve_target,
+    update_id,
 )
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing, open_target
-lazy from .asks import IDLE, Standing
-lazy from .container_findings import BY_HAND
+lazy from .asks import FAILED, IDLE, Standing
+lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
-lazy from .finding_model import Fact
-lazy from .finding_steps import Does
+lazy from .findings.model import Fact
+lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
 lazy from .sequences import PERSON, Sequence
@@ -159,15 +160,15 @@ class AppUpdate:
     def brings_said(self) -> Answer:
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
-            return Answer(counts, named(self.brings), Tone.SERIOUS)
+            return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
-            return Answer("Nothing serious", tone=Tone.GOOD)
+            return Answer(Phrase("Nothing serious", Tone.GOOD))
         if self.readable and not self.pins:
-            return Answer("Not checked", ("It rebuilds on the host",), Tone.ATTENTION)
+            return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if any(pin.unlisted for pin in self.pins):
             publisher = self.publisher or "Its publisher"
-            return Answer("Can't check", (f"{publisher} publishes no package list",), Tone.ATTENTION)
-        return Answer("Not checked yet", ("Its new image's packages are not read yet",), Tone.ATTENTION)
+            return Answer(Phrase("Can't check", Tone.ATTENTION), (f"{publisher} publishes no package list",))
+        return Answer(Phrase("Not checked yet", Tone.ATTENTION), ("Its new image's packages are not read yet",))
 
     @property
     def evidence(self) -> tuple[Fact, ...]:
@@ -180,6 +181,13 @@ class AppUpdate:
             ("Fixes", self.fixes_said.short),
             (BRINGS, self.brings_said.said),
         )
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """What it moves its app to, each pin as written (``update_id``); none
+        where it moves no pin, and the commit that brings it names the move."""
+
+        return tuple(_reference(pin.after) for pin in self.pins)
 
     def moves(self, item: Container) -> bool:
         return any(each.address == item.address for each in self.containers)
@@ -343,7 +351,14 @@ def _pin(service: str, before: ImageRef | None, after: ImageRef) -> Pin:
 
 
 def _pinned(pin: Pin) -> str:
-    return f"{pin.after.name}:{pin.after.tag}" + (f"@{pin.digest}" if pin.digest else "")
+    return _reference(pin.after, pin.digest)
+
+
+def _reference(image: ImageRef, digest: str = "") -> str:
+    """The reference that names ``image``, pinned to ``digest`` or its own."""
+
+    digest = digest or image.digest
+    return f"{image.name}:{image.tag}" + (f"@{digest}" if digest else "")
 
 
 def _pin_of(item: Container, pins: tuple[Pin, ...]) -> Pin | None:
@@ -413,21 +428,26 @@ class UpdateState:
     pull: Standing | None = None
     update: AppUpdate | None = None
     managed: Managed | None = None
+    # The plan for the move it offers, None where it offers none HQ can weigh.
+    plan: Plan | None = None
+    # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
+    identity: str = ""
 
     @property
     def offered(self) -> UpdateAction | None:
-        """Its press, while nothing holds it back."""
+        """Its press, while nothing holds it back and the step it takes is the person's next."""
 
-        return None if self.reason else self.action
+        return None if self.reason or self.flow.next is None else self.action
 
     @property
     def at_work(self) -> bool:
         """Whether HQ is moving it now, or moved it: nothing is asked of
-        anyone. So it is once the person's steps are done, or while the one
-        they pressed is under way."""
+        anyone. So it is once the person's steps are done and none failed,
+        or while the one they pressed is under way."""
 
         flow, at = self.flow, self.flow.at
-        return bool(flow.steps) and (flow.next is None or (at is not None and at.by == PERSON and at.live))
+        ended = flow.next is None and (at is None or at.standing.state != FAILED)
+        return bool(flow.steps) and (ended or (at is not None and at.by == PERSON and at.live))
 
     @property
     def follows(self) -> str:
@@ -451,29 +471,33 @@ def update_state(item: Container) -> UpdateState:
     request, its repository's default branch, Renovate's last run and the
     playbook that applies it, so no page and no finding decide it twice."""
 
-    plan = plan_for(item)
-    latest = f"{item.standing.tag} to {plan.target_tag}" if plan is not None else ""
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
+        plan = plan_to(item, _pinned(pin) if pin else "")
+        target = _reference(pin.after) if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
         return _decided(
             UpdateKind.OPEN,
-            pin.said if pin else latest,
+            _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
             UpdateAction(APPROVE, approve_target(update)),
             approval_of(update),
             update=update,
+            plan=plan,
+            identity=update_id(update.repository, update.app, target),
         )
     managed = managed_by(item)
     if managed is None:
+        plan = plan_to(item)
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            return UpdateState(UpdateKind.UNMATCHED, latest, words, reason=why)
-        return UpdateState(UpdateKind.BY_HAND, latest, BY_HAND)
+            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, reason=why, plan=plan)
+        return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
+        pinned = _pinned_at_head(item, repository)
         return _decided(
             UpdateKind.MERGED,
             move,
@@ -481,7 +505,11 @@ def update_state(item: Container) -> UpdateState:
             UpdateAction(APPLY, apply_target(managed, head)),
             apply_of(managed.repository, head, (item,)),
             managed=managed,
+            plan=plan_to(item, _reference(pinned)) if pinned else None,
+            identity=update_id(managed.repository, managed.app, target_at_head(item)),
         )
+    plan = plan_to(item)
+    latest = _move(item, plan)
     action = UpdateAction(OPEN, open_target(managed.repository, managed.app))
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
@@ -489,10 +517,24 @@ def update_state(item: Container) -> UpdateState:
         said = ended(f"Asks Renovate to open {held.branch}")
         pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
-        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed)
+        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed, plan=plan)
     said = "Asks Renovate to run."
     pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
-    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed)
+    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
+
+
+def _move(item: Container, plan: Plan | None) -> str:
+    """``2.16.0 to 2.17.1``: from what runs to the version ``plan`` moves it to, "" where none."""
+
+    return f"{item.standing.tag} to {plan.target_tag}" if plan is not None else ""
+
+
+def plan_for(item: Container) -> Plan | None:
+    """The plan for the one move ``item``'s update offers (``update_state``):
+    the pin its pull request or its default branch names, else the newest
+    release published, so the move a card titles is the one whose risk it says."""
+
+    return update_state(item).plan
 
 
 def _decided(
@@ -536,6 +578,19 @@ def _behind(item: Container, repository: Any, app: str) -> str | None:
     if not applied or applied in (build.get("commits") or ()):
         return None
     return f"{applied[:7]} to {str((repository.head or {}).get('sha') or '')[:7]}"
+
+
+def target_at_head(item: Container) -> str:
+    """What its repository's default branch moves ``item`` to, as its
+    update's identity names it (``update_id``): the pin the head holds as
+    written, else the newest commit that changed its app's directory."""
+
+    managed = managed_by(item)
+    repository = repositories()[managed.repository]
+    if (pinned := _pinned_at_head(item, repository)) is not None:
+        return _reference(pinned)
+    build = next((each for each in repository.builds or () if each.get("app") == managed.app), None)
+    return str(((build or {}).get("commits") or [""])[-1])
 
 
 def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:

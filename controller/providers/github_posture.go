@@ -4,6 +4,9 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -115,21 +118,9 @@ type GitHubDeployKey struct {
 func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartName]map[string]int, []GitHubDependabotAlert) {
 	var dependabot []GitHubDependabotAlert
 	found := map[runtime.ReadingPartName]map[string]int{}
-	count := func(name runtime.ReadingPartName, severities []string) {
-		counts := map[string]int{}
-		for _, severity := range severities {
-			counts[strings.ToLower(cmp.Or(severity, "unknown"))]++
-		}
-		found[name] = counts
-	}
-	if alerts, ok := part(ctx, g, runtime.PartCodeScanning, func() ([]githubapi.CodeScanningAlertItems, error) {
-		return json200(g.api.CodeScanningListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.CodeScanningListAlertsForRepoParams{State: new(githubapi.CodeScanningListAlertsForRepoParamsStateOpen), PerPage: new(githubListPage)}))
-	}); ok {
-		severities := []string{}
-		for _, alert := range alerts {
-			severities = append(severities, cmp.Or(string(alert.Rule.SecuritySeverityLevel), string(alert.Rule.Severity)))
-		}
-		count(runtime.PartCodeScanning, severities)
+	count := func(name runtime.ReadingPartName, severities []string) { found[name] = severityCounts(severities) }
+	if alerts, ok := part(ctx, g, runtime.PartCodeScanning, func() ([]githubapi.CodeScanningAlertItems, error) { return g.codeScanning(ctx, nil) }); ok {
+		count(runtime.PartCodeScanning, codeScanningSeverities(alerts))
 	}
 	if alerts, ok := part(ctx, g, runtime.PartDependabot, func() ([]githubapi.DependabotAlert, error) {
 		return json200(g.api.DependabotListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.DependabotListAlertsForRepoParams{State: new("open"), PerPage: new(githubListPage)}))
@@ -152,6 +143,62 @@ func (g *githubRepository) alerts(ctx context.Context) (map[runtime.ReadingPartN
 		count(runtime.PartLeakedCredentials, severities)
 	}
 	return found, dependabot
+}
+
+// codeScanning is the open code scanning alerts on ref, the default branch's
+// for nil.
+func (g *githubRepository) codeScanning(ctx context.Context, ref *string) ([]githubapi.CodeScanningAlertItems, error) {
+	return json200(g.api.CodeScanningListAlertsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.CodeScanningListAlertsForRepoParams{Ref: ref, State: new(githubapi.CodeScanningListAlertsForRepoParamsStateOpen), PerPage: new(githubListPage)}))
+}
+
+func codeScanningSeverities(alerts []githubapi.CodeScanningAlertItems) []string {
+	severities := []string{}
+	for _, alert := range alerts {
+		severities = append(severities, cmp.Or(string(alert.Rule.SecuritySeverityLevel), string(alert.Rule.Severity)))
+	}
+	return severities
+}
+
+// severityCounts is alerts counted by severity, lower-cased.
+func severityCounts(severities []string) map[string]int {
+	counts := map[string]int{}
+	for _, severity := range severities {
+		counts[strings.ToLower(cmp.Or(severity, "unknown"))]++
+	}
+	return counts
+}
+
+// pullAlerts counts each open pull request's open code scanning alerts on
+// its merge ref by severity, where the repository's own were read: a pull
+// request GitHub holds no merge ref of (one that conflicts, answered 404) is
+// left unread, any other failure refuses the part on that pull request, and a
+// spent allowance ends the reads. One whose head and checks are as HQ holds
+// them, every check ended, keeps the alerts HQ holds: an analysis is a check.
+func (g *githubRepository) pullAlerts(ctx context.Context, pulls []GitHubOpenPullRequestRecord, read map[runtime.ReadingPartName]map[string]int) error {
+	if _, ok := read[runtime.PartCodeScanning]; !ok {
+		return nil
+	}
+	for i := range pulls {
+		if held, ok := g.alerted[pulls[i].Number]; ok && held.Head == pulls[i].Head && pulls[i].Checks != nil && pulls[i].Checks.Running == 0 {
+			if checks, err := recast[[]GitHubCheckRun](held.CheckRuns); err == nil && slices.Equal(checks, pulls[i].CheckRuns) {
+				pulls[i].Alerts = map[runtime.ReadingPartName]map[string]int{runtime.PartCodeScanning: held.CodeScanning}
+				continue
+			}
+		}
+		alerts, err := g.codeScanning(ctx, new(fmt.Sprintf("refs/pull/%d/merge", pulls[i].Number)))
+		answered, _ := errors.AsType[*ProviderError](err)
+		if answered != nil && answered.Limited {
+			return err
+		}
+		if err != nil {
+			if answered == nil || answered.HTTPStatus != http.StatusNotFound {
+				refuse(ctx, runtime.PartCodeScanning, g.c.ref, fmt.Sprintf("%s#%d", g.name, pulls[i].Number), err)
+			}
+			continue
+		}
+		pulls[i].Alerts = map[runtime.ReadingPartName]map[string]int{runtime.PartCodeScanning: severityCounts(codeScanningSeverities(alerts))}
+	}
+	return nil
 }
 
 func dependabotAlert(alert githubapi.DependabotAlert) GitHubDependabotAlert {

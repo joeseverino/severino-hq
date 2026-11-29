@@ -69,7 +69,7 @@ func clientRecords(payload adguardapi.Clients, ref string) []any {
 func (r *Registry) adguardClients(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
-		client := r.adguard(ref, true)
+		client := r.adguard(ref)
 		payload, err := json200(client.ClientsStatusWithResponse(ctx))
 		if err != nil {
 			return nil, fmt.Errorf("adguard client list: %w", err)
@@ -159,7 +159,7 @@ type AdGuardDNSRecord struct {
 func (r *Registry) adguardDNS(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
-		client := r.adguard(ref, true)
+		client := r.adguard(ref)
 		status, err := json200(client.StatusWithResponse(ctx))
 		if err != nil {
 			return nil, fmt.Errorf("adguard status: %w", err)

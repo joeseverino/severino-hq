@@ -340,7 +340,7 @@ the record as a caller would send it, which `capabilities.validate_command`
 lays the payload over and validates as one command, so a rule across two
 fields reads the record as it will be. The runner hands a handler the names
 of the fields the payload held when it declares `sent` (`capabilities._run`),
-as it hands `expected_updated_at`, and `record_saves.written` is the one
+as it hands `expected_updated_at`, and `records.saves.written` is the one
 place a write reads them.
 
 The optional `resource` field names the `ResourceSpec` the operation acts on,
@@ -385,8 +385,8 @@ reads. `carry_kinds` names each kind an inbound declaration keeps current
 has passed since it was read: the sweep reports it carried and asks its
 provider nothing, and a page opened asks nothing for it either.
 
-A request is answered once each forced reading is stored after it, and stops
-forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
+A request is answered once each forced reading is read after it, by a pass
+that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
 `POST /infrastructure/connections/read/`, a `connection_ref` or `kind`
 parameter for each subject; a GET is refused.
 
@@ -570,7 +570,7 @@ Clients that need the underlying machine facts can request one declared
 |---|---|
 | `severity` | a floor on the ladder `serious`, `attention`, `neutral`, `good` (`attention` also returns `serious`) |
 | `limit` | caps how many are returned, most severe first |
-| `summary.findings`, `summary.severities` | still count every finding |
+| `summary.findings`, `summary.tones` | still count every finding, `tones` by the tone each one's urgency is drawn in (a notice is neutral) |
 | `summary.returned` | how many came back |
 | `summary.truncated` | whether the limit held any back |
 
@@ -850,7 +850,11 @@ answer's schema component, since a `$ref` response takes no other field.
 Django's real WSGI middleware, using Schemathesis from the tools dependency
 set. Host cases have read authority. A synthetic capability tests authorized
 writes and durable retry without provider effects. Each case rolls back
-database changes and blocks outbound connections.
+database changes and blocks outbound connections. A text field that holds a
+document of a shape no JSON Schema keyword states (a release report) names it
+as its `format`, which the suite draws from that document's own examples; a
+rule between two fields is listed under `x-hq-rules`, and a valid case leaves
+those fields at their defaults.
 
 `manage.py test tests.fuzz.api_links` runs that walk over the example estate,
 with read authority and the writes of the records that live in HQ's database,
@@ -1038,9 +1042,23 @@ resources/list change with a release or the caller's grant, so a client may
 keep them for ten minutes, privately, since only a caller that signed in
 reaches them. A client that holds a `subscriptions/listen` stream hears sooner:
 HQ sends it `notifications/tools/list_changed` when its tools change, through a
-grant change at its admission or its person's role change. The ack honors only
-`toolsListChanged`, since prompts and resources change only with a release. A
-stream opens under the brakes a tool call is under. Its events are held back
+grant change at its admission or its person's role change. A stream that names
+resources (`resourceSubscriptions`, each an `hq://` address below, at most 16,
+`WATCHES_AT_MOST` in `hq/platform/mcp/listen.py`; more is refused with
+`-32602`) is sent `notifications/resources/updated` for each whose answer
+moved, as soon as the change that moved it is stored. HQ reads one again, as
+the caller, only when a change writes a table its last read read, and each
+such read spends one of the agent's calls: past its rate, the read waits for
+`retry_after` and counts as a refused call. An answer moves when what it says
+moves, so a moment worded "5 minutes ago" and later "7 minutes ago" is no
+change. Each is read once as the
+stream opens, so one the caller may not read refuses the listen with that
+read's refusal, and one it can no longer read later is dropped from its stream.
+The ack honors `toolsListChanged` and those resources, since prompts and the
+resource list change only with a release. `mise run watch <address>` holds
+such a stream from a shell, one line per change
+([Development](Development.md#watching-a-resource)). A stream opens under the
+brakes a tool call is under. Its events are held back
 while its agent is paused, blocked or on an unapproved device, and sent once
 the brake lifts. It ends when its token expires, and counts against its agent's
 open streams ([How much an agent may ask](AI.md#how-much-an-agent-may-ask)). A

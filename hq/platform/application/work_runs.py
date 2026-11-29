@@ -6,7 +6,6 @@ much work has run.
 """
 
 import json
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -21,12 +20,10 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
-lazy from hq.domains.control_plane.models import InboundEvent, InboundSource
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-lazy from hq.domains.control_plane.observations.host import DOCKER_CONTAINER
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, QUEUED, RUNNING, Standing
+from .asks import DONE, FAILED, QUEUED, RUNNING, Standing, read_standing
 from .automation_runs import CHECK, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -34,20 +31,18 @@ from .doors import NOBODY, Attribution
 from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
-from .tone import Tone, Toned
+from .tone import Tally, Tone, Toned
 from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import automation_standing
-lazy from .containers import stacks
+lazy from .cadence import automation_standing, swept
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .hq_self import own_machine
 lazy from .labels import dotted
 lazy from .outbound_work import job_names
+lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
-lazy from .resource_operations import HANDOFF
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -64,6 +59,8 @@ class TaskOutcome(Toned):
     SKIPPED = "skipped", Tone.NEUTRAL
     FAILED = "failed", Tone.SERIOUS
     UNREACHABLE = "unreachable", Tone.SERIOUS
+    # The machine answered and refused the login's key.
+    REFUSED = "refused", Tone.SERIOUS
 
 
 # Where a run's result holds its tasks so far, each a ``RunEvent``: written
@@ -78,20 +75,34 @@ STANDS = {
     JobState.FAILED: FAILED,
     JobState.LOST: FAILED,
 }
-# What an operation that ended and found something wrong (a ``Degraded`` or
-# ``Drifted`` condition) says, so it never reads as done.
-PROBLEM_FOUND = "Problem found"
-PROBLEM_TONE = Tone.ATTENTION
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
 # (``Ending.UNKNOWN``).
 STOPPED_REPORTING = "Stopped reporting"
-# What a run or scan that waits says while no worker will take it, in the
-# tone of something to look at: it is neither under way nor waiting its turn.
-NOT_STARTED = "Not started"
-NOT_STARTED_TONE = Tone.ATTENTION
-# What a run or scan waiting its turn says it waits on, where it is followed.
+
+
+class Problem(Toned):
+    """An operation's state no ``JobState`` says."""
+
+    # It ended and found something wrong (a ``Degraded`` or ``Drifted``
+    # condition), so it never reads as done.
+    PROBLEM_FOUND = "Problem found", Tone.ATTENTION
+    # It waits while no worker will take it: neither under way nor waiting its turn.
+    NOT_STARTED = "Not started", Tone.ATTENTION
+
+
+def run_word(label: str) -> JobState | Problem:
+    """The state a run's label (``state_label``) says."""
+
+    return next(each for each in (*JobState, *Problem) if each.label == label)
+
+
+PROBLEM_FOUND = Problem.PROBLEM_FOUND
+NOT_STARTED = Problem.NOT_STARTED
+# What a run or scan waiting its turn says it waits on, where it is followed,
+# and what any other operation, which the controller takes, says.
 WORKER_DUE = "HQ's playbook worker has not taken it yet."
+CONTROLLER_DUE = "The controller has not taken it yet."
 # The states of a run that has no outcome to say yet.
 UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 # A kind of work whose latest run ended so is one to look at.
@@ -213,21 +224,26 @@ class RunEvidence:
 
     @property
     def amiss(self) -> tuple[tuple[str, Tone], ...]:
-        """Each record of its readings whose kind says it in a tone to act on,
-        then each task's warnings, listed in a line, with that tone."""
+        """Each record of its readings whose kind says it in a tone to act on, with that tone."""
+
+        return self._toned(Tone.ATTENTION, Tone.SERIOUS)
+
+    @property
+    def warned(self) -> tuple[tuple[str, Tone], ...]:
+        """Each task's warnings, listed in a line, in the tone to act on."""
 
         # The task and what Ansible warned of it are the playbook's own words.
-        warned = tuple(
+        return tuple(
             (Quoted(dotted(str(event.get("task") or ""), get_text_list(event["warnings"], "and"))), Tone.ATTENTION)
             for event in self.events
             if event.get("warnings")
         )
-        return self._toned(Tone.ATTENTION, Tone.SERIOUS) + warned
 
     @property
     def told(self) -> str:
         """What its readings say it did, in a line: each record to act on,
-        else each its kind says in a good tone; "" where none says either."""
+        else each its kind says in a good tone; "" where none says either.
+        A task's warnings stand beside the task, never in what the run did."""
 
         return "; ".join(line for line, _tone in self.amiss or self._toned(Tone.GOOD))
 
@@ -236,13 +252,13 @@ class RunEvidence:
         """How its tasks ended, counted by outcome ("4 tasks: 2 ok and 2
         skipped"); "" with none ended."""
 
-        counts = Counter(str(event.get("outcome") or "") for event in self.events)
-        ended = [(each, counts[each]) for each in TaskOutcome if each != TaskOutcome.STARTED and counts[each]]
+        tally = Tally(str(event.get("outcome") or "") for event in self.events)
+        ended = tally.drawn(each for each in TaskOutcome if each != TaskOutcome.STARTED)
         if len(ended) == 1:
-            ((outcome, count),) = ended
+            ((count, outcome),) = ended
             return f"{counted(count, 'task')} {outcome}"
-        said = get_text_list([f"{count} {outcome}" for outcome, count in ended], "and")
-        return f"{counted(sum(count for _outcome, count in ended), 'task')}: {said}" if ended else ""
+        said = get_text_list([f"{count} {outcome}" for count, outcome in ended], "and")
+        return f"{counted(sum(count for count, _outcome in ended), 'task')}: {said}" if ended else ""
 
     @property
     def raw_readings(self) -> str:
@@ -280,10 +296,9 @@ class WorkRun:
     # or the command a run's procedure is run through.
     title: str
     kind: str
-    # Its state as seen (``JobState``'s value), in words and as a tone.
+    # Its state as seen (``JobState``'s value), and in words.
     state: str
-    word: str
-    tone: Tone
+    word: JobState | Problem
     # What it is doing or how it ended, in a sentence.
     note: str
     # Who asked for it, through which door, and who approved it, from its audit row.
@@ -303,6 +318,10 @@ class WorkRun:
     actions: tuple[Any, ...] = ()
 
     @property
+    def tone(self) -> Tone:
+        return self.word.tone
+
+    @property
     def stopped(self) -> tuple[str, str]:
         """The task it stopped on, once it ended badly, and what that said; the
         task "" where it stopped before any ran, said by its note."""
@@ -311,7 +330,7 @@ class WorkRun:
             (
                 event
                 for event in self.evidence.events
-                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE)
+                if event.get("outcome") in (TaskOutcome.FAILED, TaskOutcome.UNREACHABLE, TaskOutcome.REFUSED)
             ),
             None,
         )
@@ -634,8 +653,7 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         title=title or job.kind,
         kind=job.kind,
         state=seen.value,
-        word=seen.label,
-        tone=seen.tone,
+        word=seen,
         note=Quoted(job.seen_error if seen in ENDED_BADLY else job.note),
         by=by,
         created_at=job.created_at,
@@ -656,9 +674,49 @@ def standing_of(run: WorkRun) -> Standing:
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
-    waits = WORKER_DUE if state == QUEUED and run.source == RUN else ""
+    controllers = run.kind in OperationRequest.Action.values and run.kind not in _LISTED
+    waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word, url=run.url)
+    return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
+
+
+@dataclass(frozen=True, slots=True)
+class Followed:
+    """How the newest operation asked of one record for one verb stands, and
+    whether the part of a page that shows it still follows it once it ended
+    well: until the reading of its record's kind taken after it is in, which
+    shows what it changed, and then it is idle."""
+
+    standing: Standing
+    settling: bool = False
+
+
+_ASKED = "work_runs.asked_operations"
+
+
+def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest]]:
+    """The newest operation of each record and verb asked for while a read it
+    asks for stands, read once for every control a page draws."""
+
+    since = timezone.now() - read_request_lifetime()
+    found = OperationRequest.objects.filter(created_at__gte=since).select_related("resource").order_by("created_at")
+    newest = {(operation.resource.key, operation.action): operation for operation in seen_as_runs(found)}
+    return dict(zip(newest, zip(run_rows(newest.values()), newest.values(), strict=True), strict=True))
+
+
+def asked_operation(key: str, action: str) -> Followed:
+    """How the operation last asked of the record ``key`` for ``action`` stands."""
+
+    found = read_once(_ASKED, _asked_operations).get((key, action))
+    if found is None:
+        return Followed(Standing())
+    run, operation = found
+    standing = standing_of(run)
+    kind = operation.resource.kind
+    if standing.state != DONE or not swept(kind):
+        return Followed(standing)
+    read = read_standing((kind,), operation.completed_at or operation.updated_at)
+    return Followed(standing, settling=True) if read.live else Followed(Standing())
 
 
 def standing_tone(state: str, word: str) -> str:
@@ -669,60 +727,10 @@ def standing_tone(state: str, word: str) -> str:
     return seen.tone if seen else ""
 
 
-def outcome_tone(outcome: str) -> str:
-    """A task outcome's tone; "" for one the bridge names that HQ does not."""
-
-    return next((each.tone for each in TaskOutcome if each == outcome), "")
-
-
 def standing_word(state: str) -> str:
     """A control's state (``asks.Standing``) in the word its job state is said in; "" for idle."""
 
     return next((seen.label for seen, stands in STANDS.items() if stands == state), "")
-
-
-# Each change to a container the host's watcher asks Docker for
-# (``DockerFilters`` in controller/host/hostevents), by Docker's action, as a
-# page says it.
-_CONTAINER_CHANGES = {
-    "start": "started",
-    "die": "stopped",
-    "destroy": "removed",
-    "oom": "out of memory",
-    "health_status: healthy": "healthy",
-    "health_status: unhealthy": "unhealthy",
-    "health_status: starting": "starting",
-}
-
-
-def held_note(handoff: Mapping[str, str], since: datetime | None) -> str:
-    """What a held run waits on: each unit it handed off to, on its machine,
-    then what each container of a Compose project on HQ's own machine did
-    since ``since``, from the events HQ stored. Only HQ's machine tells HQ of
-    its containers, so an app elsewhere shows nothing. A unit is named
-    without its instance, which names the revision the card already shows
-    and, as a commit's full hash, cannot wrap."""
-
-    named = {
-        machine: unit.partition("@")[0] if "@" in unit else unit.rpartition(".")[0] for machine, unit in handoff.items()
-    }
-    waits = get_text_list([f"{name} on {machine}" for machine, name in named.items()], "and")
-    here = own_machine()
-    if here is None or since is None:
-        return f"Waiting on {waits}"
-    prefix = f"{DOCKER_CONTAINER}."
-    heard = InboundEvent.objects.filter(
-        source=InboundSource.HOST, event__startswith=prefix, applied_at__gte=since
-    ).order_by("applied_at")
-    stack = stacks()
-    done: dict[str, list[str]] = {}
-    for subject, event in heard.values_list("subject", "event"):
-        if (here.name, subject) in stack:
-            action = event.removeprefix(prefix)
-            done.setdefault(subject, []).append(_CONTAINER_CHANGES.get(action, action))
-    return dotted(
-        f"Waiting on {waits}", *(f"{name} so far: {get_text_list(said, 'and')}" for name, said in done.items())
-    )
 
 
 def _run_row(
@@ -738,15 +746,8 @@ def _run_row(
     lapsed = seen == JobState.LOST and claimed
     stuck = seen == JobState.QUEUED and bool(untaken)
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
-    word, tone = (
-        (NOT_STARTED, NOT_STARTED_TONE)
-        if stuck
-        else (PROBLEM_FOUND, PROBLEM_TONE)
-        if problem
-        else (seen.label, seen.tone)
-    )
+    word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else seen
     started, finished = operation.claimed_at, operation.completed_at
-    held = claimed and HANDOFF in result
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
         correlation=str(asked.get("correlation") or ""),
@@ -770,13 +771,10 @@ def _run_row(
         kind=_kind_of(operation.action, str(asked.get("operation") or "")),
         state=seen.value,
         word=word,
-        tone=tone,
         # A run not yet ended says only its state, in the State column, unless
-        # it will not start or waits on a unit it handed off to.
+        # it will not start.
         note=untaken
         if stuck
-        else held_note(result[HANDOFF], operation.claimed_at)
-        if held
         else STOPPED_REPORTING
         if lapsed
         else ""
@@ -836,6 +834,8 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
             said = f"{task} failed on {host}"
         case Ending.UNREACHABLE:
             said = f"{host} could not be reached"
+        case Ending.KEY_REFUSED:
+            said = f"{host} refused the key for {found['message']}"
         case Ending.ERRORED | Ending.REFUSED:
             said = message
         case Ending.TIMED_OUT:
@@ -868,15 +868,19 @@ def run_events(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
 
 
 def run_event(reported: Mapping[str, Any]) -> dict[str, Any]:
-    """One task as a page draws it, in its outcome's tone: what it said as the
-    playbook's own words, and what it said as data as code."""
+    """One task as a page draws it: its outcome as HQ declares it
+    (``TaskOutcome``), or as the bridge named it where HQ does not, what it
+    said as the playbook's own words, and what it said as data as code."""
 
+    outcome = reported.get("outcome") or ""
+    outcome = next((each for each in TaskOutcome if each == outcome), outcome)
     return {
         **reported,
         "message": Quoted(reported.get("message") or ""),
         "data": Code(reported.get("data") or ""),
         "warnings": list(reported.get("warnings") or ()),
-        "tone": outcome_tone(reported.get("outcome", "")),
+        "outcome": outcome,
+        "tone": outcome.tone if isinstance(outcome, TaskOutcome) else "",
     }
 
 

@@ -78,7 +78,7 @@ class AnswersBeforeTheWorkTests(TestCase):
         return self.client.post(url, form_keyed(action.data(self.seeded)))
 
     def stored(self) -> dict[str, object]:
-        return dict(ProviderInventory.objects.values_list("kind", "updated_at"))
+        return dict(ProviderInventory.objects.values_list("kind", "read_at"))
 
     def test_a_read_is_asked_for_and_not_taken(self):
         for name in ("watching_refresh", "control_plane:read_now"):

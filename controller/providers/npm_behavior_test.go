@@ -244,9 +244,9 @@ func TestNPMListRefusalsAreClassified(t *testing.T) {
 			server := newNPMServer(t)
 			server.refuse["/api/nginx/certificates"] = c.status
 			r := npmRegistry(t, npmAt(server.URL))
-			done := r.BeginSnapshot()
+			snap, done := r.BeginSnapshot(t.Context())
 			defer done()
-			_, err := r.npmCertificates(t.Context(), "proxy")
+			_, err := r.npmCertificates(snap, "proxy")
 			failure, _, _ := runtime.Classify(err)
 			if err == nil || failure != c.failure || err.Error() != c.message {
 				t.Errorf("err = %v (%q)", err, failure)
@@ -269,9 +269,9 @@ func TestNPMMalformedAnswersAreErrors(t *testing.T) {
 			server.lists["/api/nginx/dead-hosts"] = body
 			server.lists["/api/nginx/certificates"] = `[]`
 			r := npmRegistry(t, npmAt(server.URL))
-			done := r.BeginSnapshot()
+			snap, done := r.BeginSnapshot(t.Context())
 			defer done()
-			if records, err := r.npmDeadHosts(t.Context(), "proxy"); err == nil {
+			if records, err := r.npmDeadHosts(snap, "proxy"); err == nil {
 				t.Errorf("decoded %+v", records)
 			}
 		})
@@ -284,9 +284,9 @@ func TestNPMProxyHostRecordIsTyped(t *testing.T) {
 	server.lists["/api/nginx/access-lists?expand=items,clients"] = `[]`
 	server.lists["/api/nginx/certificates"] = `[]`
 	r := npmRegistry(t, npmAt(server.URL))
-	done := r.BeginSnapshot()
+	snap, done := r.BeginSnapshot(t.Context())
 	defer done()
-	found, err := r.npmInventory(t.Context())
+	found, err := r.npmInventory(snap)
 	if err != nil || len(found) != 1 {
 		t.Fatalf("%v %v", found, err)
 	}

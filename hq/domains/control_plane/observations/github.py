@@ -32,6 +32,12 @@ REPOSITORY_KINDS: tuple[str, ...] = (REPOSITORY_KIND, WORKFLOW_RUN_KIND, PULL_RE
 # nothing new: the bound on how stale what the query cannot see gets (alerts,
 # variables, runners, environments, branch rules, access, artifacts).
 FULL_READ_EVERY = timedelta(hours=1)
+# The conclusions that fail a check, a job or a run, as GitHub words them,
+# which the controller reads from the bridge contract (GitHubFailingConclusion).
+FAILING_CONCLUSIONS: frozenset[str] = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
+# The event GitHub sends as a code scanning alert is raised, fixed, dismissed
+# or reopened, whose ref names the pull request whose merge it was found on.
+CODE_SCANNING_ALERT_EVENT = "code_scanning_alert"
 
 # Refusable one at a time: a private repository on a free plan has no code
 # scanning, and that should not hide its pull requests.
@@ -85,6 +91,9 @@ COMPOSE_KEPT = 500
 # The most failing jobs a commit's checks say why of: the causes a failing
 # finding shows, and so the logs the controller reads, from the record's schema.
 FAILURES_KEPT = 4
+# The most annotations one failing job's check run says it with, as GitHub
+# lists them, its first page (``github_failures.go``).
+ANNOTATIONS_KEPT = 50
 
 
 # The parts a record counts open alerts of, by their part names.
@@ -160,16 +169,32 @@ class PullFile(ObservationRecord):
     app: str = ""
 
 
+class Annotation(ObservationRecord):
+    """One annotation of a failing job's check run: the file and line it
+    names, its level (``failure``, ``warning``, ``notice``) and its message,
+    in GitHub's words."""
+
+    path: str = ""
+    line: int = 0
+    level: str = ""
+    message: str = ""
+
+
 class JobFailure(ObservationRecord):
     """Why one failing check failed: for a workflow's job, the step it failed
-    at, the error GitHub's log of that step marks, and the step's last lines
-    of output before it; for any other check, no step, its output's title as
-    the error and its summary as the log. Each is the check's own words,
-    bounded (``github_failures.go``, ``github_checks.go``)."""
+    at, the error GitHub's log of that step marks, the step's last lines of
+    output before it, and the annotations its check run carries; for any
+    other check, no step, its output's title as the error and its summary as
+    the log. Each is the check's own words, bounded (``github_failures.go``,
+    ``github_checks.go``)."""
 
     step: str = ""
     error: str = ""
     log: list[str] = []
+    annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
+    # The job's id, 0 for a check no workflow owns: a job that ended never
+    # changes, so a later read takes its failure from HQ's plan by this id.
+    job: int = 0
 
 
 class Checks(ObservationRecord):
@@ -197,14 +222,25 @@ class CheckRun(ObservationRecord):
     url: str = ""
 
 
+class CodeScanningAlert(ObservationRecord):
+    """One code scanning alert as its event says it stands, in GitHub's words,
+    with its page."""
+
+    state: str = ""
+    url: str = ""
+
+
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it
-    can merge and where its review stands (``github_pulls.go``). For one
-    Renovate opened (its branch under ``renovate/``), ``checks`` is the head's
-    with why each failing job failed, ``files`` each file it changes, one page
-    of them, and ``changed_files`` how many GitHub says it changes; they are
-    None and 0 for any other. ``apps`` is
+    can merge and where its review stands (``github_pulls.go``). ``checks`` is
+    the same checks with why each failing job failed, None for no head or
+    where ``pull_states`` is refused, and
+    ``alerts`` the open code scanning alerts on its merge ref, absent where
+    they were not read. For one Renovate opened (its branch under
+    ``renovate/``), ``files`` is each file it changes, one page of them, and
+    ``changed_files`` how many GitHub says it changes; they are None and 0
+    for any other. ``apps`` is
     ``{app, read, images: [{service, before, after}]}`` per app whose
     directory it changes, each service whose image differs at its head, in a
     repository opted in to updates, and None otherwise (``github_compose.go``).
@@ -237,6 +273,7 @@ class PullRequestRecord(ObservationRecord):
     review_state: str = ""
     check_runs: list[CheckRun] = []
     checks: Checks | None = None
+    alerts: dict[AlertPart, AlertCounts] = {}
     files: list[PullFile] | None = None
     changed_files: int = 0
     apps: list[dict[str, Any]] | None = None
@@ -250,8 +287,9 @@ class PullRequestRecord(ObservationRecord):
 
 class WorkflowRunRecord(ObservationRecord):
     """A workflow's newest run on one branch, under the workflow's name now,
-    and each of its jobs. On the default branch a pull request's run is not
-    the branch's; on any other the newest run of either is."""
+    each of its jobs, and why each failing job failed. On the default branch
+    a pull request's run is not the branch's; on any other the newest run of
+    either is."""
 
     connection_ref: str
     repository: str
@@ -265,6 +303,7 @@ class WorkflowRunRecord(ObservationRecord):
     url: str = ""
     created_at: Stamp = None
     jobs: list[CheckRun] = []
+    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     carried: bool = False
 
 

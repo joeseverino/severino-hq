@@ -8,7 +8,7 @@ nothing here names an extension (``test_domains`` holds it).
 """
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from typing import Any
@@ -30,9 +30,11 @@ from .plugins import (
     ordered_attention,
     source_cards,
 )
-from .record_declaration import Records
+from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
+lazy from .github_public import repository_key
+lazy from .projection import read_once
 lazy from .security import Capability, Principal, could_hold
 
 
@@ -130,6 +132,44 @@ def records_of(resource: str) -> Records:
         if records.resource == resource:
             return records
     raise LookupError(f"No host domain declares records for {resource!r}.")
+
+
+# What a whole host means by "recent". A week, so a quiet Tuesday does not read
+# as a site nobody visits: long enough to be a shape, short enough to still be
+# news. A writeup earns its traffic over months (analytics' own content window);
+# a host is either serving this week or it is not. Every page asks
+# ``host_traffic``, which passes it, so the pages and the graph mean one week.
+HOST_TRAFFIC_DAYS = 7
+
+
+def host_traffic(hosts: Collection[str]) -> dict[str, dict[str, int]]:
+    """What each of ``hosts`` served over ``HOST_TRAFFIC_DAYS``, by its
+    normalized name, from every host section that measures one."""
+
+    served: dict[str, dict[str, int]] = {}
+    for descriptor in host_sections.HOST_DOMAINS:
+        if descriptor.traffic:
+            served |= host_sections.load(descriptor.traffic)(set(hosts), days=HOST_TRAFFIC_DAYS)
+    return served
+
+
+def by_repository() -> dict[str, Any]:
+    """Every record that names a GitHub repository, by its ``repository_key``.
+
+    Read once per projection. Look one up with ``repository_key`` of the other
+    side's URL or name.
+    """
+
+    def found() -> dict[str, Any]:
+        named = {}
+        for records in host_records():
+            if field := records.repository:
+                for record in host_sections.load(records.model).objects.exclude(**{field: ""}):
+                    if key := repository_key(getattr(record, field)):
+                        named[key] = record
+        return named
+
+    return read_once("records.by_repository", found)
 
 
 def extension_domains() -> tuple[Domain, ...]:

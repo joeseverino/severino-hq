@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.projects.models import Project
+from hq.domains.projects.services import DEPENDENCY_UPDATES, get_project
 from hq.domains.projects.views import run_now_ask
 from hq.platform.application import cadence
 from hq.platform.application.action_links import command_url
@@ -17,7 +18,6 @@ from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.domains import records_of
 from hq.platform.application.markup_testing import Element, all_elements, hrefs, select, text, with_class, within
 from hq.platform.application.plugin_testing import form_keyed
-from hq.platform.application.projects import DEPENDENCY_UPDATES, get_project
 from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests import test_github_estate as estate
 from hq.platform.application.tests.test_github_estate import store

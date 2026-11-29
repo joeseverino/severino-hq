@@ -352,7 +352,7 @@ def tests_in(suite: unittest.TestSuite):
 
 
 # The browser gates' package: a test whose class comes from it drives a browser.
-BROWSER_TESTS = "hq.platform.core.tests.browser"
+BROWSER_TESTS = "tools.browser"
 
 
 def drives_a_browser(test: unittest.TestCase) -> bool:

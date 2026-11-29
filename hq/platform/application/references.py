@@ -31,7 +31,7 @@ lazy from . import entity_links
 lazy from .card_items import ListRow
 lazy from .demo import showing_demo
 lazy from .entity_links import NODE_KINDS, entity_link, kind_label, node_name
-lazy from .finding_model import Finding, opens
+lazy from .findings.model import Finding, opens
 lazy from .labels import plural
 lazy from .projection import read_once
 lazy from .security import Principal, cli_principal
@@ -821,7 +821,7 @@ def _dangling_item(found: Dangling) -> Finding:
         subject="",
         part=found.key,
         severity=Tone.ATTENTION,
-        title=found.title,
+        claim=found.title,
         explanation=UNLINK,
         why="HQ's records hold a link to something it no longer has, so the record points nowhere.",
         primary=opens("Open record", found.url),

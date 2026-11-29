@@ -57,6 +57,17 @@ func (e *ProviderError) Error() string {
 
 func (e *ProviderError) Unwrap() error { return e.Err }
 
+// Told is the refusal with the provider's own words for it as its cause, so
+// a page says HQ's Message and keeps the provider's a click deeper (Said):
+// what a provider says never stands as HQ's sentence. No words keep it as it is.
+func (e *ProviderError) Told(words string) *ProviderError {
+	told := *e
+	if words != "" {
+		told.Err = errors.New(words)
+	}
+	return &told
+}
+
 // Refusal is the failure as a refusal, or unclassified when it is not one.
 func (e *ProviderError) Refusal() Refusal {
 	switch e.Failure {
@@ -153,7 +164,9 @@ type Providers interface {
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)
 	Glance(context.Context, GlancePlan) (GlanceObservations, error)
 	StepFailures() []StepFailure
-	BeginSnapshot() func()
+	// BeginSnapshot starts a sweep's reads: what is read through the context
+	// it returns is read once for the sweep, and the function ends it.
+	BeginSnapshot(context.Context) (context.Context, func())
 }
 
 // OpenedMaterial is Material with each sealed slot opened: what the worker

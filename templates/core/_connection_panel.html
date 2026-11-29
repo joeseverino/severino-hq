@@ -104,7 +104,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
         {% check_rung state=hop.standing icon=hop.icon kind=hop.label open=hop.check.contradicted data_connection_hop=hop.step %}
           {% if hop.link and hop.link.url %}{{ hop.link.label }}{% elif hop.name %}{{ hop.name }}{% else %}{{ hop.detail|or_empty }}{% endif %}
         {% detail %}
-          {% if hop.name and hop.detail and hop.detail != hop.name and hop.detail != hop.link.label %}{{ hop.detail }}{% elif hop.link.url and hop.name and hop.name != hop.link.label %}{{ hop.name }}{% endif %}
+          {% if hop.name and hop.detail and hop.detail != hop.name and hop.detail != hop.link.label %}{{ hop.detail }}{% elif hop.link.url and hop.name and hop.name != hop.link.label and hop.name != hop.link.identity %}{{ hop.name }}{% endif %}
         {% more %}
           {% if hop.checks %}{{ hop.checks|length|counted:"check,checks" }}{% else %}Details{% endif %}
         {% page %}

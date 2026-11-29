@@ -90,7 +90,7 @@ def _section() -> Part:
         `fold=True` draws it closed with its head as its toggle (`open`, any truthy value such as a form's
         errors, starts it open), its count beside it; never a separate "Show all". With `line=True` it is
         a fold inside another part's line (a step's checks): its heading and aside the one summary line,
-        its body under it, with no heading element and no frame. What it holds sits on
+        the disclosure mark after the heading so the heading starts where its neighbors' words do, its body under it, with no heading element and no frame. What it holds sits on
         a panel like its neighbors: a fold of one table has the table's region, and any other fold is a
         folded section, its body in the section's frame. `css` and `data_*` are the section's, on a
         landmark that never pads itself, whatever `css` names: the frame holds the padding.

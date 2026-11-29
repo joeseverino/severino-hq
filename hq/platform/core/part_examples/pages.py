@@ -17,7 +17,7 @@ lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAI
 lazy from hq.platform.application.command_center import DiscoveryItem
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
-lazy from hq.platform.application.request_channel import TAILNET_CHANNEL
+lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
 lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes
@@ -25,10 +25,12 @@ lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 lazy from hq.platform.core.templatetags.action_tags import MOST_BESIDE
 
 
-def _asked(label, ask):
-    """A table named ``label`` of one connection, its read asked from its row."""
+def _asked(label, *asks):
+    """A table named ``label`` of a connection for each ask, its read asked from its row."""
 
-    rows = (Row((Cell("example-main"),), asks=(ask,)),)
+    rows = tuple(
+        Row((Cell(name),), asks=(ask,)) for name, ask in zip(("example-main", "example-backup"), asks, strict=False)
+    )
     return {"table": DataTable(label, (TableColumn("Name", kind="identifier"),), rows)}
 
 
@@ -328,8 +330,8 @@ ASK_STATES = {
             )
         },
     ),
-    # In a row's cell, where its word alone stands and its sentence opens
-    # under the row: one that failed with a long sentence.
+    # In a row's cell, where its button says it failed and its sentence
+    # opens under the row: one that failed with a long sentence.
     "in-a-row": Example(
         '{% section "Example connections 1" %}{% data_table table %}{% endsection %}',
         lambda: _asked(
@@ -346,8 +348,23 @@ ASK_STATES = {
             ),
         ),
     ),
-    # Waiting its turn, given a sentence that only says its word again: the
-    # word alone in the cell, and no line under the row.
+    # In rows: one never pressed beside one whose press is answered, neither
+    # row keeping a line for what its ask says, so a press moves nothing.
+    "in-rows-idle-and-answered": Example(
+        '{% section "Example connections 2" %}{% data_table table %}{% endsection %}',
+        lambda: _asked(
+            "Example connections 2",
+            Ask("Example read", "/example/read/", title="Reads example-main again.", compact=True),
+            Ask(
+                "Example read",
+                "/example/read-backup/",
+                standing=Standing(DONE, note="Read 12 example records.", since=DRAWN_AT - timedelta(minutes=3)),
+                compact=True,
+            ),
+        ),
+    ),
+    # Waiting its turn, given a sentence that only says its word again: its
+    # button busy, and no line under the row.
     "waiting": Example(
         '{% section "Example feeds 1" %}{% data_table table %}{% endsection %}',
         lambda: _asked(
@@ -375,8 +392,8 @@ ASK_STATES = {
         },
         heads_the_page=True,
     ),
-    # Waiting in the head with a long sentence, which runs back from the
-    # button over the head's free space.
+    # Waiting in a head with no reading line, with a long sentence, said on
+    # one line in the gap beneath the head and cut there.
     "in-the-head-waiting": Example(
         '{% include "partials/_page_head.html" %}',
         lambda: {
@@ -487,6 +504,17 @@ VISIT_REFRESH_STATES = {
         },
         heads_the_page=True,
     ),
+    # Its readings refused, said in a sentence longer than the offer of a
+    # newer reading: whole where the line has the room, cut where it has not.
+    "failed": Example(
+        '{% include "partials/_page_head.html" %}{% include "partials/_visit_refresh.html" with visit=page_visit %}',
+        lambda: {
+            "page": Page(title="Example host 3", trail=(("Example machines", "/example/"),)),
+            "page_visit": PageVisit("machine", "example-host-03"),
+            "visit_standing": Standing(FAILED, note="The example host can't be read again: this is as it was saved."),
+        },
+        heads_the_page=True,
+    ),
     "region": Example(
         '{% card element="div" data_example_region=True %}{% include "partials/_visit_refresh.html" with '
         'subject="page" name="example" refresh="[data-example-region]" %}<p>An example line.</p>{% endcard %}'
@@ -540,7 +568,7 @@ def _sections():
         tuple(
             (
                 Cell(f"example-run-{at}", f"/example/runs/{at}/"),
-                Cell("Done", tone="good"),
+                Cell.state(JobState.SUCCEEDED),
                 Cell("2 hours ago"),
                 Cell("40 s"),
                 Cell("example-host-01"),

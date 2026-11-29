@@ -9,7 +9,7 @@ id: attention-item-says-why
 language: python
 severity: error
 message: An attention item is built without saying why it is this urgent.
-note: Give it why=, one sentence on what HQ read and what makes that this urgent (finding_model.Finding.why).
+note: Give it why=, one sentence on what HQ read and what makes that this urgent (findings.model.Finding.why).
 files:
   - "hq/**"
   - "demo/**"

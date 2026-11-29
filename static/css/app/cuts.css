@@ -35,18 +35,22 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .page-head [data-reading-age][data-ask-said]:is(.tone-attention, .tone-serious)::after { color: var(--tone-mark); }
+/* A head with no reading line says its ask's note on the one line beneath
+   it (pages.css), cut there and whole in its title (ask.js). */
+.page-head:not(:has([data-reading-age])) > .page-actions > .ask > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A page's note ends the head's first line (page.css), and a script fills it
-   once the page is drawn. It stands in a slot as wide as its unseen struts
-   (_visit_refresh.html), each a sentence HQ writes word for word with the
-   dot's room before it, so the slot is drawn at its width before anything is
-   said, and the trail beside it never moves whatever the note says. The note
-   asks the slot for no size (`contain: size`), takes the height the line's
-   other part gives it, and says one line at its end, clipped to that height,
-   so those sentences are whole, only a failure's is cut, and on a line of its
-   own (page.css) it says nothing. Its end keeps a ring's room for a link. */
+   once the page is drawn. Its slot is at least as wide as its unseen strut
+   (_visit_refresh.html), the offer of a newer reading with the dot's room
+   before it, and takes all the line the trail leaves (page.css), so the slot
+   is drawn at its width before anything is said, and the trail beside it
+   never moves whatever the note says. The note asks the slot for no size
+   (`contain: size`), takes the height the line's other part gives it, and
+   says one line at its end, clipped to that height, so the offer is whole, a
+   longer sentence is cut only where the line has no room for it, and on a
+   line of its own it says nothing. Its end keeps a ring's room for a link. */
 .page-trail-row > .visit-slot {
   display: grid;
-  flex: none;
+  flex: 1 0 auto;
   order: 1;
   align-self: stretch;
   max-inline-size: 100%;
@@ -86,10 +90,6 @@
 .menu-identity-who strong { color: var(--ink); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* What a row's status says in a word, after its mark, and light. */
 .menu-item-note { color: var(--muted); font-size: var(--text-2xs); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* What a row means (`row-gist`) follows its title on the first line, quiet, and takes a line of its own where the two do not fit. With script it is one line, cut at its end, which opening the row releases in place, so every row holding one offers its toggle, as a clamp does; with none it wraps whole. Its line is contained, so it asks its column for no width and the column takes the room the controls leave, never widening the table past them. */
-.data-table .row-line > .row-gist { flex: 1 1 var(--row-words); min-inline-size: 0; font-weight: 400; overflow-wrap: anywhere; }
-@media (scripting: enabled) { .data-table > tbody > tr:not(.is-expanded) .row-gist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; contain: inline-size; } }
 /* A long value in a table's cell (`cell-clamp`, table_layout) wraps and, in
    a narrow box, is held to its third line, with its mark; its row offers its
    toggle there (tables.css), and opening it releases the clamp in place. A
@@ -111,10 +111,11 @@
     & * { line-height: inherit; }
     &:is(.is-expanded *) { -webkit-line-clamp: none; line-clamp: none; max-block-size: none; }
   }
-  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, wraps it inside its own paint. */
+  /* A pill in a held value is one box of one line, cut at its own end: a pill of several lines would stand across the clamp's foot. Its open row, released, shows it whole: a chip wraps inside its own paint, and a pill keeps its line (cards.css). */
   .cell-clamp:not(.row-detail *) :is(.pill, .tag) {
     display: inline-block; vertical-align: top; max-inline-size: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    &:is(.is-expanded *) { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+    &:is(.is-expanded *) { overflow: visible; }
+    &.tag:is(.is-expanded *) { white-space: normal; overflow-wrap: anywhere; }
   }
   /* A list inside a clamp uses its inline line boxes. A flex item's padded
      rows can cross the clamp's last line and leave half a glyph visible. */

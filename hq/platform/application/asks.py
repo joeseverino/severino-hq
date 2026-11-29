@@ -9,9 +9,10 @@ work is live (``Ask.follows``, ``core.live``).
 """
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Annotated, Any, ClassVar, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -20,27 +21,28 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
+lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
-lazy from hq.platform.core import live
-lazy from hq.platform.core.web_refusals import refusal_response
 
+from .derived_inputs import region
 from .describe import Describe, listed
 from .moments import Span
 from .projection import read_once
 from .quoted import Quoted
 from .record_errors import Sentence, worded
 from .routes import reverse
+from .tone import Phrase, Tone
 from .ui import button_classes, ended
 lazy from . import cadence
 lazy from .action_links import read_now_payload
 lazy from .cadence import every_sweep
-lazy from .read_requests import forced_kinds, read_request_lifetime
-lazy from .refusal_status import refusal_of
+lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
+lazy from .refusal_status import refusal_of, refusal_response
+lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted
-lazy from .work_runs import standing_tone, standing_word
+lazy from .work_runs import asked_operation, standing_tone, standing_word
 
 IDLE = "idle"
 QUEUED = "queued"
@@ -50,7 +52,7 @@ FAILED = "failed"
 LIVE = frozenset({QUEUED, RUNNING})
 
 # What asked-for work says while it waits its turn, and while a read is under way.
-WAITING = "Waiting…"
+WAITING = Phrase("Waiting…", Tone.ATTENTION)
 REFRESHING = "Refreshing…"
 # What a read says once it is in, and what a page says of a newer reading it
 # could not draw in place, with the link that loads it.
@@ -196,19 +198,34 @@ class Ask:
     disabled: bool = False
     # The ``refresh`` part draws how the work ended, failure included.
     outcome: bool = False
+    # Its work ended well and the reading that shows what it changed is not
+    # in yet, so the page still follows ``follows``.
+    settling: bool = False
     # What tells this control apart from another of the same ask on one page
     # (a panel's), each standing as its own work does.
     of: str = ""
     # A PageAction is a link or a post; this is neither, and says so.
-    is_ask = True
     danger = False
     method = "post"
     modal = ""
 
+    @property
+    def asked(self) -> Ask:
+        """The ask a page draws for this control, as a ``PageAction`` names
+        the one it carries."""
+
+        return self
+
     def __post_init__(self) -> None:
         # A set nothing pulses for would leave the control under way for good.
         if self.follows:
-            live.region(self.follows)
+            region(self.follows)
+
+    @property
+    def following(self) -> bool:
+        """Whether the page asks for it again as ``follows`` changes."""
+
+        return self.standing.live or self.settling
 
     @property
     def anchor(self) -> str:
@@ -225,6 +242,26 @@ class Ask:
     @property
     def css(self) -> str:
         return button_classes(self.look)
+
+
+def operation_ask(capability: str, target: str, label: str, url: str, *, title: str, primary: bool) -> Ask | None:
+    """The press of the command ``capability`` on ``target`` that asks the
+    controller for its verb, saying how the operation it last asked for
+    stands until its result is read; None for a command that asks for none."""
+
+    action = ASKED_ACTION.get(capability)
+    if action is None or not target:
+        return None
+    followed = asked_operation(target, action)
+    return Ask(
+        label,
+        url,
+        standing=followed.standing,
+        follows="estate",
+        settling=followed.settling,
+        title=title,
+        primary=primary,
+    )
 
 
 # Each ask's answer extends AskedAnswer, so each field is described once here.
@@ -302,32 +339,50 @@ class AskMixin:
         return redirect(safe_next(request, fallback=self.back()))
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        """To the page's script: the page again (``answered``), or a refusal's
-        sentence. To a plain form post: back to the page, and the ask's sentence."""
-
-        # A script's ask is answered with the control drawn again, so its
-        # answer's sentence is said only to a plain post, and work that failed
-        # as it was asked, which nothing stores, is said as a refusal.
-        scripted = request.headers.get("X-Requested-With") == "XMLHttpRequest"
         if said := self.cannot():
-            if scripted:
+            if _scripted(request):
                 return _said(said, 403)
             messages.error(request, said)
             return redirect(safe_next(request, fallback=self.back()))
-        call = (request, self.capability, self.payload())
-        target = self.target()
-        if scripted:
-            answer = run_posted(*call, target=target).answer
-            if not answer.get("ok"):
-                return refusal_response(answer)
-            standing = Asked.of(answer).standing
-            return _said(standing.note, 409) if standing.state == FAILED else self.answered(request)
-        result = execute_posted(*call, target=target)
-        asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
-        failed = asked.standing.state == FAILED
-        if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
-            (messages.error if failed else messages.success)(request, note)
-        return redirect(safe_next(request, fallback=self.back()))
+        answered = partial(self.answered, request)
+        return asked_answer(request, self.capability, self.payload(), self.target(), self.back(), answered)
+
+
+def asked_answer(
+    request: HttpRequest,
+    capability: str,
+    payload: dict[str, Any],
+    target: str | None,
+    back: str,
+    answered: Callable[[], HttpResponse] | None = None,
+) -> HttpResponse:
+    """A press of an ask, ``capability`` run on ``target`` as the person who
+    pressed it. To the page's script: the page again (``answered``, else
+    ``next`` or ``back``), or a refusal's sentence. To a plain form post:
+    back there, and the ask's sentence."""
+
+    # A script's ask is answered with the control drawn again, so its
+    # answer's sentence is said only to a plain post, and work that failed
+    # as it was asked, which nothing stores, is said as a refusal.
+    call = (request, capability, payload)
+    if _scripted(request):
+        answer = run_posted(*call, target=target).answer
+        if not answer.get("ok"):
+            return refusal_response(answer)
+        standing = Asked.of(answer).standing
+        if standing.state == FAILED:
+            return _said(standing.note, 409)
+        return answered() if answered else redirect(safe_next(request, fallback=back))
+    result = execute_posted(*call, target=target)
+    asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
+    failed = asked.standing.state == FAILED
+    if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
+        (messages.error if failed else messages.success)(request, note)
+    return redirect(safe_next(request, fallback=back))
+
+
+def _scripted(request: HttpRequest) -> bool:
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 
 def _said(sentence: str, status: int) -> HttpResponse:
@@ -363,7 +418,23 @@ def read_now_standing(url: str) -> Standing:
         return Standing()
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
     ref = refs[0] if len(refs) == 1 and not kinds else ""
-    standing = read_standing(dict.fromkeys(forced), asked, connection_ref=ref)
+    return _drawn(read_standing(dict.fromkeys(forced), asked, connection_ref=ref))
+
+
+def kind_read_standing(kind: str) -> Standing:
+    """How the last ask for a read of ``kind`` stands, as a Read now control
+    of that kind draws it (``read_now_standing``)."""
+
+    asked = max(
+        (at for ref, asked_kind, at in read_once(_ASKED, _asked) if not ref and asked_kind == kind), default=None
+    )
+    return Standing() if asked is None else _drawn(read_standing((kind,), asked))
+
+
+def _drawn(standing: Standing) -> Standing:
+    """A read's standing as its control draws it: idle once it ended well,
+    the page showing what it stored."""
+
     return standing if standing.live or standing.state == FAILED else Standing()
 
 
@@ -396,29 +467,14 @@ def _untried(asked: datetime) -> Standing:
 def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "") -> Standing:
     """How a read the controller was asked for at ``asked`` stands.
 
-    Three stored facts decide it and nothing is asked of anyone: when each kind
-    was last tried, when the connection was last probed, and when the
+    Three stored facts decide it and nothing is asked of anyone: whether what
+    it forces was read since (``ReadMoments.answered``), and when the
     controller last arrived.
     """
 
-    wanted = tuple(sorted(set(kinds)))
-    found = ProviderInventory.objects.defer("records")
-    snapshots = {
-        snapshot.kind: snapshot
-        # No kinds named is every kind a sweep reads.
-        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
-        if wanted or every_sweep(snapshot.kind)
-    }
-    tried = bool(snapshots) and all(
-        kind in snapshots and snapshots[kind].updated_at > asked for kind in wanted or snapshots
-    )
-    if connection_ref:
-        probed = max(
-            ProviderConnection.objects.filter(connection_ref=connection_ref).values_list("observed_at", flat=True),
-            default=None,
-        )
-        tried = tried and probed is not None and probed > asked
-    if not tried:
+    # No kinds named is every kind a sweep reads.
+    wanted = tuple(sorted(set(kinds))) or None
+    if not ReadMoments.now().answered(asked, wanted, connection_ref):
         if timezone.now() - asked > read_request_lifetime():
             return Standing(
                 FAILED,
@@ -426,13 +482,19 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
                 since=asked,
             )
         return _untried(asked)
-    failed = [snapshot for snapshot in snapshots.values() if not snapshot.reachable]
+    found = ProviderInventory.objects.defer("records")
+    snapshots = [
+        snapshot
+        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
+        if wanted or every_sweep(snapshot.kind)
+    ]
+    failed = [snapshot for snapshot in snapshots if not snapshot.reachable]
     if failed:
         first = failed[0]
         return Standing(FAILED, first.error or f"{registry_label(first.kind)} could not be read.", since=asked)
     refused = [
         refusal
-        for snapshot in snapshots.values()
+        for snapshot in snapshots
         for refusal in refused_parts(snapshot)
         if refusal.part.name == WHOLE and not refusal.scope
     ]

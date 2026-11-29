@@ -8,7 +8,6 @@ lazy from dataclasses import replace
 
 from django import template
 from django.template.base import token_kwargs
-from django.template.context import RequestContext
 from django.template.loader import render_to_string
 from django.utils import dateformat, timezone
 from django.utils.html import conditional_escape
@@ -28,6 +27,7 @@ from hq.platform.application.entity_links import (
     web_url as _web_url,
 )
 from hq.platform.application.labels import DOT_MARKUP, dotted_html, human_bytes
+from hq.platform.application.line_breaks import breakable, button_words, code_spans, held
 from hq.platform.application.moments import (
     WHEN_FORMS as _WORDS_FORMS,
     Span,
@@ -38,6 +38,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
     agreed as _agreed,
     counted as _counted,
@@ -51,13 +52,14 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
-from hq.platform.core.templatetags.line_breaks import breakable, button_words, code_spans, held
+from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
-lazy from hq.platform.application import references, request_identity, security
+lazy from hq.platform.application import references, security
 lazy from hq.platform.application.derivations import this_year
 lazy from hq.platform.application.freshness import LAST_READ, age_of
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
+lazy from hq.platform.application.request import identity as request_identity
 lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 
@@ -393,10 +395,10 @@ def then(value, marks):
 
 
 def _request(context):
-    """The request being drawn: the context's own, which an ``{% include ...
+    """The request being drawn: the one a context carries, which an ``{% include ...
     only %}`` keeps, or else the variable a plain ``Context`` was given."""
 
-    return context.request if isinstance(context, RequestContext) else context.get("request")
+    return getattr(context, "request", None) or context.get("request")
 
 
 def _is_this_page(context, url: str) -> bool:
@@ -454,27 +456,38 @@ def _named(context, link, *, code, label, mark):
     if link is None:
         return empty_value() + conditional_escape(mark)
     # A count of nothing is still a name to show.
+    # Words that carry a tone (a ``Phrase``) are drawn in it, as ``{% status %}`` draws them.
+    tone = label.tone if isinstance(label, Phrase) else ""
+    toned = format_html(' class="toned tone-{}"', tone) if tone else ""
     if label is not None and label != "":
         link = replace(link, label=str(label))
     label = format_html("<code>{}</code>", breakable(link.label, mark)) if code else breakable(link.label, mark)
     if link.url and not link.external and _is_this_page(context, link.url):
-        return format_html('<span data-entity="{}">{}</span>', link.kind_label, label)
+        return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
     if link.url and link.external:
         return mark_safe(  # noqa: S308 - the template's own escaped output
             render_to_string(
                 OUTSIDE_LINK,
-                {"url": link.url, "arrow": True, "entity": link.kind_label, "content": label},
+                {
+                    "url": link.url,
+                    "arrow": True,
+                    "entity": link.kind_label,
+                    "content": label,
+                    "css": "toned" if tone else "",
+                    "tone": tone,
+                },
             ).strip()
         )
     if link.url:
         return format_html(
-            '<a href="{}" data-entity="{}"{}>{}</a>',
+            '<a href="{}"{} data-entity="{}"{}>{}</a>',
             link.url,
+            toned,
             link.kind_label,
             format_html(' title="{}"', link.title) if link.title else "",
             label,
         )
-    return format_html('<span data-entity="{}">{}</span>', link.kind_label, label)
+    return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
 
 
 def cell_line(text, url="", *, lines: Literal[1, 2] = 2):
@@ -704,27 +717,26 @@ def named_links(text):
 
 
 @answers(register, takes_context=True)
-def problems_about(context, url="", drawn=()):
+def problems_about(context, url=""):
     """The open problems about the thing at ``url``, by default the page this
-    is drawn on, but those its own ``drawn`` cards hold, for
-    ``partials/_problems.html``. One read of a stored answer, made only by a
-    page that asks."""
+    is drawn on, for ``partials/_problems.html``. One read of a stored
+    answer, made only by a page that asks."""
     request = context.get("request")
     if request is None:
         return ()
-    return _problems_about(url or request.path, _viewer(context), drawn or ())
+    return _problems_about(url or request.path, _viewer(context))
 
 
 @register.filter
 def urgent(problems):
     """The urgent ones of ``problems``: the only ones framed above a page."""
-    return [item for item in problems or () if item.get("status") == "serious"]
+    return [item for item in problems or () if urgency_tone(item) == Tone.SERIOUS]
 
 
 @register.filter
 def not_urgent(problems):
     """The rest of ``problems``, each drawn as a line."""
-    return [item for item in problems or () if item.get("status") != "serious"]
+    return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
 
 
 @answers(register)

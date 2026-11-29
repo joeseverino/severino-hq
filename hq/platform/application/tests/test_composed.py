@@ -14,8 +14,8 @@ from hq.platform.application.domains import (
     domain_attention_items,
     domain_dashboard_sections,
 )
-from hq.platform.application.finding_model import Finding
-from hq.platform.application.finding_steps import Do
+from hq.platform.application.findings.model import Finding
+from hq.platform.application.findings.steps import Do
 from hq.platform.application.plugin_testing import (
     ComposedPluginTestCase,
     installed,
@@ -38,7 +38,7 @@ ITEM = Finding(
     rule="alpha-wrong",
     subject="",
     severity="serious",
-    title="Something is wrong",
+    claim="Something is wrong",
     explanation="Body.",
     steps=(Do("Look into it."),),
 )

@@ -11,7 +11,7 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
-from ..container_words import UP_TO_DATE, UPDATE_AVAILABLE
+from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..hq_context import hq_context
 from ..inventory_testing import store
 
@@ -39,7 +39,7 @@ def own(*addresses):
             "hq.platform.application.hq_self.host_addresses",
             return_value=frozenset({"127.0.0.1", "::1", *addresses}),
         ),
-        mock.patch("hq.platform.application.request_path.own_container_id", return_value="0123456789ab"),
+        mock.patch("hq.platform.application.request.path.own_container_id", return_value="0123456789ab"),
     )
 
 
@@ -158,7 +158,7 @@ class ProblemTests(TestCase):
         self.assertEqual(found.status[0], "serious")
         # A controller is what HQ sees through, so its problems are drawn there.
         self.assertEqual(set(found.parts), {"sight"})
-        self.assertIn("serious", {tile.tone for tile in found.tiles})
+        self.assertIn("serious", {tile.value.tone for tile in found.tiles})
 
 
 @SITE

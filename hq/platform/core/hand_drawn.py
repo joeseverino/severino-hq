@@ -254,6 +254,7 @@ SHAPES = (
         drawn_by={
             "partials/_check_rung.html": "the check ladder's rung, a part of its own",
             "partials/_connection_peering.html": "the carriage's lookup: its summary stays on the line",
+            "partials/_site_header.html": "the frame's bar: each section group, one of an accordion's set",
         },
     ),
     Shape(
@@ -464,7 +465,7 @@ SHAPES = (
     Shape(
         name="run-state",
         said="How work stands is drawn by hand, where the ask or the status part draws it.",
-        instead="an Ask (partials/_ask.html), or {% status run.word tone=run.tone data_ask_label=True %}",
+        instead="an Ask (partials/_ask.html), or {% status run.word data_ask_label=True %}",
         find=lambda source: (
             start
             for find in (
@@ -474,7 +475,7 @@ SHAPES = (
             for start in find(source)
         ),
         refuses=("<p>Refresh failed</p>", '<span data-ask-label="A">A</span>'),
-        keeps=("{% status run.word tone=run.tone data_ask_label=True %}",),
+        keeps=("{% status run.word data_ask_label=True %}",),
     ),
     Shape(
         name="empty-said-quietly",

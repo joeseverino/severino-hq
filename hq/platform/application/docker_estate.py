@@ -20,7 +20,7 @@ lazy from hq.platform.application.routes import reverse
 from .display_words import Code
 from .entity_links import container_link, entity_link
 from .facts import inventory_records
-from .finding_model import (
+from .findings.model import (
     CANNOT_EDIT_COMPOSE,
     CONTAINERS_CARD,
     Finding,
@@ -29,7 +29,7 @@ from .finding_model import (
     cannot_run_commands,
     distinct,
 )
-from .finding_steps import ByHand, Do, Does, Why
+from .findings.steps import ByHand, Do, Does, Why
 from .images import ImageRef
 from .labels import human_bytes
 from .projection import read_once
@@ -166,7 +166,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     rule="unrecognized-container",
                     subject=node.id,
-                    title=f"Unrecognized container {name} on {node.label}",
+                    claim=f"Unrecognized container {name}",
                     severity=Tone.SERIOUS,
                     explanation="No compose project started it.",
                     fixes=(
@@ -185,7 +185,7 @@ def unrecognized_containers(estate: FindingEstate) -> tuple[Finding, ...]:
                     ),
                 )
             )
-    return tuple(sorted(found, key=lambda finding: finding.title))
+    return tuple(sorted(found, key=lambda finding: finding.said))
 
 
 def _environments(estate: FindingEstate) -> Iterator[tuple[Any, str, list[Mapping[str, Any]]]]:
@@ -228,7 +228,7 @@ def images_unused(estate: FindingEstate) -> tuple[Finding, ...]:
                 Finding(
                     rule=IMAGES_UNUSED,
                     subject=node.id,
-                    title=f"{counted(len(spare), 'unused image', 'unused images')} on {node.label}",
+                    claim=counted(len(spare), "unused image", "unused images"),
                     severity=Tone.NEUTRAL,
                     explanation=ended(f"They take {size}"),
                     evidence=tuple(("Image", Code(image_title(record))) for record in spare),
@@ -251,7 +251,8 @@ def images_behind(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="container-image-behind",
             subject=node.id,
-            title=f"{container} on {node.label} runs an older {reference}",
+            claim=f"Runs an older {reference}",
+            part_label=container,
             severity=Tone.ATTENTION,
             explanation="Recreate it to run what was pulled.",
             part=container,
@@ -274,7 +275,8 @@ def images_untagged(estate: FindingEstate) -> tuple[Finding, ...]:
         Finding(
             rule="container-image-untagged",
             subject=node.id,
-            title=f"{container} on {node.label} runs an untagged image",
+            claim="Runs an untagged image",
+            part_label=container,
             severity=Tone.ATTENTION,
             explanation="Its version cannot be told or reproduced.",
             part=container,

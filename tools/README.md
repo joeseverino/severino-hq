@@ -9,16 +9,18 @@ import of `tools` from outside it.
 
 | Folder | What it holds |
 | --- | --- |
+| `browser/` | the browser gate (`mise run browser`): the real-browser tests over the example and stress estates, the probes and the survey that judge a page, and the gate that serves it; what HQ's own tests read too stays in `hq/platform/core/tests/browser/` |
 | `dev/` | the development server, the local config examples to copy, and the vendoring of the API reference bundle |
 | `fonts/` | the source font and the subset of it HQ serves (`mise run fix`) |
+| `look/` | `dev:look`, its shots and verdicts, a look against a base, its shares, and `audit:css-usage`'s look over the same pages |
 | `gate/` | the inner-loop gate, `check`, `test`'s runs by label and at a ref, and the list of shell files the shell gate checks |
 | `lib/` | shell libraries the file tasks source: the heavy-gate lock, the tree export, the composed set, the source URL, the worker's environment |
 | `pipeline/` | CI and release programs: reports, composition, image checks, the release rehearsals |
 | `structural/` | the structural bar and its baseline |
 | `lint/` | the locked lint tools (axe-core, browser-compat-data, ESLint, Redocly, Stylelint), installed by `setup:lint-tools`, and the browser floor Stylelint and `audit:bcd` hold the stylesheet to |
-| `tests/` | the tests of the top-level modules |
+| `tests/` | the tests of the top-level modules and of the browser gate |
 
-The top level holds the credential minting (`credentials.py`) and the
+The top level holds what the dev tools read the same way (`task.py`: a task's parsed flags, the pages a tool is asked for, a throwaway checkout of a ref), the built demo's check (`demo_check.py`, `browser:demo`), the credential minting (`credentials.py`) and the
 permission lists it and its tests read, `audit:image`'s reader of a built
 image (`audit_image.py`), `audit:supports`'s asker of the gates' engines
 (`audit_supports.py`), `audit:fact-values`'s reader of every fact value a

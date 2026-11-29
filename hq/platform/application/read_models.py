@@ -4,7 +4,7 @@ from typing import Literal, TypedDict
 
 from django.utils import timezone
 
-from . import records
+from .records import commands as records
 lazy from .projection import iso
 
 

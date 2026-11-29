@@ -17,10 +17,10 @@ from django.utils import timezone
 from hq.domains.jobs.models import Job, JobState
 
 from .answer_fields import AsRead
+from .answers.managed import AskedAt
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
-from .managed_records import AskedAt
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound
@@ -174,7 +174,7 @@ def _work(run: WorkRun) -> dict[str, Any]:
         "url": run.url,
         "title": run.title,
         "state": run.state,
-        "state_label": run.word,
+        "state_label": str(run.word.label),
         "tone": run.tone,
         "headline": run.note,
         "hosts": list(run.evidence.hosts),
@@ -327,8 +327,8 @@ def resources() -> tuple[ResourceSpec, ...]:
                 WorkQuery,
                 WorkItem,
                 sorts=(
-                    ListSort("failed", "Failing first", ("lead", "-created_at"), _failed_first),
-                    ListSort("-failed", "Failing last", ("-lead", "-created_at")),
+                    ListSort("failed", "Last run failed first", ("lead", "-created_at"), _failed_first),
+                    ListSort("-failed", "Last run failed last", ("-lead", "-created_at")),
                     *ListSort.both("-created_at", "Newest first", "Oldest first"),
                     ListSort("title", "Job A–Z", ("title", "-created_at"), _a_to_z),
                     ListSort("-title", "Job Z–A", ("-title", "-created_at")),

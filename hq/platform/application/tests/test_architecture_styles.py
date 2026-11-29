@@ -253,7 +253,7 @@ class HandRolledClassTests(SimpleTestCase):
         self.assertEqual(sorted(needless_classes()), [], "remove it from the Part's classes")
 
     def test_a_class_only_its_marking_module_writes_is_written_and_one_nothing_writes_is_not(self):
-        from hq.platform.core import table_layout
+        from hq.platform.application import table_layout
         from hq.platform.core.template_parts import Part
 
         part = Part(

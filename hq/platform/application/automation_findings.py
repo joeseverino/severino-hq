@@ -8,11 +8,11 @@ the host declined to start one.
 
 from typing import Any
 
-from .finding_model import Finding, FindingEstate, FindingRule, matter_key, opens
-from .finding_steps import ByHand, Do, Why
+from .findings.model import Finding, FindingEstate, FindingRule, matter_key, opens
+from .findings.steps import ByHand, Do, Why
+from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
 from .security import Principal
 from .tone import Tone
-from .unit_findings import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
 lazy from .automation_runs import READ_PROFILE
 lazy from .automation_workers import ProfileWorker, profile_workers
 lazy from .problems import About, problems_of
@@ -40,7 +40,7 @@ def worker_problems(principal: Principal) -> tuple[dict[str, Any], ...]:
     """That one of HQ's playbook workers is absent, as each open problem
     ``principal`` may read, for a page about a playbook's work
     (``partials/_problems.html``). It is about no record with a page, so it is
-    found by its queue item's key (``findings.finding_key``)."""
+    found by its queue item's key (``findings.fold.finding_key``)."""
 
     keys = tuple(matter_key(RULE, "", worker.profile) for worker in profile_workers())
     return problems_of(About(keys=keys), principal)
@@ -73,7 +73,7 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
             subject="",
             part=worker.profile,
             read_capabilities=WORKER_READ,
-            title="Playbooks are not set up" if read else f"{named} has never reported",
+            claim="Playbooks are not set up" if read else f"{named} has never reported",
             severity=Tone.ATTENTION,
             explanation=explanation,
             evidence=(("Last seen", "never"),),
@@ -87,7 +87,7 @@ def _worker_absent(estate: FindingEstate, worker: ProfileWorker) -> Finding:
         rule=RULE,
         unit=AUTOMATION_UNIT,
         part=worker.profile,
-        title=f"{named} stopped reporting",
+        claim=f"{named} stopped reporting",
         explanation=explanation,
         severity=Tone.SERIOUS,
         primary=playbooks,

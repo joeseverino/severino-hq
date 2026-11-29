@@ -8,10 +8,10 @@ from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPO
 
 from ..attention import raised
 from ..dashboard import work_queue
-from ..findings import finding_key
+from ..findings.derived import finding_key
+from ..findings.repository import PROJECTS
 from ..freshness import stale_after
 from ..github_estate import Repository, workflow_run
-from ..repository_findings import PROJECTS
 
 
 def raised_items():
@@ -157,7 +157,7 @@ class WorkflowRunTests(SimpleTestCase):
 class ToneTests(SimpleTestCase):
     def test_alerts_are_serious_by_a_serious_one_attention_by_any_good_when_clear_and_toneless_unoffered(self):
         def tone(**counts):
-            return repository(alerts={"dependabot": counts}).alerts_tone
+            return repository(alerts={"dependabot": counts}).alerts_said.tone
 
         self.assertEqual((tone(high=1, low=2), tone(low=1), tone(low=0)), ("serious", "attention", "good"))
-        self.assertEqual(repository().alerts_tone, "")
+        self.assertEqual(repository().alerts_said.tone, "")

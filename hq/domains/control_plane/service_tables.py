@@ -12,7 +12,7 @@ from hq.platform.application.entity_links import EntityLink, entity_link, kind_l
 from hq.platform.application.freshness import never_read, reading_age
 from hq.platform.application.pages import PageAction, RowMark, RowOrder
 from hq.platform.application.service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET
-from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.status_tags import drift_tip
 
 from .cells import run
@@ -60,16 +60,10 @@ def services_table(
 def _service_cells(service: Any, facets: list[str], *, projects: bool) -> tuple[Cell, ...]:
     exposure = service.exposure
     by_id = {facet.id: facet for facet in service.facets}
-    health = [
-        Cell(status=StatusMark(words, tone=tone, title=service.health.detail)) for tone, words in service.health.parts
-    ]
+    health = [Cell.toned(words, tone, title=service.health.detail) for tone, words in service.health.parts]
     return (
         Cell.of(entity_link("service", service.hostname)),
-        Cell(
-            status=StatusMark(
-                exposure.short, tone=exposure.tone, title=exposure.sentence, pill=False, data_exposure=exposure.level
-            )
-        ),
+        Cell.toned(exposure.short, exposure.tone, title=exposure.sentence, data={"exposure": exposure.level}),
         *(_facet(service, by_id[facet_id]) if facet_id in by_id else Cell() for facet_id in facets),
         _runs_on(service),
         *((_project(service),) if projects else ()),
@@ -230,16 +224,13 @@ def _part_name(part: Any) -> Cell:
     marks = ()
     if certificate is not None and not certificate.unread:
         marks = (
-            Cell(
-                status=StatusMark(
-                    certificate.statement,
-                    tone="good" if certificate.attestation else "neutral",
-                    pill=False,
-                    icon="check-circle",
-                    shown=False,
-                    tip=certificate.tip,
-                    data_tip_host=certificate.confirmed_on,
-                )
+            Cell.toned(
+                certificate.statement,
+                "good" if certificate.attestation else "neutral",
+                icon="check-circle",
+                shown=False,
+                tip=certificate.tip,
+                data={"tip-host": certificate.confirmed_on},
             ),
         )
     lines = (
@@ -254,24 +245,21 @@ def _part_name(part: Any) -> Cell:
 def _part_states(part: Any) -> list[Cell]:
     """Its health, each reading changed outside HQ, and its certificate where unhealthy."""
 
-    found = [Cell(status=StatusMark(part.health[0], tone=part.health[1]))] if part.health else []
+    found = [Cell.toned(*part.health)] if part.health else []
     claim = part.claim
     if claim is not None and claim.drifted:
         found += [
-            Cell(status=StatusMark("Changed outside HQ", tone="serious", tip=drift_tip(reading)))
+            Cell.toned("Changed outside HQ", "serious", tip=drift_tip(reading))
             for reading in claim.readings
             if reading.drifted
         ]
     certificate = part.certificate_claim
     if certificate is not None and certificate.health["state"] != "healthy":
         found.append(
-            Cell(
-                status=StatusMark(
-                    "Certificate",
-                    certificate.health["label"].lower(),
-                    tone=certificate.health["state"],
-                    title=f"Certificate {certificate.resource_key}",
-                )
+            Cell.toned(
+                f"Certificate {certificate.health['label'].lower()}",
+                certificate.health["state"],
+                title=f"Certificate {certificate.resource_key}",
             )
         )
     return found
@@ -304,7 +292,7 @@ ALIAS_COLUMNS = (
         "State",
         kind="status",
         css="key-col",
-        cell=lambda each: Cell(each["health"]["label"], tone=each["health"]["state"]),
+        cell=lambda each: Cell.toned(each["health"]["label"], each["health"]["state"]),
     ),
 )
 

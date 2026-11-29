@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
 from .plugins import NavigationItem, PluginIntegration
-from .record_declaration import Records
+from .records.declaration import Records
 lazy from .security import Principal
 
 # Order bands. Below HOST_ORDER_FLOOR is reserved for extension-supplied
@@ -54,6 +54,13 @@ class DomainDescriptor:
     apps: tuple[str, ...] = ()
     mounts: tuple[Mount, ...] = ()
     records: Records | None = None
+    # What each host it measures served, as a ``module:attribute`` taking the
+    # hostnames and ``days``: the machine, service and topology pages ask it
+    # through ``domains.host_traffic``.
+    traffic: str = ""
+    # What it derives from a sweep just stored, as a ``module:attribute``
+    # taking the reading kinds the sweep held and the principal it ran as.
+    swept: str = ""
 
     def __post_init__(self) -> None:
         # What a host section puts on the queue is its finding rules' findings
@@ -148,8 +155,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # own: the calendar is the host's, wherever it is listed.
         navigation=(NavigationItem("Calendar", "calendar:month", "calendar", 1, ""),),
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.calendar_specs:capabilities"),
-            resources=_provider("hq.platform.application.calendar_specs:resources"),
+            capabilities=_provider("hq.domains.calendars.specs:capabilities"),
+            resources=_provider("hq.domains.calendars.specs:resources"),
+            calendars=_provider("hq.domains.calendars.services:own_sources"),
         ),
         apps=("hq.domains.calendars",),
         mounts=(Mount("calendar/", "hq.domains.calendars.urls"),),
@@ -167,7 +175,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             capabilities=_provider("hq.domains.projects.specs:capabilities"),
             resources=_provider("hq.domains.projects.specs:resources"),
             dashboard=_provider("hq.platform.application.sections:projects"),
-            outbound=_provider("hq.platform.application.projects:outbound_work"),
+            outbound=_provider("hq.domains.projects.services:outbound_work"),
         ),
         apps=("hq.domains.projects",),
         mounts=(Mount("projects/", "hq.domains.projects.urls"),),
@@ -177,9 +185,11 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.projects.models:Project",
             target="slug",
             lookup="slug",
-            command="hq.platform.application.projects:ProjectCommand",
-            save="hq.platform.application.projects:save_project",
+            command="hq.domains.projects.services:ProjectCommand",
+            save="hq.domains.projects.services:save_project",
+            repository="repository_url",
         ),
+        swept="hq.domains.projects.services:swept",
     ),
     DomainDescriptor(
         id="hq.watching",
@@ -214,8 +224,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.docs_index.models:DocumentationRecord",
             target="doc_id",
             lookup="doc_id",
-            command="hq.platform.application.documentation:DocumentationCommand",
-            save="hq.platform.application.documentation:save_documentation",
+            command="hq.domains.docs_index.services:DocumentationCommand",
+            save="hq.domains.docs_index.services:save_documentation",
             title="document",
             visible="hq.platform.application.sensitivity:safe_records",
         ),
@@ -248,8 +258,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.content.models:ContentItem",
             target="slug",
             lookup="slug",
-            command="hq.platform.application.content:ContentCommand",
-            save="hq.platform.application.content:save_content",
+            command="hq.domains.content.services:ContentCommand",
+            save="hq.domains.content.services:save_content",
             title="content item",
             variants=(
                 ("create", "writeup_or_page", "Add a writeup or page"),
@@ -304,6 +314,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         navigation=(NavigationItem("Analytics", "analytics:overview", "analytics", 114, "Web"),),
         integration=PluginIntegration(resources=_provider("hq.domains.analytics.specs:resources")),
         apps=("hq.domains.analytics",),
+        traffic="hq.domains.analytics.services:traffic_for_hosts",
         mounts=(Mount("analytics/", "hq.domains.analytics.urls"),),
     ),
     DomainDescriptor(
@@ -323,8 +334,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.expenses.models:Expense",
             target="integer",
             lookup="pk",
-            command="hq.platform.application.expenses:ExpenseCommand",
-            save="hq.platform.application.expenses:save_expense",
+            command="hq.domains.expenses.services:ExpenseCommand",
+            save="hq.domains.expenses.services:save_expense",
         ),
     ),
     DomainDescriptor(
@@ -345,10 +356,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.receipts.models:Receipt",
             target="integer",
             lookup="pk",
-            command="hq.platform.application.receipts:ReceiptMetadataCommand",
-            save="hq.platform.application.receipts:update_receipt",
+            command="hq.domains.receipts.services:ReceiptMetadataCommand",
+            save="hq.domains.receipts.services:update_receipt",
             create=False,
-            on_delete="hq.platform.application.receipts:file_cleanup",
+            on_delete="hq.domains.receipts.services:file_cleanup",
             wording=(
                 ("update", "Change a receipt's details. The file itself does not change.", ""),
                 ("delete", "Delete one receipt and its file.", ""),
@@ -371,8 +382,8 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             model="hq.domains.assets.models:Asset",
             target="slug",
             lookup="slug",
-            command="hq.platform.application.assets:AssetCommand",
-            save="hq.platform.application.assets:save_asset",
+            command="hq.domains.assets.services:AssetCommand",
+            save="hq.domains.assets.services:save_asset",
         ),
     ),
     DomainDescriptor(
@@ -528,7 +539,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             ),
         ),
         integration=PluginIntegration(
-            resources=_provider("hq.platform.application.container_reads:resources"),
+            resources=_provider("hq.platform.application.containers.reads:resources"),
             sequences=_provider("hq.platform.application.app_update_flow:sequences"),
         ),
     ),
@@ -567,9 +578,9 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             ),
         ),
         integration=PluginIntegration(
-            capabilities=_provider("hq.platform.application.connections:capabilities"),
-            resources=_provider("hq.platform.application.connections:resources"),
-            connections=_provider("hq.platform.application.connections:connection_specs"),
+            capabilities=_provider("hq.platform.application.connections.reachable:capabilities"),
+            resources=_provider("hq.platform.application.connections.reachable:resources"),
+            connections=_provider("hq.platform.application.connections.reachable:connection_specs"),
         ),
     ),
     DomainDescriptor(
@@ -653,7 +664,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="How HQ itself is doing, read as its own page shows it.",
         # HQ itself, after what configures it: the page that says how it is doing.
         navigation=(NavigationItem("HQ", "hq_self", "", HOST_ORDER_MACHINERY + 3, "System"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.hq_context:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.hq_context:resources"),
+            capabilities=_provider("hq.platform.application.release_imports:capabilities"),
+        ),
         mounts=(Mount("hq/releases/", "hq.platform.core.release_urls"),),
     ),
     DomainDescriptor(

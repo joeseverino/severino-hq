@@ -3,8 +3,9 @@
 from django.test import SimpleTestCase
 from pydantic import ValidationError
 
-from ..assets import AssetCommand
-from ..calendar_entries import EntryCommand
+from hq.domains.assets.services import AssetCommand
+from hq.domains.calendars.services import EntryCommand
+
 from ..integration_specs import command_adapter
 from ..stored_columns import stored_rules
 

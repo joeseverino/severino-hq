@@ -10,7 +10,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ProviderInventory
 from hq.platform.core.testing import declare
 
-from ..findings import findings
+from ..findings.derived import findings
 from ..paths import path_to
 from ..projection import projection_scope
 from ..security import cli_principal

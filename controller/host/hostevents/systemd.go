@@ -21,8 +21,9 @@ const (
 )
 
 // Systemd is the source of each job systemd ends as the contract's
-// HostJobResult names, for any unit on the machine. systemd sends JobRemoved only to a client that
-// asked with Subscribe, and stops when that client's connection closes.
+// HostJobResult names, for any unit on the machine. systemd sends
+// JobRemoved only to a client that asked with Subscribe, and stops when that
+// client's connection closes.
 func Systemd() Source {
 	return func(ctx context.Context) (Stream, error) {
 		conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))

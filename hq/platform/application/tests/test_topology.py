@@ -4,7 +4,7 @@ from django.test import TestCase
 
 from hq.platform.core.testing import READER, connection, declare
 
-from ..connections import ConnectionInstance, ConnectionLink, ConnectionSpec
+from ..connections.reachable import ConnectionInstance, ConnectionLink, ConnectionSpec
 from ..plugin_testing import offering
 from ..security import Capability
 from ..topology import derive_topology

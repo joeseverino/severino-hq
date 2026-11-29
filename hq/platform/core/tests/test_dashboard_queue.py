@@ -10,8 +10,8 @@ from hq.platform.application.action_links import read_link
 from hq.platform.application.cadence import ControllerSweepCommand
 from hq.platform.application.dashboard import work_queue
 from hq.platform.application.derivation_testing import uncached
-from hq.platform.application.finding_model import Finding, opens
-from hq.platform.application.finding_steps import ByHand, Do, Press, Why
+from hq.platform.application.findings.model import Finding, opens
+from hq.platform.application.findings.steps import ByHand, Do, Press, Why
 from hq.platform.application.markup_testing import hrefs, select
 from hq.platform.application.plugins import gather_attention
 from hq.platform.core.testing import SignedInTestCase
@@ -25,7 +25,7 @@ class DashboardQueueTests(SignedInTestCase):
                 rule="example-reading",
                 subject="one",
                 severity="attention",
-                title="Check the reading",
+                claim="Check the reading",
                 explanation="Supporting facts.",
                 primary=opens("Reconcile the bill", ""),
                 steps=(Press(read_link("remedy", "Inspect evidence", "/example/evidence/", recommended=True)),),
@@ -35,7 +35,7 @@ class DashboardQueueTests(SignedInTestCase):
                 rule="example-service",
                 subject="",
                 severity="serious",
-                title="A service needs you",
+                claim="A service needs you",
                 explanation="Inspect the dependency.",
                 primary=opens("", "/infrastructure/services/"),
             ),
@@ -43,7 +43,7 @@ class DashboardQueueTests(SignedInTestCase):
                 rule="example-context",
                 subject="",
                 severity="neutral",
-                title="An interesting observation",
+                claim="An interesting observation",
                 explanation="No decision needed.",
             ),
         )
@@ -102,7 +102,7 @@ class DashboardQueueTests(SignedInTestCase):
             rule="example-failing",
             subject="",
             severity="serious",
-            title="A run is failing",
+            claim="A run is failing",
             explanation="Two checks fail.",
             steps=(ByHand("See the failing runs", "example-tool runs --failing", Why.NOT_GRANTED),),
             observed_at=timezone.now() - timedelta(days=30),
@@ -135,7 +135,7 @@ class DashboardQueueTests(SignedInTestCase):
                     kind="github.repository",
                     defaults={"records": [], "reachable": True, "observed_at": timezone.now() - age},
                 )
-                ProviderInventory.objects.filter(kind="github.repository").update(updated_at=timezone.now() - age)
+                ProviderInventory.objects.filter(kind="github.repository").update(read_at=timezone.now() - age)
 
                 self.assertEqual(ask in self.client.get("/").content.decode(), asks)
 
@@ -168,7 +168,7 @@ class DashboardQueueTests(SignedInTestCase):
                     rule="example",
                     subject=str(n),
                     severity="serious",
-                    title=f"Example finding {n}",
+                    claim=f"Example finding {n}",
                     explanation="Inspect it.",
                     steps=(Do("Look into it."),),
                 )

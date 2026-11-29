@@ -21,8 +21,8 @@ lazy from hq.platform.application.routes import reverse
 
 from .display_words import refused
 from .entity_links import link_url
+from .tone import Phrase, Tone
 lazy from . import domains
-lazy from .calendar_entries import CHOOSE_SOURCE, own_sources
 lazy from .moments import clock, month as month_name, weekday
 lazy from .pages import PageAction
 lazy from .ui import ended
@@ -38,6 +38,10 @@ SOURCE_ID = re.compile(r"^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$")
 # Chart series the palette has. A source asking for one keeps the color its
 # domain's charts already use; the rest are dealt from what is left.
 SERIES_SLOTS = 10
+# The command each source's toggle posts: the calendar app implements it.
+CHOOSE_SOURCE = "calendar.source.choose"
+# The section that holds the operator's own entries.
+OWN = "hq.calendar"
 # Rows a month cell shows, bars first, before the rest fold into "+N more".
 CELL_ROWS = 3
 # The most an Upcoming list holds: the next week or two, not a second grid.
@@ -354,13 +358,14 @@ def calendar_sources() -> tuple[tuple[str, CalendarSource], ...]:
     make an operator's unchecked choice ambiguous.
     """
 
-    # The operator's own events lead under no heading: they are one line.
-    found: list[tuple[str, CalendarSource]] = [("", source) for source in own_sources()]
-    for domain in sorted(domains.all_domains(), key=lambda domain: (domain.bar_order, domain.label)):
+    # The operator's own events, the calendar section's, lead under no
+    # heading: they are one line.
+    found: list[tuple[str, CalendarSource]] = []
+    for domain in sorted(domains.all_domains(), key=lambda domain: (domain.id != OWN, domain.bar_order, domain.label)):
         provider = domain.integration.calendars
         if provider is None:
             continue
-        found.extend((domain.label, source) for source in provider())
+        found.extend(("" if domain.id == OWN else domain.label, source) for source in provider())
     seen: set[str] = set()
     for _group, source in found:
         if not isinstance(source, CalendarSource):
@@ -408,7 +413,7 @@ def _read(source: CalendarSource, first: date, last: date) -> tuple[tuple[Calend
             type(exc).__name__,
             extra={"event": "calendar.source.failed", "source": source.id},
         )
-        return (), "Could not be read just now"
+        return (), Phrase("Could not be read just now", Tone.ATTENTION)
     for event in events:
         if not isinstance(event, CalendarEvent):
             raise TypeError(f"Calendar source {source.id!r} returned {type(event).__name__}.")

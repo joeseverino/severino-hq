@@ -16,7 +16,7 @@ from hq.domains.control_plane.names import certificate_covers, in_zone, normaliz
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
 
-from .containers import Running, container_watchers
+from .containers.running import Running, container_watchers
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import EntityLink, entity_link
@@ -33,8 +33,9 @@ from .service_declarations import Claim, declarations, runtime_claim
 from .service_facets import CERTIFICATE_FACET, DNS_FACET, RUNTIME_FACET, ServiceFacet
 from .tone import Tone
 from .whereabouts import Origin, Whereabouts, locate, machine_for, whereabouts
-lazy from . import contradiction_findings, dashboard
+lazy from . import dashboard
 lazy from .exposure import exposure_of_name
+lazy from .findings import contradiction as contradiction_findings
 lazy from .paths import path_to
 lazy from .service_health import service_health
 
@@ -220,11 +221,7 @@ def alias_summary(aliases: Sequence[str]) -> str:
 def fault_rows(hostname: str, faults: Sequence[str]) -> tuple[dict[str, Any], ...]:
     """A service's faults as the queue's row, in the words of the finding they raise."""
 
-    return dashboard.finding_rows(
-        "hq.infrastructure",
-        "Infrastructure",
-        (contradiction_findings.wiring_incomplete(hostname, tuple(faults)),),
-    )
+    return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),))
 
 
 def _certificates_in_use() -> dict[str, dict[str, Any]]:
@@ -447,16 +444,6 @@ def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
         )
         for name in hostnames
     )
-
-
-def service_reading() -> dict[str, int]:
-    """How many services there are, and how many are not fully wired."""
-
-    catalog = service_catalog()
-    return {
-        "total": len(catalog),
-        "incomplete": sum(1 for service in catalog if service.faults),
-    }
 
 
 def _container_declarations() -> dict[tuple[str, str], Any]:

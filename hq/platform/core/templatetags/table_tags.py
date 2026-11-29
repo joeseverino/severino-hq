@@ -10,9 +10,9 @@ from django import template
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
+from hq.platform.application import table_layout
 from hq.platform.application.describe import Describe
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn, check_drop, column_kind
-from hq.platform.core import table_layout
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, answers, slotted
 lazy from hq.platform.core.drawn_tables import drawn
@@ -494,7 +494,10 @@ DATA_TABLE = Part(
     closes in place.
 
     What holds for every row (how a figure was reckoned, what a test corrected for) is the table's
-    `note`, said once beneath its rows and never repeated in each row's open line.
+    `note`, said once beneath its rows and never repeated in each row's open line. A state every row
+    of two or more says alike (a column of states, or of pills, past the one naming the row, each
+    cell the same one word or pill) is said once above the rows by its heading, its column gone
+    (`DataTable.shared`), so no column repeats one word down the table.
     """,
     partial="partials/_data_table.html",
     function=data_table,
@@ -502,8 +505,17 @@ DATA_TABLE = Part(
     public=True,
     example=tags.DATA_TABLE,
     states=tags.DATA_TABLE_STATES,
-    # Its box, a row that is open, its open line, and its note.
-    classes=("data-table", "is-expanded", "is-pane", "row-columns", "row-detail", "table-note", "table-scroll"),
+    # Its box, a row that is open, its open line, its note and the states its rows share.
+    classes=(
+        "data-table",
+        "is-expanded",
+        "is-pane",
+        "row-columns",
+        "row-detail",
+        "table-note",
+        "table-scroll",
+        "table-shared",
+    ),
 )
 slotted(DATA_TABLE, library=register)
 ROW_TOGGLE = Part(

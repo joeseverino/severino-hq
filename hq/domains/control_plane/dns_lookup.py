@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpx2
 from django.conf import settings
 
-from hq.platform.application.connection_contracts import (
+from hq.platform.application.connections.contracts import (
     ConnectionAbility,
     ConnectionInstance,
     ConnectionSpec,

@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from hq.platform.core import redirects
 from hq.platform.core.page_costs import data_rows
-from hq.platform.core.tests.browser.in_flight import InFlight
+from tools.browser.in_flight import InFlight
 from tools.perf import parse
 
 # Asked of each page before its timed requests, so a first request's caching is not its cost.

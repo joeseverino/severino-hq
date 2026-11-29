@@ -164,7 +164,8 @@ class ValidationTests(TestCase):
 
         from unittest import mock
 
-        from .. import assets
+        from hq.domains.assets import services as assets
+
         from ..record_errors import RecordNotFound
 
         with mock.patch.object(assets, "save_asset", side_effect=RecordNotFound("refused while writing")):

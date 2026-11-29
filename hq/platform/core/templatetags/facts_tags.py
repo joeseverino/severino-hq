@@ -13,12 +13,12 @@ from django.utils.text import capfirst
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import DOT
+from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import tone_of
+from hq.platform.application.tone import words_and_tone
 from hq.platform.core.part_examples import facts
 from hq.platform.core.template_parts import Option, Part, SlotsNode
 from hq.platform.core.templatetags.icon_tags import drawn
-from hq.platform.core.templatetags.line_breaks import code_breaks
 
 register = template.Library()
 
@@ -35,6 +35,20 @@ def fact_markup(value):
     drawn = code_breaks(value)
     lone = _LONE_LINK.fullmatch(str(drawn)) if hasattr(drawn, "__html__") else None
     return mark_safe(lone[1]) if lone else drawn  # noqa: S308 - a part of markup already drawn
+
+
+# A value in markup that opens with words in a tone (``{% status %}``, an
+# ``{% entity %}`` named by a ``Phrase``), their own ink, never a context's.
+_LEADING_TONE = re.compile(r'\s*<(?:a|span)\b[^>]*\bclass="(?![^"]*\btoned-ink-context\b)[^"]*\btone-(\w+)\b')
+
+
+@register.filter
+def leading_tone(value):
+    """The tone of the words a fact's value in markup opens with, or "": the
+    tone a fact drawn as its block takes, so it is only ever its words'."""
+
+    found = _LEADING_TONE.match(str(value)) if hasattr(value, "__html__") else None
+    return found[1] if found else ""
 
 
 FACTS_PARTIAL = "partials/_facts.html"
@@ -67,15 +81,46 @@ class FactTakes(Part):
         if isinstance(answer := given.get("value"), Answer):
             if given.get("detail"):
                 raise ValueError("A fact given an Answer takes its detail from the answer's `because`.")
-            given = {**given, "value": answer.short, "detail": answer.because, "tone": given["tone"] or answer.tone}
+            given = {**given, "value": answer.lead, "detail": answer.because}
+        # A tone is only ever its own words': the value's and the detail's.
+        value, tone = _toned(given.get("value"))
+        given = {
+            **given,
+            "value": value,
+            "tone": tone,
+            "detail_tone": _toned(given.get("detail"))[1],
+            "whole": _whole(value),
+        }
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
         plain = isinstance(detail, str) and not hasattr(detail, "__html__")
         if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
-            # Its parts a run, so where it wraps no line starts or ends with a dot.
-            return {**given, "detail": "", "lines": (Line(parts=tuple(detail.split(DOT))),)}
+            return {**given, "detail": "", "lines": _lines((detail,))}
         return given
+
+
+def _toned(given: object) -> tuple[object, str]:
+    """What a value or detail says and the tone of its own words, none for anything but words."""
+
+    return words_and_tone(given) if isinstance(given, str) else (given, "")
+
+
+# The most characters a run of a value's words (a word, or a figure held to
+# its counted word) may hold and still fit a band's narrowest cell at the
+# value's size; ``facts-band`` counts a band holding a longer one on the
+# floor an identifier takes, so the run stands whole on its line.
+_NARROW_RUN = 11
+# What a line breaks at in a value's words: any space but a no-break one.
+_BREAKS = re.compile(r"[^\S\xa0]+")
+
+
+def _whole(value: object) -> bool:
+    """Whether a value in words holds a run longer than a narrow cell holds."""
+
+    if not isinstance(value, str) or hasattr(value, "__html__"):
+        return False
+    return max(map(len, _BREAKS.split(held(value))), default=0) > _NARROW_RUN
 
 
 class Line(NamedTuple):
@@ -90,12 +135,15 @@ class Line(NamedTuple):
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
     """Each line as drawn, words after a finished sentence raised to start
-    their own."""
+    their own, and a dotted one a run, so where it wraps no line starts or
+    ends with a dot."""
 
     drawn: list[Line] = []
     for line in given:
         if isinstance(line, Code):
             drawn.append(Line(line, code=True))
+        elif isinstance(line, str) and not hasattr(line, "__html__") and DOT in line:
+            drawn.append(Line(parts=tuple(line.split(DOT))))
         elif isinstance(line, str):
             follows = bool(drawn) and drawn[-1].text.rstrip().endswith((".", "!", "?"))
             drawn.append(Line(capfirst(line) if follows else line))
@@ -115,8 +163,9 @@ FACTS = Part(
     are sized by what they hold: a wrapping row where each cell starts at its own widest line, a
     row's cells share the room left over, and a cell takes the next row only when the band has no
     room for it. So a label wraps only in a band too narrow for it on one line. A band holding an
-    identifier (a version, a tag) counts its rows on a floor as wide as one, so a short version
-    stands whole on its line (*Gate:* `split identifiers`). Each cell is its own
+    identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
+    to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
+    on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
     stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
     across cells is better than a gap inside one.
 
@@ -229,9 +278,17 @@ FACT = FactTakes(
     or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
     and a tone other than neutral or good says why there. A value a domain object words is an
     `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's lines
-    (words, a link, or `Code`), its `tone` the fact's. So a sentence has nowhere to go but the
-    detail: an `Answer` whose short is a sentence, or whose attention or serious tone has no reason,
-    is refused where it is built, and a reason that opens with the short answer again is dropped.
+    (words, a link, or `Code`). So a sentence has nowhere to go but the detail: an `Answer` whose
+    short is a sentence, or whose attention or serious tone has no reason, is refused where it is
+    built, and a reason that opens with the short answer again is dropped.
+
+    **A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
+    drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
+    an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
+    severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
+    ("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
+    warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
+    `Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
@@ -265,9 +322,9 @@ FACT = FactTakes(
     that is only decoration is not announced. Nothing is drawn against a measure the domain does not
     have: a date that runs out shows the date, not a bar across an invented span.
 
-    A figure that is itself a change takes `tone`, a status tone its value is drawn in, at any size,
-    so a rise and a fall never read alike. A figure that is a level says how it moved in its line,
-    which takes `detail_tone` the same way. `detail_url` links the line where it counts things with a
+    A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
+    size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
+    line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
     page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
     """,
     classes=(
@@ -285,24 +342,22 @@ FACT = FactTakes(
     options={
         "value": Option(
             about=(
-                "Its value, which makes it one tag with no end; an `Answer` gives its short answer as the value, "
-                "its reasons as the detail's lines and its tone."
+                "Its value, which makes it one tag with no end, in the tone its words carry (a `Phrase`, a `Toned` "
+                "state); an `Answer` gives its short answer as the value and its reasons as the detail's lines."
             )
         ),
         "url": Option(about="The page in HQ its value links to; an outside one is the block form's `{% entity %}`."),
         "modal": Option(about="The dialog its value's link opens where script runs."),
         "id": Option(about="The id of the panel its value opens in place, given a `panel` part."),
         "title": Option(about="What pointing at it says."),
-        "detail": Option(about="The words under the value, or a list of them, a line each."),
+        "detail": Option(about="The words under the value, in the tone they carry, or a list of them, a line each."),
         "detail_url": Option(about="The page the words under the value lead to."),
-        "detail_tone": Option(about="A status tone the words under the value are colored by."),
         "cut": Option(
             about="A line longer than its cell, the detail's first, cut at its end and read whole from its tip."
         ),
         "cut_whole": Option(
             about="What the cut line's tip reads, where that is more than the line; the line by default."
         ),
-        "tone": Option(reads=tone_of, about="A status tone the fact is colored by, for what it means."),
         "zero": Option(about="Its value is nothing counted, drawn quiet."),
         "icon": Option(reads=drawn, about="The icon beside it."),
         "drawing": Option(

@@ -247,7 +247,7 @@ func installationKey(c githubConnection, owner, repo string) string {
 // githubInstallation is the installation covering one repository, asked of
 // GitHub once per sweep.
 func (r *Registry) githubInstallation(ctx context.Context, c githubConnection, owner, repo string) (int, error) {
-	raw, err := cached(ctx, r, installationKey(c, owner, repo), func() (json.RawMessage, error) {
+	raw, err := cached(ctx, installationKey(c, owner, repo), func() (json.RawMessage, error) {
 		installation, err := json200(r.githubAsApp(ctx, c).AppsGetRepoInstallationWithResponse(ctx, owner, repo))
 		if err != nil {
 			return nil, err
@@ -301,7 +301,7 @@ func (r *Registry) githubToken(ctx context.Context, c githubConnection, reposito
 	}
 	owner, _, _ := githubRepositoryName(names[0])
 	key := "github_app.token|" + c.ref + "|" + strings.Join(names, ",") + "|" + string(grant)
-	raw, err := cached(ctx, r, key, func() (json.RawMessage, error) {
+	raw, err := cached(ctx, key, func() (json.RawMessage, error) {
 		installation, err := r.githubInstallation(ctx, c, owner, repos[0])
 		if err != nil {
 			return nil, err
@@ -325,7 +325,7 @@ func (r *Registry) githubToken(ctx context.Context, c githubConnection, reposito
 // Each installation is listed under a token that can read metadata only, and
 // the installation found for each repository is kept for the sweep.
 func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubConnection) ([]string, error) {
-	raw, err := cached(ctx, r, "github_app.repositories|"+c.ref, func() (json.RawMessage, error) {
+	raw, err := cached(ctx, "github_app.repositories|"+c.ref, func() (json.RawMessage, error) {
 		installations, err := r.githubInstallations(ctx, c)
 		if err != nil {
 			return nil, err
@@ -361,7 +361,7 @@ func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubC
 				}
 				found = append(found, name)
 				id := installation.ID
-				_, _ = cached(ctx, r, installationKey(c, owner, repo), func() (json.RawMessage, error) { return json.Marshal(id) })
+				_, _ = cached(ctx, installationKey(c, owner, repo), func() (json.RawMessage, error) { return json.Marshal(id) })
 			}
 		}
 		return json.Marshal(slices.Compact(slices.Sorted(slices.Values(found))))

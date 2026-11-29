@@ -346,14 +346,14 @@ class HistoryLine:
     @property
     def named(self) -> tuple[str, str]:
         """``title`` as what it names and the words after that name, so a page
-        draws the name as one (a key cut at its cell's edge) and the words as text."""
+        draws the name in bold and the words after it as text."""
 
         if self.burst:
             noun, happened = self.burst[0].like
             return f"{counted(self.total, noun)} {happened}", ""
         head = self.head
         if head is not None and head.object_repr:
-            return head.object_repr, ""
+            return head.object_name, ""
         newest = head or self.events[0]
         named = words_of(newest).title
         if named:
@@ -361,7 +361,7 @@ class HistoryLine:
         if head is not None:
             return head.type_label, ""
         # Nothing declared its words, so the event is named by what it changed.
-        return newest.object_repr or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
+        return newest.object_name or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
 
     @property
     def type_label(self) -> str:
@@ -489,15 +489,14 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
             if line.burst
             else Cell(moment.title, line.url, external=moment.external, role="data")
         )
-        person, outcome = Cell(moment.actor), Cell(moment.source, tone="neutral")
+        person, outcome = Cell(moment.actor), Cell.toned(moment.source, "neutral")
         said = Cell(moment.detail, muted=True, role="data")
     else:
         action = Cell(line.action_label, muted=True, dot=bool(line.type_label), shows="narrow")
         name, after = line.named
         title = Cell(
-            name,
+            Quoted(name),
             "" if here and line.url.partition("#")[0] == here else line.url,
-            readout=True,
             after=after,
             name=True,
             fold=line.grouped,
@@ -506,7 +505,7 @@ def _row(line: HistoryLine, *, who: bool, folded: str, key: Any, here: str) -> R
         )
         person = line.who.cell
         state = line.state
-        outcome = Cell.state(state) if isinstance(state, AuditLog.Action) else Cell(state, tone="neutral")
+        outcome = Cell.state(state) if isinstance(state, AuditLog.Action) else Cell.toned(state, "neutral")
         # The row's own text as stored, which an older release may have worded.
         said = Cell(Quoted(line.message), muted=True, role="data")
     when = (
@@ -871,7 +870,7 @@ def _recorded(since: datetime, until: datetime) -> list[Moment]:
         else Moment(
             event.created_at,
             "HQ",
-            f"{event.get_action_display()} {event.object_repr or event.type_label}".strip(),
+            event.search_title,
             detail=event.who.words,
         )
         for event in events

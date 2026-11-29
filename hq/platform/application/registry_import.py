@@ -18,15 +18,13 @@ from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
 from .answer_fields import RecordSlug
-from .assets import AssetCommand
 from .command_fields import Describe
 from .describe import listed
 from .domains import records_of
 from .host_sections import load
 from .integration_specs import command_adapter
-from .projects import ProjectCommand
-from .record_declaration import Records
 from .record_errors import RecordConflict, RecordNotFound
+from .records.declaration import Records
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import Principal
@@ -42,20 +40,22 @@ DERIVED_FIELDS: dict[str, tuple[str, ...]] = {
     "asset": (),
 }
 
-REQUIRED_CAPABILITIES = (records_of("projects").write, records_of("assets").write)
+_PROJECT = records_of("projects")
+_ASSET = records_of("assets")
+REQUIRED_CAPABILITIES = (_PROJECT.write, _ASSET.write)
 
 
 # A record of the document is laid over the one stored under its slug, so
 # every field but the slug may be left out.
 ImportedProject = laid_over(
-    ProjectCommand,
+    load(_PROJECT.command),
     name="ImportedProject",
     doc="A project to import: its slug, and the fields to lay over the project stored under it.",
     key="slug",
     key_type=RecordSlug,
 )
 ImportedAsset = laid_over(
-    AssetCommand,
+    load(_ASSET.command),
     name="ImportedAsset",
     doc="An asset to import: its slug, and the fields to lay over the asset stored under it.",
     key="slug",
@@ -72,10 +72,6 @@ class HQImportCommand:
         default_factory=list
     )
     check_only: Annotated[bool, Describe("Check the import without saving anything.")] = False
-
-
-_PROJECT = records_of("projects")
-_ASSET = records_of("assets")
 
 
 @dataclass

@@ -32,7 +32,7 @@ def store(kind: str, *, age: timedelta = timedelta(0), attempted: timedelta | No
         kind=kind, defaults={"records": [], "reachable": True, "observed_at": timezone.now() - age}
     )
     ProviderInventory.objects.filter(pk=row.pk).update(
-        updated_at=timezone.now() - (age if attempted is None else attempted)
+        read_at=timezone.now() - (age if attempted is None else attempted)
     )
 
 

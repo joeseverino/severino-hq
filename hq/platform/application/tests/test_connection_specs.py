@@ -12,8 +12,8 @@ from hq.platform.application.pages import runs_at
 from hq.platform.core.testing import NOBODY, OPERATOR, READER, SignedInTestCase, connection
 
 from ..command_center import command_center
-from ..connection_catalog import connection_catalog
-from ..connections import (
+from ..connections.catalog import connection_catalog
+from ..connections.reachable import (
     ConnectionAbility,
     ConnectionFact,
     ConnectionInstance,
@@ -555,7 +555,7 @@ class GrantEvidenceTests(TestCase):
         return ConnectionInstance(**{**base, **overrides})
 
     def evidence(self, ability, instance):
-        from hq.platform.application.connection_catalog import grant_evidence
+        from hq.platform.application.connections.catalog import grant_evidence
 
         return grant_evidence(ability, instance)
 
@@ -593,7 +593,7 @@ class GrantEvidenceTests(TestCase):
         self.assertEqual((state, missing), ("missing", ("b:write",)))
 
     def test_authority_follows_the_evidence(self):
-        from hq.platform.application.connection_catalog import connection_authority
+        from hq.platform.application.connections.catalog import connection_authority
 
         self.assertEqual(connection_authority(()), "none")
         self.assertEqual(connection_authority(("verified",)), "proven")

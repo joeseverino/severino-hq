@@ -131,12 +131,12 @@ class ThingView:
 # declared service, a record saved by hand); beside them host views writing
 # outside the runner, by hand and through those ways.
 PLANTED_FORMS = {
-    "hq/platform/application/records.py": """
+    "hq/platform/application/records/commands.py": """
 def save_record(form, *, principal):
     return form.save()
 """,
-    "hq/platform/application/writes.py": """
-from hq.platform.application.records import save_record
+    "hq/platform/core/writes.py": """
+from hq.platform.application.records.commands import save_record
 from hq.platform.application.web_writes import execute_posted, write_once
 
 
@@ -171,9 +171,9 @@ class BareRecord:
 """,
     "hq/example/forms.py": """
 from hq.example.services import save_thing
-from hq.platform.application.records import deleter
+from hq.platform.application.records.commands import deleter
 from hq.platform.application.web_writes import write_once
-from hq.platform.application.writes import KeyedCommand
+from hq.platform.core.writes import KeyedCommand
 
 
 class ThingForm:
@@ -209,7 +209,7 @@ def rules_document(request):
     "hq_sdk/pages.py": "from hq.example.guard import refuse\n",
     "hq_sdk/audit.py": "from hq.platform.core.audit import record_event\n",
     "hq_sdk/capabilities.py": "from hq.platform.application.web_writes import execute_posted\n",
-    "hq_sdk/writes.py": "from hq.platform.application.writes import KeyedCommand\n",
+    "hq_sdk/writes.py": "from hq.platform.core.writes import KeyedCommand\n",
 }
 PLANTED_EXTENSION = {
     "example_extension/services.py": """
@@ -288,7 +288,7 @@ class ViewWriteTests(SimpleTestCase):
             root = Path(directory)
             _planted(root, {**PLANTED, **PLANTED_FORMS})
 
-            found = view_writes(root, [root / "hq/platform/application/writes.py", root / "hq/example/forms.py"])
+            found = view_writes(root, [root / "hq/platform/core/writes.py", root / "hq/example/forms.py"])
 
         self.assertEqual(
             sorted((write.path, write.function, write.service) for write in found),
@@ -297,16 +297,16 @@ class ViewWriteTests(SimpleTestCase):
                 ("hq.example.forms", "ThingDelete.form_valid", UNFOLLOWED),
                 ("hq.example.forms", "ThingForm.form_valid", "hq.example.services.save_thing"),
                 ("hq.example.forms", "ThingForm.form_valid", "hq.platform.application.web_writes.write_once"),
-                ("hq.platform.application.writes", "BareCreate.form_valid", DECLARED_SERVICE),
+                ("hq.platform.core.writes", "BareCreate.form_valid", DECLARED_SERVICE),
                 (
-                    "hq.platform.application.writes",
+                    "hq.platform.core.writes",
                     "BareRecord.form_valid",
-                    "hq.platform.application.records.save_record",
+                    "hq.platform.application.records.commands.save_record",
                 ),
-                ("hq.platform.application.writes", "KeyedCommand.run", DECLARED_SERVICE),
+                ("hq.platform.core.writes", "KeyedCommand.run", DECLARED_SERVICE),
                 # The way around the runner is a write of its own.
                 (
-                    "hq.platform.application.writes",
+                    "hq.platform.core.writes",
                     "outside_the_runner",
                     "hq.platform.application.web_writes.write_once",
                 ),

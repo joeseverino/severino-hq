@@ -4,9 +4,10 @@ A module of its own, imported by nothing of HQ's, so every view model can type
 a field by it; ``ui`` and ``hq_sdk.ui`` export it.
 """
 
+from collections import Counter
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import cast
+from typing import Literal, cast
 
 from django.db.models.enums import ChoicesType, TextChoices
 
@@ -31,8 +32,8 @@ class Tone(StrEnum):
         return _ORDER.index(self)
 
     @property
-    def urgency(self) -> str:
-        """How urgent, in the words a queue card's pill says."""
+    def urgency(self) -> Urgency:
+        """How urgent, as a queue card's pill says it."""
 
         return _URGENCY[self]
 
@@ -96,6 +97,31 @@ def tone_of(tone: str | Toned) -> str:
         ) from None
 
 
+class Phrase(str):
+    """Words in the tone they carry, as a ``Toned`` member is a declared
+    state in its own: a figure that is itself a change, a count that asks
+    something of a reader. Words everywhere, so the tone cannot be handed on
+    apart from them."""
+
+    tone: Tone | Literal[""]
+
+    def __new__(cls, words: str, tone: str = "") -> Phrase:
+        made = str.__new__(cls, words)
+        made.tone = cast(Tone | Literal[""], tone_of(tone))
+        return made
+
+
+def words_and_tone(said: str) -> tuple[str, Tone | Literal[""]]:
+    """What ``said`` says and the tone it says it in: plain words none, a
+    ``Phrase`` or a ``Toned`` state its own."""
+
+    if isinstance(said, Toned):
+        return said.label, said.tone
+    if isinstance(said, Phrase):
+        return str(said), said.tone
+    return said, ""
+
+
 class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):
     """A model field's stored states, each declared with its tone between its
     value and its label, ``ARCHIVED = "archived", Tone.NEUTRAL, "Archived"``,
@@ -105,5 +131,64 @@ class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):
     """
 
 
+class Urgency(Toned):
+    """How urgent a thing is, each tone's word, and a notice's, which is news
+    rather than urgency, declared first so a neutral tone's word is a note."""
+
+    NOTICE = "Notice", Tone.NEUTRAL
+    URGENT = "Urgent", Tone.SERIOUS
+    NEEDS_ATTENTION = "Needs attention", Tone.ATTENTION
+    NOTE = "Note", Tone.NEUTRAL
+    FINE = "Fine", Tone.GOOD
+
+    @classmethod
+    def of(cls, tone: str, *, notice: bool) -> Urgency:
+        """How urgent a thing of ``tone`` reads: a notice as news, whatever its tone."""
+
+        return cls.NOTICE if notice else Tone(tone).urgency
+
+
+class Severity(Toned):
+    """How severe an advisory or an alert says it is, in its source's word."""
+
+    CRITICAL = "Critical", Tone.SERIOUS
+    EXTREME = "Extreme", Tone.SERIOUS
+    HIGH = "High", Tone.SERIOUS
+    SEVERE = "Severe", Tone.SERIOUS
+    MEDIUM = "Medium", Tone.ATTENTION
+    MODERATE = "Moderate", Tone.ATTENTION
+    LOW = "Low", Tone.NEUTRAL
+    MINOR = "Minor", Tone.NEUTRAL
+    UNRATED = "Unrated", Tone.NEUTRAL
+
+    @classmethod
+    def of(cls, word: object) -> Severity:
+        """The severity a source's word names, in any case; unrated for any other."""
+
+        return next((each for each in cls if each.lower() == str(word or "").lower()), cls.UNRATED)
+
+
+class Tally(Counter[str]):
+    """A list's summary: how many of its rows stand in each state they are
+    drawn in, counted once where the list is derived, so its page, the API and
+    MCP read one count. ``toned`` and ``tones`` read each state's tone."""
+
+    def toned(self, *tones: Tone) -> int:
+        """How many rows are drawn in one of ``tones``."""
+
+        return sum(count for state, count in self.items() if tone_of(state) in tones)
+
+    @property
+    def tones(self) -> dict[str, int]:
+        """How many rows are drawn in each tone, most severe first, a tone none draws left out."""
+
+        return {tone: count for tone in Tone if (count := self.toned(tone))}
+
+    def drawn[S: str](self, states: Iterable[S]) -> tuple[tuple[int, S], ...]:
+        """(count, state) for each of ``states`` some row stands in, in their order."""
+
+        return tuple((self[state], state) for state in states if self[state])
+
+
 _ORDER = tuple(Tone)
-_URGENCY = {Tone.SERIOUS: "Urgent", Tone.ATTENTION: "Needs attention", Tone.NEUTRAL: "Note", Tone.GOOD: "Fine"}
+_URGENCY = {urgency.tone: urgency for urgency in Urgency}

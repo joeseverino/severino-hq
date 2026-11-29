@@ -1,16 +1,17 @@
 """The events HQ was told of, as a readable resource: the one list its page,
 the API and MCP's ``list_resource`` read."""
 
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, TypedDict, override
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from .answer_fields import DateTime
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
 from .projection import guarded, iso, page_of
 from .record_errors import RecordNotFound
-from .record_fields import RecordId
+from .records.fields import RecordId
 from .resources import BoundedQuery, SearchText
 from .search_contracts import SearchDefinition
 from .security import Capability
@@ -48,6 +49,23 @@ class InboundEventItem(TypedDict):
     reads: Annotated[list[str], Describe("The reading kinds it made due; empty for an ignored event.")]
     received_at: Annotated[str, DateTime(), Describe("When the provider's request arrived, an ISO 8601 date-time.")]
     applied_at: Annotated[str, DateTime(), Describe("When HQ stored it, an ISO 8601 date-time.")]
+
+
+def subject_words(provider: str, subject: str) -> str:
+    """An event's subject in the words its provider's declaration reads it in."""
+
+    spec = INBOUND.get(provider)
+    return spec.worded(subject) if spec is not None else subject
+
+
+class EventSearchDefinition(SearchDefinition):
+    """An event found by search is named as its page names it: by its
+    provider's label, its name, and its subject in its provider's words."""
+
+    @override
+    def title(self, instance: Any) -> str:
+        about = subject_words(instance.provider, instance.subject)
+        return f"{provider_label(instance.provider)} {instance.event}" + (f" on {about}" if about else "")
 
 
 def _item(event: InboundEvent) -> dict[str, Any]:
@@ -103,7 +121,7 @@ def resources() -> tuple[ResourceSpec, ...]:
             identifier_type=RecordId,
             web_route="control_plane:events",
             # A delivery id pasted from the provider's log finds its event.
-            search=SearchDefinition.of(
+            search=EventSearchDefinition.of(
                 InboundEvent,
                 "pk",
                 (),

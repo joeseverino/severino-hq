@@ -74,7 +74,7 @@ Rules:
 - **A finding over a reading starts from its connection.** A spec's `facts`
   turns each record into `(key, value)` pairs on the node of the connection
   that read it, and a rule walks them with `connections_carrying(estate, key)`
-  (`finding_model.py`), as `dns_findings.py` does. The estate already holds
+  (`findings/model.py`), as `findings/dns.py` does. The estate already holds
   every connection's node, so a new finding of this kind needs no read of its
   own. A fact is one value: a rule that reads several fields of a record
   together is `gathered` and reads the record as a typed row
@@ -270,7 +270,7 @@ was read and, while the bridge refuses the controller's sweep, why
 (`reading_facts.unjudged`, held for every rule by
 `test_no_rule_measures_an_aged_reading_from_now`).
 
-`hq/platform/application/unit_findings.py` raises its rules on the same
+`hq/platform/application/findings/unit.py` raises its rules on the same
 node; the Checks page (`/infrastructure/findings/checks/`) lists each with
 its bars.
 
@@ -299,7 +299,7 @@ contract admits a mount only as printable ASCII from a slash, with no bar. The
 launcher names the file whether or not it could be taken, so a table it could
 not read is a failed read that keeps the last one.
 
-`hq/platform/application/filesystem_findings.py` raises
+`hq/platform/application/findings/filesystem.py` raises
 `filesystem-nearly-full` on the same node, one finding per machine naming
 each filesystem; the Checks page (`/infrastructure/findings/checks/`) holds
 its bars.
@@ -334,7 +334,7 @@ that does not answer, one older than version 5 included, is a refused part
 scoped to that connection, so every other edge's record still stands; the
 read fails only when no edge answered.
 
-`hq/platform/application/reboot_findings.py` raises `reboot-pending` on the
+`hq/platform/application/findings/reboot.py` raises `reboot-pending` on the
 controller's machine node for `host.reboot` and on the machine an edge's
 connection reaches for `host.edge_reboot`.
 It says since when, for which packages, and when the restart is scheduled.
@@ -423,12 +423,12 @@ first.
 
 HQ's own names end at HQ, with the address and port the request reached it on.
 `paths.hq_path(request)` starts from the caller's device and joins each hop to
-the request (`request_path.joined`): the address it came from, the proxy that
+the request (`request.path.joined`): the address it came from, the proxy that
 forwarded it and its headers, the name it asked for, an Access assertion. Each
 hop is proven, contradicted (a finding with its fix) or not shown by the
 request, and carries the request standard's checks decided there (each placed by
 `standards.Check.hop`).
-`request_path.request_path(request)` is the connection page's projection and
+`request.path.request_path(request)` is the connection page's projection and
 the `request.path` read. HQ also records which devices reached it
 (`hq.request_path`, read by `request`: per source device, how it arrived, last
 seen and a seven-day count, written at most once per source per
@@ -515,7 +515,7 @@ config" is decided next to the deploy, recreate or edit that likely caused it.
 
 Each connection reports alone, and each report can be healthy while together
 they describe something that cannot work.
-`hq/platform/application/contradiction_findings.py` reads the walked paths and
+`hq/platform/application/findings/contradiction.py` reads the walked paths and
 stored readings for its rules, polling nothing; the Checks page
 (`/infrastructure/findings/checks/`) lists each with its bars and what
 resolves it.
@@ -602,11 +602,11 @@ Findings from these readings:
 An image's findings (`container-image-advisory`, `container-image-update`,
 `container-image-unpinned`) are one per image version per machine, naming each
 container that runs it, with one step for each compose project
-(`hq/platform/application/container_findings.py`). A version with a move to
+(`hq/platform/application/containers/findings.py`). A version with a move to
 make raises its update alone, which carries what the move fixes of what runs
 and is as urgent as that is where it reaches more than attention; an advisory
 is raised only where no move fixes it. A finding's id is the hash
-of its queue key (`findings.finding_id`), so two findings a page tells apart
+of its queue key (`findings.derived.finding_id`), so two findings a page tells apart
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
@@ -680,7 +680,7 @@ token challenge, a redirect to a CDN). So each request is HTTPS to a name
 resolving only to public addresses, a token never follows a redirect to
 another host, and a response is size-capped.
 
-`hq.platform.application.containers` joins them per running container:
+`hq.platform.application.containers.running` joins them per running container:
 
 - the version it runs (the tag, or the tag its digest was pulled as);
 - newer tags of the same shape (`1.31.3-alpine` is compared only with
@@ -776,7 +776,7 @@ The glance takes its share the same way, across two samples of each container
 200 ms apart. The container page shows both against its limits, and the
 `containers` resource carries them as `usage`.
 
-`hq.platform.application.container_standard` holds each container to a
+`hq.platform.application.containers.standard` holds each container to a
 standard over it (`hq.platform.application.standards`, the primitive the
 GitHub posture uses too):
 
@@ -792,14 +792,17 @@ tag still naming what runs. A check HQ could not read is unavailable, never
 failed.
 
 `hq.platform.application.upgrades` plans an upgrade for every container with
-something newer published, and changes nothing. A plan holds:
+something newer published, and changes nothing. Its target is the move the
+container's update offers (`app_updates.plan_for`): the pin its open pull
+request or its default branch names, else the newest release published, so a
+card's title and its risk are of one move. A plan holds:
 
 - the target by digest, and the size of the move;
 - which of the running version's known vulnerabilities (its advisories and
   its serious package findings) it clears, and what
   it would bring of its own (the two digests' OSV readings compared);
 - whether the move is recommended: it brings nothing of its own and, where
-  the running version is vulnerable, fixes something. A finding's title, its
+  the running version is vulnerable, fixes something. A finding's claim, its
   action and its steps all read that one answer;
 - the writable mounts that hold its data;
 - what would verify it (its health check, a request to each name it serves);
@@ -853,17 +856,19 @@ on the default branch, and the newest of each on the ten other branches that
 ran most recently, with its head commit, status, conclusion, link and each
 job's conclusion. `github.open_pull_request` is an open pull request: its head
 and base, its author, the repository its head lives in, its head's checks,
-and the files it changes with the app directory each lies in, how many GitHub
-says it changes, and, while its checks fail, what the update run's artifact
-problem comment says it could not update. Its `pull_states` part, one GraphQL
+and the open code scanning alerts on its merge ref by severity. An update's
+also holds the files it changes with the app directory each lies in, how many
+GitHub says it changes, and, while its checks fail, what the update run's
+artifact problem comment says it could not update. Its `pull_states` part, one GraphQL
 query a repository, adds GitHub's mergeable state, its review state and each
 check's conclusion; a token without Checks, Commit statuses or Actions read refuses
 that part alone. The three kinds are asked for, read and carried together
 (`ObservationSpec.read_with`), so a repository and its runs and pull requests
 always come from one read.
 
-Each failing job of a workflow run, on the default branch or an update's pull
-request, says why it failed: the step it failed at, the error GitHub's log of
+Each failing job of a workflow run, on the default branch, an open pull
+request's head or another branch's newest run, says why it failed, each job
+read once a pass: the step it failed at, the error GitHub's log of
 that step marks, and the step's last lines of output before it
 (`github_failures.go`). Only a failing step's log is read, one call each,
 through the signed link GitHub hands out, which is sent no credential; the
@@ -1057,12 +1062,12 @@ sweeps is not listed. Each kind is one of:
 A connection HQ reaches itself with no credential (a public registry, the
 weather service) folds in the same way what came through it: each reading
 whose `ObservationSpec.provider` names its kind, taken on HQ's clock or when
-a page opens (`providers.keyless_reads`, `credential_sight.read_through`). Its state and age are those readings', and
+a page opens (`providers.keyless_reads`, `connections.credential_sight.read_through`). Its state and age are those readings', and
 its cadence the slowest of theirs read on a clock.
 
 A readable kind older than its cadence allows reads **Out of date**
 (`hq.platform.application.freshness`). The services page's provider readings
-use the same words, through `credential_sight.standing`.
+use the same words, through `connections.credential_sight.standing`.
 
 A kind no sweep reads is read by the controller applying it. One whose
 provider declares `rechecked_every` (a certificate, whose installs change

@@ -2,7 +2,7 @@ from unittest import mock
 
 from hq.platform.core.testing import connection, declare
 
-from . import Example, Examples, Raised
+from . import Example, Examples, Raised, Says, on
 
 ON_LAB = {"connection_ref": "example-portainer", "environment_id": 1, "host": "lab-1", "host_address": "192.0.2.10"}
 OLD, NEW, LOOSE = "sha256:" + "a" * 64, "sha256:" + "b" * 64, "sha256:" + "c" * 64
@@ -24,7 +24,7 @@ def image(id_: str, *tags: str, running: str = "", reference: str = "") -> dict:
     return {**ON_LAB, "id": id_, "tags": list(tags), "containers": containers}
 
 
-def images(*records: dict, raises: tuple[Raised | str, ...] = ()) -> Example:
+def images(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     return Example(readings={"portainer.image": records}, given=lab, raises=raises)
 
 
@@ -32,7 +32,7 @@ def images(*records: dict, raises: tuple[Raised | str, ...] = ()) -> Example:
 WORKER = {**image(LOOSE), "digests": [f"ghcr.io/example/worker@{LOOSE}"], "size": 1_000_000}
 
 
-def kept(*records: dict, raises: tuple[Raised | str, ...] = ()) -> Example:
+def kept(*records: dict, raises: tuple[Says, ...] = ()) -> Example:
     """``records`` on lab-1, with the worker's image one HQ keeps."""
 
     def given():
@@ -59,9 +59,7 @@ EXAMPLES = (
                 readings={"portainer.container": (container("a-web", "a-project"), container("a-stray"))},
                 given=lab,
                 raises=(
-                    Raised(
-                        title="Unrecognized container a-stray on lab-1", presses=("infrastructure.resource.create",)
-                    ),
+                    Raised(on("lab-1", "Unrecognized container a-stray"), presses=("infrastructure.resource.create",)),
                 ),
             ),
         ),
@@ -69,12 +67,12 @@ EXAMPLES = (
     ),
     Examples(
         "container-image-behind",
-        fires=(images(*BEHIND, *UNTAGGED, raises=("web on lab-1 runs an older example/web:1",)),),
+        fires=(images(*BEHIND, *UNTAGGED, raises=("web: Runs an older example/web:1",)),),
         quiet=(CURRENT,),
     ),
     Examples(
         "container-image-untagged",
-        fires=(images(*BEHIND, *UNTAGGED, raises=("job on lab-1 runs an untagged image",)),),
+        fires=(images(*BEHIND, *UNTAGGED, raises=("job: Runs an untagged image",)),),
         quiet=(CURRENT,),
     ),
     Examples(
@@ -85,12 +83,7 @@ EXAMPLES = (
                 IN_USE,
                 WORKER,
                 {**image(OLD, "example/web:0"), "size": 2_000_000},
-                raises=(
-                    Raised(
-                        title="1 unused image on lab-1",
-                        evidence=(("Image", "example/web:0"),),
-                    ),
-                ),
+                raises=(Raised(on("lab-1", "1 unused image"), evidence=(("Image", "example/web:0"),)),),
             ),
         ),
         quiet=(CURRENT, kept(IN_USE, WORKER)),

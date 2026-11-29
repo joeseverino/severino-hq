@@ -92,13 +92,14 @@ def measures(pace: float, beats: int, unread: float | None) -> None:
 
 def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
-    ui.status_pill("Renewing", tone=3)  # type: ignore[arg-type]
     ui.status_pill("+3 bpm", pill="no")  # type: ignore[arg-type]
     ui.status_pill("Allowed", dot="yes")  # type: ignore[arg-type]
     ui.status_pill("Tailnet", dot=True, ink="page")  # type: ignore[arg-type]
     ui.status_pill("1 serious", pill=False, icon=True)  # type: ignore[arg-type]
     ui.status_pill("django", chip="yes")  # type: ignore[arg-type]
-    ui.Kpi("Net worth", "$1.00", tone="goood")  # type: ignore[arg-type]
+    ui.Kpi("Net worth", "$1.00", tone="good")  # type: ignore[call-arg]
+    ui.Answer("Waiting", tone="attention")  # type: ignore[call-arg]
+    ui.Phrase("Behind", tone=3)  # type: ignore[arg-type]
     ui.Kpi("Notes", 3)  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Group"), actions=("Up",))  # type: ignore[arg-type]
     ui.ListRow(ui.RowTitle("Backup host"), snippet="nightly backup")  # type: ignore[arg-type]
@@ -362,8 +363,8 @@ def a_demo() -> None:
 
 
 def a_finding_on_the_queue() -> None:
-    plugin.Finding(rule="example", subject="", severity="urgent", title="Example", explanation="")  # type: ignore[arg-type]
-    plugin.Finding(rule="example", subject="", severity=ui.Tone.SERIOUS, title="Example")  # type: ignore[call-arg]
+    plugin.Finding(rule="example", subject="", severity="urgent", claim="Example", explanation="")  # type: ignore[arg-type]
+    plugin.Finding(rule="example", subject="", severity=ui.Tone.SERIOUS, claim="Example")  # type: ignore[call-arg]
 
 
 def a_section(hosts: int) -> None:

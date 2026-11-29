@@ -7,7 +7,7 @@ withholds its rows from every rule and ``unjudged`` says why.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
@@ -15,14 +15,14 @@ if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
 
 from .cadence import CONTROLLER_REFRESH
-from .finding_model import Finding, FindingEstate, LookInto, cannot_run_commands
-from .finding_steps import Advice, Does
+from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
+from .findings.steps import Advice, Does
 from .freshness import LAST_READ, freshness
 from .moments import when
 from .references import Kind
 from .tone import Tone
 from .topology_model import TopologyNode, derived_id
-lazy from .credential_sight import standing
+lazy from .connections.credential_sight import standing
 lazy from .facts import snapshots_of
 lazy from .refused_reports import READINGS_ACTION, open_refusals
 lazy from .topology_estate import machine_nodes
@@ -188,10 +188,10 @@ class OnEachMachine[R: ReadingRow]:
     row: type[R]
     picked: Callable[[R], bool]
     severity: Callable[[tuple[R, ...]], str]
-    title: Callable[[TopologyNode, tuple[R, ...]], str]
+    claim: Callable[[tuple[R, ...]], str]
     explanation: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
-    fixes: Callable[[TopologyNode, R], Iterable[Advice]] = lambda _node, _row: ()
+    fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
@@ -206,7 +206,7 @@ class OnEachMachine[R: ReadingRow]:
                     rule=self.rule,
                     subject=node.id,
                     scope=self.row.KIND,
-                    title=self.title(node, picked),
+                    claim=self.claim(picked),
                     severity=self.severity(picked),
                     explanation=self.explanation(picked),
                     evidence=tuple(item for row in picked for item in self.evidence(row)),
@@ -240,7 +240,7 @@ class Unjudged:
             *((("Why it has not been read since", self.refusal.detail),) if self.refusal else ()),
         )
 
-    def finding(self, rule: str, scope: str, title: str) -> Finding:
+    def finding(self, rule: str, scope: str, claim: str) -> Finding:
         """The reading's "not read" claim. Reading again is offered unless
         HQ refuses the report, which another reading would not get past."""
 
@@ -248,7 +248,7 @@ class Unjudged:
             rule=rule,
             subject=self.node.id,
             scope=scope,
-            title=title,
+            claim=claim,
             severity=Tone.ATTENTION,
             explanation=self.explanation,
             evidence=self.evidence,

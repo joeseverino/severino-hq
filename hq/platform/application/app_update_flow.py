@@ -7,6 +7,7 @@ reading for the first two, and for the rest the operation each press queued,
 found by the correlation an approval's steps share."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from django.utils.text import capfirst
 
@@ -14,11 +15,12 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
-from .app_update_approval import apply_merged, run_passed
-from .app_updates import Managed, UpdateKind, UpdateState, of_app, update_state
+from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
+from .app_update_open import OPEN as OPEN_PRESS
+from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .containers import containers
-from .github_estate import check_state, check_step, repositories
+from .containers.running import Container, containers
+from .github_estate import check_state, check_step
 from .labels import dotted, lower_first
 from .moments import when
 from .projection import read_once
@@ -27,7 +29,7 @@ from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .app_update_approval import REFUSED, pull_applied, waits_on
+lazy from .app_update_approval import RECEIPT, REFUSED, host_runs, of_update, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import THEN, OperationAsked, operation_asked
@@ -42,8 +44,9 @@ _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 @dataclass(frozen=True, slots=True)
 class _Asked:
-    """The operations of the newest approval of an update at its head, each
-    after the one that queued it, or the newest apply of a merged commit."""
+    """The operations of an update (``update_id``): while its pull request is
+    open, the newest preview at its head and the merge and apply since; once
+    merged, the newest apply, kept however it ended until a newer one."""
 
     preview: OperationRequest | None = None
     merge: OperationRequest | None = None
@@ -51,44 +54,32 @@ class _Asked:
 
 
 def _asked(state: UpdateState) -> _Asked:
-    if state.update is not None:
-        update = state.update
-        return read_once(f"app_update_flow.{update.repository}#{update.number}@{update.head}", lambda: _approved(state))
-    if state.kind == UpdateKind.MERGED and (managed := state.managed) is not None:
-        head = str((repositories()[managed.repository].head or {}).get("sha") or "")
-        return read_once(f"app_update_flow.{managed.repository}@{head}", lambda: _applying(managed, head))
-    return _Asked()
+    if not state.identity or state.kind not in _MOVED:
+        return _Asked()
+    head = state.update.head if state.update else ""
+    return read_once(f"app_update_flow.{state.identity}@{head}", lambda: _of(state.identity, head))
 
 
-def _approved(state: UpdateState) -> _Asked:
-    """The newest preview at the update's head, and the newest merge and apply
-    its correlation joins since it was asked."""
-
-    update = state.update
-    correlation = f"{update.repository}#{update.number}@{update.head[:12]}"
-    asked = list(OperationRequest.objects.filter(input__correlation=correlation).order_by("-created_at"))
-    preview = next((each for each in asked if each.action == "run" and (each.input or {}).get(CHECK)), None)
-    since = [each for each in asked if preview is None or each.created_at >= preview.created_at]
-    merge = next((each for each in since if each.action == "merge"), None)
-    apply = next((each for each in since if each.action == "run" and CHECK not in (each.input or {})), None)
-    return _Asked(preview, merge, apply if merge is not None else None)
-
-
-def _applying(managed: Managed, head: str) -> _Asked:
-    """The newest run that applied ``head``; none once a container of the app
-    was read after it ended, since what that container runs says it no longer holds."""
-
-    apply = (
-        OperationRequest.objects.filter(action="run", **{f"input__parameters__{REVISION}": head})
-        .exclude(input__has_key=CHECK)
-        .order_by("-created_at")
-        .first()
+def _of(identity: str, head: str) -> _Asked:
+    asked = of_update(identity)
+    applies = (each for each in asked if each.action == "run" and CHECK not in (each.input or {}))
+    if not head:
+        return _Asked(apply=next(applies, None))
+    preview = next(
+        (
+            each
+            for each in asked
+            if each.action == "run"
+            and (each.input or {}).get(CHECK)
+            and ((each.input or {}).get("parameters") or {}).get(REVISION) == head
+        ),
+        None,
     )
-    if apply is not None and apply.completed_at is not None:
-        items = of_app(managed.repository, managed.app)
-        if any(item.running.observed_at and item.running.observed_at > apply.completed_at for item in items):
-            return _Asked()
-    return _Asked(apply=apply)
+    if preview is None:
+        return _Asked()
+    merge = next((each for each in asked if each.action == "merge" and each.created_at >= preview.created_at), None)
+    apply = next((each for each in applies if each.created_at >= preview.created_at), None)
+    return _Asked(preview, merge, apply if merge is not None else None)
 
 
 def _then(operation: OperationRequest | None) -> dict:
@@ -105,7 +96,9 @@ def _ran(operation: OperationRequest, *, ended: str = "") -> Standing:
         return standing
     task, said = run.stopped
     # A note worded from its readings says their records to act on already.
-    amiss = () if said == run.evidence.told else run.evidence.amiss
+    # A task's warning says where a run that failed went wrong; one that ended well stands beside its task.
+    evidence = run.evidence
+    amiss = () if said == evidence.told else (*evidence.amiss, *(evidence.warned if standing.state == FAILED else ()))
     lines = (said, *(line for line, _tone in amiss))
     # What the playbook said in its own words stays apart from HQ's.
     stated = Quoted(dotted(*(line for line in lines if isinstance(line, Quoted))))
@@ -155,7 +148,7 @@ def _approve(state: UpdateState) -> Read | None:
         return Read(
             Standing(IDLE, state.reason, word="Needs a playbook", url=reverse("control_plane:playbooks")), yours=True
         )
-    if state.kind == UpdateKind.OPEN and state.offered:
+    if state.kind == UpdateKind.OPEN and not state.reason:
         return Read(Standing(IDLE, state.said, word="Yours now"), yours=True)
     return Read(Standing(IDLE), yours=True)
 
@@ -167,8 +160,21 @@ def _preview(state: UpdateState) -> Read | None:
     if preview is None:
         return WAITING
     if preview.state == OperationRequest.State.SUCCEEDED:
-        return Read(Standing(DONE, word="Passed", url=run_row(preview).url))
+        return Read(Standing(DONE, _receipts(preview), word="Passed", url=run_row(preview).url))
     return Read(_ran(preview, ended="" if preview.state in _ACTIVE else "Failed"))
+
+
+def _receipts(run: OperationRequest) -> str:
+    """What each machine's last pull proved, as ``run`` stated it: how much its apply releases there."""
+
+    return dotted(
+        *(
+            f"{reading.host}: {said}"
+            for reading in run_row(run).evidence.readings
+            if reading.kind == RECEIPT
+            for _title, said, _tone in reading.records
+        )
+    )
 
 
 def _merge(state: UpdateState) -> Read | None:
@@ -202,45 +208,65 @@ def _apply(state: UpdateState) -> Read | None:
         if refused := str(_then(asked.merge).get("refused") or ""):
             return Read(Standing(FAILED, note=refused, word="Refused"))
         if state.kind == UpdateKind.MERGED:
-            return Read(Standing(IDLE, state.said, word="Yours now" if state.offered else "Waiting"), yours=True)
+            return Read(Standing(IDLE, state.said, word="Waiting" if state.reason else "Yours now"), yours=True)
         return WAITING
     apply = asked.apply
     if apply.state in _ACTIVE:
         return Read(_ran(apply))
     if apply.state != OperationRequest.State.SUCCEEDED:
-        return Read(_ran(apply, ended="Failed"), yours=state.offered is not None)
+        return Read(_ran(apply, ended="Failed"), yours=True)
     # Applied only where every machine's pull released every app.
     if not pull_applied(run_row(apply).evidence.stated):
-        return Read(_ran(apply, ended="Incomplete"), yours=state.offered is not None)
+        return Read(_ran(apply, ended="Incomplete"), yours=True)
+    # A merge that changed a machine's own half waits on a host run the pull never makes.
+    if host := host_runs(run_row(apply).evidence.stated):
+        return Read(Standing(FAILED, host, word="Needs a host run", url=run_row(apply).url), yours=True)
+    # Still merged and not applied, so a container read since it ended runs the pin from before it.
+    if state.kind == UpdateKind.MERGED and (behind := _read_since(_items(state), apply.completed_at)):
+        said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
+        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), yours=True)
     return Read(Standing(DONE, word="Done", url=run_row(apply).url))
 
 
+def _items(state: UpdateState) -> tuple[Container, ...]:
+    """The containers ``state``'s update moves."""
+
+    return state.update.containers if state.update else of_app(state.managed.repository, state.managed.app)
+
+
+def _read_since(items: tuple[Container, ...], moment: datetime) -> list[Container]:
+    """Those of ``items`` HQ read after ``moment``."""
+
+    return [item for item in items if item.running.observed_at and item.running.observed_at > moment]
+
+
 def _health(state: UpdateState) -> Read | None:
-    """What each container it moves says of its own health once its apply
-    ended well, as HQ last read it; waiting until a read after it ended."""
+    """What each container it moves says of itself once its apply ended,
+    however it ended, as HQ last read it: its own health check while it
+    runs, else the state it stopped in; waiting until a read after it ended."""
 
     if state.kind not in _MOVED:
         return None
     apply = _asked(state).apply
-    since = apply.completed_at if apply is not None and apply.state == OperationRequest.State.SUCCEEDED else None
-    if since is None:
+    if apply is None or apply.state in _ACTIVE:
         return WAITING
-    items = state.update.containers if state.update else of_app(state.managed.repository, state.managed.app)
-    read = [item for item in items if item.running.observed_at and item.running.observed_at > since]
+    items = _items(state)
+    read = _read_since(items, apply.completed_at)
     if not read or len(read) < len(items):
         return Read(Standing(IDLE, word="Once HQ reads it after the apply"))
-    checks = [(item, item.running.check) for item in read if item.running.check is not None]
-    if not checks:
+    said = [(item, item.running.check if item.running.state.running else item.running.state) for item in read]
+    said = [(item, word) for item, word in said if word is not None]
+    if not said:
         return Read(Standing(DONE, word="None declared"))
     parts = tuple(
         Step(
             item.running.name,
-            Standing(DONE if check.tone == Tone.GOOD else FAILED, when(item.running.observed_at), word=check.value),
+            Standing(DONE if word.tone == Tone.GOOD else FAILED, when(item.running.observed_at), word=word.value),
             by=HOST,
         )
-        for item, check in checks
+        for item, word in said
     )
-    worst = next((check for _item, check in checks if check.tone != Tone.GOOD), None)
+    worst = next((word for _item, word in said if word.tone != Tone.GOOD), None)
     if worst is not None:
         return Read(Standing(FAILED, word=capfirst(worst.value)), parts)
     return Read(Standing(DONE, word="Healthy"), parts)
@@ -259,6 +285,10 @@ def again(state: UpdateState) -> OperationAsked | None:
     return operation_asked(operation, queued=False, standing=step.standing, message=message)
 
 
+def _press(state: UpdateState) -> str:
+    return state.action.capability if state.action else ""
+
+
 def _about(state: UpdateState) -> str:
     return f"Update {state.move}" if state.move else "Update"
 
@@ -272,12 +302,12 @@ def _subject(address: str) -> UpdateState:
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
 
-PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB)
+PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS)
 CHECKS = StepSpec("Checks", _checks, GITHUB)
-APPROVE = StepSpec("Approve", _approve, PERSON, waiting="Yours, once checks pass")
+APPROVE = StepSpec("Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS)
 PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve")
 MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview")
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges")
+APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS)
 HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies")
 
 UPDATE = SequenceSpec(
@@ -285,7 +315,8 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
     about=_about,
     subject=_subject,
-    follow_ons={OperationRequest.Action.RUN: run_passed, OperationRequest.Action.MERGE: apply_merged},
+    press=_press,
+    follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING),
@@ -296,9 +327,13 @@ UPDATE = SequenceSpec(
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED),
-        "applying": Example("update-held", _UPDATED, APPLY, RUNNING),
+        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED),
+        # A commit merged since that leaves the app alone keeps its failed apply on its card.
+        "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED),
         "applied": Example("update-applied", _UPDATED),
+        # Applied by a merge that changed the machine's own half too.
+        "host-run": Example("update-applied-host-changed", _UPDATED, APPLY, FAILED),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE),
     },
 )

@@ -403,7 +403,7 @@ func (r *Registry) uploadedDelete(ctx context.Context, spec TLSCertificateSpec, 
 	if len(elsewhere) > 0 {
 		return Result{}, &ProviderError{Message: "HQ can only remove this from Nginx Proxy Manager; take it off " + strings.Join(elsewhere, ", ") + " by hand first, then remove those targets from this certificate"}
 	}
-	client := r.npm(ctx, "", false)
+	client := r.npm(ctx, "")
 	certificates, err := npmCertificateList(ctx, client)
 	if err != nil {
 		return Result{}, err

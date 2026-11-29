@@ -26,9 +26,8 @@ lazy from django.test import override_settings
 lazy from playwright.sync_api import sync_playwright
 
 from hq.platform.core.attribution import from_the_shell
-from hq.platform.core.tests import task
-from hq.platform.core.tests.browser.in_flight import SETTLED
-from hq.platform.core.tests.task import ESTATE, PageRefused, RefError, estate_name, trusted_mise, usage, worktree
+from tools import task
+from tools.browser.in_flight import SETTLED
 from tools.dev import extension_set
 from tools.gate import turn
 from tools.perf import measure, runs, table
@@ -44,9 +43,16 @@ from tools.perf.targets import (
     run,
     set_refused,
 )
+from tools.task import ESTATE, PageRefused, RefError, estate_name, trusted_mise, usage, worktree
 lazy from hq.platform.core import seeds
-lazy from hq.platform.core.tests.browser.estate import Redirected, ask_as_production, landing, navigation, owner_client
-lazy from hq.platform.core.tests.browser.widths import PHONE_SCREEN, WIDE, viewport
+lazy from hq.platform.core.tests.browser.estate_pages import (
+    Redirected,
+    ask_as_production,
+    landing,
+    navigation,
+    owner_client,
+)
+lazy from tools.browser.widths import PHONE_SCREEN, WIDE, viewport
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "var" / "perf"

@@ -19,8 +19,8 @@ from django.templatetags.static import static
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from hq.platform.application import request_context
 from hq.platform.application.markup_testing import elements, hrefs
+from hq.platform.application.request import context as request_context
 from hq.platform.core.audit import record_event
 from hq.platform.core.log_lines import LineFormatter
 from hq.platform.core.oidc import TAILSCALE_PRINCIPAL_SESSION_KEY, HQOIDCAuthenticationBackend

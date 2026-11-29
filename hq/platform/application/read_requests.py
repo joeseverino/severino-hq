@@ -1,15 +1,15 @@
 """The reads somebody asked for and HQ has not yet stored: which are pending,
 what each forces, and which a sweep answered.
 
-``cadence.ask`` stores a request; the sweep's verdict (``cadence.sweep_due``)
-reads them here, and a controller's pass marks each it takes (``take``). Only a pass
-that took a request answers it, by storing what it forces after taking it: a
-pass that read before an ask and stored after it never answers that ask. A
-burst of asks coalesces on the pass itself, since the controller runs one
-pass at a time and every ask during one is taken by the next.
+``cadence.ask`` stores a request, and the sweep's verdict
+(``sweep_verdict.sweep_due``) reads them here. A request is answered only by
+readings read after it (``answered``), whenever they were stored: a pass that
+read before an ask and stored after it never answers that ask. A burst of asks
+coalesces on the pass itself, since the controller runs one pass at a time and
+every ask during one is answered by the next.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
 
 lazy from .cadence import every_sweep
-lazy from .credential_sight import fed_kinds
+lazy from .connections.credential_sight import fed_kinds
 lazy from .projection import iso
 
 
@@ -41,9 +41,8 @@ class ForcedRead:
     kinds: tuple[str, ...] | None
     # The creation context of its latest ask, which its answer continues.
     traceparent: str = ""
-    # What of the kind it asks for, "" for all of it; and when a pass took it.
+    # What of the kind it asks for, "" for all of it.
     subject: str = ""
-    taken_at: datetime | None = None
 
     @property
     def label(self) -> str:
@@ -86,19 +85,33 @@ def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:
     return None
 
 
-def _answered(read: ForcedRead, stored: dict[str, datetime], probed: dict[str, datetime]) -> bool:
-    """Whether a pass took ``read`` and stored everything it forces since."""
+@dataclass(frozen=True, slots=True)
+class ReadMoments:
+    """When each kind was last read, answered or not, and each connection last
+    probed: the moments every answer to a read is judged by."""
 
-    asked = read.taken_at
-    if asked is None:
-        return False
-    if read.connection_ref and probed.get(read.connection_ref, asked) <= asked:
-        return False
-    if read.kinds is None:
-        # Every kind: answered once all a sweep reads was stored after it.
-        swept_at = [at for kind, at in stored.items() if every_sweep(kind)]
-        return bool(swept_at) and min(swept_at) > asked
-    return all(stored.get(kind, asked) > asked for kind in read.kinds)
+    read: Mapping[str, datetime]
+    probed: Mapping[str, datetime]
+
+    @classmethod
+    def now(cls) -> ReadMoments:
+        found = ProviderInventory.objects.values_list("kind", "read_at")
+        probed: dict[str, datetime] = {}
+        for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
+            probed[ref] = max(observed_at, probed.get(ref, observed_at))
+        return cls(dict(found), probed)
+
+    def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
+        """Whether a read of ``kinds`` (None: every kind a sweep reads), and
+        of ``connection_ref`` where one is named, asked at ``asked`` was
+        answered: each read after it, never only stored after it."""
+
+        if connection_ref and self.probed.get(connection_ref, asked) <= asked:
+            return False
+        if kinds is None:
+            swept_at = [at for kind, at in self.read.items() if every_sweep(kind)]
+            return bool(swept_at) and min(swept_at) > asked
+        return all(self.read.get(kind, asked) > asked for kind in kinds)
 
 
 def asked_at(kind: str) -> datetime | None:
@@ -119,10 +132,7 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
     )
     if not requests:
         return ()
-    stored = dict(ProviderInventory.objects.values_list("kind", "updated_at"))
-    probed: dict[str, datetime] = {}
-    for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
-        probed[ref] = max(observed_at, probed.get(ref, observed_at))
+    moments = ReadMoments.now()
     reads = (
         ForcedRead(
             request.connection_ref,
@@ -131,23 +141,10 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
             forced_kinds(request.connection_ref, request.kind),
             request.traceparent,
             request.subject,
-            request.taken_at,
         )
         for request in requests
     )
-    return tuple(read for read in reads if not _answered(read, stored, probed))
-
-
-def take(forced: tuple[ForcedRead, ...]) -> tuple[ForcedRead, ...]:
-    """Mark ``forced`` taken now by the pass handed them, and hand them back. Each
-    is matched on the ask it was read as, so an ask made since stays for the next pass."""
-
-    at = timezone.now()
-    for read in forced:
-        ReadRequest.objects.filter(
-            connection_ref=read.connection_ref, kind=read.kind, subject=read.subject, requested_at=read.requested_at
-        ).update(taken_at=at)
-    return forced
+    return tuple(read for read in reads if not moments.answered(read.requested_at, read.kinds, read.connection_ref))
 
 
 def askers(kinds: Iterable[str]) -> dict[str, str]:

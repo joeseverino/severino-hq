@@ -5,7 +5,7 @@ from typing import override
 from django.views.generic import TemplateView
 
 from hq.domains.control_plane.models import InboundSource
-from hq.platform.application.connection_setup import docs_url
+from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.controller_page import controller_page, controller_problems
 from hq.platform.application.hq_context.sight_part import sight
 from hq.platform.application.inbound_events import channel_standing, setup_guide

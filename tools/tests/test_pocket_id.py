@@ -13,12 +13,12 @@ from urllib.parse import parse_qs, urlsplit
 from django.test import SimpleTestCase, tag
 
 from hq.platform.application.tokens import DEVICE_SCOPE
-from hq.platform.core.tests.task import Usage
 from hq.platform.mcp.security import token_scopes
 from tests.mise_tasks import body, mise_tasks
 from tools import pocket_id
 from tools.credentials import Call, Refused
 from tools.pocket_id import DESCRIPTION_LIMIT, KEY_VARIABLE, NAME_LIMIT, Permission, Run
+from tools.task import Usage
 
 KEY = "admin-api-key-0123456789"
 BASE = "https://id.example.test"

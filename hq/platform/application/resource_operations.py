@@ -31,19 +31,7 @@ from .adoption import (
     require_writable,
 )
 from .answer_fields import CallMessage
-from .asks import Asked, AskedAnswer, Standing
-from .cadence import ask, swept
-from .command_fields import Describe, stored_in
-from .conditions import DRIFTED, PROBLEMS, holding
-from .doors import NOBODY
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
-from .infrastructure import (
-    ManagedResourceCommand,
-    delivery_targets,
-    save_adopted,
-    save_managed_resource,
-)
-from .managed_records import (
+from .answers.managed import (
     AskedAt,
     AttemptCount,
     CompletedAt,
@@ -57,15 +45,28 @@ from .managed_records import (
     RequestedActor,
     RequestedInterface,
 )
+from .asks import Asked, AskedAnswer, Standing
+from .cadence import ask, swept
+from .command_fields import Describe, stored_in
+from .conditions import DRIFTED, PROBLEMS, holding
+from .doors import NOBODY
+from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
+from .infrastructure import (
+    ManagedResourceCommand,
+    delivery_targets,
+    save_adopted,
+    save_managed_resource,
+)
 from .moments import Span
 from .projection import iso
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
-from .record_saves import Created, row
+from .records.saves import Created, row
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import tailnet, uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
-lazy from .containers import Running
+lazy from .containers.running import Running
+lazy from .entity_links import record_name
 lazy from .history import asked_by
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
@@ -201,7 +202,7 @@ def operation_summary(run: WorkRun, operation: OperationRequest) -> OperationSum
         "action": operation.action,
         "action_label": operation.get_action_display(),
         "state": operation.state,
-        "state_label": run.word,
+        "state_label": str(run.word.label),
         "tone": run.tone,
         "headline": run.note,
         "automatic": who.interface == CONTROLLER_INTERFACE,
@@ -300,16 +301,9 @@ def _resource_for_operation(key: str) -> ManagedResource:
 # The key of a reconcile's input holding the copy of a declaration an apply by
 # hand may only replace.
 REPLACES = "replaces"
-# The key of an operation's input holding the step HQ queues once it
-# succeeds: HQ's own, never told to the worker that runs it.
+# The key of an operation's input holding the step HQ queues once it ends
+# (``follow``): HQ's own, never told to the worker that runs it.
 THEN = "then"
-# The key of a read's input naming the held run it settles (``automation_runs.queue_settling``):
-# HQ's own too.
-SETTLES = "settles"
-# The key of a run's result holding the unit its playbook started on each of
-# its machines and left running (``RunStated.handoff``), while HQ holds it
-# and once it settles.
-HANDOFF = "handoff"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -549,6 +543,7 @@ def _forget_declaration(
     ManagedResource.objects.filter(key__in=contained).delete()
     key = resource.key
     kind = resource.kind
+    named = record_name(kind, resource.spec, key)
     # The next sweep would adopt it again. The operator's choice is kept
     # until they manage it again.
     keep_out_declaration(kind, resource.spec, principal=principal)
@@ -565,7 +560,7 @@ def _forget_declaration(
         "forgotten": key,
         "released": contained,
         "reason": command.reason,
-        "message": f"{ended(f'Stopped tracking “{key}”{inside}')} {NOTHING_LIVE_CHANGED}",
+        "message": f"{ended(f'Stopped tracking “{named}”{inside}')} {NOTHING_LIVE_CHANGED}",
     }
 
 
@@ -654,6 +649,12 @@ ACTION_CAPABILITY = {
     OperationRequest.Action.APPROVE_ROUTES: "tailnet.routes.approve",
     OperationRequest.Action.MERGE: "app_update.approve",
 }
+# The verbs whose press follows the operation it asked for (``asks.operation_ask``)
+# until the read its end asks for is in (``controller._read_back``). A merge is
+# followed by its update's own steps.
+FOLLOWED: Final = frozenset(ACTION_CAPABILITY) - {OperationRequest.Action.MERGE}
+# The verb each followed command asks for.
+ASKED_ACTION = {capability: action for action, capability in ACTION_CAPABILITY.items() if action in FOLLOWED}
 
 
 @transaction.atomic
@@ -888,19 +889,21 @@ def request_certificate_renewal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def succeeded(operation: OperationRequest) -> None:
-    """Queue the step a declared workflow follows ``operation`` with now that
-    it succeeded (``sequences.SequenceSpec.follow_ons``), and say on it what
-    was queued or why nothing was."""
+def follow(operation: OperationRequest) -> None:
+    """Queue the step the workflow ``operation`` carries follows it with now
+    that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
+    and say on it what was queued or why nothing was."""
 
     then = (operation.input or {}).get(THEN)
-    step = follow_on(operation.action)
-    if not isinstance(then, dict) or step is None:
+    step = follow_on(then, operation.action) if isinstance(then, dict) else None
+    if step is None:
         return
     try:
         with transaction.atomic():
             said = step(operation, then)
     except PolicyError as refused:
         said = {"refused": str(refused)}
+    if not said:
+        return
     operation.result = {**(operation.result or {}), THEN: said}
     OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)

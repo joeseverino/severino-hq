@@ -126,8 +126,8 @@ class ExtensionCadenceTests(TestCase):
             self.assertEqual(stale_after(EXAMPLE_KIND), timedelta(days=4))
 
     def test_its_connections_go_stale_on_its_own_cadence(self):
-        from ..connection_catalog import instance_standing
-        from ..connections import ConnectionInstance
+        from ..connections.catalog import instance_standing
+        from ..connections.reachable import ConnectionInstance
 
         now = timezone.now()
 
@@ -202,7 +202,7 @@ class CarriedConnectionTests(TestCase):
         self.assertGreater(row.reported_at, earlier + timedelta(minutes=47))
         self.assertTrue(row.probed)
 
-        from ..connections import connection_readings
+        from ..connections.reachable import connection_readings
 
         (reading,) = connection_readings()
         self.assertEqual(reading.observed_at, row.reported_at)
@@ -211,7 +211,7 @@ class CarriedConnectionTests(TestCase):
     def test_a_probed_connection_has_no_separate_probe_time(self):
         report_connections([ssh_report()], controller_id="c")
 
-        from ..connections import connection_readings
+        from ..connections.reachable import connection_readings
 
         (reading,) = connection_readings()
         self.assertIsNone(reading.probed_at)
@@ -247,8 +247,8 @@ class OneStaleLineTests(TestCase):
     has not been read draw the line in the same place."""
 
     def claimed(self, age: timedelta) -> bool:
-        from ..controller_findings import _kind_never_swept
-        from ..finding_model import FindingEstate
+        from ..findings.controller import _kind_never_swept
+        from ..findings.model import FindingEstate
         from ..topology_model import Topology
 
         now = timezone.now()
@@ -291,24 +291,24 @@ class ReadingAgeTests(TestCase):
         self.assertTrue(select(html, "data-reading-age", CURRENT))
         self.assertTrue(elements(html, "time"))
 
-    def test_an_out_of_date_reading_says_so_beside_its_age_and_never_its_cadence(self):
+    def test_an_out_of_date_reading_leads_with_so_before_its_age_and_never_its_cadence(self):
         reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
 
         html = self.render(reading=reading)
 
         self.assertIn(f'data-reading-age="{STALE}"', html)
         self.assertTrue(elements(html, "time"))
-        self.assertIn(reading.label.lower(), text(html))
+        self.assertTrue(text(html).strip().startswith(reading.label))
         self.assertNotIn("every", text(html))
 
-    def test_a_failed_try_is_said_in_place_of_out_of_date(self):
+    def test_a_failed_try_leads_in_place_of_out_of_date(self):
         from ..freshness import age_of
 
         reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
 
         age = age_of(reading, tried=timezone.now())
 
-        self.assertTrue(age.stale)
+        self.assertTrue(age.words.startswith("Could not be read"))
         self.assertTrue(age.note.startswith("tried "))
 
     def test_a_cadence_of_one_unit_says_the_unit_alone(self):

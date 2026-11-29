@@ -8,7 +8,7 @@ page's own drawing, a job no other page has, says so (``drawing_of``), and is
 held to it: that page is the one place it is drawn.
 
 A part is placed where the source can draw it, read from the templates and
-views, never from a render (``look_reach``), which places only what one
+views, never from a render (``tools.look.reach``), which places only what one
 catalog entry or seed's data happens to draw.
 """
 
@@ -21,7 +21,7 @@ from hq.platform.core import included_parts
 from hq.platform.core.template_contract import FRAMES, parts
 from hq.platform.core.template_parts import Part
 from hq.platform.core.template_source import Source
-from hq.platform.core.tests.css_usage import blocks_of, named
+from hq.platform.core.tests.css_blocks import blocks_of, named
 
 ROOT = Path(__file__).resolve().parents[4]
 TEMPLATES = ROOT / "templates"

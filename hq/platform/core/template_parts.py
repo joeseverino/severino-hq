@@ -178,6 +178,9 @@ class Part:
     # as it draws, and its tag as it compiles where the options a rule reads
     # are written as literals or left out.
     refuses: tuple[Callable[..., None], ...] = ()
+    # A function part's option a use writes only as one value with its first
+    # word (``_paired``), and the refusal that names the one way to give it.
+    paired: tuple[str, str] | tuple[()] = ()
 
     def __post_init__(self) -> None:
         if not (self.name or self.partial):
@@ -302,6 +305,18 @@ def _given(part: Part, node: Any) -> dict[str, object]:
     return {**dict(zip(names, node.args, strict=False)), **node.kwargs}
 
 
+def _paired(words: Any, said: Any) -> bool:
+    """Whether ``said`` is written as one value with ``words``: a literal
+    beside literal words, or read off the value the words are read from
+    (``x.label`` beside ``x.tone``, or ``x|filter`` beside ``x.label``)."""
+
+    if literal(said)[0] or literal(words)[0]:
+        return literal(said)[0] and literal(words)[0]
+    lookups = tuple(getattr(said.var, "lookups", None) or ())
+    owner = lookups if said.filters else lookups[:-1]
+    return bool(owner) and tuple(getattr(words.var, "lookups", None) or ())[: len(owner)] == owner
+
+
 def _placed(compile_: Callable, part: Part) -> Callable:
     """A function tag's ``compile_``: each literal its use writes read as it
     compiles (``template_literals``), and its failure as it draws noted with
@@ -310,6 +325,9 @@ def _placed(compile_: Callable, part: Part) -> Callable:
 
     def compiled(parser, token):
         node = compile_(parser, token)
+        option = part.paired[0] if part.paired else ""
+        if option in node.kwargs and not (node.args and _paired(node.args[0], node.kwargs[option])):
+            raise template.TemplateSyntaxError(part.paired[1])
         given = _given(part, node)
         part.ruled(part.compiled(given), set(given))
         render = node.render

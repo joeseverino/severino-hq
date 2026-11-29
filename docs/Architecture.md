@@ -62,9 +62,9 @@ computed by the read that shows them, and marked by the hourly `due` work.
 
 Reads cross the same boundary. `hq.platform.application.resources.ResourceSpec`
 is the registry of readable domains. Query projections live in their
-application services and `hq/platform/application/read_models.py`. Adapters
-filter or render those results; they do not import models or rebuild result
-shapes. An architecture test rejects model access from the MCP service adapter.
+application services. Adapters filter or render those results; they do not
+import models or rebuild result shapes. An import contract (`lint:imports`)
+keeps the MCP service adapter off every model.
 
 Projections declare their `select_related()` plans and read through
 `projection.guarded`. Under `DEBUG` and in tests, Django's `FETCH_RAISE` mode
@@ -81,9 +81,9 @@ every adapter:
 | Dashboard snapshot: KPIs, priority work, recent records, upstream state, activity | `dashboard.py` | MCP `dashboard_snapshot` |
 | A managed resource's allowed actions, removal mode, machines, services, readout, certificate expiry | `resource_context.py` | the `infrastructure` detail, and the record's page |
 | The tailnet page | `tailnet_context.py` | the `tailnet` resource |
-| The connections page | `connection_context.py` | the `connections` resource |
-| HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release`, `work`, `sight`, composed in `__init__`) | the `hq` resource |
-| How HQ reaches a connection: network, machine, tailnet peering | `connection_reach.py` | inside `connections` |
+| The connections page | `connections/context.py` | the `connections` resource |
+| HQ's own page: release, machine and container, units, readings, problems | `hq_context/` (`release_part.py`, `work_part.py`, `sight_part.py`, composed in `__init__.py`) | the `hq` resource |
+| How HQ reaches a connection: network, machine, tailnet peering | `connections/reach.py` | inside `connections` |
 | Days left on anything | `expiry.py` | every page that says it |
 
 Each view renders its projection object and nothing beside it. Infrastructure
@@ -157,7 +157,7 @@ The dashboard and the full queue share one row partial, whose steps are a
 action URL, method and CSRF protection; drawing one neither runs it nor grants authority.
 
 Every item HQ raises carries help. `Finding.steps` holds it, each step one of
-three kinds told apart by `kind` (`finding_steps.Step`):
+three kinds told apart by `kind` (`findings.steps.Step`):
 
 | Step | Holds | Who acts |
 |---|---|---|
@@ -168,7 +168,7 @@ three kinds told apart by `kind` (`finding_steps.Step`):
 A `Run` with no command or a `Do` with no words cannot be built. Where no
 step can be offered, `no_help_reason` says why, from the finding or its rule
 (`FindingRule.no_help_reason`, refused at import when blank); `check` is the
-link that reads it again. Resolution (`findings._resolved`) leaves a host
+link that reads it again. Resolution (`findings.derived._resolved`) leaves a host
 finding its presses, its own steps, and its rule's `operator_action` as a
 `Do` when nothing is pressed. An extension's finding with no step, remedy,
 page, reason or held decision is refused when its source is read
@@ -186,10 +186,11 @@ finding's is worded once, by `attention.finding_why`: its first readings, then
 the bar its rule declares for its severity (`FindingRule.bars`, worded from the
 detector's own constants and refused at import when the rule's own severity
 has none), as in "Free on /: 400 MB of 30 GB (1.3%); urgent once free space is
-under 512 MB and 3% of the disk." The ast-grep rule `attention-item-says-why`
-fails on an extension's `Finding` built without one, and `attention-why-restates-rating`
-on a why that closes on its rating or names its rule, in host source and,
-through the plugin check, in an extension's.
+under 512 MB and 3% of the disk." A why never closes on its rating ("which
+needs attention") or names its rule, which the badge beside it already says.
+The ast-grep rule `attention-item-says-why` fails on an extension's `Finding`
+built without one, in host source and, through the plugin check, in an
+extension's.
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
 or `Finding.clears` for one no host rule words), worded from the same constant as its
@@ -200,27 +201,28 @@ constant without one. The panel is drawn after the line its urgency sits in
 (`_urgency_pill.html#panel`), never inside that line's words.
 
 A rule is declared beside the detector that decides it: each module that raises
-findings (`perimeter_findings`, `controller_findings`, `docker_estate`,
-`dns_findings` and the rest) exports `RULES`, built from the vocabulary in
-`hq/platform/application/finding_model.py`. `hq.platform.application.findings.RULES`
-is derived from the closed `RULE_MODULES` tuple; that module keeps only the
-pipeline: estate, derivation, suppression, resolution, serialization.
+findings (`findings.perimeter`, `findings.controller`, `docker_estate`,
+`findings.dns` and the rest) exports `RULES`, built from the vocabulary in
+`hq/platform/application/findings/model.py`. `findings.rules.RULES` is
+derived from the closed `RULE_MODULES` tuple there, and `findings.derived`
+keeps only the pipeline: estate, derivation, suppression, resolution,
+serialization.
 
-Every detector runs through `findings.ran`, so a rule that raises costs only
+Every detector runs through `findings.rules.ran`, so a rule that raises costs only
 its own findings. Where a developer sees it (`SEVERINO_STRICT_PRINT`), the
 error raises; served, it is logged with its traceback, which Errors keeps as
 the request's server error (`display_words.refused`), and one finding of
 `check-could-not-run` stands in the rule's place, under Errors.
 
 A host section puts an item on "Needs you" only as a finding of a rule that
-names it (`FindingRule.domain`, as `record_findings` and `repository_findings`
+names it (`FindingRule.domain`, as `records.findings` and `findings.repository`
 do for their records), or, under Approvals, as a held request. A rule with no
 section raises under Infrastructure. Its findings are gated by what the
 section's resources need to be read, and `attention.raised(domain)` is what
 the queue reads for each section. A host `DomainDescriptor` with an attention
 provider is refused at import, so there is no second way onto the queue.
 A rule that reads HQ's own records rather than the projection is
-`gathered`: it runs before derivation (`gathered_findings`), only for a reader
+`gathered`: it runs before derivation (`findings.gathered`), only for a reader
 of its section, so deriving stays pure.
 
 Findings group downstream symptoms under a shared controller when the topology
@@ -494,11 +496,15 @@ minutes while HQ is in use, and every report moves a revision the estate reads.
 The first request after each would otherwise derive while a person waits.
 
 So every top-level question a request asks is remembered, with its arguments,
-context and seeded projection. One thread, `hq.platform.core.ahead`, looks
-four times a second at SQLite's `PRAGMA data_version`, which moves when any
-other connection commits, in this process or another. Once it moves, the
-thread reads the table revisions and finds the tables written since its last
-pass. When a remembered question reads one, `derive_ahead` asks again whatever
+context and seeded projection. One thread, `hq.platform.core.ahead`, sleeps
+on a kernel file watch of the database's write-ahead log (inotify on Linux,
+kqueue on the Mac, `core.wal_watch`). In WAL mode every commit writes that
+log, from any connection in this process or another, so the watch needs
+nothing from the writer; it is the wake alone. Woken, the thread takes the
+write lock and lets it go, which waits out the writer: the log's last write
+comes before its commit is visible. It then reads SQLite's
+`PRAGMA data_version`, which moves when any other connection commits. Once it moves, the thread reads the table revisions and finds the
+tables written since its last pass. When a remembered question reads one, `derive_ahead` asks again whatever
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
@@ -507,7 +513,8 @@ thread wakes when the earliest remembered answer's moment comes.
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
 | A rolled-back write | says nothing: its revisions never moved |
-| A writer in another process (`manage.py hq_call`) | heard as one in this process is |
+| A writer in another process (`manage.py hq_call`, the `sqlite3` shell) | heard as one in this process is || A checkpoint that truncates the log, or a last close that deletes it | the log is watched by its name in its directory, so the next commit still wakes the thread |
+| Nothing written and nothing due | the thread sleeps, with no timer |
 | Writes that land together | one pass, which starts once none has landed for 50 ms and no later than 0.5 s after the first |
 | Writes during a pass | answered by one more |
 | How often a question is derived | at most once per state of its tables, and by one thread when two want it |
@@ -604,7 +611,7 @@ once admitted, so an open stream holds neither; its brakes each borrow a thread
 for the moment they are asked. The agent limits' counts are kept in the serving
 process's memory, and the listen bus (`hq/platform/mcp/listen.py`) reaches
 every stream from there. That is right only while the image serves from one
-process (`test_one_serving_process.py`). An agent not calling holds nothing
+process (`hq/config/serve.py`). An agent not calling holds nothing
 there. The Agents page reads each agent's open streams from those counts, and
 says when it holds all of them, since its next is refused `too_many_calls`.
 
@@ -719,10 +726,10 @@ proven, and an instance reports the credential observed. HQ derives
 per-ability evidence and a per-connection lifecycle from the two. It fails
 closed on a missing grant, and names an undeclared one rather than counting it
 as authorized. Every page, count, finding and answer says a connection's state
-through one function: `connections.connection_standing` for a connection a
+through one function: `connections.lifecycle.connection_standing` for a connection a
 controller reports (its probe, its age, a credential its service refused, and
-whether it is still reported), `connection_catalog.instance_standing` for an
-extension's instance, both composed by `connection_lifecycle.standing`.
+whether it is still reported), `connections.catalog.instance_standing` for an
+extension's instance, both composed by `connections.lifecycle.standing`.
 
 The controller's connection providers carry their credential model beside the
 providers, so reach a sweep reports is never mistaken for permission. The
@@ -952,10 +959,13 @@ produce are in [Derived Facts](Derived-Facts.md#topology).
 Adding a provider is writing its modules and adding one name to `ADMITTED`.
 `hq/domains/control_plane/provider_adapters/tests/test_admission.py` holds that
 to be enough.
+Removing one is deleting its name and modules: the next sweep forgets every
+declaration of a kind no admitted provider declares, as it forgets a container
+its machine no longer lists (`inventory.retire_departed`).
 
 **GitHub's hourly allowance is shared**, so the controller keeps its own reads
 far from it. The installation's allowance (5,000 requests an hour) also pays for
-the deploy pipeline's reports and the dependency update run. Three promises
+the deploy pipeline's reports and the dependency update run. Four promises
 follow, each held by `controller/providers/github_spend_test.go`:
 
 - A sweep where no repository changed spends next to nothing.
@@ -971,6 +981,13 @@ follow, each held by `controller/providers/github_spend_test.go`:
   other repository is sent carried, and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
+- A full read spends on what moved, not on how many pull requests are open.
+  Every open pull request's head checks come from one GraphQL query. HQ's
+  plan hands back each job failure it holds by the job's id, and each pull
+  request's code scanning counts with the head and checks they were read at,
+  so a job's log is read once and a settled head's alerts once. Why a job
+  failed is read last, and waits for a later read once the round has spent
+  half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
   counts, and stops reads under that installation for the rest of the sweep at
@@ -1060,7 +1077,7 @@ filter or join reads a column that cannot differ from the spec.
 
 A name that matches nothing is allowed, because a declaration may name what HQ
 only reads. The `names-nothing` finding
-(`hq/platform/application/reference_findings.py`) reports a record whose
+(`hq/platform/application/findings/reference.py`) reports a record whose
 connection no controller has, or whose domain HQ neither expects nor has read.
 
 ### The controller
@@ -1105,49 +1122,9 @@ task is an audit row under the run's own id that leads back to the ask, and
 the run's end is one DONE or FAILED row (`audit.work_ended`), as a job's is,
 never a change to its record's state.
 
-A playbook that starts a long unit and leaves it running ends at once,
-stating a hand-off (`RunStated.handoff`: each of its machines to the unit's
-name). Its procedure names the read that settles it (`settled_by`: a read of
-the same commit and target kinds that takes every revision its `revision`
-input takes, held at adoption). Since the read's report is the run's, its
-post_tasks are the change's verification, after any of the change's own, so
-a change that hands off before its work is done states none of its own. HQ
-holds the run claimed, the hand-off on its result, under a lease its
-declaration's `timeout_seconds` bounds from the claim, which no worker renews
-(`controller._hold`). It then settles it from that read alone, asked as HQ
-itself on the run's machines at its revision, under its correlation
-(`automation_runs.queue_settling`). That read's readings become the held
-run's, and its outcome and what follows it are any run's (`_settled`, then
-`_finish` and `app_update_approval.succeeded`). What wakes HQ to ask is
-level-triggered, as a Kubernetes controller's informer and resync are: the
-end of the held unit's job on HQ's machine (`unit.job.<result>`) makes
-`automation.held` due, which the host job `automation.settle` reads by asking
-the read of each run held there whose unit's end is stored since the run was
-claimed and since its last read, so a unit that ended before its run reported
-the hand-off is asked once `_hold` stores the hold. HQ stores a job's end only while a run
-there holds on that unit or may yet hand off (`OutboundWork.reads_due`), so
-another unit's end asks nothing and is not stored, and the watcher leaves out
-HQ's own passes and runs. The lease's bound asks it once no event did
-(`_settle_lapsed_holds`), and a watcher's reconnect asks it as it asks every
-reading its events carry. A held run elsewhere settles at the bound, so a
-playbook on a machine whose jobs HQ does not hear waits for its unit and
-states what it did itself. Its security properties:
-
-- An event settles nothing. A read that states no reading settles nothing, so
-  a forged event of the held unit costs one read-only read. The bound ends the
-  run as `OutcomeUnknown` only once a read asked at or after it states
-  nothing.
-- At most one read is in flight per held run. Its key counts the reads that
-  have ended, as a workqueue queues a key once while it waits and again once
-  it has been processed.
-- A hand-off names only the run's own machines, as a reading does, and only a
-  unit's name, which the worker holds to `UnitName`, the pattern
-  `HostUnitRecord.unit` is held to; the contract holds none, as no string a
-  request carries is held to a shape a strike could break. A
-  run whose procedure names no settling read may not state one.
-- A held run's playbook has ended, so it holds its machines against a change
-  alone (`_holding`). A read, the settling one included, runs beside the unit.
-- No new privilege: the read is `effect: read`, run under the read profile.
+A run ends when its playbook does, as an AWX job does. A playbook that
+starts a long unit waits for it (`systemctl start --wait`), under its
+declaration's `timeout_seconds`, and states what the unit did itself.
 
 A provider's declaration is Django's. Its controller half is Go, in
 `controller/providers/`: one file set per integration, each registering its
@@ -1348,17 +1325,18 @@ What the document opens, or which of its tests it drops, is judged by that
 person, from the approval's own words for it. HQ keeps no rule of its own on
 top of the document's tests.
 
-Issuance is the controller's Go ACME client
+Issuance runs on lego, which speaks ACME to the certificate authority
 (`controller/providers/tls_acme.go`). It signs in with one account key per
-certificate authority, kept 0600 under `account/` in the ACME state. The first
-issuance carries over the key certbot registered there, if there is one, so the
-authority sees the same account. Otherwise it registers a new P-256 key with
-the ACME connection's email.
+certificate authority, kept 0600 under `account/` in the ACME state. Without
+one, it registers a new P-256 key with the ACME connection's email.
 
 Each name is proved with a `_acme-challenge` TXT record created through the
-`cloudflare_dns` connection. The record is given `ACME_PROPAGATION_SECONDS`
-(default 30) to propagate, and removed once the order ends, whether it
-succeeded or not. The DNS token is never written to disk.
+`cloudflare_dns` connection, in the zone that connection lists. The records
+are given `ACME_PROPAGATION_SECONDS` (default 30) to propagate, one wait for
+the whole order in place of lego's own check, since a resolver on a
+split-horizon network does not answer as the public one does. They are removed
+once the order ends, whether it succeeded or not. The DNS token is never
+written to disk.
 
 The certificate gets a fresh P-256 key, and is saved only after it is checked
 against its names and key. `fullchain.pem` and `privkey.pem` are written beside
@@ -1512,6 +1490,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `input_type` | A `Closed` subclass | A run's parameters refuse a field they do not name, as every capability's command does. |
 | `target_kinds` | The resource kinds it may act on, at least one | A run's target is held to what the procedure was written for. |
 | `hosts` | The hosts it may act on, empty for any of those kinds | A procedure written for one machine says so. |
+| `delegates_to` | The machines its tasks may be delegated to (`delegate_to`) beside the one each runs for; empty by default | A run carries the login of each, as its profile, and of no other machine, so delegation reaches only what was reviewed. A run is offered and accepted only while the worker reaches every one. |
 | `privilege` | `None`, or the reviewed profile it escalates through | Escalation is reviewed per procedure, since Ansible's `become` bounds nothing. |
 | `effect` | `read`, `infrastructure_change` or `destructive` | The capability effects, so approval and grants treat a run as they treat any command. |
 | `timeout_seconds` | 1 to 3600 | A stalled run holds what it acts on for a bounded time. |
@@ -1538,7 +1517,7 @@ HQ's facts, never from the caller.
 A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
 know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
-`hosts`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
+`hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
 `fixes` and `readings`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
 Ansible's own, read from the playbook and its roles at the commit ([Scanning
@@ -1555,7 +1534,7 @@ reader and selects the machine. Where the finding names one of each, HQ fills
 the declared inputs that accept its exact value: `service_unit`, a systemd
 service by its full name, `mount`, a filesystem by where it is mounted, and
 `revision`, the merge commit an image update waits to be applied at
-(`finding_model.LookInto`). A finding that names several leaves the field for
+(`findings.model.LookInto`). A finding that names several leaves the field for
 the reader to fill. A playbook with an optional input the finding does not
 fill is not offered, since left to its default it reads what it picks (the
 host's newest pull) rather than what the finding is about. The form still
@@ -1704,18 +1683,27 @@ not run), with the head as its `revision` and
 `check` set (`automation_runs.queue_run`, which writes the playbook's record as
 adopted now).
 
-Each step carries the next in its `input` under `then`, and
-`succeeded` queues it once the step succeeds: the worker's report of a passing
+Each step carries the next in its `input` under `then`, naming the workflow
+that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
+follow-on for the step's action once the step ends, however it ended
+(`_end`): the worker's report of a passing
 preview queues the merge once for that preview, as its requester and
 approver (`resource_operations.queue_carried_merge`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
 at the same head; the controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
-(`automation_runs.queue_follow_up`), and an apply that passes, a held one once
+(`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
-(`CONTAINER_CHANGED`), so its health check reads the containers it moved at
-once. The merge's `then` is the playbook's id,
-its adopted revision, its machines and the correlation all three share. Each
+(`CONTAINER_CHANGED`), so its health check says at once what it left the
+containers as, a failed apply's among them. An update's card keeps each
+step's newest attempt, failed or not, until a newer one replaces it.
+Every operation of an update carries its identity as its correlation
+(`app_update_approval.update_id`): the app, its repository and what it moves
+to, the pin as written or, where it moves no pin, the commit that brings it.
+It reads the same before the merge and after, whoever merged it, and an
+unrelated commit leaves it alone, so the card finds each step by it. The
+merge's `then` is the playbook's id, its adopted revision, its machines, and
+the repository and targets the apply's correlation is made from. Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
@@ -1810,7 +1798,7 @@ Its security properties:
   token and `Consent.require` as before; the consent is the press's, held as
   the preview's requester and `approved_by`.
 - The follow-ups were fixed at approval. The merge's pull request and head,
-  and the apply's playbook, revision, machines and correlation, are the
+  and the apply's playbook, revision, machines and targets, are the
   preview's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as
@@ -1824,8 +1812,7 @@ Its security properties:
   approval, or a record that no longer pins it, runs nothing, and the merge
   says why.
 - Every check a run passes still applies: a worker must take runs, one run
-  per playbook, one writer per machine (`_holding`, where a held run holds
-  its machines against a change alone), and a login for each
+  per playbook, one writer per machine (`_holding`), and a login for each
   machine (`reached`). A refused merge (`head_moved`, `checks_failing`, `checks_pending`) queues
   no run.
 
@@ -1835,7 +1822,7 @@ so the band reads how the approval at that head stands (previewing, merging,
 applying, applied, or where it stopped and why), and the run's page names the pull request it
 applies. A playbook that `fixes` a finding but needs an input of its own (this
 one's `revision`) is never offered from the finding as a plain run
-(`findings._playbooks`): only the press that supplies the input asks for it.
+(`findings.derived._playbooks`): only the press that supplies the input asks for it.
 
 ### The automation worker
 
@@ -1922,19 +1909,27 @@ escalate to nothing.
 
 Its login is that connection's address, port and user, its identity file
 alone (no agent, no password), and its pinned `known_hosts` with host key
-checking on, since ansible-runner turns it off unless told otherwise; its
-inventory entry says only `ssh` and the connection's `shell_type` when it
-carries one. The login is pinned as extra vars (`ansible.PINNED`): every
-variable the ssh connection reads for where it connects, as whom, with which
-key or password, and with which program and arguments, each set from the
-host's entry in `hq_logins` by a template of the worker's own, or to null. An
-extra var outranks every variable a playbook sets, and a variable outranks
-the `remote_user` keyword, so nothing a playbook declares changes the login a
-host is reached through, and a task delegated to another machine still goes
-to its own host as its own login. The smoke points the login elsewhere in
-every way a play can (its, a role's, a block's and a task's vars, `set_fact`,
-`include_vars`, `remote_user`) and holds each variable to the run's login, and
-it holds `PINNED` to the ssh connection's options in the pinned ansible-core.
+checking on, since ansible-runner turns it off unless told otherwise. The
+inventory holds the run's hosts and each machine its procedure delegates to,
+and the play is limited to the run's hosts. Each entry says only `ssh`, the
+connection's `shell_type` when it carries one, and `hq_login`, the machine's
+own name: which of the run's logins it is reached through. The login is
+pinned as extra vars (`ansible.PINNED`): every variable the ssh connection
+reads for where it connects, as whom, with which key or password, and with
+which program and arguments, each set by a template of the worker's own to
+that field of the entry `hq_login` names in `hq_logins`, or to null. Ansible
+reads a delegated task's connection from the delegated machine's vars, so it
+goes through that machine's own login. An extra var outranks every variable a
+playbook sets, and a variable outranks the `remote_user` keyword, so every
+address, user, key and program a run connects with is one of its logins,
+whole. A playbook that sets `hq_login` can only pick another of them, as
+`delegate_to` does, and one naming a login the run does not carry fails its
+task. The smoke points the login elsewhere in every way a play can (its, a
+role's, a block's and a task's vars, `set_fact`, `include_vars`,
+`remote_user`) and holds each variable to the run's login, sends a delegated
+task through its machine's own login, refuses a play that names a login the
+run does not carry, and holds `PINNED` to the ssh connection's options in the
+pinned ansible-core.
 A playbook may still set `ansible_connection`; a task run on the worker
 itself is the case below of a playbook's local tasks. The hosts and extra-vars come from the claim's `input`, and
 every ansible-runner argument is fixed in `hq_runner/ansible.py`. A parameter
@@ -1995,8 +1990,7 @@ hands over as the `artifact_data` of the `playbook_on_stats` event, each machine
 by name when it is keyed by machine. A playbook that sets none is said by
 its verification, which its checks have just held (`hq_runner/events.py`).
 Beside `result`, the same event carries the playbook's `readings`
-(`{machine: {kind: [record]}}`), `preview` (`{machine: [line]}`) and
-`handoff` (`{machine: unit}`), which
+(`{machine: {kind: [record]}}`) and `preview` (`{machine: [line]}`), which
 Ansible merges by machine and the report carries as `stated`; any other stat
 is dropped. Their bounds are the bridge contract's `RunStated`, `StatedText`
 and `StatedBytes`, and the worker keeps each part (one machine's records of
@@ -2014,11 +2008,7 @@ each record in the words its kind declares, a swept reading's
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
 and `RECEIPT_KIND`), names and
 counts a kind HQ declares nothing of, and folds the readings as stated under
-Raw data (`work_runs.wording`). A held run's page says what it waits on, each
-unit on its machine, and what each Compose project's containers on HQ's
-machine have done since it was claimed, from the container events HQ stored
-(`work_runs.held_note`); the event's name is shown, and nothing is settled by
-it. A
+Raw data (`work_runs.wording`). A
 journal names each claim before it is sent and records a run once it starts,
 so a claim retried after a crash is answered the same run, which is reported
 as unknown and never run again. `mise run smoke:runner` runs a real playbook

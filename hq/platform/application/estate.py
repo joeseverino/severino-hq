@@ -1,7 +1,7 @@
 """The estate at a glance: machines, services, domains and connections.
 
 Read from the catalogs the pages use, once per projection: the machine
-catalog, the service catalog, the zone names, the connection rows and the
+catalog, the services list, the zone names, the connection rows and the
 joined readings. The dashboard card, the estate's action items and the command
 center read ``estate_reading``; none keeps a list of its own.
 """
@@ -22,26 +22,28 @@ lazy from hq.domains.control_plane.names import in_zone
 from .action_links import read_link
 from .card_items import Counted, Kpi
 from .certificate_expiry import serving
-from .connection_lifecycle import Lifecycle
+from .connections.lifecycle import Lifecycle
 from .drawings import Dot, Dots
-from .entity_links import entity_link
+from .entity_links import entity_link, record_name
 from .expiry import DEFAULT_RENEWAL_WINDOW_DAYS, days_until, renewal_window
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
 from .projection import read_once
 from .resources import EmptyQuery
 from .security import Capability, Principal
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
-lazy from . import connections, derived_reads, services, zones
-lazy from .connection_catalog import connection_total
-lazy from .connections import connection_rows, connection_standing, credential_refusals
-lazy from .estate_records import EstateFigure
+lazy from . import derived_reads, machines, zones
+lazy from .answers.estate import EstateFigure
+lazy from .connections.catalog import connection_total
+lazy from .connections.credential_sight import credential_refusals
+lazy from .connections.lifecycle import connection_standing
+lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .infrastructure import enabled_resources
 lazy from .machines import MachineState, in_states
-lazy from .services import service_reading
+lazy from .service_list import listed_services
 lazy from .zones import ZONE_KIND
 
 # An edge certificate renews itself well before this; inside it, renewal is failing.
@@ -144,12 +146,12 @@ def estate_reading() -> Estate:
 
 
 def _estate() -> Estate:
-    catalog = services.service_catalog()
+    listed = listed_services()
     domains = zones.zone_names()
-    hostnames = {service.hostname for service in catalog}
+    hostnames = {service.hostname for service in listed}
     return Estate(
-        machines=connections.machines_once(),
-        services=catalog,
+        machines=machines.machines_once(),
+        services=listed,
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
@@ -240,7 +242,7 @@ def managed_certificates() -> list[Expiry]:
         spec = resource.spec or {}
         found.append(
             Expiry(
-                str(spec.get("certificate_name") or resource.key),
+                record_name(resource.kind, spec, resource.key),
                 "Certificate",
                 when,
                 subject_link("resource", resource.key),
@@ -264,7 +266,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
     estate = estate_reading()
     if estate.empty:
         return ()
-    services = service_reading()
+    incomplete = sum(1 for service in estate.services if service.faults)
     found = [
         {
             "id": "hq.estate.machines",
@@ -273,16 +275,16 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
             # Only the states that need a reader, so a card whose machines
             # are all where they should be says nothing under its count.
             **(
-                {"detail": in_states(machine.state for machine in estate.down), "status": Tone.ATTENTION}
+                {"detail": Phrase(in_states(machine.state for machine in estate.down), Tone.ATTENTION)}
                 if estate.down
                 else {}
             ),
         },
         {
             "id": "hq.estate.services",
-            "label": Counted(services["total"], "Service"),
+            "label": Counted(len(estate.services), "Service"),
             "url": reverse("control_plane:services"),
-            **({"detail": f"{services['incomplete']} not fully set up"} if services["incomplete"] else {}),
+            **({"detail": f"{incomplete} not fully set up"} if incomplete else {}),
         },
         {
             "id": "hq.estate.domains",
@@ -309,8 +311,10 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     "label": label,
                     "value": span(max(first.days, 0)),
                     "url": first.url or reverse(listed),
-                    "detail": dotted(first.subject, first.source, "not renewed by its issuer" if first.overdue else ""),
-                    **({"status": Tone.ATTENTION} if first.overdue else {}),
+                    "detail": Phrase(
+                        dotted(first.subject, first.source, "not renewed by its issuer" if first.overdue else ""),
+                        Tone.ATTENTION if first.overdue else "",
+                    ),
                 }
             )
     if total := connection_total(principal=principal):
@@ -331,11 +335,11 @@ def _connections_card(estate: Estate, total: int) -> dict[str, Any]:
         # One leads to its own row; several to the page that lists them.
         card |= {
             "url": entity_link("connection", troubled[0].ref).url,
-            "detail": f"{troubled[0].ref} {troubled[0].state.label.lower()}",
+            "detail": Phrase(f"{troubled[0].ref} {troubled[0].state.label.lower()}", Tone.ATTENTION),
         }
     elif troubled:
-        card["detail"] = f"{len(troubled)} with a problem"
-    return card | ({"status": Tone.ATTENTION} if troubled else {})
+        card["detail"] = Phrase(f"{len(troubled)} with a problem", Tone.ATTENTION)
+    return card
 
 
 def _answers_at(machine) -> str:

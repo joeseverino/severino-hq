@@ -38,7 +38,7 @@ class DocumentTestCase(unittest.TestCase):
 
 class InventoryTests(DocumentTestCase):
     def test_each_host_is_reached_as_its_runner_connection_says_and_no_other_way(self):
-        from hq_runner.ansible import LOGINS, PINNED, arguments, extravars
+        from hq_runner.ansible import LOGIN, LOGINS, PINNED, arguments, extravars
 
         run = self.bound_run(
             connections=(
@@ -51,9 +51,10 @@ class InventoryTests(DocumentTestCase):
         hosts = arguments(run, self.root / "run")["inventory"]["all"]["hosts"]
 
         self.assertEqual(set(hosts), {"app.example.com", "edge.example.com"})
-        # The inventory says only that each host is opened over ssh: where to
-        # and as whom are pinned extra vars, which a playbook cannot outrank.
-        self.assertEqual(hosts["edge.example.com"], {"ansible_connection": "ssh"})
+        # The inventory says only that each host is opened over ssh through
+        # its own login: where to and as whom are pinned extra vars, which a
+        # playbook cannot outrank.
+        self.assertEqual(hosts["edge.example.com"], {"ansible_connection": "ssh", LOGIN: "edge.example.com"})
         edge = logins["edge.example.com"]
         self.assertEqual((edge["host"], edge["port"], edge["user"]), ("198.51.100.7", 7722, "example-ops"))
         self.assertEqual(edge["key"], str(self.ssh_dir / "edge.example.com-read"))
@@ -99,7 +100,7 @@ class InventoryTests(DocumentTestCase):
             "example.check",
             Procedure("0" * 40, self.root / "project", "playbooks/check.yml"),
             tuple(machine for machine, _ in found),
-            tuple(found.values()),
+            {machine: target for (machine, _), target in found.items()},
             parameters or {},
             60,
             profile,
@@ -122,7 +123,7 @@ class InventoryTests(DocumentTestCase):
         self.assertNotIn("ansible_become", extravars(self.bound_run("example.service_control", {"service": "web"})))
 
     def test_a_parameter_s_text_reaches_ansible_as_data_never_a_template(self):
-        from hq_runner.ansible import LOGINS, PINNED, arguments, write_extravars
+        from hq_runner.ansible import LOGIN, LOGINS, PINNED, arguments, write_extravars
 
         template = "{{ lookup('ansible.builtin.pipe', 'id') }}"
         asked = {"service": template, "names": [template, 3], "keep": True, "ansible_user": "root"}
@@ -146,7 +147,7 @@ class InventoryTests(DocumentTestCase):
             {"service": template, "names": [template, 3], "keep": True},
         )
         # A parameter of a pinned name is the worker's pin, never what was sent.
-        self.assertEqual(found["ansible_user"], f"{{{{ {LOGINS}[inventory_hostname].user }}}}")
+        self.assertEqual(found["ansible_user"], f"{{{{ {LOGINS}[{LOGIN}].user }}}}")
         self.assertLessEqual(set(PINNED), set(found))
 
     def test_ansible_s_working_files_stay_inside_the_run_s_private_directory(self):

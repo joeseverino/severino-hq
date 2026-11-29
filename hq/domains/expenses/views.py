@@ -8,10 +8,10 @@ from django.views.generic import (
     UpdateView,
 )
 
+from hq.domains.docs_index.services import document_link
+from hq.domains.expenses.services import category_figures, said_totals
 from hq.platform.application import related
-from hq.platform.application.documentation import document_link
 from hq.platform.application.entity_links import entity_link
-from hq.platform.application.expenses import category_figures, said_totals
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day, when_day
@@ -20,7 +20,7 @@ from hq.platform.application.references import referenced_by_row, resolve_many
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, TableColumn
 from hq.platform.application.ui import measured
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import EXPENSE_CATEGORY_CHOICES, Expense
 

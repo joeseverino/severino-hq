@@ -15,11 +15,11 @@ from typing import Any, final
 
 from django.core.exceptions import ValidationError
 
+from hq.domains.analytics.services import analytics_plan, record_analytics
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
-from hq.platform.application.analytics import analytics_plan, record_analytics
-from hq.platform.application.cadence import note_automation, note_controller, pass_due, sweep_due
+from hq.platform.application.cadence import note_automation, note_controller, pass_due
 from hq.platform.application.certificates import material_for
 from hq.platform.application.controller import (
     ControllerReport,
@@ -34,14 +34,14 @@ from hq.platform.application.controller import (
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
 from hq.platform.application.infrastructure import controller_contract
-from hq.platform.application.inventory import record_connections, record_step_failures
+from hq.platform.application.inventory import begin_pass, record_connections, record_step_failures
 from hq.platform.application.outbound_work import run_for_host
-from hq.platform.application.read_requests import forced_reads, take
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import record_sweep
+from hq.platform.application.sweep_verdict import sweep_due
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
@@ -219,7 +219,8 @@ def _analytics_plan(parameters: Parameters, payload: Any) -> Any:
 
 def _sweep_due(parameters: Parameters, payload: Any) -> Any:
     del payload
-    return sweep_due(parameters["controller-id"], take(forced_reads()))
+    begin_pass(parameters["controller-id"])
+    return sweep_due(parameters["controller-id"])
 
 
 def _pass_due(parameters: Parameters, payload: Any) -> Any:

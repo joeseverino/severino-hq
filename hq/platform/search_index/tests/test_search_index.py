@@ -1,9 +1,11 @@
 import sqlite3
+from datetime import timedelta
 from unittest import mock
 
 from django.db import connection, transaction
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from hq.domains.projects.models import Project
 from hq.platform.application.search import apply_search, global_search
@@ -380,7 +382,9 @@ class GlobalSearchTests(TestCase):
 
         group = next(item for item in outcome["groups"] if item["scope"] == "infrastructure")
         (item,) = group["items"]
-        self.assertEqual(item["title"], resource.key)
+        # Titled by the name it stands for, and still found by its key.
+        self.assertEqual(item["title"], "Example node")
+        self.assertEqual(hits("infrastructure", resource.key), [resource.key])
         self.assertEqual(item["badge"], resource.kind_label)
         self.assertNotEqual(item["badge"], "tailscale.device")
         self.assertEqual(item["url"], resource.get_absolute_url())
@@ -399,11 +403,22 @@ class GlobalSearchTests(TestCase):
 
         body = SearchDocument.objects.get(scope="infrastructure", object_id="example-node").body
 
-        self.assertIn("hostname: alpha", body)
-        self.assertIn("key_expiry_disabled: no", body)
-        self.assertIn("type: Ready", body)
+        self.assertIn("Hostname: alpha", body)
+        self.assertIn("Key expiry disabled: no", body)
+        self.assertIn("Type: Ready", body)
         for python in ("{", "}", "[", "]", "'", "False"):
             self.assertNotIn(python, body)
+
+    def test_a_record_says_each_field_once_and_names_its_connection_only_to_be_found(self):
+        spec = {"zone": "example.com", "connection_ref": "example-dns"}
+        declare("example-zone", "cloudflare.zone", spec, status={**spec, "zone_id": "example-id"})
+
+        lines = SearchDocument.objects.get(scope="infrastructure", object_id="example-zone").body.splitlines()
+
+        self.assertEqual(lines.count("Domain: example.com"), 1)
+        self.assertIn("Zone ID: example-id", lines)
+        self.assertNotIn("example-dns", " ".join(lines))
+        self.assertEqual(hits("infrastructure", "example-dns"), ["example-zone"])
 
     def test_a_multi_line_value_is_indexed_on_one_line(self):
         """A snippet window is a fixed number of characters around the match.
@@ -414,10 +429,25 @@ class GlobalSearchTests(TestCase):
 
         body = SearchDocument.objects.get(scope="infrastructure", object_id="example-policy").body
 
-        (document,) = [line for line in body.splitlines() if line.startswith("document:")]
+        (document,) = [line for line in body.splitlines() if line.startswith("Document:")]
         self.assertNotIn("\r", body)
         self.assertIn('"grants"', document)
         self.assertNotIn("  ", document)
+
+    def test_hits_that_read_alike_are_one_result_counted_and_dated_by_the_latest(self):
+        stamps = [timezone.now() - timedelta(days=days) for days in (3, 1, 2)]
+        for stamp in stamps:
+            AuditLog.objects.create(action="login", object_type="user", message="repeated example", created_at=stamp)
+        AuditLog.objects.create(action="login", object_type="user", message="repeated example once more")
+
+        group = next(g for g in global_search("repeated", principal=OPERATOR)["groups"] if g["scope"] == "audit")
+
+        alike = [item for item in group["items"] if item["times"] == len(stamps)]
+        self.assertEqual(len(group["items"]), 2)
+        (item,) = alike
+        self.assertEqual(item["timestamp"], max(stamps))
+        self.assertIn(str(len(stamps)), item["repeated"])
+        self.assertEqual(group["count"], len(stamps) + 1)
 
     def test_docs_use_title_not_str_and_carry_doc_id_badge(self):
         from hq.domains.docs_index.models import DocumentationRecord

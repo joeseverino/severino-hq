@@ -11,6 +11,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application import fragments
+from hq.platform.application.asks import asked_answer
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
@@ -18,12 +19,9 @@ from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
 from hq.platform.application.doors import NOBODY
 from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
-from hq.platform.application.finding_model import CONTAINERS_CARD
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
-from hq.platform.application.infrastructure import (
-    serialize_resource,
-)
+from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.inventory import service_hostnames
 from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
@@ -31,7 +29,7 @@ from hq.platform.application.pages import PageAction, RecordListMixin, RecordPag
 from hq.platform.application.payload_words import value_words
 from hq.platform.application.references import Kind
 from hq.platform.application.refusal_codes import Code
-from hq.platform.application.refusal_status import refuse
+from hq.platform.application.refusal_status import refusal_response, refuse
 from hq.platform.application.relationships import relationships_for
 from hq.platform.application.resource_capabilities import (
     REMOVAL_CAPABILITY,
@@ -57,13 +55,13 @@ from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.service_context import operation_history
-from hq.platform.application.tables import Cell, DataTable, Group, Row, StatusMark, TableColumn
+from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.application.work_runs import run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
-from hq.platform.core.web_refusals import refusal_response, refused
+from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.derivations import every_revision
 lazy from hq.platform.application.page_relations import for_container
 lazy from hq.platform.application.projection import iso
@@ -156,13 +154,20 @@ def _readout(record) -> tuple[tuple[str, str, str], ...]:
 
 
 def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple], ...]:
-    """The readout, with each value that names a related entity as its link.
+    """The readout, with each value that names a related entity, by its name
+    or what addresses it, as its link.
 
     A blank connection field is filled from the connections the relation graph
     says use this declaration.
     """
 
-    related = {item.entity.label: item.entity for group in relationships.groups for item in group.items}
+    related = {
+        said: item.entity
+        for group in relationships.groups
+        for item in group.items
+        for said in (item.entity.label, item.entity.identity)
+        if said
+    }
     connections = tuple(
         item.entity for group in relationships.groups for item in group.items if item.entity.kind == "connection"
     )
@@ -209,11 +214,13 @@ class ResourceRemoveView(View):
         capabilities = resource_capabilities(resource)
         forget = capabilities.removal == "forget"
         removal = PageAction.post(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant)
+        named = record_name(resource.kind, resource.spec, resource.key)
         return render(
             request,
             self.template_name,
             {
                 "resource": resource,
+                "named": named,
                 "label": kind_label(resource.kind),
                 "removal_allowed": capabilities.removal != "unavailable",
                 "removal_explanation": capabilities.removal_reason,
@@ -232,7 +239,7 @@ class ResourceRemoveView(View):
                     "cancel_url": resource.get_absolute_url(),
                 },
                 **page_context(
-                    f"{capabilities.removal_words}: {record_name(resource.kind, resource.spec, resource.key)}?",
+                    f"{capabilities.removal_words}: {named}?",
                     kind_label(resource.kind),
                 ),
             },
@@ -323,8 +330,8 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     )
     return (
         replace(Cell.of(entity_link("resource", row["key"], label=row["name"])), lines=lines),
-        Cell(
-            status=StatusMark(standing["label"], tone=standing["tone"], title=standing.get("detail", "")),
+        replace(
+            Cell.state(RecordState(standing["state"]), title=standing.get("detail", "")),
             lines=(Cell(moment=since, muted=True),) if since else (),
         ),
         Cell(piece=reading_age(at=moment(row["last_observed_at"])), muted=True),
@@ -339,7 +346,7 @@ def _change_cells(change: dict) -> tuple[Cell, ...]:
     return (
         Cell.of(entity_link("resource", change["resource"])),
         Cell(asked.title),
-        Cell(status=StatusMark(asked.word, tone=asked.tone), parts=(Cell(note),) if note else ()),
+        replace(Cell.state(asked.word), parts=(Cell(note),) if note else ()),
         Cell(asked.by.words),
         Cell(moment=asked.created_at, muted=True),
     )
@@ -518,8 +525,6 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         )
         if self.container is not None:
             context["container"] = self.container
-            # Its sections say what each finding about what it runs says.
-            context["problems_drawn"] = (CONTAINERS_CARD,) if self.container.get("standing") else ()
         # A change a credential asked for that nobody has answered, said on the
         # page an operator opens when a declaration has not moved.
         # Each said as who asked for it, from the audit row that opened it.
@@ -529,6 +534,13 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         # Nothing for a container: its panel is the sweep's answer and a
         # container declares identity and nothing else.
         context["readout_rows"] = () if kind == CONTAINER_KIND else _linked_readout(record, self.relationships)
+        # The readout row that says where it sends traffic names the machine
+        # there, in place of a line of its own saying the same.
+        context["origin_row"] = (
+            next((row[0] for row in context["readout_rows"] if row[0] == context["origin_phrase"]), "")
+            if record.get("origin_machine")
+            else ""
+        )
         # The readings joined to it are raw data beside its own, in one fold.
         context["relationships"] = replace(self.relationships, readouts=())
         context["readouts"] = self.relationships.readouts
@@ -559,14 +571,14 @@ def _saved(publication: dict) -> Cell:
     """Whether the last reconcile saved a certificate's facts to its item, and which."""
 
     if publication.get("detail"):
-        return Cell("Not saved", tone="serious", lines=(Cell(publication["detail"], muted=True),))
+        return replace(Cell.toned("Not saved", "serious"), lines=(Cell(publication["detail"], muted=True),))
     if not publication.get("written"):
-        return Cell("Already up to date", tone="good")
+        return Cell.toned("Already up to date", "good")
     fields = [
         *(("certificate", "key") if publication.get("material") == "written" else ()),
         *(field.lower() for field in publication.get("fields") or ()),
     ]
-    return Cell("Saved", tone="good", lines=(Cell(", ".join(fields), muted=True),) if fields else ())
+    return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
 CONSUMER_COLUMNS = (
@@ -653,13 +665,10 @@ class OperationView(View):
 
     def post(self, request, key):
         resource = get_object_or_404(ManagedResource, key=key)
-        # Back where the verb was offered. These forms are on pages that show
-        # the fact the verb answers (a machine's routes, a service's
-        # container) and send `next`. Validated through the shared helper, so
-        # the field cannot become an open redirect.
-        destination = safe_next(request, fallback=page_url(Kind.RESOURCE, key))
-        refused(request, _web_operation(request, resource, self.action))
-        return redirect(destination)
+        # Answered as every ask is, back where the verb was pressed (`next`).
+        payload = {"reason": request.POST.get("reason", "").strip()}
+        capability = ACTION_CAPABILITY[self.action]
+        return asked_answer(request, capability, payload, resource.key, page_url(Kind.RESOURCE, key))
 
 
 class CertificateDownloadView(View):

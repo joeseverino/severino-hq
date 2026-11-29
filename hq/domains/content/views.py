@@ -10,19 +10,19 @@ from django.views.generic import (
     UpdateView,
 )
 
+from hq.domains.analytics.services import CONTENT_TRAFFIC_DAYS, attach_traffic, item_traffic
+from hq.domains.content.services import published_on
+from hq.domains.docs_index.services import related_documents
 from hq.platform.application import related
 from hq.platform.application.absence import Absent
-from hq.platform.application.analytics import CONTENT_TRAFFIC_DAYS, attach_traffic, item_traffic
-from hq.platform.application.content import published_on
-from hq.platform.application.documentation import related_documents
 from hq.platform.application.entity_links import entity_link, web_url
 from hq.platform.application.labels import adding, dotted_html
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import Span, stamp_day
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
+from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, TableColumn
-from hq.platform.application.writes import RecordDeleteMixin, RecordFormMixin
-from hq.platform.core.templatetags.status_tags import status_pill
+from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
 
 from .models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
 

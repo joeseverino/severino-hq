@@ -29,21 +29,7 @@ from .drawings import LegendKey
 from .figured import UNITS, Figure
 from .labels import dotted, plural
 from .money import signed_number
-from .tone import Tone
 lazy from .absence import DoesNotApply
-
-# An advisory's severity as the tone it is drawn in, wherever one is listed:
-# critical and high serious, medium attention, the rest neutral. A weather
-# alert's severity (extreme, severe, moderate, minor) reads the same way.
-SEVERITY_TONES = {
-    "critical": Tone.SERIOUS,
-    "extreme": Tone.SERIOUS,
-    "high": Tone.SERIOUS,
-    "severe": Tone.SERIOUS,
-    "medium": Tone.ATTENTION,
-    "moderate": Tone.ATTENTION,
-}
-
 
 # What a button may look like beside a plain one. The button's own class is
 # written by ``button_classes`` alone, so a control that looks like a button
@@ -64,12 +50,6 @@ def button_classes(look: str = "") -> str:
     if {"link", "menu"} & set(words):
         words = [word for word in words if word not in _PAINTED]
     return " ".join(dict.fromkeys(("btn", *words)))
-
-
-def severity_tone(severity: object) -> Tone:
-    """The tone an advisory's severity is drawn in."""
-
-    return SEVERITY_TONES.get(str(severity or "").lower(), Tone.NEUTRAL)
 
 
 def _one_of(name: str, value: str, allowed: frozenset[str], *, or_empty: bool = False) -> None:
@@ -316,6 +296,8 @@ class PlacedLabel:
 
     at: float
     label: str
+    # The end of it at ``at``, its end or start at an edge so it is drawn whole.
+    anchor: str = "middle"
 
 
 @display
@@ -513,14 +495,31 @@ class LineChart(Chart):
 
     @property
     def axis_marks(self) -> tuple[PlacedLabel, ...]:
-        """Each mark's label over its rule, as a share of the drawing."""
-        return tuple(PlacedLabel(mark.x / self.width * 100, mark.label) for mark in self.marks)
+        """Each mark's label over its rule, as a share of the drawing, read
+        inward at an edge; marks whose labels would print over one another on
+        a phone-wide drawing share one, over the rightmost."""
+
+        placed: list[PlacedLabel] = []
+        for mark in sorted(self.marks, key=lambda mark: mark.x):
+            at = mark.x / self.width * 100
+            anchor = "end" if at >= 100 else "start" if at <= 0 else "middle"
+            if placed:
+                last = placed[-1]
+                ahead = len(last.label) * {"start": 1, "middle": 0.5, "end": 0}[last.anchor]
+                behind = len(mark.label) * {"start": 0, "middle": 0.5, "end": 1}[anchor]
+                if at - last.at < (ahead + behind + 1) * MARK_CHAR:
+                    placed[-1] = PlacedLabel(at, f"{last.label}, {mark.label}", anchor)
+                    continue
+            placed.append(PlacedLabel(at, mark.label, anchor))
+        return tuple(placed)
 
 
 # How much room a date label needs beside its neighbor. "Aug 14" is about
 # forty pixels at the axis size, and two of them closer than this print over
 # one another rather than beside each other.
 LABEL_GAP = 52.0
+# The share of a phone-wide drawing one character of a mark's label takes.
+MARK_CHAR = 2.2
 
 
 type DatedPoints = tuple[tuple[date, float], ...]

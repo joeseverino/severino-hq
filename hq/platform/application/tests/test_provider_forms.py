@@ -275,8 +275,8 @@ class ResourceFormViewTests(TestCase):
             follow=True,
         )
 
-        self.assertIn(f"Added “{key}”", text(created))
-        self.assertIn(f"Updated “{key}”", text(updated))
+        self.assertIn("Added “app.example.com at 10.0.0.10”", text(created))
+        self.assertIn("Updated “app.example.com at 10.0.0.11”", text(updated))
 
     def test_a_refused_save_rerenders_the_form_with_the_reason(self):
         from hq.platform.application.adoption import write_gap

@@ -21,8 +21,8 @@ from .infrastructure import (
 )
 from .locate import index_of, join_endpoint, split_endpoint
 from .projection import projection_scope, read_once
-lazy from .connection_lifecycle import WORKING
-lazy from .connections import connection_rows, connection_standing
+lazy from .connections.lifecycle import WORKING, connection_standing
+lazy from .connections.rows import connection_rows
 
 
 def name_context(hostname: str) -> NameContext:

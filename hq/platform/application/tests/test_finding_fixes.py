@@ -16,8 +16,8 @@ from hq_sdk.testing import plain
 
 from ..absence import NotRead
 from ..capabilities import execute_capability
-from ..finding_model import Finding, FindingEstate
-from ..findings import RULES
+from ..findings.model import Finding, FindingEstate
+from ..findings.rules import RULES
 from ..inventory_testing import store
 from ..policy_fixes import policy_without_empty_groups, request_empty_groups_removal
 from ..record_errors import PolicyError, RecordNotFound
@@ -264,7 +264,7 @@ class DriftOffersBothWaysTests(TestCase):
         )
 
     def test_drift_leads_with_keeping_the_live_version(self):
-        from ..controller_findings import _fault_remedies
+        from ..findings.controller import _fault_remedies
         from ..infrastructure import DRIFT_LABEL
 
         remedies = _fault_remedies(self.node(DRIFT_LABEL))
@@ -277,7 +277,7 @@ class DriftOffersBothWaysTests(TestCase):
         )
 
     def test_another_fault_keeps_reconcile_alone(self):
-        from ..controller_findings import _fault_remedies
+        from ..findings.controller import _fault_remedies
 
         remedies = _fault_remedies(self.node("Needs attention"))
 

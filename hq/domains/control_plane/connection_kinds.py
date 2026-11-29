@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from hq.platform.application.connection_contracts import UNKNOWN_CREDENTIAL
+from hq.platform.application.connections.contracts import UNKNOWN_CREDENTIAL
 
 from .provider_adapters import CONNECTIONS
 from .provider_spec import ConnectionKind, ConnectionShape

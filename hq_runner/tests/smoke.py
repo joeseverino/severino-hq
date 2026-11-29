@@ -24,6 +24,8 @@ ones ``collections.yml`` pins.
 import dataclasses
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -199,6 +201,47 @@ REPOINTED_FILES = {
 }
 
 
+# A read whose one task is delegated to another machine its record names,
+# reached over ssh at a port nothing listens on: it ends unreachable at that
+# machine's own port, so the task went through that machine's login, and
+# names that machine, its start replaced, as the one not reached. And a
+# read whose play names a login the run does not carry, which no task gets
+# past.
+DELEGATE = "delegate.example.com"
+DELEGATED = "playbooks/delegated.yml"
+UNCARRIED = "playbooks/uncarried_login.yml"
+UNCARRIED_LOGIN = "elsewhere.example.com"
+DELEGATED_FILES = {
+    DELEGATED: f"""\
+- name: Ask a machine a task is delegated to
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Ask the machine delegated to
+      ansible.builtin.command: {{argv: [/usr/bin/true]}}
+      delegate_to: {DELEGATE}
+""",
+    UNCARRIED: f"""\
+- name: Name a login the run does not carry
+  hosts: all
+  gather_facts: false
+  vars: {{{ansible.LOGIN}: {UNCARRIED_LOGIN}}}
+  tasks:
+    - name: Ask the host
+      ansible.builtin.command: {{argv: [/usr/bin/true]}}
+""",
+}
+
+
+def _closed_port() -> int:
+    """A port of this machine nothing listens on once it returns."""
+
+    with socket.socket() as bound:
+        bound.bind(("127.0.0.1", 0))
+        port: int = bound.getsockname()[1]
+        return port
+
+
 # Three procedures the scan judges by the modules their tasks name: one from a
 # collection the worker ships, which is no problem and runs; the one above,
 # from a collection it does not ship; and one by a name with no collection.
@@ -257,9 +300,13 @@ def _templated(marker: Path) -> str:
     return "{{ lookup('ansible.builtin.pipe', 'touch " + str(marker) + "') }}"
 
 
-def _environment(root: Path) -> dict[str, str]:
+def _environment(root: Path, delegate_port: int) -> dict[str, str]:
     connections = root / "connections.json"
-    fakes.write_connections(connections, fakes.runner("localhost", host="127.0.0.1"))
+    fakes.write_connections(
+        connections,
+        fakes.runner("localhost", host="127.0.0.1"),
+        fakes.runner(DELEGATE, host="127.0.0.1", port=str(delegate_port)),
+    )
     for directory in ("scratch", "state", "ssh"):
         (root / directory).mkdir()
     return {
@@ -384,7 +431,8 @@ def _collections(root: Path) -> list[str]:
 
 def main() -> int:
     wrong = _ansible_names()
-    with tempfile.TemporaryDirectory(prefix="hq-runner-") as directory:
+    # A short path: ssh's control socket under it is bounded (104 bytes on macOS).
+    with tempfile.TemporaryDirectory(prefix="hq-runner-", dir="/tmp") as directory:
         root = Path(directory)
         remote = Remote(root / "remote")
         wrong.extend(_collections(root))
@@ -397,10 +445,11 @@ def main() -> int:
                 **STOPPED_FILES,
                 **MODULE_FILES,
                 **REPOINTED_FILES,
+                **DELEGATED_FILES,
             }
         )
-        run, escalating, templated, shipped, previewed, repointed, *stops = (
-            fakes.pending(revision=revision, effect="read", privilege="") for _ in range(6 + len(STOPPED))
+        run, escalating, templated, shipped, previewed, repointed, delegated, uncarried, *stops = (
+            fakes.pending(revision=revision, effect="read", privilege="") for _ in range(8 + len(STOPPED))
         )
         for index, (asked, playbook) in enumerate(
             (
@@ -410,6 +459,8 @@ def main() -> int:
                 (shipped, SHIPPED),
                 (previewed, PREVIEWED),
                 (repointed, REPOINTED),
+                (delegated, DELEGATED),
+                (uncarried, UNCARRIED),
                 *zip(stops, STOPPED.values(), strict=True),
             )
         ):
@@ -417,17 +468,29 @@ def main() -> int:
             asked["input"]["hosts"] = ["localhost"]
             if index:
                 asked["operation"]["id"] = f"{index + 2:08d}-4444-4555-8666-777777777777"
+        delegated["resource"]["spec"]["delegates_to"] = [DELEGATE]
+        delegate_port = _closed_port()
         evaluated = root / "evaluated"
         templated["input"]["parameters"] = {"said": _templated(evaluated)}
         written = root / "written"
         previewed["input"].update(parameters={"written": str(written)}, check=True)
-        config = Config.read(_environment(root))
-        (target,) = connections.runner_targets(config.connections, config.ssh_dir).values()
-        login = ansible.login(target)
+        config = Config.read(_environment(root, delegate_port))
+        login = ansible.login(connections.runner_targets(config.connections, config.ssh_dir)["localhost", "read"])
         repointed["input"]["parameters"] = {
             "login": {name: field and login[field] for name, field in ansible.PINNED.items()}
         }
-        bridge = fakes.Bridge(fakes.scan_pending(), run, escalating, templated, shipped, previewed, repointed, *stops)
+        bridge = fakes.Bridge(
+            fakes.scan_pending(),
+            run,
+            escalating,
+            templated,
+            shipped,
+            previewed,
+            repointed,
+            delegated,
+            uncarried,
+            *stops,
+        )
         # The one change from the configuration the environment gives: the
         # repository is this machine's, reached over git's file transport.
         config = dataclasses.replace(config, project=dataclasses.replace(config.project, origin=remote.origin))
@@ -441,13 +504,31 @@ def main() -> int:
             wrong.append("a parameter's template was evaluated on the worker")
         if written.exists():
             wrong.append("a preview wrote the file its playbook writes")
-    reports = 7 + len(STOPPED)
-    scanned, ran, read, given, used, shown, kept, *stopped = [*bridge.reports, *({} for _ in range(reports))][:reports]
+    reports = 9 + len(STOPPED)
+    scanned, ran, read, given, used, shown, kept, reached, refused, *stopped = [
+        *bridge.reports,
+        *({} for _ in range(reports)),
+    ][:reports]
     # The tasks HQ holds of each run reported, in the order they were.
     told = [bridge.tasks.get(sent["operation"], []) for action, sent in bridge.calls if action == "report"]
-    _, ran_tasks, read_tasks, *_ = [*told, *([] for _ in range(reports))][:reports]
+    _, ran_tasks, read_tasks, _, _, _, _, reached_tasks, refused_tasks, *_ = [*told, *([] for _ in range(reports))][
+        :reports
+    ]
     if kept.get("success") is not True:
         wrong.append(f"a playbook pointed the login it runs through elsewhere: {kept.get('outcome')}")
+    went = [event["message"] for event in reached_tasks if event["outcome"] == "unreachable"]
+    if (reached.get("outcome") or {}).get("ending") != "unreachable" or not any(
+        f"port {delegate_port}" in said for said in went
+    ):
+        wrong.append(f"a delegated task did not go through its machine's own login: {reached_tasks}")
+    if (reached.get("outcome") or {}).get("host") != DELEGATE or [
+        (event["host"], event["outcome"]) for event in reached_tasks
+    ] != [(DELEGATE, "unreachable")]:
+        wrong.append(f"a delegated task not reached named another machine than the one delegated to: {reached}")
+    if (refused.get("outcome") or {}).get("ending") != "task_failed" or not any(
+        re.search(rf"\b{re.escape(UNCARRIED_LOGIN)}\b", event["message"]) for event in refused_tasks
+    ):
+        wrong.append(f"a play that named a login the run does not carry got past it: {refused_tasks}")
     if shown.get("success") is not True:
         wrong.append(f"a preview of a playbook that writes a file did not succeed: {shown.get('outcome')}")
     for name, report in zip(STOPPED, stopped, strict=True):
@@ -478,11 +559,17 @@ def main() -> int:
     recorded = {role: ansible.entry_point(role, {role: spec}) for role, spec in fakes.RECORDED_ROLE_SPECS.items()}
     seen = [(event["task"], event["outcome"]) for event in ran_tasks]
     print(f"smoke:runner: {worked} operations; scan {scanned.get('message')}; run {ran.get('outcome')}, events {seen}")
+    # Ansible warns of the interpreter it discovered unless told to keep quiet.
+    if warned := [event["warnings"] for event in ran_tasks if event["warnings"]]:
+        wrong.append(f"a run whose tasks warn of nothing warned: {warned}")
     checked = [event["outcome"] for event in read_tasks if event["task"] == "The read ran as its own login"]
     # One check in the role, one in the escalated block.
     if read.get("success") is not True or checked != ["ok", "ok"]:
         wrong.append(f"a read that asks to escalate did not run as its own login: {read.get('outcome')}, {checked}")
-    if scanned.get("catalog", {}).get("reaches") != [{"machine": "localhost", "profile": "read"}]:
+    if scanned.get("catalog", {}).get("reaches") != [
+        {"machine": DELEGATE, "profile": "read"},
+        {"machine": "localhost", "profile": "read"},
+    ]:
         wrong.append(
             f"the scan reported the logins {scanned.get('catalog', {}).get('reaches')}, not the one its connections hold"
         )

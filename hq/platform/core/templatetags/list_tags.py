@@ -3,7 +3,7 @@ way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 from django import template
@@ -13,14 +13,17 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
+from hq.platform.application.line_breaks import breakable
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
 from hq.platform.core.templatetags.frame_tags import MUTED
-from hq.platform.core.templatetags.line_breaks import breakable
 from hq.platform.core.templatetags.value_tags import entity
+lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.application import tables
+lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
+lazy from hq.platform.application.tone import Severity
 
 register = template.Library()
 
@@ -91,13 +94,14 @@ def _title_line() -> dict:
 
     return {
         "page": Page(title="example-host-01"),
+        "online": MachineState.ONLINE,
         "page_aside": Template(
             '{% list kind="dots" muted=True data_example="example" %}'
-            '<li>{% status "Online" tone="good" %} since Oct 3</li>'
+            "<li>{% status online %} since Oct 3</li>"
             "<li>example role</li><li><code>192.0.2.10</code></li>"
             "<li>also known as <code>example-host-01.example.com</code></li>"
-            '<li><strong>{% status "Out of date" tone="attention" pill=False %}</strong> since 9:29 AM</li>'
-            '<li>{% status "An example sentence that says what the state means." tone="attention" pill=False %}</li>'
+            '<li><strong>{% status "Out of date" tone="attention" %}</strong> since 9:29 AM</li>'
+            '<li>{% status "An example sentence that says what the state means." tone="attention" %}</li>'
             "{% endlist %}"
         ),
     }
@@ -116,9 +120,8 @@ def _checks() -> tables.DataTable:
             tables.Cell(said, muted=True) for said in ("An example reason it is not read.", "Another example reason.")
         ),
     )
-    result = tables.Cell(
-        "Failed",
-        tone="serious",
+    result = replace(
+        tables.Cell.state(JobState.FAILED),
         lines=(tables.Cell("2 example names differ", name=True),),
         below=(tables.Below("Example affected", affected),),
     )
@@ -163,25 +166,27 @@ LIST = Part(
     HQ. Each link is a chip, a target by its frame and never underlined at rest, and an outside one's
     arrow sits quieter than its name. A run of names inside a line stays a `dots` list.
     """,
-    example=(
-        '{% list %}<li>{% status "High" tone="serious" %}</li><li>An example advisory</li>{% endlist %}'
+    example=Example(
+        "{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}"
         '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}'
         '{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}'
         '{% list kind="chips" %}<li><a href="/example/">Example page</a></li>'
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
         '{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}'
         '{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li>'
-        "<li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}"
+        "<li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}",
+        context=lambda: {"high": Severity.HIGH},
     ),
     states={
         # Read down: a status with its words, one whose link stands alone, and a note.
         "down": Example(
             '{% section "Example advisories" %}{% list data_example="example" %}'
-            '<li class="prose">{% status "High" tone="serious" %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
+            '<li class="prose">{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
             "An example advisory long enough to wrap onto a second line on a phone.</li>"
-            '<li>{% status "Low" tone="attention" %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
+            '<li>{% status low %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
             '<li class="muted">and 2 more on its page</li>'
-            "{% endlist %}{% endsection %}"
+            "{% endlist %}{% endsection %}",
+            lambda: {"high": Severity.HIGH, "low": Severity.LOW},
         ),
         # In a table: a row's notes under its name, and a list the open row shows under its label.
         "in-a-row": Example(
@@ -405,7 +410,7 @@ LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a fun
                         "example-02": ("Django", "SQLite"),
                         "example-03": tuple(f"example-part-{at:02}" for at in range(1, 10)),
                     },
-                    lambda part: tables.Cell(status=tables.StatusMark(part, chip=True)),
+                    tables.Cell.chip,
                 )
             },
         ),

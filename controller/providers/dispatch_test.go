@@ -184,7 +184,7 @@ func TestInventoryReadsProviderGroupsConcurrentlyWithoutRacing(t *testing.T) {
 				inFlight.Done()
 				inFlight.Wait()
 			}
-			raw, err := cached(ctx, controller.Registry, "shared", func() (json.RawMessage, error) {
+			raw, err := cached(ctx, "shared", func() (json.RawMessage, error) {
 				loads.Add(1)
 				return json.RawMessage(`"value"`), nil
 			})
@@ -195,8 +195,8 @@ func TestInventoryReadsProviderGroupsConcurrentlyWithoutRacing(t *testing.T) {
 			return []any{kind, string(raw)}, nil
 		}
 	}
-	done := controller.BeginSnapshot()
-	found, err := controller.Inventory(t.Context(), nil, nil, nil)
+	snap, done := controller.BeginSnapshot(t.Context())
+	found, err := controller.Inventory(snap, nil, nil, nil)
 	done()
 	if err != nil || len(found) != len(kinds) {
 		t.Fatalf("%v %d", err, len(found))

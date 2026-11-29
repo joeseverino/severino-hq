@@ -24,7 +24,7 @@ reading's moment is said.
 `only_kind` narrows it to one provider, and stays a sentence: one reading needs
 no band, and the page around it has already said which provider it is about.
 `count` replaces the sweep's total when the page shows part of it: one domain's
-records. Each state, its tone and its age are `credential_sight.standing`'s.
+records. Each state, its tone and its age are `connections.credential_sight.standing`'s.
 An error is HQ's words; the cause's own text behind it is its `detail`, held
 in a title.
 {% endcomment %}{% if inventory %}{% if only_kind and inline %}{% for snapshot in inventory %}{% if snapshot.kind == only_kind %}{% if not snapshot.read %}{% dot %}<span title="{{ snapshot.error }}">{{ snapshot.state_label|lower }}</span>{% elif snapshot.age.said %}{% dot %}{% include "partials/_reading_age.html" with reading=snapshot.age only %}{% endif %}{% endif %}{% endfor %}
@@ -51,9 +51,9 @@ in a title.
       {% facts layout="band" %}
         {% for snapshot in inventory %}
           {% if not snapshot.read %}
-            {% fact snapshot.label tone=snapshot.tone %}{% empty_value %}{% detail %}{% status snapshot.state_label tone=snapshot.tone pill=False title=snapshot.error %}{% endfact %}
+            {% fact snapshot.label value=snapshot.state_label title=snapshot.error %}
           {% else %}
-            {% fact snapshot.label tone=snapshot.tone title=snapshot.refused %}{{ snapshot.count }}{% detail %}{% include "partials/_reading_age.html" with at=snapshot.age.observed_at only %}{% if snapshot.state == "partial" %}{% dot %}{% status snapshot.state_label|lower tone=snapshot.tone pill=False %}{% endif %}{% endfact %}
+            {% fact snapshot.label title=snapshot.refused %}{% if snapshot.state_label.tone %}{% status snapshot.state_label %}{% else %}{{ snapshot.count }}{% endif %}{% detail %}{% if snapshot.state_label.tone %}<small>{{ snapshot.count|measured:"read" }}</small>{% endif %}{% include "partials/_reading_age.html" with at=snapshot.age.observed_at only %}{% endfact %}
           {% endif %}
         {% endfor %}
       {% endfacts %}

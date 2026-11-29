@@ -20,13 +20,14 @@ lazy from django.core.exceptions import ImproperlyConfigured
 
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.providers import PROVIDERS, keyless_reads, operator_label
-lazy from hq.platform.core.included_parts import READING_AGE
 
 from .absence import Absent, NotRead
 from .derivations import reached
 from .labels import dotted
 from .moments import Span, when
+from .pieces import Partial
 from .process_caches import kept
+from .tone import Phrase, Tone
 lazy from . import plugins
 lazy from .cadence import CONTROLLER_SILENT_AFTER, slowest_sweep_interval, ssh_probe_interval
 lazy from .tables import Piece
@@ -40,6 +41,8 @@ NEVER = "never"
 LAST_READ = "Last read"
 # What every page calls a reading past its kind's tolerance.
 OUT_OF_DATE = "Out of date"
+# What every page calls a reading whose last try failed.
+COULD_NOT_READ = "Could not be read"
 
 
 def last_read(at: datetime | str) -> str:
@@ -51,22 +54,30 @@ def last_read(at: datetime | str) -> str:
 @dataclass(frozen=True, slots=True)
 class Age:
     """What a reading says of its age, ``partials/_reading_age.html`` its
-    drawing: the moment it was taken where that moment is the fact, and the
-    one thing a reader must act on (out of date, or a try that failed), or
-    why there is none. A value read on time says nothing of when it was
-    read, so with none of these HQ draws nothing."""
+    drawing: what a reader must act on first (out of date, or a try that
+    failed) in its tone, then the moment it was taken where that moment is
+    the fact, or why there is none. A value read on time says nothing of when
+    it was read, so with none of these HQ draws nothing."""
 
     # What the drawing names its state by: a ``Freshness`` state, or "read"
     # for a moment alone.
     state: str
     at: datetime | None = None
+    # When a try that failed was made, said after the moment.
     note: str = ""
-    stale: bool = False
+    # What is wrong, which leads in its tone; "" while nothing is.
+    lead: Phrase | str = ""
     absent: Absent | None = None
 
     @property
+    def stale(self) -> bool:
+        return bool(self.lead)
+
+    @property
     def words(self) -> str:
-        return self.absent.words if self.absent else dotted(last_read(self.at) if self.at else "", self.note)
+        if self.absent:
+            return self.absent.words
+        return dotted(self.lead, last_read(self.at) if self.at else "", self.note)
 
 
 def age_of(
@@ -78,19 +89,20 @@ def age_of(
 ) -> Age:
     """The one wording of a reading's age. Over its ``Freshness``: nothing
     while it is current, unless its kind is a heartbeat, whose moment is the
-    fact; else the moment with why it needs a look, out of date or ``tried``,
-    when a try that failed was made. ``at`` is the moment alone, stated where
-    the reading's own page says when it was read; ``unread`` why there is
-    none."""
+    fact; else what is wrong first, out of date or could not be read where a
+    try that failed was made at ``tried``, then the moment. ``at`` is the
+    moment alone, stated where the reading's own page says when it was read,
+    and beside a ``Freshness`` asks for its moment while current too;
+    ``unread`` why there is none."""
 
     if reading is not None:
         failed = f"tried {when(tried)}" if tried else ""
         if reading.observed_at is None:
             return Age(reading.state, note=failed, absent=reading.absent)
-        note = failed or OUT_OF_DATE.lower() * reading.stale
-        if not note and not reading.read.heartbeat:
+        wrong = COULD_NOT_READ if failed else OUT_OF_DATE * reading.stale
+        if not wrong and not reading.read.heartbeat and at is None:
             return Age(reading.state)
-        return Age(reading.state, reading.observed_at, note, bool(note))
+        return Age(reading.state, reading.observed_at, failed, Phrase(wrong, Tone.ATTENTION) if wrong else "")
     if at is not None:
         return Age("read", at)
     return Age(NEVER, absent=unread)
@@ -100,7 +112,7 @@ def reading_age(reading: Freshness | None = None, *, at: datetime | None = None,
     """A reading's age as a table's cell draws it (``age_of``)."""
 
     age = age_of(reading, at=at, unread=unread)
-    return Piece(READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
+    return Piece(Partial.READING_AGE, {"reading": reading, "at": at, "unread": unread}, age.words)
 
 
 # Cadence names for readings that are not observation kinds.

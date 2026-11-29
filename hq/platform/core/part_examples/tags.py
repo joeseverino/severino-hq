@@ -20,11 +20,12 @@ lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangeP
 lazy from hq.platform.application.approvals import DECISIONS, NO_OFFER, Offer, _decision_link
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
+lazy from hq.platform.application.connections.credential_mint import CredentialFix
 lazy from hq.platform.application.contracts import Effect
-lazy from hq.platform.application.credential_mint import CredentialFix
 lazy from hq.platform.application.entity_links import EntityLink
-lazy from hq.platform.application.finding_steps import ByHand, Do, Why
+lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.labels import dotted
+lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
@@ -677,12 +678,14 @@ ROW_ACTIONS_STATES = {
 }
 
 
-def _hosts(note: str = "") -> DataTable:
+def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
     return DataTable.of(
         "Example hosts",
         (
             TableColumn("Host", cell=lambda name: Cell(name, f"/example/{name}/")),
-            TableColumn("State", cell=lambda name: Cell("Online", tone="good")),
+            TableColumn(
+                "State", cell=lambda name: Cell.state(MachineState.AWAY if name == away else MachineState.ONLINE)
+            ),
             TableColumn("Cost", kind="numeric", cell=lambda name: Cell(amount=Decimal(len(name)))),
         ),
         ("example-host-01", "example-host-two"),
@@ -725,7 +728,7 @@ ROW_SELECT = Example(
         "table": DataTable(
             "Example selections",
             (TableColumn("Name", kind="identifier"), TableColumn("State", kind="status")),
-            (tables.Row((Cell("example-01"), Cell("Online", tone="good")), key=1),),
+            (tables.Row((Cell("example-01"), Cell.state(MachineState.ONLINE)), key=1),),
             selectable=True,
         )
     },
@@ -749,7 +752,7 @@ def _every_kind() -> DataTable:
                 Cell("example-operator, on the web", cut=True),
                 Cell(moment=DRAWN_AT - timedelta(hours=2), muted=True),
                 Cell(amount=Decimal(12)),
-                Cell("Online", tone="good"),
+                Cell.state(MachineState.ONLINE),
                 Cell("an example note that wraps wherever it must", muted=True, role="data"),
             ),
             **options,
@@ -777,16 +780,16 @@ def _every_kind() -> DataTable:
     )
     rest = tables.Row((Cell("1 more change", "/example/rest/"),), folded="example-fold", across=True)
     blank = row("example-host-03")
-    run = tuple(Cell(status=tables.StatusMark(name, chip=True)) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
+    run = tuple(Cell.chip(name) for name in ("Debian", "Caddy", "Tailscale", "SQLite"))
     blank = replace(blank, cells=(blank.cells[0], Cell(fit=True, parts=run), *blank.cells[2:-1], Cell(blank=True)))
-    from hq.platform.core.included_parts import READING_AGE
+    from hq.platform.application.pieces import Partial
 
     marked = tables.Row(
         (
             Cell(
                 "example-host-04",
                 title="An example host",
-                parts=(Cell(status=tables.StatusMark("Edge", chip=True)),),
+                parts=(Cell.chip("Edge"),),
                 below=(
                     tables.Below("", (Cell("An example note kept for the open line."),)),
                     tables.Below("Also sees", (Cell("example-zone", data={"example": "zone"}), Cell("example-bucket"))),
@@ -797,9 +800,13 @@ def _every_kind() -> DataTable:
                 readout=True,
                 tip="Locked to an example digest",
             ),
-            Cell(piece=tables.Piece(READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago")),
+            Cell(
+                piece=tables.Piece(
+                    Partial.READING_AGE, {"at": DRAWN_AT - timedelta(days=1)}, words="Last read a day ago"
+                )
+            ),
             Cell(amount=Decimal(3)),
-            Cell(status=tables.StatusMark("Update", tone="attention", pill=False, icon="deploy", tip="1.4.2")),
+            Cell.toned("Update", "attention", icon="deploy", tip="1.4.2"),
             Cell(
                 "an example note",
                 muted=True,
@@ -844,16 +851,17 @@ def _queue_kind() -> DataTable:
     each a declared part."""
 
     from hq.platform.application.decisions import decision
+    from hq.platform.application.pieces import Partial
     from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
     from hq.platform.core.part_examples.records import ICON_LINKS as LINKS, opened_problems
 
     def piece(part, **given) -> Cell:
         # Each says on its line what it is about, so its line says something.
-        return Cell(piece=tables.Piece(part, given, words=part.about))
+        return Cell(piece=tables.Piece(Partial(part.partial), given, words=part.about))
 
     def row(item: dict) -> tables.Row:
         css = "is-mark" if item["status"] == "serious" else "is-mark visually-hidden"
-        mark = Cell(status=tables.StatusMark(item["urgency"], tone=item["status"], css=css))
+        mark = Cell.toned(item["urgency"], item["status"], css=css)
         gist = Cell(item["detail"], shows="gist", data={"example": "gist"})
         pieces = (
             piece(INSIGHT_FACTS, facts=item["facts"]),
@@ -913,6 +921,8 @@ DATA_TABLE_STATES = {
         "{% data_table table %}",
         context=lambda: {"table": _hosts(note="Each cost is the example host's monthly bill, before tax.")},
     ),
+    # A state every row shares, said once above them, its column gone.
+    "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
 }
 
 

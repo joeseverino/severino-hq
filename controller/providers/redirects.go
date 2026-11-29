@@ -147,7 +147,7 @@ func pageRuleRecord(rule cfPageRule, zone string) (CloudflareRedirectRecord, boo
 
 // cloudflareRedirectRules is the redirect rules in the zone's dynamic redirect rulesets.
 func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, ref string) ([]CloudflareRedirectRecord, error) {
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	rulesets, err := cloudflareCursorPages[cfRuleset]("ruleset", func(cursor *string) (vendorReply, error) {
 		return client.ListZoneRulesetsWithResponse(ctx, zoneID, &cfapi.ListZoneRulesetsParams{Cursor: cursor, PerPage: new(cloudflareAccountPerPage)})
 	})
@@ -178,7 +178,7 @@ func (r *Registry) cloudflareRedirectRules(ctx context.Context, zoneID, zone, re
 
 // cloudflarePageRedirects is the zone's forwarding page rules.
 func (r *Registry) cloudflarePageRedirects(ctx context.Context, zoneID, zone, ref string) ([]CloudflareRedirectRecord, error) {
-	rules, err := cloudflareOptional[[]cfPageRule](cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true).PageRulesListPageRulesWithResponse(ctx, zoneID)))
+	rules, err := cloudflareOptional[[]cfPageRule](cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).PageRulesListPageRulesWithResponse(ctx, zoneID)))
 	if err != nil {
 		return nil, err
 	}

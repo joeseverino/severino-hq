@@ -67,7 +67,7 @@ def reads_own_arguments(source: str) -> bool:
 
 def forwards(source: str, name: str) -> bool:
     """Whether ``source`` reads the task argument ``name``: as the variable mise
-    sets, or through the dev tools' reader of them (hq/platform/core/tests/task.py)."""
+    sets, or through the dev tools' reader of them (tools/task.py)."""
 
     return f"usage_{name}" in source or bool(
         re.search(rf"\.(?:text|switch|repeated|given)\(\s*[\"']{name}[\"']", source)

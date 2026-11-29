@@ -442,6 +442,14 @@ class ADeletedContainerIsForgottenTests(TestCase):
 
         self.assertIn("a-web", self.names())
 
+    def test_one_of_a_kind_no_provider_declares_goes_with_its_adapter(self):
+        declare("example-retired", "example.retired")
+
+        result = self.sweep(A_COMPOSED_CONTAINER, self.ELSEWHERE)
+
+        self.assertIn("example-retired", result["retired"])
+        self.assertFalse(ManagedResource.objects.filter(kind="example.retired").exists())
+
 
 def a_unit(name, **fields):
     return {

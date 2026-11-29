@@ -1,0 +1,256 @@
+from dataclasses import replace
+from typing import Any
+
+from ....findings.steps import Do
+from ....github_posture import EXAMPLES as POSTURE
+from ....plugin_testing import installed, sibling
+from ....tone import Tone
+from .. import NOW, Ago, Example, Examples, Raised, Says, ago
+
+KIND = "github.repository"
+RUN_KIND = "github.workflow_run"
+ALPHA = {
+    "connection_ref": "github",
+    "repository": "example/alpha",
+    "url": "https://github.com/example/alpha",
+    "default_branch": "main",
+    "head": {"sha": "abc"},
+}
+
+
+def alpha(raises: tuple[Says, ...] = (), runs: tuple[dict, ...] = (), **record) -> Example:
+    """example/alpha, as its last read stated it, with ``record`` said of it
+    and ``runs`` its workflows' runs."""
+
+    named = {"connection_ref": ALPHA["connection_ref"], "repository": ALPHA["repository"]}
+    readings = {KIND: ({**ALPHA, **record},), RUN_KIND: tuple(named | run for run in runs)}
+    return Example(readings=readings, raises=raises)
+
+
+def waiting(since: Ago) -> list[dict]:
+    return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": "u"}]
+
+
+def admission(*lapses: float) -> list[dict]:
+    """The admission every run uploads under one name, lapsing in each of ``lapses`` days."""
+
+    return [{"name": "admission-example.alpha", "expires_at": ago(days=-days, hours=-1)} for days in lapses]
+
+
+def composing(example: Example, *extensions: str) -> Example:
+    """``example`` read while only ``extensions`` are composed, each built from example/alpha."""
+
+    built = (sibling(identifier=identifier) for identifier in extensions)
+    alphas = tuple((replace(manifest, source_repository=ALPHA["repository"]), made) for manifest, made in built)
+    return replace(example, given=lambda: installed(*alphas, alone=True))
+
+
+def access(**changes) -> dict:
+    """The access of the standard's kept repository, with ``changes``."""
+
+    return {**POSTURE.kept["access"], **changes}
+
+
+# A failing job as the reading says why: a lock that refuses an install, its
+# cause above the exit GitHub marks, and a standard library fixed in a later
+# release, its report many lines above it.
+UNLOCKED = {
+    "step": "Install tools",
+    "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
+    "log": [
+        "[command]/home/runner/.local/bin/mise install",
+        "mise ERROR Failed to install aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
+        "mise ERROR Run with --verbose or MISE_VERBOSE=1 for more information",
+    ],
+}
+VULNERABLE = {
+    "step": "Scan",
+    "error": "Process completed with exit code 3.",
+    "log": [
+        "=== Symbol Results ===",
+        "Vulnerability #1: GO-2026-6859",
+        "    A crafted request can exhaust a server's memory in net/http.",
+        "  Standard library",
+        "    Found in: net/http@go1.27.3",
+        "    Fixed in: net/http@go1.27.4",
+        "Your code is affected by 1 vulnerability from the Go standard library.",
+    ],
+}
+# An error the tool marks itself says why on its own.
+MARKED = {"step": "Lint", "error": "main.go:3:1: undefined: example", "log": ["golangci-lint run"]}
+# A check no workflow owns, as its output says why: its title and summary.
+DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2.0: GPL-3.0 is denied"]}
+
+
+def failed(**failures: dict) -> dict[str, Any]:
+    """The record of a workflow run whose jobs failed as ``failures`` say."""
+
+    run = {
+        "name": "CI",
+        "branch": "main",
+        "conclusion": "failure",
+        "url": "https://github.com/example/alpha/actions/runs/1",
+    }
+    return {"checks": {"state": "failure", "failing": sorted(failures), "failures": failures}, "runs": (run,)}
+
+
+QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
+SERIOUS = Tone.SERIOUS
+WAITS = "alpha: Compose waits for your approval to deploy to production"
+
+EXAMPLES = (
+    Examples(
+        "github-waiting",
+        # Held for hours, it is serious.
+        fires=(
+            alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
+            alpha(waiting=waiting(ago(minutes=5)), raises=(WAITS,)),
+        ),
+        quiet=(QUIET,),
+    ),
+    Examples(
+        "github-failing",
+        fires=(
+            alpha(checks={"state": "failure", "failing": ["lint"]}, raises=("alpha: Failing on main",)),
+            # A job of a workflow run says the step it failed at, and why where
+            # its log was read.
+            alpha(
+                checks={"state": "failure", "failing": ["lint", "test"], "failures": {"test": {"step": "Run tests"}}},
+                raises=(Raised("alpha: Failing on main", explanation="Failing jobs: lint, test (at Run tests)"),),
+            ),
+            # A check no workflow owns says why in its own output.
+            alpha(
+                checks={"state": "failure", "failing": ["license"], "failures": {"license": DENIED}},
+                raises=(
+                    Raised(
+                        "alpha: Failing on main", explanation="Failing job: license. 1 dependency has a denied license"
+                    ),
+                ),
+            ),
+            alpha(
+                **failed(ci=UNLOCKED),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        explanation="Failing job: ci (at Install tools). mise ERROR Failed to install"
+                        " aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
+                    ),
+                ),
+            ),
+            alpha(
+                **failed(scan=VULNERABLE, lint=MARKED),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        explanation="Failing jobs: lint (at Lint), scan (at Scan). lint: main.go:3:1: undefined:"
+                        " example. scan: Vulnerability #1: GO-2026-6859",
+                        steps=(
+                            Do(
+                                "Move Go to go1.27.4, the release that fixes GO-2026-6859 in net/http.",
+                                value="go1.27.4",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        quiet=(QUIET,),
+    ),
+    Examples(
+        "github-unverified",
+        fires=(
+            alpha(
+                deployments=[
+                    {
+                        "environment": "production",
+                        "url": "u",
+                        "verified": [{"name": "Verify the image was signed", "conclusion": "failure"}],
+                    }
+                ],
+                raises=("alpha: Its last deploy failed verification",),
+            ),
+        ),
+        quiet=(QUIET,),
+    ),
+    Examples(
+        "github-alerts",
+        fires=(
+            alpha(
+                alerts={"code_scanning": {"critical": 1, "low": 4}},
+                raises=(Raised("alpha: 1 serious alert", severity=SERIOUS),),
+            ),
+            alpha(
+                alerts={"leaked_credentials": {"leaked": 1}},
+                raises=(Raised("alpha: 1 leaked credential", severity=SERIOUS),),
+            ),
+            # One no released version fixes yet stands as a finding, and asks no one to act.
+            alpha(
+                alerts={"dependabot": {"high": 1}},
+                dependabot_alerts=[
+                    {
+                        "number": 8,
+                        "package": "example-tiff",
+                        "ecosystem": "pip",
+                        "manifest_path": "uv.lock",
+                        "severity": "high",
+                        "first_patched_version": None,
+                        "url": "https://github.com/example/alpha/security/dependabot/8",
+                    }
+                ],
+                raises=("alpha: 1 serious alert",),
+            ),
+        ),
+        quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
+    ),
+    Examples(
+        "github-artifact",
+        # An admission uploaded by two runs lapses with the newer, and leads to the workflow that makes it.
+        fires=(
+            composing(
+                alpha(
+                    artifacts=admission(2, 6),
+                    raises=(
+                        Raised(
+                            "alpha: Its admission lapses in 6\xa0days",
+                            primary=(
+                                "Open workflow",
+                                "https://github.com/example/alpha/actions/workflows/admit-plugin.yml",
+                            ),
+                        ),
+                    ),
+                ),
+                "example.alpha",
+            ),
+        ),
+        # Compose reads no admission of an extension it does not compose, from that repository or another.
+        quiet=(
+            QUIET,
+            composing(alpha(artifacts=admission(2)), "example.beta"),
+            composing(alpha(artifacts=admission(2))),
+        ),
+    ),
+    Examples(
+        "github-posture",
+        # An archived repository is held to nothing.
+        fires=(
+            Example(
+                readings={
+                    KIND: tuple(
+                        {
+                            **ALPHA,
+                            "repository": f"example/{name}",
+                            "url": f"https://github.com/example/{name}",
+                            "private": True,
+                            "access": access(vulnerability_alerts=False),
+                            "variables": [],
+                            "archived": name == "retired",
+                        }
+                        for name in ("kept", "retired")
+                    )
+                },
+                raises=(Raised("Vulnerability alerts are off", evidence=(("Not met in", "kept"),)),),
+            ),
+        ),
+        quiet=(alpha(private=True, access=access(), variables=[], read_at=NOW),),
+    ),
+)

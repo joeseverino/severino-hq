@@ -17,8 +17,8 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMET
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
-from .container_state import ContainerCount
-from .containers import Running, container_watchers
+from .containers.running import Running, container_watchers
+from .containers.state import ContainerCount
 from .hq_self import hq_hostnames, hq_machine, scoped_served_at
 from .integration_specs import DetailRead, ListRead, ResourceSpec, typed_keys
 from .locate import host_of, machines_index, observed_answers, points_at_host
@@ -29,13 +29,13 @@ from .services import CONTAINER_KIND
 from .tailnet import TAILNET_KIND
 from .tailnet_presence import Presence, tailnet_presence
 from .tone import Tone, Toned
-lazy from . import connections, derived_reads
-lazy from .connection_lifecycle import WORKING
-lazy from .connections import connection_rows, connection_standing
+lazy from . import derived_reads
+lazy from .answers.machine import MachineRecord, MachineRow
+lazy from .connections.lifecycle import WORKING, connection_standing
+lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
 lazy from .facts import Subject, kept_by, record_read_at, snapshots_of
 lazy from .infrastructure import enabled_resources
-lazy from .machine_records import MachineRecord, MachineRow
 lazy from .machine_roles import role_context, roles_of
 lazy from .projection import read_once
 lazy from .reach import network_of
@@ -328,7 +328,7 @@ def machine(name: str, *, served_at: tuple[str, ...] | None = None) -> Machine |
 
     wanted = name.strip().lower()
     # Inside a projection, the catalog every section and the relation graph share.
-    catalog = connections.machines_once() if served_at is None else machine_catalog(served_at=served_at)
+    catalog = machines_once() if served_at is None else machine_catalog(served_at=served_at)
     return next(
         (item for item in catalog if item.name.lower() == wanted),
         next(
@@ -618,3 +618,9 @@ def resources() -> tuple[ResourceSpec, ...]:
             web_route="control_plane:machines",
         ),
     )
+
+
+def machines_once() -> tuple:
+    """The machine catalog, read once per projection and shared."""
+
+    return read_once("machines.catalog", machine_catalog)

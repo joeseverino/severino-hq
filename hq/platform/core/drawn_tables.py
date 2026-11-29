@@ -14,14 +14,23 @@ from django.utils.text import slugify
 from hq.platform.application.absence import Absent
 from hq.platform.application.asks import IDLE
 from hq.platform.application.labels import dot_after
+from hq.platform.application.line_breaks import breakable, code_spans
 from hq.platform.application.page_parts import html_attributes
+from hq.platform.application.table_layout import (
+    GIST,
+    SAYS_NOTHING,
+    SHORT,
+    CellFacts,
+    Moved,
+    RowFacts,
+    TableFacts,
+    lay_out,
+)
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Piece, Row, column_kind
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import enclosed
 from hq.platform.core.templatetags.frame_tags import muted
-from hq.platform.core.templatetags.line_breaks import breakable, code_spans
 from hq.platform.core.templatetags.list_tags import LINE_LEAD, LIST, line_run
-from hq.platform.core.templatetags.status_tags import status
 from hq.platform.core.templatetags.table_tags import LINE_FRAME, data_attributes, table_heading
 from hq.platform.core.templatetags.value_tags import (
     absence,
@@ -37,15 +46,13 @@ from hq.platform.core.templatetags.value_tags import (
 )
 from hq.platform.core.templatetags.write_tags import row_editor
 
-from .table_layout import GIST, SAYS_NOTHING, SHORT, CellFacts, Moved, RowFacts, TableFacts, lay_out
-
 # The class a value that shows only part of the time is drawn in, which the
 # open line reads (``table_layout.HELD``).
 SHOWN = {"more": "row-more", "narrow": "narrow-only", "narrow-more": "narrow-more", "gist": GIST}
 # The classes of a column its cells carry too: a moment keeps its line (tables.css).
 _CELL_CLASSES = frozenset({"date-col"})
 # What the row's line never measures of a value: one drawn only once it opens
-# or in a narrow box, and a gist, cut to the room its line leaves.
+# or in a narrow box, and a gist, wrapped in the room its line leaves.
 _OFF_LINE = frozenset({"more", "narrow", "gist"})
 # The characters a dot before a value adds to its line: a no-break space and the dot.
 _DOT = 2
@@ -141,6 +148,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "footer": footer,
         "marks": mark_safe("".join(laid.marks)) + data_attributes(table.data),  # noqa: S308 - the layout's own attributes
         "rows": rows,
+        "shared": [(label, _value(cell, None, drawing, own=False)) for label, cell in table.shared],
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }
@@ -270,7 +278,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
             Moved(
                 "below", ask.label, Below(ask.label, (Cell(f"{said.label}: {said.note}", data={"ask-why": ask.url}),))
             )
-            for ask in row.asks
+            for ask in (*row.asks, *(action.asked for action in row.actions if action.asked))
             if (said := ask.standing).state != IDLE and said.note
         ]
     if row.evidence and drawn_row.facts.cells:
@@ -286,7 +294,7 @@ def _name(cell: Cell) -> Cell:
     row's label, an identifier drawn as code, a sentence, a muted note, a
     moment, an amount or a state names nothing."""
 
-    plain = not (cell.header or cell.readout or cell.muted or cell.tone or cell.quoted or cell.role == "prose")
+    plain = not (cell.header or cell.readout or cell.muted or cell.quoted or cell.role == "prose")
     return replace(cell, name=True) if plain and (cell.text or cell.link) else cell
 
 
@@ -373,7 +381,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         if each.shows not in _OFF_LINE
     ]
     fields = cell.field is not None or bool(cell.piece and cell.piece.field)
-    tops = [bool(cell.tone or (cell.status and cell.status.pill))] + [False] * (
+    tops = [bool(cell.status and cell.status.pill)] + [False] * (
         (bool(cell.parts) if cell.fit else len(cell.parts)) + bool(cell.lines) + (cell.count is not None) + cell.fold
     )
     facts = CellFacts(
@@ -411,7 +419,7 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
 def _linked(value: Cell) -> bool:
     """Whether a value's words are one plain link of HQ's."""
 
-    return bool(value.url) and not (value.link or value.external or value.tone or value.cut or value.name)
+    return bool(value.url) and not (value.link or value.external or value.cut or value.name)
 
 
 def _length(cell: Cell, *, after: bool = False) -> int:
@@ -440,7 +448,7 @@ def _pieces(table: DataTable, drawing: _Drawing) -> dict[Piece, SafeString]:
 
     rows = [row for group in table.bodies for row in group.rows] + ([table.footer] if table.footer else [])
     pieces = {value.piece for row in rows for cell in row.cells for value in _values(cell) if value.piece is not None}
-    drawn = {piece: drawing.included(piece.part.partial, **piece.context) for piece in pieces}
+    drawn = {piece: drawing.included(piece.partial, **piece.context) for piece in pieces}
     return {piece: mark_safe(markup.strip()) for piece, markup in drawn.items()}  # noqa: S308 - escaped by its own template
 
 
@@ -513,7 +521,7 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
         drawn.append(line_run(parts, kind="dots"))
     else:
         drawn = [_joined(value, drawn[0], value.parts, cell, drawing)]
-    # A gist takes the room its line leaves (cuts.css), so the line is a box of its own.
+    # A gist takes the room its line leaves (tables.css), so the line is a box of its own.
     if value.lead or any(each.shows == "gist" for each in (value, *value.parts)):
         drawn = [_safe('<div class="row-line">', *drawn, "</div>")]
     if value.lines:
@@ -581,7 +589,7 @@ def _joined(
 def _leads(value: Cell) -> bool:
     """Whether a value is one plain word, which leads what follows it."""
 
-    plain = not (value.url or value.link or value.status or value.tone or value.piece or value.name)
+    plain = not (value.url or value.link or value.status or value.piece or value.name)
     return plain and str(value.text).isalpha() and value.moment is None and value.amount is None
 
 
@@ -608,7 +616,7 @@ def _value(
             '<span aria-hidden="true">{}</span><span class="visually-hidden">{}</span>', drawn, value.aloud
         )
     if gist:
-        # A gist is the quiet line its row's toggle releases, its hooks on it.
+        # A gist is the quiet words after its row's title, its hooks on it.
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
         drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
     elif value.muted and not hushed:
@@ -632,7 +640,7 @@ def _named(value: Cell, cell: DrawnCell | None, drawing: _Drawing, *, own: bool)
     that only links, and in a span its role marks where it is one of a cell's parts."""
 
     names = ' data-cell="name"' if own and cell is not None and cell.named else ""
-    if value.name and value.url and not (value.link or value.external or value.tone or value.cut):
+    if value.name and value.url and not (value.link or value.external or value.cut):
         opened = _safe(format_html('<a href="{}"', value.url), data_attributes(value.data), ">")
         return _safe(opened, "<strong", names, ">", _text(value), "</strong></a>")
     if value.name:
@@ -656,10 +664,6 @@ def _words(value: Cell, cell: DrawnCell | None, drawing: _Drawing) -> SafeString
         return breakable(value.status)
     if value.piece is not None:
         return drawing.pieces.get(value.piece, SafeString())
-    if value.tone and value.link:
-        return _safe(entity(context, value.link, code=value.readout), " ", status(value.text, tone=value.tone))
-    if value.tone:
-        return status(value.text, tone=value.tone, href=value.url)
     if value.link:
         return entity(context, value.link, code=value.readout)
     if value.url and value.external:

@@ -299,13 +299,6 @@ class StatedTests(PassTestCase):
                     "1 part of what the playbook stated is not reported: 1 past the bridge's bounds", report["message"]
                 )
 
-    def test_a_hand_off_is_reported_only_for_the_run_s_machine(self):
-        unit = "example-pull@0123abcd.service"
-        report = self.stating({"handoff": {fakes.APP: unit, "db.example.com": unit}})
-
-        self.assertEqual(report["stated"], {"handoff": {fakes.APP: unit}})
-        self.assertIn("for a machine it was not run on", report["message"])
-
     def test_a_kind_named_past_its_bound_is_left_out(self):
         report = self.stating({"readings": {fakes.APP: {"host." + "x" * 96: [{"mount": "/"}]}}})
 
@@ -343,16 +336,13 @@ class StatedTests(PassTestCase):
             "records that are not a list": {"readings": {fakes.APP: {"host.filesystem": {"mount": "/"}}}},
             "a record that is not an object": {"readings": {fakes.APP: {"host.filesystem": ["/"]}}},
             "a preview line that is not text": {"preview": {fakes.APP: [1]}},
-            "a hand-off that is a command": {"handoff": {fakes.APP: "/usr/bin/sh -c id"}},
-            "a hand-off that is a list": {"handoff": {fakes.APP: ["example.service"]}},
-            "a hand-off that is no unit": {"handoff": {fakes.APP: "example"}},
         }
         for case, artifact in cases.items():
             with self.subTest(case):
                 report = self.stating(artifact)
 
                 self.assertNotIn("stated", report)
-                self.assertIn("not shaped as a reading, a preview or a hand-off", report["message"])
+                self.assertIn("not shaped as a reading or a preview", report["message"])
 
     def test_a_secret_in_what_a_playbook_stated_never_reaches_the_report(self):
         report = self.stating(
@@ -370,18 +360,47 @@ class StatedTests(PassTestCase):
 
 
 class FailedRunTests(PassTestCase):
-    def test_a_failed_task_reports_failure_and_names_the_task_and_its_machine(self):
-        bridge = fakes.Bridge(fakes.pending())
+    def test_a_failed_task_reports_failure_and_names_the_task_and_the_machine_it_acted_on(self):
+        # A delegated task's result as ansible-core 2.22 records it, under the
+        # play's host, naming the machine delegated to.
+        delegated = [fakes.recorded("Fail", "runner_on_start"), fakes.recorded("Fail", "runner_on_failed")]
+        delegated[1]["event_data"]["res"]["_ansible_delegated_vars"] = {
+            "ansible_delegated_host": "delegate.example.com",
+            "ansible_connection": "ssh",
+        }
+        for events, host in ((fakes.RECORDED, "localhost"), (delegated, "delegate.example.com")):
+            with self.subTest(host):
+                bridge = fakes.Bridge(fakes.pending())
 
-        self.work(bridge, fakes.Runner(fakes.RECORDED, status="failed"))
+                self.work(bridge, fakes.Runner(events, status="failed"))
 
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertIn(("localhost", "Fail", "failed"), [(e["host"], e["task"], e["outcome"]) for e in bridge.events])
-        self.assertEqual(
-            {key: report["outcome"][key] for key in ("ending", "task", "host")},
-            {"ending": "task_failed", "task": "Fail", "host": "localhost"},
-        )
+                report = self.only_report(bridge)
+                self.assertFalse(report["success"])
+                outcomes = [(e["host"], e["task"], e["outcome"]) for e in bridge.events]
+                self.assertIn((host, "Fail", "failed"), outcomes)
+                self.assertNotIn("started", [outcome for _, _, outcome in outcomes])
+                self.assertEqual(
+                    {key: report["outcome"][key] for key in ("ending", "task", "host")},
+                    {"ending": "task_failed", "task": "Fail", "host": host},
+                )
+
+    def test_a_machine_that_refused_the_login_s_key_is_told_apart_from_one_not_reached(self):
+        cases = {
+            "unreachable": (fakes.UNREACHED, "unreachable", ""),
+            "key refused": (fakes.KEY_REFUSED, "key_refused", "example-change"),
+        }
+        for name, (event, ending, login) in cases.items():
+            with self.subTest(name):
+                bridge = fakes.Bridge(fakes.pending())
+
+                self.work(bridge, fakes.Runner([event], status="failed"))
+
+                report = self.only_report(bridge)
+                self.assertEqual(
+                    {key: report["outcome"][key] for key in ("ending", "host", "message")},
+                    {"ending": ending, "host": fakes.APP, "message": login},
+                )
+                self.assertEqual([e["outcome"] for e in bridge.events], ["refused" if login else "unreachable"])
 
 
 class StoppedRunTests(PassTestCase):
@@ -590,6 +609,19 @@ class LoginTests(PassTestCase):
         report = self.only_report(bridge)
         self.assertEqual(report["outcome"]["ending"], "refused")
         self.assertIn("read", report["outcome"]["message"])
+
+    def test_a_machine_its_record_delegates_to_that_no_login_reaches_is_refused_naming_it(self):
+        answer = fakes.pending()
+        answer["resource"]["spec"]["delegates_to"] = ["db.example.com"]
+        bridge = fakes.Bridge(answer)
+        runner = fakes.Runner()
+
+        self.work(bridge, runner)
+
+        self.assertEqual(runner.runs, [])
+        report = self.only_report(bridge)
+        self.assertEqual(report["outcome"]["ending"], "refused")
+        self.assertIn("db.example.com", report["outcome"]["message"])
 
     def test_a_record_that_is_a_read_naming_a_privilege_is_refused(self):
         runs, looked, report = self.logins(effect="read")

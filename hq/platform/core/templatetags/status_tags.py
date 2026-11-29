@@ -5,158 +5,23 @@ every state reads alike wherever it stands. `lint:file-rules` refuses a
 pill or tone class written by hand in any shipped template.
 """
 
-from typing import Annotated, Any, Literal, get_args
+from dataclasses import replace
+from typing import Annotated, Any
 
 from django import template
-from django.template.loader import render_to_string
-from django.utils.safestring import SafeString, mark_safe
 
 from hq.platform.application.describe import Describe
-from hq.platform.application.labels import sentence
-from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import Tone, Toned, tone_of
-from hq.platform.core.held_values import format_html
+from hq.platform.application.status_pill import Ink, refuse_mixed, status_pill, tone_class
+from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
-from hq.platform.core.template_parts import Part, slotted
+from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
-from hq.platform.core.templatetags.value_tags import breakable
-lazy from hq.platform.application.ui import ended, severity_tone as _severity_tone
+lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
+lazy from hq.platform.application.ui import ended
 
 register = template.Library()
 
-# Whose ink a dotted status's words take: its tone's, or the text around it.
-Ink = Literal["tone", "context"]
-INKS = frozenset(get_args(Ink))
-
-
-def _toned(tone_class: str) -> Tone:
-    """The tone a state's words take without their pill: no tone is neutral,
-    and a word that is no tone is refused."""
-
-    try:
-        return Tone(tone_class or Tone.NEUTRAL)
-    except ValueError:
-        raise ValueError(
-            f"A status without its pill is drawn in a tone, one of {', '.join(Tone)}; got {tone_class!r}."
-        ) from None
-
-
-def _form(tone_class: str, *, pill: bool, chip: bool, dot: bool, ink: Ink) -> str:
-    """The classes of the form a status takes: a chip, its words in its tone
-    (after a dot or an icon, the words in the ink around them when ``ink`` is
-    "context"), or a pill."""
-
-    if chip:
-        return "tag"
-    toned = _TONE_CLASSES[_toned(tone_class)]
-    if dot and ink == "context":
-        return f"toned {toned} toned-dot toned-ink-context"
-    if dot:
-        return f"toned {toned} toned-dot"
-    if ink == "context":
-        return f"toned {toned} toned-ink-context"
-    if not pill:
-        return f"toned {toned}"
-    return f"pill {toned}"
-
-
-def _refuse_mixed(*, tone: str, pill: bool, chip: bool, dot: bool, ink: str, icon: str, shown: bool) -> None:
-    """Refuse options no one form takes together: a toned chip, a mark beside
-    a pill or a dot, context ink with neither a dot nor a mark, unshown words
-    with no mark to stand for them."""
-
-    if chip and (tone or not pill or dot):
-        raise ValueError("A chip is a neutral name, never a state: it takes no tone, no pill=False and no dot.")
-    if icon and (pill or dot or chip):
-        raise ValueError("An icon stands where a dot would, before a state's words: only beside pill=False.")
-    if not shown and not icon:
-        raise ValueError("A state's words go unshown only where its icon stands for them: shown=False beside icon=.")
-    if ink not in INKS or (ink == "context" and not (dot or icon)):
-        raise ValueError(
-            f'ink is one of {", ".join(sorted(INKS))}, and "context" only beside dot=True or an icon; got {ink!r}.'
-        )
-
-
-def status_pill(
-    *parts: object,
-    tone: str | Toned = "",
-    css: str = "",
-    href: str = "",
-    title: str = "",
-    tip: str = "",
-    pill: bool = True,
-    chip: bool = False,
-    dot: bool = False,
-    ink: Ink = "tone",
-    icon: str = "",
-    shown: bool = True,
-    **data: object,
-) -> SafeString:
-    """The pill for a state: ``parts`` its words, the first in sentence case; ``tone`` its color, a ``Toned``'s own.
-
-    ``pill=False`` draws the words in that color alone, ``dot=True`` after a
-    steady dot, ``icon`` after a mark (partials/_icon.html), and
-    ``ink="context"`` leaves the words in the surrounding ink so only the dot
-    or mark is toned. ``shown=False`` beside an icon draws the mark alone,
-    its words said only to a screen reader. ``chip=True`` draws a record's
-    name in no tone and its own case.
-    """
-
-    if not tone and parts and isinstance(parts[0], Toned):
-        tone = parts[0]
-    _refuse_mixed(tone=tone, pill=pill, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
-    words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]
-    if words and not chip:
-        words[0] = sentence(words[0])
-    label = mark_safe(" ".join(str(breakable(word)) for word in words))  # noqa: S308 - each word is escaped by breakable
-    if not shown:
-        label = format_html('<span class="visually-hidden">{}</span>', label)
-    if icon:
-        mark = render_to_string("partials/_icon.html", {"name": icon}).strip()
-        label = mark_safe(f"{mark} {label}")  # noqa: S308 - the icon part's own markup, and the escaped words
-    classes = _form(tone_of(tone), pill=pill, chip=chip, dot=dot, ink=ink)
-    if not shown:
-        classes = f"{classes} toned-alone"
-    if css:
-        classes = f"{classes} {css}"
-    attributes = [("class", classes)]
-    if href:
-        attributes.append(("href", href))
-    if title:
-        attributes.append(("title", title))
-    if tip:
-        attributes += [("tabindex", "0"), ("data-tip", tip)]
-    attributes += [(f"data-{name.removeprefix('data_').replace('_', '-')}", value) for name, value in data.items()]
-    element = "a" if href else "span"
-    return format_html("<{}{}>{}</{}>", element, html_attributes(dict(attributes)), label, element)
-
-
-@register.filter
-def severity_tone(severity):
-    """``{{ advisory.severity|severity_tone }}``: the tone of an advisory's
-    severity (``application.ui.severity_tone``)."""
-
-    return _severity_tone(severity)
-
-
-# Each written whole, so the stylesheet's usage check finds it: the class
-# that sets a part's tone roles (tokens.css), a pill's and a frame's alike.
-_TONE_CLASSES = {
-    Tone.GOOD: "tone-good",
-    Tone.ATTENTION: "tone-attention",
-    Tone.SERIOUS: "tone-serious",
-    Tone.NEUTRAL: "tone-neutral",
-}
-
-
-@register.filter
-def tone_class(tone):
-    """``class="frame {{ tone|tone_class }}"``: the class that sets a part's
-    tone roles (``--tone-mark`` and kin) to a state's tone, for a frame or a line drawn in the color the
-    state's `{% status %}` takes: no tone is neutral, and a word that is no
-    tone is refused, as a status's is."""
-
-    return _TONE_CLASSES[_toned(str(tone or ""))]
+register.filter("tone_class", tone_class)
 
 
 def _field(thing, name: str) -> str:
@@ -170,7 +35,8 @@ def _field(thing, name: str) -> str:
 def urgency_tone(item):
     """A queue item's tone: a notice reads as news, the rest as how urgent."""
 
-    return Tone.NEUTRAL if _field(item, "notice") not in ("", "False") else _field(item, "status")
+    notice, status = _field(item, "notice") not in ("", "False"), _field(item, "status")
+    return Urgency.of(status, notice=notice).tone if notice or status else ""
 
 
 @register.filter
@@ -191,33 +57,29 @@ def drift_tip(reading):
 
 def status(
     *parts: Annotated[Any, Describe("Its words, several being one label, only the first sentence-cased.")],
-    tone: Annotated[Any, Describe("Its tone, or a subject's state in its own words and tone."), Reads(tone_of)] = "",
+    tone: Annotated[str, Describe("The tone of the quoted words it is written beside."), Reads(tone_of)] = "",
     css: Annotated[str, Describe("The classes of where it stands.")] = "",
     href: Annotated[Any, Describe("Where it leads.")] = "",
     title: Annotated[Any, Describe("Its `title`.")] = "",
     tip: Annotated[Any, Describe("What a press or a hover shows.")] = "",
-    pill: Annotated[bool, Describe("A pill; with `False`, its words in its tone.")] = True,
+    pill: Annotated[bool, Describe("A declared state's pill; with `False`, its words in its tone.")] = True,
     chip: Annotated[bool, Describe("A neutral chip for a name, never a state.")] = False,
     dot: Annotated[bool, Describe("Its words after a steady dot in its tone.")] = False,
     ink: Annotated[
         Ink, Describe("Whose ink its words take beside a dot or an icon: its tone's or the text's.")
     ] = "tone",
-    icon: Annotated[str, Describe("Its words after an icon in its tone, beside `pill=False`."), Reads(drawn)] = "",
+    icon: Annotated[str, Describe("Its words after an icon in its tone."), Reads(drawn)] = "",
     shown: Annotated[bool, Describe("Its words shown; with `False`, its icon alone, the words said aloud.")] = True,
     **data: Annotated[Any, Describe("Each a `data-` attribute.")],
 ):
-    """``{% status "Blocked" tone="attention" %}``: a state as a pill in a
-    Tone, or a subject's state in its own words and tone (``{% status
-    machine.state %}``).
+    """``{% status machine.state %}``: a subject's state as a pill in its
+    words and tone, other words in a tone; ``pill``, ``dot``, ``ink``,
+    ``icon`` and ``chip`` are ``status_pill``'s, and several parts are one label."""
 
-    ``pill``, ``dot``, ``ink``, ``icon`` and ``chip`` are ``status_pill``'s
-    (``{% status "Allowed" tone="good" dot=True %}``). Several parts are one
-    label, only the first sentence-cased.
-    """
-
+    if tone and not isinstance(parts[0], Toned):
+        parts = (Phrase(str(parts[0]), str(tone)), *parts[1:])
     return status_pill(
         *parts,
-        tone=tone if isinstance(tone, Toned) else str(tone or ""),
         css=css,
         href=str(href or ""),
         title=str(title or ""),
@@ -232,41 +94,73 @@ def status(
     )
 
 
+def _state_in_a_cell() -> DataTable:
+    """States over their notes, which wrap between words, never inside one."""
+
+    notes = {
+        Urgency.URGENT: "exit-code 2",
+        Urgency.NEEDS_ATTENTION: "since the example machine started",
+        Urgency.FINE: "",
+    }
+    state = TableColumn(
+        "State",
+        kind="status",
+        cell=lambda each: replace(Cell.state(each), lines=(Cell(notes[each], muted=True),) if notes[each] else ()),
+    )
+    return DataTable.of(
+        "Example states",
+        (TableColumn("Check", cell=lambda each: Cell(f"Example {each.lower()} check")), state),
+        tuple(notes),
+    )
+
+
 slotted(
     Part(
         name="status",
         rules="""
         **A state is a pill drawn by `{% status %}`.** `{% status row.state %}` (`hq_sdk.ui.status_pill`
         from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
-        Docker's "exited" reads "Exited" beside a model's "Done". Its color is one of the four tones
-        (`good`, `attention`, `serious`, `neutral`), never a word of its own: `tone` takes a `Tone`, and a
-        subject's state is a `Toned` member that carries its words and its tone (a machine's
-        `MachineState`, a model's stored status declared as `TonedChoices`, `ARCHIVED = "archived",
-        Tone.NEUTRAL, "Archived"`). Any other word is refused, a literal as its template compiles. Several parts are one
-        label (`{% status "HQ expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and
-        `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+        Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
+        `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
+        `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+        is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
+        `Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
+        a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
+        value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
+        holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
+        expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
         line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
         whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
-        tone, so no template writes a `.tag` by hand. With `pill=False` it is the state's words in its
-        tone, as a headline or a line of text says a state. The sentence that says what a state means
+        tone, so no template writes a `.tag` by hand. With `pill=False` a declared state is its words in
+        its tone, as a headline or a line of text says a state. The sentence that says what a state means
         takes the same tone beside it. A record's title line is "Working · Matches HQ's config.", both
         green, as parts of one `.dot-list`, so the sentence shares the state's line where it fits and
-        wraps under it where it does not. With `icon=` beside `pill=False` a mark (`partials/_icon.html`)
+        wraps under it where it does not. With `icon=` a mark (`partials/_icon.html`)
         leads those words in their tone. So a table cell says its state by its mark as well as its
         color, as a container's standing does ("1 serious" after a shield). With `ink="context"` only the
         mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its words said only
         to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
-        that is a state carries its tone (`Cell(word, tone=...)`) and is drawn by it. *Catalog:*
-        `status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
+        that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
+        wraps between its words and never inside one. *Catalog:*
+        `status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
         the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
         written as a class.
         """,
         about="One short state, drawn in its tone and said in sentence case, the one way a page draws a state.",
         function=status,
-        refuses=(_refuse_mixed,),
+        refuses=(refuse_mixed,),
+        paired=(
+            "tone",
+            (
+                'status takes tone= only as one value with its words: {% status "Problem" tone="attention" %}, '
+                "or the tone of the value the words are read from, {% status verdict.label tone=verdict.tone %}. "
+                "Words from data carry their own tone, a Phrase or a Toned member: {% status state %}."
+            ),
+        ),
         public=True,
-        example='{% status "Blocked" tone="attention" %}',
+        example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
+        states={"in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()})},
     ),
     library=register,
 )

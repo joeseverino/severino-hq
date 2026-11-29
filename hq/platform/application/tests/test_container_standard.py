@@ -1,11 +1,10 @@
-"""What the container standard's examples (``container_standard.EXAMPLES``,
+"""What the container standard's examples (``containers.running.EXAMPLES``,
 walked in test_standards) cannot say: what a container's declaration excuses,
 and the standard as an agent and Needs you read it."""
 
 from django.test import TestCase
 
-from ..container_standard import EXAMPLES
-from ..containers import containers
+from ..containers.running import EXAMPLES, containers
 from ..standards import INTENDED, Standing
 from .test_containers import HIGH, estate, inventory
 

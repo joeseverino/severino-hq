@@ -6,7 +6,6 @@ controller, in Architecture). A change it has not applied yet is laid over
 what it read (``_laid_over``).
 """
 
-from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -17,6 +16,7 @@ from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
+from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.projection import read_once
 lazy from hq.platform.application.references import Kind
@@ -56,7 +56,7 @@ class Inbox:
     # Changes waiting for the controller, and why it last refused them.
     waiting: int = 0
     refused: str = ""
-    counts: dict[str, int] = field(default_factory=dict)
+    counts: Tally = field(default_factory=Tally)
 
 
 def _stored() -> ProviderInventory | None:
@@ -169,7 +169,6 @@ def _current() -> Inbox:
     resource = declaration()
     spec = resource.spec if resource is not None and _database_of(resource.spec) == database else {}
     rows = _laid_over(own, spec)
-    counts = Counter(str(row.get("status", "")) for row in rows)
     return Inbox(
         OK if stored.reachable else UNAVAILABLE,
         rows=tuple(rows),
@@ -179,7 +178,7 @@ def _current() -> Inbox:
         held=frozenset(int(record["id"]) for record in own),
         waiting=_waiting(own, spec),
         refused=_refusal(resource) if spec else "",
-        counts=counts,
+        counts=Tally(str(row.get("status", "")) for row in rows),
     )
 
 
