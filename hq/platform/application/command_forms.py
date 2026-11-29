@@ -483,6 +483,10 @@ def command_form_class(
         if (listed := offered.get(name)) is not None:
             allowed = frozenset(answer())
             offered[name] = tuple(option for option in listed if option.value in allowed)
+    # On the command's own page, a field it may leave out with nothing to
+    # choose from is a fact with no value.
+    for name in [name for name, listed in offered.items() if listed == () and name not in required and fields is None]:
+        del offered[name], properties[name]
     nested: dict[str, tuple[tuple[str, bool], ...]] = {}
     controls = schema_fields(
         schema, properties, required=required, offered=offered, said=meanings(spec.command_type), nested=nested

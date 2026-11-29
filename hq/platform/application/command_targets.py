@@ -1,6 +1,7 @@
 """Authorized target choices derived from the canonical resource registry."""
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from typing import Any
 
 lazy from django.apps import apps
@@ -44,13 +45,24 @@ def item_name(item: dict[str, Any]) -> str:
 
 
 def _option(item: dict[str, Any], value: str) -> CommandTargetOption:
-    name = item_name(item)
-    # A record known by its number is named by what it is called alone: the
-    # number tells a person nothing.
-    label = name if name and value.isdecimal() else dotted(name, value) if name and name != value else value
     kind = item.get("kind")
-    group = kind_label(kind) if isinstance(kind, str) and kind.strip() else ""
-    return CommandTargetOption(value, label, group)
+    # A type of thing (a kind of reading) is no member of a type to be offered under.
+    group = kind_label(kind) if isinstance(kind, str) and kind.strip() and kind != value else ""
+    return CommandTargetOption(value, item_name(item) or value, group)
+
+
+def _told_apart(listed: list[tuple[CommandTargetOption, str]]) -> list[CommandTargetOption]:
+    """Each option called by its name, with what tells it apart beside only a
+    name another option of its type shares: what the record holds
+    (``summary``), else its value."""
+
+    shared = Counter((option.group, option.label) for option, _apart in listed)
+    return [
+        replace(option, label=dotted(option.label, apart))
+        if shared[option.group, option.label] > 1 and apart not in (option.label, "")
+        else option
+        for option, apart in listed
+    ]
 
 
 def capability_target_options(
@@ -162,8 +174,8 @@ def resource_options(
         if raw_value is None:
             continue
         value = str(raw_value)
-        options.append(_option(item, value))
-    return tuple(sorted(options, key=lambda option: option.label.casefold()))
+        options.append((_option(item, value), str(item.get("summary") or ("" if value.isdecimal() else value))))
+    return tuple(sorted(_told_apart(options), key=lambda option: option.label.casefold()))
 
 
 def with_requested_target(
