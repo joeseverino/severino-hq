@@ -32,9 +32,9 @@ from ..posture import SCOPE, STANDARD, Inputs, advanced
 from ..reach import TAILNET
 from ..request.standard import ADMISSION
 from ..standards import Check, CheckResult, Examples, Measurement, Reading, Standing, measure
-from ..tone import Tone
+from ..tone import Tally, Tone
 from ..ui import counted, ended
-from .lifecycle import ATTENTION, WORKING, Lifecycle
+from .lifecycle import Lifecycle
 lazy from .. import tailnet
 lazy from ..facts import stored_snapshots
 lazy from ..moments import when
@@ -315,12 +315,8 @@ class ConnectionSecurityPosture:
     # The request standard's results that say how the request was let in.
     admission: tuple[CheckResult, ...]
     connection: Any
-    connection_count: int
-    healthy_count: int
-    attention_count: int
-    # The worst tone a row shows.
-    rows: Tone
-    unverified_count: int
+    # How many connections stand in each state, as each one's row draws it.
+    lifecycles: Tally
     ability_count: int
     external_custody_count: int
     dependency_count: int
@@ -344,7 +340,7 @@ class ConnectionSecurityPosture:
         if any(result.state == Standing.UNMET and result.enforced for result in every):
             return Tone.SERIOUS
         checks = Tone.NEUTRAL if any(result.tone != Tone.GOOD for result in self.results) else Tone.GOOD
-        return Tone.worst((self.rows, checks))
+        return Tone.worst((*self.lifecycles.tones, checks))
 
     @property
     def admitted(self) -> bool:
@@ -376,7 +372,7 @@ class ConnectionSecurityPosture:
     def check_summary(self) -> str:
         """The checks counted by answer: "7 pass, 1 fail, 2 unknown"."""
 
-        answers = Counter(result.answer for result in self.results)
+        answers = Tally(result.answer for result in self.results)
         return ", ".join(
             f"{answers[answer]} {words}"
             for answer, words in (("Yes", "pass"), ("No", "fail"), ("Unknown", "unknown"), ("By design", "by design"))
@@ -391,11 +387,6 @@ def connection_security_posture(
     alone, or with ``connection``, the request being answered, joined in."""
 
     connections = _connections(inputs)
-    lifecycle = Counter(connection.lifecycle for connection in connections)
-    # The headline counts the same lifecycle each row shows, so the two cannot
-    # disagree about a connection.
-    healthy = sum(lifecycle[state] for state in WORKING)
-    attention = sum(lifecycle[state] for state in ATTENTION)
     return ConnectionSecurityPosture(
         checks=measure(inputs, CONNECTIONS_STANDARD, quiet=() if advanced() else STANDARD),
         standard=standard,
@@ -405,11 +396,7 @@ def connection_security_posture(
             if any(result.check is check for check in ADMISSION)
         ),
         connection=connection,
-        connection_count=len(connections),
-        healthy_count=healthy,
-        attention_count=attention,
-        rows=Tone.worst(Lifecycle(connection.lifecycle).tone for connection in connections),
-        unverified_count=len(connections) - healthy - attention,
+        lifecycles=Tally(Lifecycle(connection.lifecycle) for connection in connections),
         ability_count=sum(len(connection.abilities) for connection in connections),
         external_custody_count=sum(len(group.connections) for group in inputs.groups if group.spec.secret_store),
         dependency_count=sum(len(connection.instance.dependencies) for connection in connections),

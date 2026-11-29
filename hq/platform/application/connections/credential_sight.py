@@ -23,7 +23,7 @@ from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, p
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
 from ..projection import read_once
-from ..tone import Tone, TonedChoices
+from ..tone import Tally, Tone, TonedChoices
 lazy from ..facts import records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
 lazy from ..ui import counted
@@ -162,26 +162,23 @@ class ProviderSight:
     # Why the provider refused the credential itself, or "" when it did not.
     credential_refusal: str = ""
 
-    def _count(self, state: str) -> int:
-        return sum(sight.state == state for sight in self.sights)
+    @property
+    def states(self) -> Tally:
+        return Tally(sight.state for sight in self.sights)
 
     @property
     def tally(self) -> tuple[tuple[int, str], ...]:
         """(count, state label) for each state present, in ``SightState``'s order."""
 
-        return tuple((count, state.label) for state in SightState if (count := self._count(state)))
+        return tuple((count, state.label) for count, state in self.states.drawn(SightState))
 
     @property
     def summary(self) -> str:
         """The tally as a sentence: "Reads 4 things", "Reads 1 thing, 1 partly read"."""
 
-        read = self._count(READABLE)
-        parts = [f"Reads {counted(read, 'thing')}" if read else "Reads nothing"]
-        parts.extend(
-            f"{count} {state.label.lower()}"
-            for state in SightState
-            if state != READABLE and (count := self._count(state))
-        )
+        states = self.states
+        parts = [f"Reads {counted(states[READABLE], 'thing')}" if states[READABLE] else "Reads nothing"]
+        parts.extend(f"{count} {state.label.lower()}" for count, state in states.drawn(SightState) if state != READABLE)
         return ", ".join(parts)
 
     @property

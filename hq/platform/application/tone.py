@@ -4,6 +4,7 @@ A module of its own, imported by nothing of HQ's, so every view model can type
 a field by it; ``ui`` and ``hq_sdk.ui`` export it.
 """
 
+from collections import Counter
 from collections.abc import Iterable
 from enum import StrEnum
 from typing import cast
@@ -140,6 +141,28 @@ class Severity(Toned):
         """The severity a source's word names, in any case; unrated for any other."""
 
         return next((each for each in cls if each.lower() == str(word or "").lower()), cls.UNRATED)
+
+
+class Tally(Counter[str]):
+    """A list's summary: how many of its rows stand in each state they are
+    drawn in, counted once where the list is derived, so its page, the API and
+    MCP read one count. ``toned`` and ``tones`` read each state's tone."""
+
+    def toned(self, *tones: Tone) -> int:
+        """How many rows are drawn in one of ``tones``."""
+
+        return sum(count for state, count in self.items() if tone_of(state) in tones)
+
+    @property
+    def tones(self) -> dict[str, int]:
+        """How many rows are drawn in each tone, most severe first, a tone none draws left out."""
+
+        return {tone: count for tone in Tone if (count := self.toned(tone))}
+
+    def drawn[S: str](self, states: Iterable[S]) -> tuple[tuple[int, S], ...]:
+        """(count, state) for each of ``states`` some row stands in, in their order."""
+
+        return tuple((self[state], state) for state in states if self[state])
 
 
 _ORDER = tuple(Tone)

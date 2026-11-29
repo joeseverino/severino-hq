@@ -570,7 +570,7 @@ Clients that need the underlying machine facts can request one declared
 |---|---|
 | `severity` | a floor on the ladder `serious`, `attention`, `neutral`, `good` (`attention` also returns `serious`) |
 | `limit` | caps how many are returned, most severe first |
-| `summary.findings`, `summary.severities` | still count every finding |
+| `summary.findings`, `summary.tones` | still count every finding, `tones` by the tone each one's urgency is drawn in (a notice is neutral) |
 | `summary.returned` | how many came back |
 | `summary.truncated` | whether the limit held any back |
 

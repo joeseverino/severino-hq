@@ -7,7 +7,6 @@ read asked for; the summary counts; the security posture; and HQ's own request
 path. None of them derives a fact the others cannot return.
 """
 
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from operator import itemgetter
@@ -291,7 +290,7 @@ class ConnectionsContext:
 
     @property
     def connection_count(self) -> int:
-        return self.estate_posture.connection_count
+        return self.estate_posture.lifecycles.total()
 
     @property
     def oldest_name(self) -> str:
@@ -306,15 +305,10 @@ class ConnectionsContext:
         return freshness(self.oldest.kind, self.oldest.observed_at) if self.oldest else None
 
     @property
-    def attention_count(self) -> int:
-        return self.estate_posture.attention_count
+    def attention_states(self) -> tuple[tuple[int, Lifecycle], ...]:
+        """(count, state) for each state that needs a person, as the rows draw it."""
 
-    @property
-    def attention_states(self) -> tuple[tuple[int, str], ...]:
-        """(count, state) for each state that needs a person, in the rows' own words."""
-
-        counts = Counter(row.state_label.lower() for row in self.rows if row.lifecycle.tone.acted_on)
-        return tuple((count, label) for label, count in counts.items())
+        return self.estate_posture.lifecycles.drawn(state for state in Lifecycle if state.tone.acted_on)
 
     @property
     def purposes(self) -> tuple[tuple[str, tuple[ConnectionRow, ...]], ...]:
@@ -328,7 +322,7 @@ class ConnectionsContext:
     @property
     def all_custodied(self) -> bool:
         posture = self.estate_posture
-        return bool(posture.connection_count) and (posture.external_custody_count == posture.connection_count)
+        return bool(self.connection_count) and (posture.external_custody_count == self.connection_count)
 
     def as_dict(self) -> dict[str, Any]:
         """The derived facts, for the API, MCP, CLI and SDK."""
@@ -337,10 +331,10 @@ class ConnectionsContext:
         return {
             **page_of(self.rows, each=ConnectionRow.as_dict),
             "summary": {
-                "connections": estate.connection_count,
-                Tone.ATTENTION: estate.attention_count,
-                "healthy": estate.healthy_count,
-                "unverified": estate.unverified_count,
+                "connections": self.connection_count,
+                Tone.ATTENTION: estate.lifecycles.toned(Tone.SERIOUS, Tone.ATTENTION),
+                "healthy": estate.lifecycles.toned(Tone.GOOD),
+                "unverified": estate.lifecycles.toned(Tone.NEUTRAL),
                 "externally_custodied": estate.external_custody_count,
                 "all_custodied": self.all_custodied,
                 "oldest": (

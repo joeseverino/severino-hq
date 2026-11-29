@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from hq.platform.application.action_links import read_link
 from hq.platform.application.command_center import command_center
 from hq.platform.application.controller import ControllerReport, report_operation
+from hq.platform.application.findings.derived import findings
 from hq.platform.application.findings.model import Finding
 from hq.platform.application.findings.rules import finding_rules
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
@@ -19,7 +20,7 @@ from hq.platform.application.markup_testing import actions, hrefs, select, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.resources import get_resource
-from hq.platform.application.security import cli_principal
+from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.topology_model import TopologyNode
 from hq.platform.core.testing import READER, connection, declare, managing_everything, operator
@@ -169,6 +170,9 @@ class InfrastructureViewsTests(TestCase):
 
         self.assertIn("kind-never-swept", [name for name, _ in response.context["finding_rules"]])
         self.assertGreaterEqual(response.context["finding_counts"].get("serious", 0), 1)
+        self.assertEqual(
+            response.context["finding_counts"], findings(principal=web_principal(self.user))["summary"]["tones"]
+        )
 
     def test_every_check_search_offers_opens_its_row_on_the_checks_page(self):
         offered = command_center("", principal=READER)["checks"]

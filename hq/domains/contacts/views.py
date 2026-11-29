@@ -155,7 +155,7 @@ class ContactListView(RecordListMixin, TemplateView):
         status_tabs = [
             {"value": value, "label": label, "count": count, "current": (value or "") == selected_status}
             for value, label, count in (
-                (None, "All", sum(current.counts.values())),
+                (None, "All", current.counts.total()),
                 *((value, label, current.counts.get(value, 0)) for value, label in SubmissionStatus.choices),
             )
         ]
@@ -188,7 +188,7 @@ class ContactListView(RecordListMixin, TemplateView):
             ),
             # What the search narrows: the messages of the tab it was asked on.
             "status_total": next(tab["count"] for tab in status_tabs if tab["current"]),
-            "total_count": sum(current.counts.values()),
+            "total_count": current.counts.total(),
             "problem": current.problem,
             "observed_at": current.observed_at,
             "waiting_note": _waiting_note(current),

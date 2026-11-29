@@ -29,7 +29,7 @@ from hq.platform.application.security import Principal
 from hq.platform.application.workflow_contracts import ActionLink
 
 # The shape get_findings answers in, apart from the API's: it moves when this shape does.
-AGENT_FINDINGS_SCHEMA_VERSION = 5
+AGENT_FINDINGS_SCHEMA_VERSION = 6
 
 _CLOSED = ConfigDict(extra="forbid")
 

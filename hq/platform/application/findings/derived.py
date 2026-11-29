@@ -40,7 +40,7 @@ from ..integrations import held_graph
 from ..non_empty import RequiredText
 from ..projection import MAX_PAGE_SIZE, QUERY, projection_scope
 from ..security import Principal
-from ..tone import Tone
+from ..tone import Tally, Tone
 from ..topology import derive_topology
 from ..topology_model import (
     JOINED_KINDS,
@@ -543,14 +543,14 @@ FindingsQuery = create_model(
 
 
 # The shape findings answers in; it moves when that shape does.
-FINDINGS_SCHEMA_VERSION = 4
+FINDINGS_SCHEMA_VERSION = 5
 
 
 class FindingsSummary(TypedDict):
     """How many problems there are, and how many came back."""
 
     findings: Annotated[int, Describe("How many problems there are in all, counted before the floor and the limit.")]
-    severities: Annotated[dict[str, int], Describe("How many there are at each severity, by severity.")]
+    tones: Annotated[dict[str, int], Describe("How many at each tone their urgency is drawn in; a notice is neutral.")]
     returned: Annotated[int, Describe("How many came back in the list.")]
     truncated: Annotated[bool, Describe("Whether the limit held back some that the floor let through.")]
 
@@ -610,14 +610,13 @@ def narrowed_findings(*, principal: Principal, **narrowing: object) -> NarrowedF
     limit: int | None = query["limit"]
     floor = Tone(query["severity"]).rank if query["severity"] else len(Tone)
     raised = estate_findings(principal=principal, rule=rule)
-    counts = Counter(finding.severity for finding in raised)
     eligible = [finding for finding in raised if finding.severity.rank <= floor]
     kept = tuple(eligible[:limit])
     return NarrowedFindings(
         rule=rule or None,
         summary={
             "findings": len(raised),
-            "severities": counts,
+            "tones": Tally(finding.urgency for finding in raised).tones,
             "returned": len(kept),
             "truncated": len(kept) < len(eligible),
         },

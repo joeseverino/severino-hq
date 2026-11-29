@@ -1,6 +1,5 @@
 """Infrastructure findings."""
 
-from collections import Counter
 from functools import cached_property
 from typing import override
 
@@ -14,8 +13,8 @@ from hq.platform.application.findings.rules import coverage, finding_rules, rule
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.tone import Tally
 from hq.platform.core import queue_table
-from hq.platform.core.templatetags.status_tags import urgency_tone
 
 # The queue's source for findings: the domain whose pages they are about.
 SOURCE_ID, SOURCE = "hq.infrastructure", "Infrastructure"
@@ -56,9 +55,6 @@ class FindingsView(PageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal, active_rule, every, raised, entries = self._shown
 
-        # Counted by the tone each row's urgency is drawn in, so a notice
-        # counts as the note it reads as.
-        counts = Counter(urgency_tone(entry) for entry in entries)
         context.update(
             {
                 "finding_entries": entries,
@@ -72,7 +68,7 @@ class FindingsView(PageMixin, TemplateView):
                     or (active_rule and rule.name == active_rule.name)
                 ),
                 "active_rule": active_rule,
-                "finding_counts": counts,
+                "finding_counts": Tally(finding.urgency for finding in raised).tones,
                 # How far a page with none goes: a clean page over nothing read is not clean.
                 "finding_coverage": coverage() if not raised and not active_rule else None,
                 # The checks are one source of the queue; what else waits is

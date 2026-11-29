@@ -255,7 +255,7 @@ class FindingsTests(SentinelMixin, TestCase):
         self.assertTrue(set(severities) - {"serious"})
 
         for narrowed in (floored, first):
-            self.assertEqual(narrowed["summary"]["severities"], whole["summary"]["severities"])
+            self.assertEqual(narrowed["summary"]["tones"], whole["summary"]["tones"])
             self.assertEqual(narrowed["summary"]["findings"], whole["summary"]["findings"])
             self.assertEqual(narrowed["summary"]["returned"], len(narrowed["findings"]))
         self.assertEqual(

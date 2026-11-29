@@ -15921,7 +15921,7 @@
           },
           "schema_version": {
             "$ref": "#/components/schemas/SchemaVersion",
-            "const": 4
+            "const": 5
           },
           "summary": {
             "$ref": "#/components/schemas/FindingsSummary"
@@ -15964,11 +15964,11 @@
             "description": "How many came back in the list.",
             "type": "integer"
           },
-          "severities": {
+          "tones": {
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "How many there are at each severity, by severity.",
+            "description": "How many at each tone their urgency is drawn in; a notice is neutral.",
             "type": "object"
           },
           "truncated": {
@@ -15978,7 +15978,7 @@
         },
         "required": [
           "findings",
-          "severities",
+          "tones",
           "returned",
           "truncated"
         ],

@@ -3,6 +3,7 @@
 from django.test import TestCase
 
 from ..connections.context import connections_context
+from ..connections.lifecycle import Lifecycle
 from ..report_testing import report_connections
 from ..security import cli_principal
 
@@ -26,4 +27,4 @@ class UnreportedRowsTests(TestCase):
 
         (row,) = (row for row in context.rows if row.instance.connection_ref == "example-dns")
         self.assertTrue(row.connection.state_line)
-        self.assertIn((1, "no longer reported"), context.attention_states)
+        self.assertIn((1, Lifecycle.UNREPORTED), context.attention_states)

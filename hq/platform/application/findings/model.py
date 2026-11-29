@@ -17,7 +17,7 @@ from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
-from ..tone import Tone
+from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from ..ui import ended
 from .steps import Advice, Does, Press, Step
@@ -224,6 +224,12 @@ class Finding:
         for label, value in self.evidence:
             in_words(label, "Finding.evidence", label=True)
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
+
+    @property
+    def urgency(self) -> Urgency:
+        """How urgent its row reads, the state a list of findings counts it under."""
+
+        return Urgency.of(self.severity, notice=self.notice is not None)
 
     @property
     def said(self) -> str:
