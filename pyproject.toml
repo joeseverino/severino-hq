@@ -215,18 +215,8 @@ type = "forbidden"
 source_modules = ["hq.platform.application"]
 forbidden_modules = ["hq.domains.*.services"]
 allow_indirect_imports = true
-# The reads the platform composes from a domain: a project by its repository
-# and its last push for the estate, the year's costs on the dashboard, a
-# host's traffic for the machine and service pages, the operator's own events
-# leading the calendar, and the
-# registry import of projects and assets. The tests drive a domain's commands.
-ignore_imports = [
-  "hq.platform.application.tests.** -> hq.**",
-  "hq.platform.application.machine_context -> hq.domains.analytics.services",
-  "hq.platform.application.service_context -> hq.domains.analytics.services",
-  "hq.platform.application.sweep -> hq.domains.projects.services",
-  "hq.platform.application.topology -> hq.domains.analytics.services",
-]
+# The tests drive a domain's commands.
+ignore_imports = ["hq.platform.application.tests.** -> hq.**"]
 
 [[tool.importlinter.contracts]]
 name = "The application sits under core's web half: a piece both need lives in the application, which the web half imports"

@@ -17,7 +17,6 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND, RUNTIME_KIND
 lazy from hq.domains.control_plane.observations.public_registry import IMAGE_KIND as REGISTRY_IMAGE_KIND
-lazy from hq.domains.projects.services import sync_repositories
 
 from .adoption import adopt_discovered, unmanaged
 from .inventory import (
@@ -27,7 +26,7 @@ from .inventory import (
 )
 from .read_requests import askers, settle_read_requests
 from .zones import RECORD_KIND, adopt_discovered_records
-lazy from . import automation_adoption, problems, release_snapshots
+lazy from . import automation_adoption, host_sections, problems, release_snapshots
 lazy from .automation_sources import SCAN, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
@@ -70,10 +69,12 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # The adopted playbooks' records, as the catalog adopted now says.
     with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=principal):
         automation_adoption.derive_records(principal=principal)
-    # Every repository the GitHub App reads is a project, from the reading
-    # just stored, and a playbook source whose branch moved is scanned again.
+    # What each host section derives from the readings just stored, and a
+    # playbook source whose branch moved is scanned again.
+    for descriptor in host_sections.HOST_DOMAINS:
+        if descriptor.swept:
+            host_sections.load(descriptor.swept)(payload.keys(), principal=principal)
     if REPOSITORY_KIND in payload:
-        sync_repositories(principal=principal)
         # HQ's own act too, so the scan's rows say HQ asked for it.
         with bindings.audit_operation(operation=SCAN, principal=principal):
             scan_when_due(principal=principal)

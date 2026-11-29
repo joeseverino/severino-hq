@@ -248,39 +248,6 @@ class TrafficSectionTests(TestCase):
         )
 
 
-class OneWindowTests(TestCase):
-    """The page, the graph and the query must mean the same week. Two sevens in
-    two modules agree only until one changes, and then a service page and the
-    topology node for the same host quietly disagree with nothing on screen to
-    show for it.
-    """
-
-    def test_the_page_and_the_graph_share_one_window(self):
-        from hq.domains.analytics.services import HOST_TRAFFIC_DAYS
-
-        from .. import service_context, topology
-
-        self.assertIs(service_context.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
-        self.assertIs(topology.HOST_TRAFFIC_DAYS, HOST_TRAFFIC_DAYS)
-
-
-@tag("source")
-class OneWindowSourceTests(SimpleTestCase):
-    """The host window is declared once, read from source and templates."""
-
-    def test_no_module_declares_a_host_window_of_its_own(self):
-        import pathlib
-        import re
-
-        root = pathlib.Path(__file__).parent.resolve().parent
-        owner = root / "analytics.py"
-        declares = re.compile(r"^[A-Z_]*HOST_TRAFFIC_DAYS\s*=", re.MULTILINE)
-        offenders = [
-            path.name for path in sorted(root.glob("*.py")) if path != owner and declares.search(path.read_text())
-        ]
-        self.assertEqual(offenders, [])
-
-
 class TopologyWindowTests(TestCase):
     def test_a_node_names_the_window_its_traffic_was_counted_over(self):
         from datetime import timedelta

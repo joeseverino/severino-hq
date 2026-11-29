@@ -54,6 +54,13 @@ class DomainDescriptor:
     apps: tuple[str, ...] = ()
     mounts: tuple[Mount, ...] = ()
     records: Records | None = None
+    # What each host it measures served, as a ``module:attribute`` taking the
+    # hostnames and ``days``: the machine, service and topology pages ask it
+    # through ``domains.host_traffic``.
+    traffic: str = ""
+    # What it derives from a sweep just stored, as a ``module:attribute``
+    # taking the reading kinds the sweep held and the principal it ran as.
+    swept: str = ""
 
     def __post_init__(self) -> None:
         # What a host section puts on the queue is its finding rules' findings
@@ -182,6 +189,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             save="hq.domains.projects.services:save_project",
             repository="repository_url",
         ),
+        swept="hq.domains.projects.services:swept",
     ),
     DomainDescriptor(
         id="hq.watching",
@@ -306,6 +314,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         navigation=(NavigationItem("Analytics", "analytics:overview", "analytics", 114, "Web"),),
         integration=PluginIntegration(resources=_provider("hq.domains.analytics.specs:resources")),
         apps=("hq.domains.analytics",),
+        traffic="hq.domains.analytics.services:traffic_for_hosts",
         mounts=(Mount("analytics/", "hq.domains.analytics.urls"),),
     ),
     DomainDescriptor(

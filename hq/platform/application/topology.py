@@ -16,7 +16,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, create_model
 
-from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, observed_spec
@@ -77,6 +76,7 @@ from .topology_model import (
 )
 lazy from . import derived_reads
 lazy from .adoption import manages_through
+lazy from .domains import host_traffic
 lazy from .facts import kinds_read
 lazy from .hq_self import serving
 lazy from .integration_specs import DetailRead, ResourceSpec
@@ -423,7 +423,7 @@ def _measure(nodes: dict[str, TopologyNode]) -> None:
     }
     if not candidates:
         return
-    measured = traffic_for_hosts(set(candidates.values()), days=HOST_TRAFFIC_DAYS)
+    measured = host_traffic(candidates.values())
     if not measured:
         return
     for node_id, host in candidates.items():

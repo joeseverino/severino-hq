@@ -8,8 +8,8 @@ from typing import Any, override
 from django.http import Http404
 from django.views.generic import TemplateView
 
-from hq.domains.analytics.services import HOST_TRAFFIC_DAYS
 from hq.platform.application.action_links import topology_url
+from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.entity_links import NODE_KINDS, node_link
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin

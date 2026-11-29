@@ -7,7 +7,7 @@ shape; adapters only parse input and render output.
 
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from functools import partial
@@ -45,6 +45,7 @@ from hq.platform.application.standards import Standing
 from hq.platform.application.ui import counted
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
+lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
 lazy from hq.platform.application.dependency_updates import last_run
@@ -430,6 +431,14 @@ def _updates_refusal(project: Project, *, enabling: bool) -> str:
         return ""
     check = next(check for check in STANDARD if check.id == UPDATES_NEED)
     return f'Dependency updates need the repository check "{check.label}" ({check.id}) to pass first. {check.fix}'
+
+
+def swept(kinds: Collection[str], *, principal: Principal) -> None:
+    """Every repository the GitHub App reads is a project, from the reading a
+    sweep just stored."""
+
+    if REPOSITORY_KIND in kinds:
+        sync_repositories(principal=principal)
 
 
 def sync_repositories(*, principal: Principal) -> dict[str, Any]:

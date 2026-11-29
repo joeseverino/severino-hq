@@ -14,7 +14,13 @@ platform file it needs. The descriptor carries:
 - `records`, for a plain record domain: one model created, updated and deleted
   by command ([Records](#records)), the command and its save in
   `<app>/services.py`, which the descriptor names by string, so the platform
-  imports none of it (`lint:imports`).
+  imports none of it (`lint:imports`). Its `repository` names the field holding
+  the GitHub repository a record is, and `domains.by_repository` joins every
+  such record to what HQ reads of its repository.
+- `traffic`, for a domain that measures hosts: what each hostname served, which
+  the machine, service and topology pages read through `domains.host_traffic`.
+- `swept`, for a domain that derives records from what a controller sweep
+  stores: called with the reading kinds the sweep held.
 
 The `expenses` descriptor is the worked example.
 

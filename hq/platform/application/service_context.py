@@ -15,7 +15,6 @@ from urllib.parse import urlparse
 
 lazy from django import urls
 
-from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
@@ -33,6 +32,7 @@ lazy from . import history, machines
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
 lazy from .containers import standings_on
+lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
 lazy from .history import HistoryGroup
 lazy from .infrastructure import ResourceState
@@ -294,7 +294,7 @@ def _traffic(service) -> SummaryItem | None:
     hostname = service.hostname
     if not hostname:
         return None
-    measured = traffic_for_hosts({hostname}, days=HOST_TRAFFIC_DAYS).get(normalized_hostname(hostname))
+    measured = host_traffic({hostname}).get(normalized_hostname(hostname))
     if not measured:
         return None
     interval = measured.get("sample_interval") or 1

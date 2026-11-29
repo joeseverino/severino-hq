@@ -8,7 +8,7 @@ nothing here names an extension (``test_domains`` holds it).
 """
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from functools import cache, partial
 from typing import Any
@@ -132,6 +132,25 @@ def records_of(resource: str) -> Records:
         if records.resource == resource:
             return records
     raise LookupError(f"No host domain declares records for {resource!r}.")
+
+
+# What a whole host means by "recent". A week, so a quiet Tuesday does not read
+# as a site nobody visits: long enough to be a shape, short enough to still be
+# news. A writeup earns its traffic over months (analytics' own content window);
+# a host is either serving this week or it is not. Every page asks
+# ``host_traffic``, which passes it, so the pages and the graph mean one week.
+HOST_TRAFFIC_DAYS = 7
+
+
+def host_traffic(hosts: Collection[str]) -> dict[str, dict[str, int]]:
+    """What each of ``hosts`` served over ``HOST_TRAFFIC_DAYS``, by its
+    normalized name, from every host section that measures one."""
+
+    served: dict[str, dict[str, int]] = {}
+    for descriptor in host_sections.HOST_DOMAINS:
+        if descriptor.traffic:
+            served |= host_sections.load(descriptor.traffic)(set(hosts), days=HOST_TRAFFIC_DAYS)
+    return served
 
 
 def by_repository() -> dict[str, Any]:

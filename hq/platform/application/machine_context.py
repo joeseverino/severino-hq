@@ -11,7 +11,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
-from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.url_query import with_query
@@ -25,6 +24,7 @@ from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
+lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .finding_model import CONTAINERS_CARD, TAILNET_CARD
 lazy from .locate import host_of
 lazy from .machine_records import MachineRecord
@@ -119,7 +119,7 @@ def _names(machine, *, principal: Principal) -> ServiceSection | None:
         return None
 
     catalog = {service.hostname: service for service in listed_services()}
-    measured = traffic_for_hosts(set(hostnames), days=HOST_TRAFFIC_DAYS)
+    measured = host_traffic(hostnames)
     facets = service_facets()
 
     # A blank cell is "nothing supplies this", which is neither unhealthy nor
