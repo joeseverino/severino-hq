@@ -429,7 +429,7 @@ SEEDS: dict[str, Seed] = {
     "refreshes-asked": Seed(_refreshes_asked, _SET_UP),
     **{
         f"update-{ended}": Seed(_approved(ended), _SET_UP)
-        for ended in ("queued", "preview-failed", "not-applied", "held", "applied")
+        for ended in ("queued", "preview-failed", "not-applied", "applying", "applied")
     },
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": Seed(_unlisted, _SET_UP),

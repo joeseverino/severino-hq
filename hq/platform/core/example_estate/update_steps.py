@@ -1,5 +1,5 @@
 """An app update's way through its steps, as each seed leaves it: its
-approval queued, refused, applied or held on its host, and the Open PR of an
+approval queued, refused, applying or applied on its host, and the Open PR of an
 app Renovate holds, from its press to the pull request its run opened."""
 
 from datetime import timedelta
@@ -27,8 +27,8 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
-# apply refused, held on the pull unit it started, or applied.
-PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, HELD = "queued", "preview-failed", "not-applied", "held"
+# apply refused, still applying, or applied.
+PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 # The steps a run stops on when the host refuses to start the pull.
 _REFUSED = (
     ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
@@ -36,35 +36,20 @@ _REFUSED = (
 )
 
 
-def _held(applied, merged: str) -> None:
-    """``applied`` held on the pull unit its playbook started, a minute in,
-    while the updated app's container is recreated on HQ's machine."""
+def _applying(applied) -> None:
+    """``applied`` taken by the playbook worker a minute ago and still running."""
 
-    from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, OperationRequest
-    from hq.domains.control_plane.observations.host import DOCKER_CONTAINER
-    from hq.platform.application.resource_operations import HANDOFF
+    from hq.domains.control_plane.models import OperationRequest
 
-    now = timezone.now()
-    claimed = now - timedelta(minutes=1)
+    claimed = timezone.now() - timedelta(minutes=1)
     OperationRequest.objects.filter(pk=applied.pk).update(
         state=OperationRequest.State.CLAIMED,
         claimed_by="example-worker",
         claimed_at=claimed,
         completed_at=None,
         lease_expires_at=claimed + timedelta(seconds=1500),
-        result={HANDOFF: {MACHINE: f"example-pull@{merged}.service"}},
+        result={},
     )
-    for number, (event, ago) in enumerate((("destroy", 40), ("start", 35), ("health_status: healthy", 20)), start=1):
-        InboundEvent.objects.create(
-            provider="host",
-            event=f"{DOCKER_CONTAINER}.{event}",
-            subject=UPDATED_APP,
-            delivery_id=f"00000000-0000-4000-9000-{number:012d}",
-            source=InboundSource.HOST,
-            received_at=now - timedelta(seconds=ago),
-            applied_at=now - timedelta(seconds=ago),
-            outcome=InboundOutcome.APPLIED,
-        )
 
 
 def _merged_on_main(update: dict, merged: str) -> None:
@@ -168,8 +153,8 @@ def approval(owner, ended: str) -> None:
             }
         },
     )
-    if ended == HELD:
-        _held(applied, merged)
+    if ended == APPLYING:
+        _applying(applied)
     if failed:
         _merged_on_main(update, merged)
         _stopped()

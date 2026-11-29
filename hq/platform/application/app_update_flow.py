@@ -315,7 +315,7 @@ UPDATE = SequenceSpec(
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED),
-        "applying": Example("update-held", _UPDATED, APPLY, RUNNING),
+        "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED),
         "applied": Example("update-applied", _UPDATED),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE),
