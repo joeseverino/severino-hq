@@ -1053,8 +1053,8 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 ("Last read …", `partials/_reading_age.html`) says it, over the words the server drew there, which
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
-drawn again, its line saying the new reading's age. A head with no reading line says it on the
-busy button alone.
+drawn again, its line saying the new reading's age. A head with no reading line says it on one
+line in the gap beneath the head, as wide as the head, cut there and whole in its title.
 
 Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
 the work's capability, stores the ask and answers at once with the page it was pressed on, which
@@ -1078,10 +1078,11 @@ each time it tries the stream.
   never twice running; then it offers the reading as a link.
 - A failure is said in the note, where it was asked.
 
-In a table's row the note's line is as wide as the button, so there it says the state's word alone
-("Waiting", "Failed") and the row keeps its height. The sentence is the button's title, and the
-line the row opens to says the word and the sentence under the button's label, so a reader with no
-title to hover still reads why.
+In a table's row the note takes no line: it is heard alone, saying the state's word ("Waiting",
+"Failed"), and the button says the state in its own box, busy while the work is live and, once it
+failed, edged in the failure's tone with a dot at its corner, so the row neither grows nor moves.
+The sentence is the button's title, and the line the row opens to says the word and the sentence
+under the button's label, so a reader with no title to hover still reads why.
 
 Each thing is said once. A sentence that only says the state's word again ("Waiting" and
 "Waiting…") is dropped where every standing is made (`asks.Standing`), so the word stands alone,
