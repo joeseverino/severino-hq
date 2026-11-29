@@ -1484,27 +1484,6 @@ func (e TailscaleScope) Valid() bool {
 	}
 }
 
-// Defines values for UnitFailure.
-const (
-	UnitFailureCanceled UnitFailure = "canceled"
-	UnitFailureFailed   UnitFailure = "failed"
-	UnitFailureTimeout  UnitFailure = "timeout"
-)
-
-// Valid indicates whether the value is a known member of the UnitFailure enum.
-func (e UnitFailure) Valid() bool {
-	switch e {
-	case UnitFailureCanceled:
-		return true
-	case UnitFailureFailed:
-		return true
-	case UnitFailureTimeout:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for UnpinnedPathKind.
 const (
 	Config    UnpinnedPathKind = "config"
@@ -3636,9 +3615,6 @@ type TailscaleUserRecord struct {
 	Role        string `json:"role,omitempty"`
 	Status      string `json:"status,omitempty"`
 }
-
-// UnitFailure How a job HQ's host tells it of left its unit failed.
-type UnitFailure string
 
 // UnpinnedPath A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.
 type UnpinnedPath struct {

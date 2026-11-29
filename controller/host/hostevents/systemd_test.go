@@ -38,9 +38,9 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 	}, opened
 }
 
-// A job that left its unit failed, and any end of the dependency run's, is
-// told at once, by its unit's name and the job's result; a job that ended any
-// other way, or one of HQ's own passes or runs, is not.
+// Each job's end the contract names is told at once, by its unit's name and
+// the job's result, the dependency run's as its own event; a job that ended
+// any other way, or one of HQ's own passes or runs, is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	source, opened := bus(t)
 	told, _ := watch(t, source)
@@ -55,16 +55,18 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4023, host.RenovateUnit, "done")
 
 	events := arrivals(t, arrived(t, told))
-	if len(events) != 2 {
-		t.Fatalf("told %+v, want the failed job and the dependency run's end", events)
-	}
-	for index, want := range []struct {
+	want := []struct {
 		event        runtime.HostEvent
 		result, unit string
 	}{
+		{runtime.HostEventUnitJob, "done", "example-pull@0123abc.service"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
-	} {
+	}
+	if len(events) != len(want) {
+		t.Fatalf("told %+v, want each unit job's end and the dependency run's", events)
+	}
+	for index, want := range want {
 		got := events[index]
 		if got.Provider != runtime.InboundProviderHost || got.Event != string(want.event)+"."+want.result || got.Subject != want.unit {
 			t.Errorf("told %+v, want %s of %s", got, want.result, want.unit)

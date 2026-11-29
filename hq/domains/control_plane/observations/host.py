@@ -557,9 +557,9 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
 
 # What HQ's own host jobs say happened: a unit that failed, which every
 # severino-hq unit's OnFailure= reports (``host_work.units.read``); a job
-# systemd ended on HQ's host that left any unit failed, with its result after a dot; and a
-# container on HQ's host that changed, with Docker's action after a dot. The
-# last two are what severino-hq-events.service hears.
+# systemd ended on HQ's host, with its result after a dot; and a container on
+# HQ's host that changed, with Docker's action after a dot. The last two are
+# what severino-hq-events.service hears.
 UNIT_FAILED = "unit.failed"
 # What a container's change on a machine makes due: the list, each one's
 # inspect and the images pulled, since a sweep of only the environments reads
@@ -570,27 +570,21 @@ DOCKER_CONTAINER = "docker.container"
 # A job of the dependency run's unit that ended, told apart from any other so
 # its end reads the run's outcome at once (``controller/host/renovate.go``).
 DEPENDENCY_RUN = "dependency_run"
-# Each end of a job that leaves its unit failed, which the machine's units
-# say: the only end of a unit's job HQ is told of, but the dependency run's,
-# whose every end is its outcome.
-UNIT_FAILURES = ("failed", "timeout", "canceled")
-JOB_ENDS = ("done", *UNIT_FAILURES)
-# How each end of a job is said after what ended.
+# Each end of a job HQ is told of, as said after what ended. Each reads the
+# units again, so a unit HQ holds failed clears once a job of it ends done.
 _ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
+JOB_ENDS = tuple(_ENDED)
 INBOUND = {
     PROVIDER: InboundSpec(
         {
             UNIT_FAILED: (UNIT_KIND,),
-            **{f"{UNIT_JOB}.{result}": (UNIT_KIND,) for result in UNIT_FAILURES},
-            **{
-                f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, *((UNIT_KIND,) if result in UNIT_FAILURES else ()))
-                for result in JOB_ENDS
-            },
+            **{f"{UNIT_JOB}.{result}": (UNIT_KIND,) for result in JOB_ENDS},
+            **{f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, UNIT_KIND) for result in JOB_ENDS},
             DOCKER_CONTAINER: CONTAINER_CHANGED,
         },
         named={
             UNIT_FAILED: "Unit failed",
-            **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in UNIT_FAILURES},
+            **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in JOB_ENDS},
             **{f"{DEPENDENCY_RUN}.{result}": f"Dependency run {_ENDED[result]}" for result in JOB_ENDS},
             DOCKER_CONTAINER: "Container changed",
         },
@@ -608,7 +602,6 @@ SHARED = (
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),
-    SharedValue("UnitFailure", UNIT_FAILURES, "How a job HQ's host tells it of left its unit failed."),
     SharedValue(
         "StatusWord",
         Annotated[str, Field(pattern=STATUS_WORD)],

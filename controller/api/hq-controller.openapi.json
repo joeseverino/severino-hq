@@ -8160,20 +8160,6 @@
         "type": "object",
         "description": "One tailscale.user record: Tailnet user."
       },
-      "UnitFailure": {
-        "type": "string",
-        "description": "How a job HQ's host tells it of left its unit failed.",
-        "enum": [
-          "failed",
-          "timeout",
-          "canceled"
-        ],
-        "x-enum-varnames": [
-          "UnitFailureFailed",
-          "UnitFailureTimeout",
-          "UnitFailureCanceled"
-        ]
-      },
       "Verification": {
         "additionalProperties": false,
         "properties": {

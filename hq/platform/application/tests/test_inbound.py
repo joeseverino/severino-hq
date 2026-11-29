@@ -100,17 +100,22 @@ class ApplyEventsTests(TestCase):
             bridged("inventory", {"portainer.container": {"ok": True, "records": [recreated]}})
         start.assert_called_once_with("registry.refresh")
 
-    def test_a_job_systemd_ended_failed_makes_the_unit_reading_due(self):
+    def test_a_job_systemd_ended_any_way_makes_the_unit_reading_due(self):
         """For any unit on the host, HQ's or not, as severino-hq-events.service
         tells of systemd's JobRemoved: the unit's name, and the job's id and
-        when it was heard as the delivery."""
+        when it was heard as the delivery. One that ended done reads the unit
+        HQ may hold failed, so it clears."""
 
-        self.apply({"source": "host", "events": [{
-            "provider": "host", "event": "unit.job.failed", "subject": "example-pull@7ad6909.service",
-            "delivery_id": "job-4021-1764158400000000000", "received_at": "2026-11-26T12:00:00Z",
-        }]})  # fmt: skip
+        for result in ("done", "failed", "timeout", "canceled"):
+            with self.subTest(result=result):
+                ReadRequest.objects.all().delete()
 
-        self.assertEqual(asked(), ["host.unit"])
+                self.apply({"source": "host", "events": [{
+                    "provider": "host", "event": f"unit.job.{result}", "subject": "example-pull@7ad6909.service",
+                    "delivery_id": f"job-4021-{result}", "received_at": "2026-11-26T12:00:00Z",
+                }]})  # fmt: skip
+
+                self.assertEqual(asked(), ["host.unit"])
 
     def test_a_cloudflare_alert_makes_its_reading_and_the_alert_history_due(self):
         """As the Worker forwards a Cloudflare notification: its alert_type,
