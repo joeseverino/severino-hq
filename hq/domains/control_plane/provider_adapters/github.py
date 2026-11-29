@@ -254,10 +254,12 @@ CONNECTIONS = {
 # a merge group, as a pull request joins or leaves a merge queue. A job's
 # fact draws it as told on the pull requests its commit heads until their next
 # read; one that ended failing asks for them at once, so why it failed is read
-# before the rest of its suite ends.
+# before the rest of its suite ends. A suite or a run is taken only as it
+# completes: requested and under way, it changes nothing a read holds that its
+# jobs do not tell.
 _REPOSITORY_EVENTS = {
     "push": "Push",
-    "check_suite": "Check suite",
+    "check_suite.completed": "Check suite completed",
     "pull_request": "Pull request",
     "deployment_status": "Deployment status",
     "deployment_review": "Deployment review",
@@ -265,7 +267,7 @@ _REPOSITORY_EVENTS = {
     "dependabot_alert": "Dependabot alert",
     "code_scanning_alert": "Code scanning alert",
     "secret_scanning_alert": "Secret scanning alert",
-    "workflow_run": "Workflow run",
+    "workflow_run.completed": "Workflow run completed",
 }
 INBOUND = {
     PROVIDER: InboundSpec(
