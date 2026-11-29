@@ -203,7 +203,8 @@ REPOINTED_FILES = {
 
 # A read whose one task is delegated to another machine its record names,
 # reached over ssh at a port nothing listens on: it ends unreachable at that
-# machine's own port, so the task went through that machine's login. And a
+# machine's own port, so the task went through that machine's login, and
+# names that machine, its start replaced, as the one not reached. And a
 # read whose play names a login the run does not carry, which no task gets
 # past.
 DELEGATE = "delegate.example.com"
@@ -520,6 +521,10 @@ def main() -> int:
         f"port {delegate_port}" in said for said in went
     ):
         wrong.append(f"a delegated task did not go through its machine's own login: {reached_tasks}")
+    if (reached.get("outcome") or {}).get("host") != DELEGATE or [
+        (event["host"], event["outcome"]) for event in reached_tasks
+    ] != [(DELEGATE, "unreachable")]:
+        wrong.append(f"a delegated task not reached named another machine than the one delegated to: {reached}")
     if (refused.get("outcome") or {}).get("ending") != "task_failed" or not any(
         re.search(rf"\b{re.escape(UNCARRIED_LOGIN)}\b", event["message"]) for event in refused_tasks
     ):

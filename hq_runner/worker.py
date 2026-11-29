@@ -260,7 +260,7 @@ def run_claimed(
         stopped.read(event)
         if (found_stated := stated(event, run.hosts, secrets)) is not None:
             said.append(found_stated)
-        found = from_ansible(event, secrets)
+        found = from_ansible(event, run.logins, secrets)
         if found is not None:
             hold.tasks.add(found)
             # The struck outcome's host, task and outcome; never its message.

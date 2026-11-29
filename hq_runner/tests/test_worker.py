@@ -360,18 +360,29 @@ class StatedTests(PassTestCase):
 
 
 class FailedRunTests(PassTestCase):
-    def test_a_failed_task_reports_failure_and_names_the_task_and_its_machine(self):
-        bridge = fakes.Bridge(fakes.pending())
+    def test_a_failed_task_reports_failure_and_names_the_task_and_the_machine_it_acted_on(self):
+        # A delegated task's result as ansible-core 2.22 records it, under the
+        # play's host, naming the machine delegated to.
+        delegated = [fakes.recorded("Fail", "runner_on_start"), fakes.recorded("Fail", "runner_on_failed")]
+        delegated[1]["event_data"]["res"]["_ansible_delegated_vars"] = {
+            "ansible_delegated_host": "delegate.example.com",
+            "ansible_connection": "ssh",
+        }
+        for events, host in ((fakes.RECORDED, "localhost"), (delegated, "delegate.example.com")):
+            with self.subTest(host):
+                bridge = fakes.Bridge(fakes.pending())
 
-        self.work(bridge, fakes.Runner(fakes.RECORDED, status="failed"))
+                self.work(bridge, fakes.Runner(events, status="failed"))
 
-        report = self.only_report(bridge)
-        self.assertFalse(report["success"])
-        self.assertIn(("localhost", "Fail", "failed"), [(e["host"], e["task"], e["outcome"]) for e in bridge.events])
-        self.assertEqual(
-            {key: report["outcome"][key] for key in ("ending", "task", "host")},
-            {"ending": "task_failed", "task": "Fail", "host": "localhost"},
-        )
+                report = self.only_report(bridge)
+                self.assertFalse(report["success"])
+                outcomes = [(e["host"], e["task"], e["outcome"]) for e in bridge.events]
+                self.assertIn((host, "Fail", "failed"), outcomes)
+                self.assertNotIn("started", [outcome for _, _, outcome in outcomes])
+                self.assertEqual(
+                    {key: report["outcome"][key] for key in ("ending", "task", "host")},
+                    {"ending": "task_failed", "task": "Fail", "host": host},
+                )
 
     def test_a_machine_that_refused_the_login_s_key_is_told_apart_from_one_not_reached(self):
         cases = {

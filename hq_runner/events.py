@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import PurePath
 from typing import Any
 
+from .connections import Target
 from .secret_words import NAMED, NAMES, PRIVATE_KEY
 
 # The bridge contract's RunEvent bounds, and its report's.
@@ -44,6 +45,23 @@ _OUTCOMES = {
 LOGIN_REFUSED = "refused"
 _KEY_REFUSED = "Permission denied ("
 
+# ansible-runner names every result by the play's host (``awx_display.py``,
+# ``'host': result._host.get_name()``), whichever machine a task was delegated
+# to. ansible-core 2.22 puts that machine in the result as
+# ``_ansible_delegated_vars``' ``ansible_delegated_host`` once the task's action
+# returns (``executor/task_executor.py``, lines 637-652), but a result that
+# could not reach its machine is built from the connection's error instead
+# (``TaskExecutor._execute``, lines 325-329) and carries none; Ansible's own
+# callbacks then read the task's ``delegate_to`` (``plugins/callback/__init__.py``,
+# line 256), which ansible-runner does not pass on. So a machine not reached is
+# told by the address OpenSSH's words in its message name, the port it could not
+# connect to (``sshconnect.c``) or the login whose key it refused
+# (``sshconnect2.c``), held to the run's own logins.
+_DELEGATED = "_ansible_delegated_vars"
+_SSH_NAMED = re.compile(
+    r"connect to host (?P<host>\S+) port (?P<port>\d+):|(?P<user>[^\s@]+)@(?P<at>\S+): Permission denied \("
+)
+
 # The action of Ansible's own check of a role's arguments, which it runs
 # before every role that declares an argument spec. It is no task of the
 # playbook, so a run reports it only when it fails, which is why nothing of
@@ -71,6 +89,9 @@ class Event:
     # The task's message as JSON when it said data rather than words (a
     # debug of a variable), which ``message`` then leaves empty.
     data: str = ""
+    # The play's host, when the task acted on the other machine ``host``
+    # names: its start stands under the play's host (``Tasks``).
+    play_host: str = ""
 
     def as_report(self) -> dict[str, Any]:
         return {
@@ -119,9 +140,29 @@ def _one_line(value: Any) -> str:
     return " ".join(str(value).split())
 
 
-def from_ansible(event: Mapping[str, Any], secrets: Collection[str] = ()) -> Event | None:
+def _acted_on(play_host: str, result: Mapping[str, Any], said: Any, logins: Mapping[str, Target]) -> str:
+    """The machine a task acted on (``_DELEGATED``): the one it was delegated
+    to, or else the one login of ``logins`` its message names, else the play's host."""
+
+    delegated = result.get(_DELEGATED)
+    if isinstance(delegated, Mapping) and isinstance(found := delegated.get("ansible_delegated_host"), str) and found:
+        return found
+    named = _SSH_NAMED.search(said) if isinstance(said, str) else None
+    if named is None:
+        return play_host
+    host, port, user = named["host"] or named["at"], named["port"], named["user"]
+    reached = [
+        machine
+        for machine, target in logins.items()
+        if target.host == host and (port is None or int(port) == target.port) and user in (None, target.user)
+    ]
+    return reached[0] if len(reached) == 1 else play_host
+
+
+def from_ansible(event: Mapping[str, Any], logins: Mapping[str, Target], secrets: Collection[str] = ()) -> Event | None:
     """The outcome one ansible-runner event reports, ``STARTED`` for a task it
-    begins on a machine, or None for an event that is neither."""
+    begins on a machine, or None for an event that is neither; a task's
+    machine is the one of ``logins`` it acted on (``_acted_on``)."""
 
     outcome = _OUTCOMES.get(str(event.get("event", "")))
     data = event.get("event_data")
@@ -143,15 +184,17 @@ def from_ansible(event: Mapping[str, Any], secrets: Collection[str] = ()) -> Eve
         outcome = LOGIN_REFUSED
     message = HIDDEN if hidden else strike(_one_line(said), secrets) if isinstance(said, str) else ""
     returned = "" if hidden or isinstance(said, str) else strike(json.dumps(said, sort_keys=True, default=str), secrets)
-    host = strike(_one_line(data.get("host", "")), secrets)
+    play_host = _clip(strike(_one_line(data.get("host", "")), secrets), HOST_LIMIT)
+    host = _clip(strike(_one_line(_acted_on(play_host, result, said, logins)), secrets), HOST_LIMIT)
     task = strike(_one_line(data.get("task", "")), secrets)
     return Event(
-        _clip(host, HOST_LIMIT),
+        host,
         _clip(task, TASK_LIMIT),
         outcome,
         _clip(message, MESSAGE_LIMIT),
         () if hidden else tuple(_clip(strike(_one_line(each), secrets), MESSAGE_LIMIT) for each in warnings),
         _clip(returned, MESSAGE_LIMIT),
+        play_host if host != play_host else "",
     )
 
 
@@ -419,7 +462,7 @@ class Tasks:
         self.changed = True
         for index in range(len(self._events) - 1, -1, -1):
             held = self._events[index]
-            if held.outcome == STARTED and (held.host, held.task) == (event.host, event.task):
+            if held.outcome == STARTED and (held.host, held.task) == (event.play_host or event.host, event.task):
                 self._events[index] = event
                 return
         self._events.append(event)
