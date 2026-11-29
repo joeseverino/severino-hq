@@ -446,16 +446,6 @@ def prospects(hostnames: tuple[str, ...]) -> tuple[Service, ...]:
     )
 
 
-def service_reading() -> dict[str, int]:
-    """How many services there are, and how many are not fully wired."""
-
-    catalog = service_catalog()
-    return {
-        "total": len(catalog),
-        "incomplete": sum(1 for service in catalog if service.faults),
-    }
-
-
 def _container_declarations() -> dict[tuple[str, str], Any]:
     """Container declarations, keyed by the machine and name they identify."""
 

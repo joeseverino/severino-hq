@@ -1,7 +1,7 @@
 """The estate at a glance: machines, services, domains and connections.
 
 Read from the catalogs the pages use, once per projection: the machine
-catalog, the service catalog, the zone names, the connection rows and the
+catalog, the services list, the zone names, the connection rows and the
 joined readings. The dashboard card, the estate's action items and the command
 center read ``estate_reading``; none keeps a list of its own.
 """
@@ -34,7 +34,7 @@ from .security import Capability, Principal
 from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
-lazy from . import derived_reads, machines, services, zones
+lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
 lazy from .connections.catalog import connection_total
 lazy from .connections.credential_sight import credential_refusals
@@ -43,7 +43,7 @@ lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .infrastructure import enabled_resources
 lazy from .machines import MachineState, in_states
-lazy from .services import service_reading
+lazy from .service_list import listed_services
 lazy from .zones import ZONE_KIND
 
 # An edge certificate renews itself well before this; inside it, renewal is failing.
@@ -146,12 +146,12 @@ def estate_reading() -> Estate:
 
 
 def _estate() -> Estate:
-    catalog = services.service_catalog()
+    listed = listed_services()
     domains = zones.zone_names()
-    hostnames = {service.hostname for service in catalog}
+    hostnames = {service.hostname for service in listed}
     return Estate(
         machines=machines.machines_once(),
-        services=catalog,
+        services=listed,
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
@@ -266,7 +266,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
     estate = estate_reading()
     if estate.empty:
         return ()
-    services = service_reading()
+    incomplete = sum(1 for service in estate.services if service.faults)
     found = [
         {
             "id": "hq.estate.machines",
@@ -282,9 +282,9 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
         },
         {
             "id": "hq.estate.services",
-            "label": Counted(services["total"], "Service"),
+            "label": Counted(len(estate.services), "Service"),
             "url": reverse("control_plane:services"),
-            **({"detail": f"{services['incomplete']} not fully set up"} if services["incomplete"] else {}),
+            **({"detail": f"{incomplete} not fully set up"} if incomplete else {}),
         },
         {
             "id": "hq.estate.domains",
