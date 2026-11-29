@@ -65,8 +65,8 @@
     control.querySelector("[data-ask-note]") ||
     [...control.querySelectorAll("form")].flatMap((form) => [...form.elements]).find((field) => field.matches("[data-ask-note]"));
 
-  // A note and a label take the state's tone class, as the server draws them
-  // (`tone_class`, work_runs.TONES), and no color of their own.
+  // A note, its control and a label take the state's tone class, as the
+  // server draws them (`tone_class`, work_runs.TONES), and no color of their own.
   const retone = (element, tone) => {
     const toned = [...element.classList].filter((name) => name.startsWith("tone-"));
     element.classList.remove(...toned);
@@ -207,6 +207,7 @@
       offered.querySelector("a").href = window.location.href;
       note.replaceChildren(offered);
       retone(note, "");
+      retone(control, "");
       note.hidden = false;
       note.closest("[data-heard]")?.removeAttribute("data-heard");
       control.dataset.askState = "idle";
@@ -290,6 +291,7 @@
     failed.querySelector(".ask-sentence").textContent = said;
     note.replaceChildren(...failed.childNodes);
     retone(note, toneOf(failed));
+    retone(control, toneOf(failed));
     control.dataset.askState = "failed";
     control.querySelector("[data-ask-button]")?.setAttribute("title", said);
     drawn(control);

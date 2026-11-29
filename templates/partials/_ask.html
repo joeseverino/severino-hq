@@ -4,7 +4,8 @@ the work it last asked for stands, drawn from what is stored. While its work is
 live it is a region of its page, found by its id, asked for again as what the
 work is drawn from changes (`ask.follows`, core.live). How it behaves is
 docs/Design.md's "Asked-for work is an ask"; ask.js reads its data- hooks. `heard` hides the note where a
-line of its own says it: the head's reading line, a panel's. `place` tells apart
+line of its own says it: the head's reading line, a panel's, a row's button
+and the line it opens to. `place` tells apart
 copies of one ask a page draws in several places, each a region of its own.
 
   {% include "partials/_ask.html" with ask=ask %}
@@ -14,7 +15,7 @@ What ask.js writes beyond the control is each piece drawn here empty
 press refused at once, the line a row opens to, and the offer of a newer
 reading.
 {% endcomment %}
-<span class="ask" id="{{ ask.anchor }}{% if place %}-{{ place }}{% endif %}{% if "menu" in extra %}-menu{% endif %}"{% live_region ask.follows ask.following %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
+<span class="ask{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" id="{{ ask.anchor }}{% if place %}-{{ place }}{% endif %}{% if "menu" in extra %}-menu{% endif %}"{% live_region ask.follows ask.following %} data-ask data-ask-state="{{ ask.standing.state }}"{% if ask.refresh %} data-ask-refresh="{{ ask.refresh }}"{% endif %}{% if ask.outcome %} data-ask-outcome{% endif %}{% if ask.standing.live %} aria-busy="true"{% endif %}>
   {% ask_button ask extra|default:"" %}
   <span class="ask-said"{% if heard %} data-heard{% endif %}>
     <span class="ask-note{% if ask.standing.tone %} {{ ask.standing.tone|tone_class }}{% endif %}" role="status" data-ask-note data-ask-word>{% if ask.standing.state == "idle" %}{% elif ask.standing.note %}{% partial said %}{% else %}{{ ask.standing.label }}{% endif %}</span>

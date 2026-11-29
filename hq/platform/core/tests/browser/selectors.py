@@ -367,8 +367,8 @@ _DECLARED = {
         "tr.row-detail, .row-gutter, [data-cell], code.cell-whole, .btn, [popover]",
         optional=True,
     ),
-    # Words said to a reader and never drawn.
-    "unseen": _S(".visually-hidden", optional=True),
+    # Words said to a reader and never drawn: cadence.css's one rule for them.
+    "unseen": _S(".visually-hidden, [data-heard]:not(.page-head:not(:has([data-reading-age])) *)", optional=True),
     # The flow of sibling sections or cards, and of charts (layout.css).
     "flow": _S(".section-flow, .domain-charts", "layout", optional=True),
     # An identifier a band of facts shows as a value.

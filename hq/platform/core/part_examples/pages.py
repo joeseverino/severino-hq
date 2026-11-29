@@ -330,8 +330,8 @@ ASK_STATES = {
             )
         },
     ),
-    # In a row's cell, where its word alone stands and its sentence opens
-    # under the row: one that failed with a long sentence.
+    # In a row's cell, where its button says it failed and its sentence
+    # opens under the row: one that failed with a long sentence.
     "in-a-row": Example(
         '{% section "Example connections 1" %}{% data_table table %}{% endsection %}',
         lambda: _asked(
@@ -348,8 +348,8 @@ ASK_STATES = {
             ),
         ),
     ),
-    # In rows: one never pressed beside one whose press is answered, each
-    # row keeping the line its answer stands on, so a press moves nothing.
+    # In rows: one never pressed beside one whose press is answered, neither
+    # row keeping a line for what its ask says, so a press moves nothing.
     "in-rows-idle-and-answered": Example(
         '{% section "Example connections 2" %}{% data_table table %}{% endsection %}',
         lambda: _asked(
@@ -363,8 +363,8 @@ ASK_STATES = {
             ),
         ),
     ),
-    # Waiting its turn, given a sentence that only says its word again: the
-    # word alone in the cell, and no line under the row.
+    # Waiting its turn, given a sentence that only says its word again: its
+    # button busy, and no line under the row.
     "waiting": Example(
         '{% section "Example feeds 1" %}{% data_table table %}{% endsection %}',
         lambda: _asked(

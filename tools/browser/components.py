@@ -505,9 +505,9 @@ class ComponentLayoutTests(LayoutBrowserTests):
     @with_script
     def test_an_ask_among_a_rows_actions_keeps_them_on_one_line(self):
         """An ask beside another of a row's actions leaves that action on the
-        row's first line with it at every width, and in a wide box what the
-        ask says once pressed comes on the line the cell keeps under them, so
-        the row grows no taller."""
+        row's first line with it at every width, and in a wide box a press
+        that fails is seen on the button itself, a mark at its corner, so the
+        row grows no taller."""
 
         def drawn(standing):
             ask = Ask("Refresh", "/example/ask/", standing, title="Read the example again.", compact=True)
@@ -540,7 +540,8 @@ class ComponentLayoutTests(LayoutBrowserTests):
                 tall = row.bounding_box()["height"]
                 button.press("Enter")
                 self.page.wait_for_selector(self.css(SELECTORS["row_ask"] + '[data-ask-state="failed"]'))
-                self.assertTrue(self.page.locator(self.css(SELECTORS["ask_note"])).first.is_visible())
+                mark = button.evaluate("(button) => getComputedStyle(button, '::after').backgroundColor")
+                self.assertNotIn(mark, ("rgba(0, 0, 0, 0)", "transparent"), "the failed ask's button carries no mark")
                 row = self.page.locator(self.css(SELECTORS["row_ask"])).first.evaluate_handle(
                     "(ask) => ask.closest('tr')"
                 )

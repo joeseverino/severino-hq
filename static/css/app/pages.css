@@ -169,7 +169,9 @@ form[data-changed] .save-bar::before { content: ""; position: absolute; z-index:
    It lays nothing out of its own, so its button stands wherever a button
    does. What it says takes a line under the row the button stands in, as
    wide as that row and adding nothing to its width, and reserved before
-   anything is said, so pressing moves nothing. */
+   anything is said, so pressing moves nothing. In a table's row it is heard
+   alone (cadence.css): the button says the state and the open line the
+   sentence, so the row keeps no line for it. */
 .ask { display: contents; }
 .ask-said {
   display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0 var(--space-3); order: 1; grid-column: 1 / -1;
@@ -187,14 +189,14 @@ form[data-changed] .save-bar::before { content: ""; position: absolute; z-index:
 .page-head:not(:has([data-reading-age])) > .page-actions:has(> .ask) { position: static; }
 .page-head:not(:has([data-reading-age])) > .page-actions > .ask > .ask-said {
   position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
-  flex-wrap: nowrap; max-inline-size: min(22rem, 100%); block-size: var(--stack-gap); min-block-size: 0;
+  flex-wrap: nowrap; max-inline-size: 100%; block-size: var(--stack-gap); min-block-size: 0;
   line-height: var(--stack-gap); white-space: nowrap;
 }
 .ask-note { overflow-wrap: anywhere; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
-   where the line is the row's, the word alone in a table's cell, whose line is
-   as wide as its button, so the row stays one line tall. There the sentence
-   is the button's title, and the clock is left to the open row. */
+   where the line is the row's, the word alone in a table's cell, where it is
+   heard and not seen. There the sentence is the button's title, and the
+   clock is left to the open row. */
 .ask-word { display: none; }
 @container style(--cell: line) {
   .ask-note > .ask-word { display: inline; }
@@ -209,8 +211,17 @@ form[data-changed] .save-bar::before { content: ""; position: absolute; z-index:
 }
 .ask-elapsed { font-variant-numeric: tabular-nums; }
 /* A note that says the work went wrong is in its tone; one that went well
-   stays quiet. */
+   stays quiet. Its button says so too, in its own box, so a reader sees it
+   with no title to hover and no row opened, and nothing moves: edged in the
+   tone, with a dot at its corner, as a badge marks what needs looking at. */
 .ask-note:is(.tone-attention, .tone-serious) { color: var(--tone-mark); }
+.ask:is(.tone-attention, .tone-serious) > [data-ask-button] {
+  position: relative; border-color: var(--tone-mark);
+  &::after {
+    content: "" / ""; position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2);
+    inline-size: 7px; block-size: 7px; border-radius: var(--radius-pill); background: var(--tone-mark); outline: 1.5px solid var(--surface);
+  }
+}
 /* Busy keeps the button focusable, so it is marked rather than disabled. */
 .ask [aria-disabled="true"],
 form[aria-busy="true"] button[aria-disabled="true"] { cursor: progress; opacity: .6; }

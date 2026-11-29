@@ -531,7 +531,9 @@ the body holds itself does. A fold's part is walked by the browser gate at its
 (`estate.opened`).
 
 Pressing a control moves nothing else: its feedback is drawn in a line already
-reserved for it, never inserted beside the button or drawn over the page.
+reserved for it, in room nothing else holds (a head's gap beneath it), or in
+the control's own box (a table's row), never inserted beside the button or
+drawn over what the page says.
 
 A radio group shows where the keyboard is through its chosen state. Safari
 reaches radios only with Option-Tab, and WebKit stops matching
@@ -640,8 +642,8 @@ Movement:
   the far end of this, the browser's Cumulative Layout Shift, on the Chromium
   legs, since WebKit keeps no record of shifts.
 - A note HQ shows beside something (an ask's answer, a page's readings, a
-  job's note) stands in the page's flow in a line reserved for it, so nothing
-  beside it moves and nothing is covered.
+  job's note) stands in room the page already holds for it, so nothing beside
+  it moves and nothing is covered; in a table's row its button says it.
 - Opening a disclosure moves nothing before it: the summary stays under the
   pointer that pressed it.
 
