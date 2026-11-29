@@ -155,13 +155,20 @@ def _readout(record) -> tuple[tuple[str, str, str], ...]:
 
 
 def _linked_readout(record, relationships) -> tuple[tuple[str, str, str, tuple], ...]:
-    """The readout, with each value that names a related entity as its link.
+    """The readout, with each value that names a related entity, by its name
+    or what addresses it, as its link.
 
     A blank connection field is filled from the connections the relation graph
     says use this declaration.
     """
 
-    related = {item.entity.label: item.entity for group in relationships.groups for item in group.items}
+    related = {
+        said: item.entity
+        for group in relationships.groups
+        for item in group.items
+        for said in (item.entity.label, item.entity.identity)
+        if said
+    }
     connections = tuple(
         item.entity for group in relationships.groups for item in group.items if item.entity.kind == "connection"
     )

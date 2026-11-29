@@ -527,8 +527,9 @@ def _zone_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[s
     `application.zone_insights` on the domain page; a readout has no database.
     """
 
-    del status
-    return (("Served by", spec.get("connection_ref", ""), ""),)
+    # Blank, so the record's page fills it with the connection named, linked.
+    del spec, status
+    return (("Served by", "", ""),)
 
 
 def _zone_from_record(record: dict[str, Any]) -> dict[str, Any]:
