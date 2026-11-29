@@ -34,7 +34,7 @@ from hq.domains.receipts.services import (
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import dotted, dotted_html, human_bytes
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import moment, stamp_day, when
+from hq.platform.application.moments import labeled, moment, stamp_day
 from hq.platform.application.money import money
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.routes import reverse
@@ -121,7 +121,7 @@ class ReceiptDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_lede(self):
         record = self.record
-        return dotted(record["original_filename"], f"uploaded {when(moment(record['uploaded_at']))}")
+        return dotted(record["original_filename"], labeled("uploaded", moment(record["uploaded_at"])))
 
     @override
     def get_page_actions(self):

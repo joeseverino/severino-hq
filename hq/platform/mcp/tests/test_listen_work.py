@@ -16,6 +16,8 @@ from django.utils import timezone
 
 from hq.domains.projects.models import Project
 from hq.platform.application import agent_admission, agent_limits, agent_registry
+from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.freshness import last_read
 from hq.platform.application.moments import when
 from hq.platform.core import ahead
 from hq.platform.core.models import AuditLog
@@ -92,7 +94,11 @@ class ListenWorkTests(TransactionTestCase):
 
         def answer(uri, principal):
             said = self.answer(uri, principal)
-            return {**said, "seen": when(moment, now=clock["now"])} if uri == NAMED else said
+            if uri != NAMED:
+                return said
+            # A moment alone, and the sentence a reading's age is said in.
+            with frozen(clock["now"]):
+                return {**said, "seen": when(moment), "read": last_read(moment)}
 
         asked = _listen(1, resourceSubscriptions=[NAMED, COUNTED])
 

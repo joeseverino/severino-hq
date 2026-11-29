@@ -150,6 +150,16 @@ def when(value: date | str | None, now: datetime | None = None) -> str:
     return Figure(_when(found, now), epoch(found))
 
 
+def labeled(label: str, value: date | str | None) -> str:
+    """``label`` and a moment as ``when`` says it ("Last read 5 minutes ago"),
+    carrying that moment as its figure, so what it says is the moment
+    whatever its words."""
+
+    said = when(value)
+    sentence = f"{label} {said}"
+    return Figure(sentence, said.figure) if isinstance(said, Figure) else sentence
+
+
 def _when(found: date, now: datetime | None) -> str:
     if not isinstance(found, datetime) or reached(found + NEAR, now=now) or not reached(found - NEAR, now=now):
         return when_at(found)

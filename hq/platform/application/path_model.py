@@ -22,7 +22,7 @@ from .standards import Standing
 from .tone import Tone
 lazy from .connections import tables as connection_tables
 lazy from .freshness import Freshness, freshness as reading_freshness
-lazy from .moments import when
+lazy from .moments import labeled
 
 if TYPE_CHECKING:
     from .standards import CheckResult
@@ -158,7 +158,7 @@ class Certificate:
             return ""
 
         confirmed = self.source.observed_at if self.source else None
-        return f"confirmed on this site {when(confirmed)}" if confirmed else "confirmed on this site"
+        return labeled("confirmed on this site", confirmed) if confirmed else "confirmed on this site"
 
     @property
     def confirmed_on(self) -> str:

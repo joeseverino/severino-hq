@@ -23,7 +23,7 @@ lazy from hq.platform.core.network import split_host_port
 
 from .absence import Absent, Unreadable
 from .entity_links import EntityLink, entity_link, kind_label
-from .moments import Span, when
+from .moments import Span, labeled, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Phrase, Tone, words_and_tone
@@ -471,7 +471,7 @@ def _project(service) -> SummaryItem | None:
             _repository_detail(repo)
             or (_repository_label(project.repository_url) if project and project.repository_url else "",)
         ),
-        f"pushed {when(pushed)}" if project and (pushed := last_push(project)) else "",
+        labeled("pushed", pushed) if project and (pushed := last_push(project)) else "",
     )
     return SummaryItem("Project", service.project["name"], link, lines(*parts), icon="commit")
 

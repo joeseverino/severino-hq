@@ -44,7 +44,7 @@ from .expiry import days_until
 from .freshness import Freshness, freshness
 from .github_public import repository_key
 from .inbound_events import told
-from .moments import Span, moment, when
+from .moments import Span, labeled, moment, when
 from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
@@ -215,7 +215,7 @@ def check_step(check: PullCheck) -> Step:
         took = (
             str(Span(run.completed_at - run.started_at))
             if run.completed_at is not None
-            else f"since {when(run.started_at)}"
+            else labeled("since", run.started_at)
         )
     standing = asks.Standing(state.state, took, word=state.word, url=web_url(run.url))
     return Step(run.name, standing, by=PROVIDER, told=check.told)
@@ -415,7 +415,7 @@ class Repository:
                 apps.setdefault(update.number, []).extend((update.app, update.fixes_counted))
         for pull in self.update_pulls:
             checks = pull_checks(pull)
-            opened = f"opened {when(pull['opened'])}" if pull["opened"] else ""
+            opened = labeled("opened", pull["opened"]) if pull["opened"] else ""
             said = apps.get(pull.get("number"), ())
             rows.append(
                 _pull_row(pull, *said, checks.failing, checks.why, meta=opened, state=Badge(checks.badge, checks.tone))

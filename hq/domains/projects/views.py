@@ -31,7 +31,7 @@ from hq.platform.application.entity_links import entity_link, page_url, record_l
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import moment, when
+from hq.platform.application.moments import labeled, moment
 from hq.platform.application.pages import PageAction, PageBadge, PageMixin, RecordPageMixin
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.record_errors import Sentence, worded
@@ -479,7 +479,7 @@ def _access(subject) -> Cell:
         if not key["read_only"]:
             parts.append(replace(Cell.toned("Can write", "serious"), dot=True))
         used = moment(key.get("last_used") or "")
-        parts.append(Cell(f"used {when(used)}" if used else "never used", dot=True))
+        parts.append(Cell(labeled("used", used) if used else "never used", dot=True))
     if not access["deploy_keys"]:
         parts.append(Cell("no deploy keys", dot=True))
     if variables := subject.variables:

@@ -19,7 +19,7 @@ from ..action_links import (
 from ..contracts import SCOPE_NAME, endpoint_has_private_parts
 from ..freshness import freshness, last_read
 from ..integrations import held_graph
-from ..moments import when
+from ..moments import labeled
 from ..projection import read_once
 from ..security import Principal
 from ..tone import Tone
@@ -219,13 +219,13 @@ class ConnectionView:
         if self.says_missing:
             return permissions_missing(len(self.missing_scopes))
         if self.lifecycle == Lifecycle.UNREPORTED:
-            return f"Last reported {when(observed)}" if observed else ""
+            return labeled("Last reported", observed) if observed else ""
         if self.lifecycle in (Lifecycle.REVOKED, Lifecycle.UNAUTHORIZED):
             return ""
         if self.lifecycle == Lifecycle.STALE:
             return last_read(observed)
         if self.lifecycle == Lifecycle.UNREACHABLE:
-            return f"Last tried {when(observed)}" if observed else ""
+            return labeled("Last tried", observed) if observed else ""
         if self.keyless_use:
             return ""
         return AUTHORITY_LABELS[self.authority]

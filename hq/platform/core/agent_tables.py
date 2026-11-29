@@ -9,7 +9,7 @@ from django.utils.text import capfirst
 
 from hq.platform.application.agent_activity import CLIENT_SETUP, Activity, AgentStanding, DeviceRow, Streams
 from hq.platform.application.agent_devices import DeviceStanding
-from hq.platform.application.moments import when
+from hq.platform.application.moments import labeled
 from hq.platform.application.tables import Below, Cell, DataTable, Group, Row, TableColumn
 from hq.platform.core.templatetags.value_tags import agreed, counted, interface_label, measured
 
@@ -96,7 +96,7 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
     identity = standing.identity
     lines = []
     if identity.blocked_at:
-        lines.append(Cell(_by(f"Blocked {when(identity.blocked_at)}", identity.blocked_by)))
+        lines.append(Cell(_by(labeled("Blocked", identity.blocked_at), identity.blocked_by)))
     if person := identity.person:
         if standing.acts_for_nobody:
             said = f"{person.get_username()} holds no role, so its calls are refused."
@@ -224,9 +224,9 @@ def _record(record: Any) -> tuple[Below, ...]:
     else:
         lines = [Cell("Calls as itself, so anyone who governs agents approves it.")]
     if record.approved_at:
-        lines.append(Cell(_by(f"Approved {when(record.approved_at)}", record.approved_by)))
+        lines.append(Cell(_by(labeled("Approved", record.approved_at), record.approved_by)))
     if record.blocked_at:
-        lines.append(Cell(_by(f"Blocked {when(record.blocked_at)}", record.blocked_by)))
+        lines.append(Cell(_by(labeled("Blocked", record.blocked_at), record.blocked_by)))
     return (Below("", tuple(lines)),)
 
 
