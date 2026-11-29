@@ -1,0 +1,16 @@
+#!/bin/sh
+#MISE description="Watch an HQ resource as a person's own device: one line on stdout each time HQ stores a change to it, pushed and never polled; reach for it to wait on a pull request's checks (pull_requests owner.name.number), a run or a held request, run under Claude Code's Monitor so each change wakes the session"
+#MISE env={HQ_WATCH_URL={required="HQ's address, set in mise.local.toml"}, HQ_WATCH_CLIENT={required="The identity provider client this device signs in as, set in mise.local.toml"}}
+#USAGE arg "<resource>" help="An hq:// address, a fixed view's name (action_items), or a kind with an identifier (pull_requests)"
+#USAGE arg "[identifier]" help="The record's identifier, with a kind (example.app.12)"
+#USAGE example "mise run watch pull_requests example.app.12" help="A pull request's checks, each job's failure and its annotations"
+#USAGE example "mise run watch hq://runs/0123" help="A playbook run, by its operation id"
+
+# The client is HQ's own MCP client (hq/platform/watch.py), whose docstring
+# says how it signs in and what it may read.
+set -eu
+
+if [ -n "${usage_identifier:-}" ]; then
+    exec uv run --locked -m hq.platform.watch "${usage_resource:?}" "$usage_identifier"
+fi
+exec uv run --locked -m hq.platform.watch "${usage_resource:?}"

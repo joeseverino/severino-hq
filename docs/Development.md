@@ -107,6 +107,21 @@ A path or glob narrows a count, and `!glob` leaves files out, so
 `mise run audit:ruff SLF001 '!**/tests/**'` and
 `mise run audit:ruff SLF001 '**/tests/**'` count source and tests apart.
 
+### Watching a resource
+
+`mise run watch <address>` prints one line each time HQ stores a change to a
+resource, as a person's own device, so a session waits on HQ instead of
+polling GitHub: `mise run watch pull_requests example.app.12` says when a
+pull request's checks move, which job failed, and the path and line of each
+annotation. Run under Claude Code's Monitor, each line wakes the session.
+It is an MCP client of HQ's endpoint (`hq/platform/watch.py`), whose
+docstring says how it signs in. It reads `HQ_WATCH_URL` and
+`HQ_WATCH_CLIENT` from `mise.local.toml`: the second is an identity provider
+client with the `own_device` permission and the redirect URI
+`http://localhost:8977/callback`, registered as your own on the Agents page,
+which then lists what each of its streams watches. The first run opens the
+browser to sign in, and later ones refresh on their own.
+
 ## Development servers
 
 Each server is a mise task, and its env says where it listens and which
