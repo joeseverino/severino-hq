@@ -465,7 +465,7 @@ def _connection_view(
         view,
         actions=recommend_connection_action(
             actions,
-            unhealthy=view.lifecycle not in WORKING,
+            unhealthy=view.lifecycle.tone.acted_on,
             missing_scope_count=len(view.missing_scopes),
             unknown_scope_count=sum(state.available is None for state in states),
         ),
