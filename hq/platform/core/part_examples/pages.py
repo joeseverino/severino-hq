@@ -348,8 +348,8 @@ ASK_STATES = {
             ),
         ),
     ),
-    # In rows: one never pressed, which holds no line under its button, beside
-    # one whose press is answered, whose line opens with the answer.
+    # In rows: one never pressed beside one whose press is answered, each
+    # row keeping the line its answer stands on, so a press moves nothing.
     "in-rows-idle-and-answered": Example(
         '{% section "Example connections 2" %}{% data_table table %}{% endsection %}',
         lambda: _asked(
