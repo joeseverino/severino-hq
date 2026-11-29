@@ -265,13 +265,17 @@ details[open] > summary .ladder-more::after { transform: rotate(90deg); }
   border-radius: var(--radius);
 }
 /* A narrow one stacks the stop's value and its evidence under its kind, and
-   what opening it shows at the end of the kind's line. */
+   what opening it shows at the end of the kind's line. A route laid across
+   (below) has its own columns, which these placements would cross, setting
+   what opening a stop shows on the route's line. */
 @container route (max-width: 24rem) {
-  .check-ladder.is-route > .ladder-rung > details > summary { grid-template-columns: auto minmax(0, 1fr) max-content; row-gap: 0; }
-  .check-ladder.is-route > .ladder-rung > details > summary > :not(.ladder-mark) { grid-column: 2 / -1; }
-  .check-ladder.is-route > .ladder-rung > details > summary > .ladder-mark { grid-row: span 2; }
-  .check-ladder.is-route > .ladder-rung > details > summary > .ladder-kind { grid-area: 1 / 2; }
-  .check-ladder.is-route > .ladder-rung > details > summary > .ladder-kind ~ .ladder-more { grid-area: 1 / 3; }
+  @container not style(--across: 1) {
+    .check-ladder.is-route > .ladder-rung > details > summary { grid-template-columns: auto minmax(0, 1fr) max-content; row-gap: 0; }
+    .check-ladder.is-route > .ladder-rung > details > summary > :not(.ladder-mark) { grid-column: 2 / -1; }
+    .check-ladder.is-route > .ladder-rung > details > summary > .ladder-mark { grid-row: span 2; }
+    .check-ladder.is-route > .ladder-rung > details > summary > .ladder-kind { grid-area: 1 / 2; }
+    .check-ladder.is-route > .ladder-rung > details > summary > .ladder-kind ~ .ladder-more { grid-area: 1 / 3; }
+  }
 }
 /* Across: while no stop is open and every stop gets 9rem, enough for its
    kind and an address with its port, the route is one row, never wrapped
