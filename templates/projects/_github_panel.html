@@ -12,23 +12,23 @@ reading; nothing here calls GitHub.
       <small class="one-line" title="{{ repo.head.message }}">{{ repo.head.message }}</small>
       <small>{% if repo.head.author %}{{ repo.head.author }}{% if repo.head.date %}{% dot %}{% endif %}{% endif %}{% if repo.head.date %}{{ repo.head.date|when_text }}{% endif %}</small>
     {% endfact %}
-    {% fact "Checks" icon="check-circle" tone=repo.checks_tone %}
-      {% if repo.checks.state == 'failure' %}Failing{% elif repo.checks.state == 'pending' %}Running{% elif repo.checks.state == 'success' %}Passing{% else %}None{% endif %}
+    {% fact "Checks" icon="check-circle" %}
+      {% status repo.checks_said %}
     {% detail %}
       <small>{% if repo.checks.failing %}{% listed repo.checks.failing kind="words" %}{% elif repo.checks.total %}{{ repo.checks.total }} on this commit{% if repo.checks.running %}, {{ repo.checks.running }} still running{% endif %}{% else %}Nothing runs on this commit.{% endif %}</small>
     {% endfact %}
-    {% fact "Production" icon="deploy" tone=repo.production_tone %}
+    {% fact "Production" icon="deploy" %}
       {% if repo.production %}{% entity repo.production.url|outside label=repo.production_said %}{% else %}None{% endif %}
     {% detail %}
       {% if repo.production %}
         <small><code>{{ repo.production.sha|slice:":7" }}</code>{% dot %}{{ repo.production.created_at|when_text }}{% if repo.production.sha != repo.head.sha %}{% dot %}{{ repo.default_branch }} has newer commits{% endif %}</small>
-        {% if repo.production.verified %}<small>{% if repo.production_verified %}{% status "Verified before deploying" tone=repo.verified_tone tip=repo.verification_tip %}{% else %}{% status "Verification failed" tone=repo.verified_tone tip=repo.verification_tip %}{% endif %}</small>{% endif %}
+        {% if repo.verification_said %}<small>{% status repo.verification_said tip=repo.verification_tip %}</small>{% endif %}
       {% else %}
         <small>No deployments on GitHub.</small>
       {% endif %}
     {% endfact %}
-    {% fact "Security" icon="shield" tone=repo.alerts_tone %}
-      {% if repo.alerts %}{% if repo.open_alerts %}{% entity repo.alerts_url|outside label=repo.open_alerts|counted:"open alert,open alerts" %}{% else %}{% entity repo.alerts_url|outside label="Clear" %}{% endif %}{% else %}Not available{% endif %}
+    {% fact "Security" icon="shield" %}
+      {% if repo.alerts %}{% entity repo.alerts_url|outside label=repo.alerts_said %}{% else %}{% status repo.alerts_said %}{% endif %}
     {% detail %}
       {% if repo.alerts %}
         <small>{% if repo.severities %}{% listed repo.severities kind="words" %}{% else %}No open alerts.{% endif %}</small>
@@ -44,8 +44,8 @@ reading; nothing here calls GitHub.
     </div>{% endfact %}
     {% if posture.measured %}
       {% url "posture" as posture_url %}
-      {% fact "Repository settings" url=posture_url id="github-settings" tone=posture.unmet|yesno:"attention," %}
-        {{ posture.met }} of {{ posture.measured|counted:"check passes,checks pass" }}
+      {% fact "Repository settings" url=posture_url id="github-settings" %}
+        {% status posture.passing %}
       {% detail %}
         <small>{% if repo.private %}Private{% else %}Public{% endif %} repo rules</small>
       {% panel %}

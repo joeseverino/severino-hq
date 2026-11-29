@@ -47,7 +47,7 @@ from .moments import Span, moment, when
 from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
-from .tone import Severity, Tone
+from .tone import Phrase, Severity, Tone
 from .ui import counted
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
@@ -296,11 +296,12 @@ class Repository:
         return self.record.get("checks", {}).get("state") == "failure"
 
     @property
-    def checks_tone(self) -> str:
-        """The head's checks as a tone: none while nothing runs on it."""
+    def checks_said(self) -> Phrase:
+        """The head's checks in a word and their tone: none while nothing runs on it."""
 
         said = str(self.record.get("checks", {}).get("state") or "")
-        return check_state(said).tone if said else ""
+        words = {"failure": "Failing", "pending": "Running", "success": "Passing"}.get(said, "None")
+        return Phrase(words, check_state(said).tone if said else "")
 
     @property
     def failing_runs(self) -> tuple[ActionLink, ...]:
@@ -344,14 +345,15 @@ class Repository:
         return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
 
     @property
-    def alerts_tone(self) -> str:
-        """The open alerts as a tone: none where GitHub offers no alerts."""
+    def alerts_said(self) -> Phrase:
+        """The open alerts counted in their tone: "Not available" where GitHub offers none."""
 
-        if self.serious_alerts:
-            return Tone.SERIOUS
-        if self.open_alerts:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.record.get("alerts") else ""
+        if not self.record.get("alerts"):
+            return Phrase("Not available")
+        if not self.open_alerts:
+            return Phrase("Clear", Tone.GOOD)
+        words = counted(self.open_alerts, "open alert", "open alerts")
+        return Phrase(words, Tone.SERIOUS if self.serious_alerts else Tone.ATTENTION)
 
     @property
     def update_pulls(self) -> list[dict[str, Any]]:
@@ -517,22 +519,30 @@ class Repository:
         return next(iter(self.releases), None)
 
     @property
-    def production_said(self) -> str:
-        """How production's last deploy ended, in a few words: "" where there is none."""
+    def production_said(self) -> Phrase:
+        """How production's last deploy ended, in a few words and their tone: "" where there is none."""
 
-        return deploy_outcomes.said(self.production)[0] if self.production else ""
-
-    @property
-    def production_tone(self) -> str:
-        """Production's last deploy as a tone: none where there is none."""
-
-        return deploy_outcomes.said(self.production)[1] if self.production else ""
+        return Phrase(*deploy_outcomes.said(self.production)) if self.production else Phrase("")
 
     @property
-    def verified_tone(self) -> str:
-        """``production_verified`` as a tone: none where the deploy ran no check."""
+    def deploy_said(self) -> Phrase:
+        """Production's last deploy and whether it passed the checks it ran, in their tone."""
 
-        return {True: Tone.GOOD, False: Tone.SERIOUS}.get(self.production_verified, "")
+        if self.production_verified:
+            return Phrase("Verified", Tone.GOOD)
+        if self.production_verified is False:
+            return Phrase("Failed its checks", Tone.SERIOUS)
+        return Phrase("Deployed" if self.production else "No deploy found")
+
+    @property
+    def verification_said(self) -> Phrase:
+        """What the checks production's last deploy ran came to, where it ran any."""
+
+        if self.production_verified is None:
+            return Phrase("")
+        if self.production_verified:
+            return Phrase("Verified before deploying", Tone.GOOD)
+        return Phrase("Verification failed", Tone.SERIOUS)
 
     @property
     def deployed_cleanly(self) -> bool:

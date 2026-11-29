@@ -157,7 +157,7 @@ class WorkflowRunTests(SimpleTestCase):
 class ToneTests(SimpleTestCase):
     def test_alerts_are_serious_by_a_serious_one_attention_by_any_good_when_clear_and_toneless_unoffered(self):
         def tone(**counts):
-            return repository(alerts={"dependabot": counts}).alerts_tone
+            return repository(alerts={"dependabot": counts}).alerts_said.tone
 
         self.assertEqual((tone(high=1, low=2), tone(low=1), tone(low=0)), ("serious", "attention", "good"))
-        self.assertEqual(repository().alerts_tone, "")
+        self.assertEqual(repository().alerts_said.tone, "")
