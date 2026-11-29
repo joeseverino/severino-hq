@@ -504,6 +504,17 @@ VISIT_REFRESH_STATES = {
         },
         heads_the_page=True,
     ),
+    # Its readings refused, said in a sentence longer than the offer of a
+    # newer reading: whole where the line has the room, cut where it has not.
+    "failed": Example(
+        '{% include "partials/_page_head.html" %}{% include "partials/_visit_refresh.html" with visit=page_visit %}',
+        lambda: {
+            "page": Page(title="Example host 3", trail=(("Example machines", "/example/"),)),
+            "page_visit": PageVisit("machine", "example-host-03"),
+            "visit_standing": Standing(FAILED, note="The example host can't be read again: this is as it was saved."),
+        },
+        heads_the_page=True,
+    ),
     "region": Example(
         '{% card element="div" data_example_region=True %}{% include "partials/_visit_refresh.html" with '
         'subject="page" name="example" refresh="[data-example-region]" %}<p>An example line.</p>{% endcard %}'

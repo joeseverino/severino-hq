@@ -39,17 +39,18 @@
    it (pages.css), cut there and whole in its title (ask.js). */
 .page-head:not(:has([data-reading-age])) > .page-actions > .ask > .ask-said > .ask-note { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A page's note ends the head's first line (page.css), and a script fills it
-   once the page is drawn. It stands in a slot as wide as its unseen struts
-   (_visit_refresh.html), each a sentence HQ writes word for word with the
-   dot's room before it, so the slot is drawn at its width before anything is
-   said, and the trail beside it never moves whatever the note says. The note
-   asks the slot for no size (`contain: size`), takes the height the line's
-   other part gives it, and says one line at its end, clipped to that height,
-   so those sentences are whole, only a failure's is cut, and on a line of its
-   own (page.css) it says nothing. Its end keeps a ring's room for a link. */
+   once the page is drawn. Its slot is at least as wide as its unseen strut
+   (_visit_refresh.html), the offer of a newer reading with the dot's room
+   before it, and takes all the line the trail leaves (page.css), so the slot
+   is drawn at its width before anything is said, and the trail beside it
+   never moves whatever the note says. The note asks the slot for no size
+   (`contain: size`), takes the height the line's other part gives it, and
+   says one line at its end, clipped to that height, so the offer is whole, a
+   longer sentence is cut only where the line has no room for it, and on a
+   line of its own it says nothing. Its end keeps a ring's room for a link. */
 .page-trail-row > .visit-slot {
   display: grid;
-  flex: none;
+  flex: 1 0 auto;
   order: 1;
   align-self: stretch;
   max-inline-size: 100%;

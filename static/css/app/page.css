@@ -53,12 +53,14 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .page-head-copy > :not(.page-trail-row, .page-name) { order: 1; }
 /* The head's first line: the trail, then at its end the note of a page about
    one thing (partials/_visit_refresh.html) in the room it keeps (cuts.css).
-   A trail longer than the line wraps between its steps inside it, leaving the
-   note its room. Its gap gives way first; a note a word or date leaves no room
-   wraps to a line of no height (cuts.css), so neither runs past the edge. */
+   The trail takes the line first, up to its whole length, and the note's slot
+   the rest. A trail longer than the line wraps between its steps inside it,
+   leaving the note its room. Its gap gives way first; a note a word or date
+   leaves no room wraps to a line of no height (cuts.css), so neither runs
+   past the edge. */
 .page-trail-row { display: flex; flex-wrap: wrap; align-items: baseline; }
 .page-trail-row:has(> .visit-slot)::after { content: ""; flex: 1000 0 0; inline-size: var(--space-6); max-inline-size: var(--space-6); }
-.page-trail-row > :not(.visit-slot) { flex: 1 1 0; }
+.page-trail-row > :not(.visit-slot) { flex: 1000 1 0; max-inline-size: max-content; }
 .page-head-copy > .page-trail-row { margin-bottom: calc(-1 * var(--space-2)); }
 /* The name and what it is: a long name wraps in its own column at its spaces
    and seams beside the controls. */
