@@ -303,10 +303,6 @@ REPLACES = "replaces"
 # The key of an operation's input holding the step HQ queues once it ends
 # (``follow``): HQ's own, never told to the worker that runs it.
 THEN = "then"
-# The key of a run's result holding the unit its playbook started on each of
-# its machines and left running (``RunStated.handoff``), while HQ holds it
-# and once it settles.
-HANDOFF = "handoff"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
