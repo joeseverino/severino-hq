@@ -10,6 +10,8 @@ from hq.domains.control_plane.reading_parts import RefusedPart
 
 from . import finding_steps, findings
 from .answer_fields import AsRead, DateTime, ObservedAt
+from .answers.parts import WrittenLink
+from .answers.reading import Aged
 from .connection_catalog import AUTHORITY_LABELS, EVIDENCE_LABELS
 from .connection_contracts import GRANT_MODELS, ConnectionFact, ConnectionLink
 from .connection_lifecycle import Lifecycle
@@ -18,8 +20,6 @@ from .credential_sight import SightState
 from .describe import Describe, listed
 from .json_schemas import Written
 from .policy_links import PolicyName
-from .reading_records import Aged
-from .record_parts import WrittenLink
 from .tone import Tone
 from .ui import ended
 from .workflows import WrittenAction

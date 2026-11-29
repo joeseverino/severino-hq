@@ -49,14 +49,14 @@ from .security import Capability, Principal
 from .ui import ended
 from .visit_refresh import VISIT_REFRESH, VisitRefreshCommand, request_visit_refresh
 lazy from . import connection_context, derived_reads, machines
+lazy from .answers.path import HopRow
+lazy from .answers.reading import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
 lazy from .connection_records import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
 lazy from .credential_sight import credential_sight, fed_kinds, sight_by_connection
 lazy from .freshness import freshness
 lazy from .infrastructure import enabled_resources
 lazy from .locate import index_of
-lazy from .path_records import HopRow
 lazy from .projection import read_once
-lazy from .reading_records import ReadingItem, ReadingRecord, ReadingRow, RecordItem, RecordQuery
 lazy from .resource_refusals import READINGS
 
 

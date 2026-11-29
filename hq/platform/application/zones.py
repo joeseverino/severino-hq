@@ -30,14 +30,14 @@ lazy from hq.platform.application.resource_capabilities import offered_changes
 from .absence import Absent
 from .adoption import NOTHING_LIVE_CHANGED, AdoptCommand, unmanaged
 from .answer_fields import CallMessage
+from .answers.domain import DomainRecord, DomainRow
+from .answers.managed import ManagedResourceItem
 from .card_items import ListRow
 from .command_fields import Describe
 from .contracts import Effect
-from .domain_records import DomainRecord, DomainRow
 from .entity_links import entity_link
 from .infrastructure import enabled_resources, resource_health
 from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec
-from .managed_records import ManagedResourceItem
 from .record_errors import PolicyError, RecordNotFound
 from .resources import BoundedQuery
 from .security import Capability, Principal

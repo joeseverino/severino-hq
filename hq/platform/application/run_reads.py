@@ -17,10 +17,10 @@ from django.utils import timezone
 from hq.domains.jobs.models import Job, JobState
 
 from .answer_fields import AsRead
+from .answers.managed import AskedAt
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
-from .managed_records import AskedAt
 from .moments import moment
 from .projection import iso, page_of
 from .record_errors import RecordNotFound

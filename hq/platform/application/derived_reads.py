@@ -22,25 +22,25 @@ from .security import Principal
 from .standards import CheckResult, Measurement
 lazy from . import connections, dashboard, estate, machines, request_context
 lazy from .action_items import filter_items
+lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
+lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
+lazy from .answers.parts import CheckPart, MeasurementPart
+lazy from .answers.path import HopRow, ObservedPart, PathRecord, RoutePart
+lazy from .answers.reading import ReadingItem, ReadingRecord, RecordItem, record_filter
+lazy from .answers.relationship import JoinedReadingPart, RelationshipsRecord
 lazy from .command_center import estate_search
 lazy from .connection_records import CredentialRecord, TallyPart
 lazy from .credential_sight import credential_sight, standing
-lazy from .domain_records import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
 lazy from .glance import machine_metrics
 lazy from .hq_self import serving
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
-lazy from .machine_records import LoadPart, MachineRecord, PeeringPart, PresencePart
-lazy from .path_records import HopRow, ObservedPart, PathRecord, RoutePart
 lazy from .paths import path_to
 lazy from .plugins import checked_cards
 lazy from .projection import iso
-lazy from .reading_records import ReadingItem, ReadingRecord, RecordItem, record_filter
-lazy from .record_parts import CheckPart, MeasurementPart
 lazy from .record_saves import row
-lazy from .relationship_records import JoinedReadingPart, RelationshipsRecord
 lazy from .relationships import readout_records, relationships_for
 lazy from .request_path import request_path, serialize_request_path
 lazy from .search import global_search

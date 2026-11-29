@@ -35,9 +35,9 @@ from .tone import Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import connections, derived_reads, services, zones
+lazy from .answers.estate import EstateFigure
 lazy from .connection_catalog import connection_total
 lazy from .connections import connection_rows, connection_standing, credential_refusals
-lazy from .estate_records import EstateFigure
 lazy from .facts import Subject, inventory_about, readings
 lazy from .infrastructure import enabled_resources
 lazy from .machines import MachineState, in_states

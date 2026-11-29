@@ -40,6 +40,7 @@ from .run_outcome import OUTCOME, Ending, ended_as
 from .security import Principal
 from .tone import Tone, Toned
 lazy from .absence import NOT_CHECKED
+lazy from .answers.managed import HealthPart, ManagedResourceItem
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consented, consent
@@ -47,7 +48,6 @@ lazy from .delivery_progress import deploying_label
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
 lazy from .locate import names_by_connection
-lazy from .managed_records import HealthPart, ManagedResourceItem
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import OperationItem, ResourceSaved, queue_reconcile

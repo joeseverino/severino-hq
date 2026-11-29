@@ -2,10 +2,10 @@
 
 from typing import Annotated, Any, TypedDict
 
-from .answer_fields import AsRead
-from .describe import Describe
-from .json_schemas import Written
-from .topology_model import RelationGroup
+from ..answer_fields import AsRead
+from ..describe import Describe
+from ..json_schemas import Written
+from ..topology_model import RelationGroup
 
 
 class JoinedReadingPart(TypedDict):

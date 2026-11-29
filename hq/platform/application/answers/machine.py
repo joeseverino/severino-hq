@@ -2,11 +2,11 @@
 
 from typing import Annotated, TypedDict
 
-from .answer_fields import DateTime, ObservedAt, PageUrl
-from .describe import Describe, listed
-from .record_parts import ComposeProject
-from .tone import Tone
-from .ui import ended
+from ..answer_fields import DateTime, ObservedAt, PageUrl
+from ..describe import Describe, listed
+from ..tone import Tone
+from ..ui import ended
+from .parts import ComposeProject
 
 
 class RolePart(TypedDict):

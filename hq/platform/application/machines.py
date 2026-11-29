@@ -30,12 +30,12 @@ from .tailnet import TAILNET_KIND
 from .tailnet_presence import Presence, tailnet_presence
 from .tone import Tone, Toned
 lazy from . import connections, derived_reads
+lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connection_lifecycle import WORKING
 lazy from .connections import connection_rows, connection_standing
 lazy from .entity_links import entity_link
 lazy from .facts import Subject, kept_by, record_read_at, snapshots_of
 lazy from .infrastructure import enabled_resources
-lazy from .machine_records import MachineRecord, MachineRow
 lazy from .machine_roles import role_context, roles_of
 lazy from .projection import read_once
 lazy from .reach import network_of

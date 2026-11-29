@@ -2,8 +2,8 @@
 
 from typing import Annotated, TypedDict
 
-from .answer_fields import PageUrl
-from .describe import Describe
+from ..answer_fields import PageUrl
+from ..describe import Describe
 
 
 class Match(TypedDict):

@@ -16,7 +16,7 @@ from .projection import MAX_PAGE_SIZE, projection_scope
 from .resources import TopQuery, resource_search_capabilities
 from .security import Capability, Principal
 lazy from . import derived_reads
-lazy from .search_records import Match
+lazy from .answers.search import Match
 
 MAX_SEARCH_RESULTS = 5000
 

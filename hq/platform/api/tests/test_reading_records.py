@@ -83,7 +83,7 @@ class ReadingRecordsEachDoorTests(TestCase):
                 self.assertEqual(response.json()["error"]["code"], "invalid_input")
 
     def test_every_kinds_records_are_filtered_by_fields_of_their_own(self):
-        from hq.platform.application.reading_records import record_filter
+        from hq.platform.application.answers.reading import record_filter
 
         runs = WORKFLOW_RUN_KIND
         for door in each_door(self, READER, "list_resource"):

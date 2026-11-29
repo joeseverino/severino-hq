@@ -1,6 +1,6 @@
 """The parts several kinds' records answer in alike: a link, a source, a check.
 
-Each kind's row, item and record is a TypedDict in its own ``<kind>_records``
+Each kind's row, item and record is a TypedDict in its own ``answers.<kind>``
 module. The API document types each read by them, and a test holds every
 answer on the showcase data to its type. A part in its source's own shape is
 ``AsRead``.
@@ -8,13 +8,13 @@ answer on the showcase data to its type. A part in its source's own shape is
 
 from typing import Annotated, Any, TypedDict
 
-from .describe import Describe, listed
-from .entity_links import EntityLink
-from .json_schemas import Written
-from .path_model import HopSource
-from .standards import INTENDED, Standing
-from .tone import Tone
-from .ui import ended
+from ..describe import Describe, listed
+from ..entity_links import EntityLink
+from ..json_schemas import Written
+from ..path_model import HopSource
+from ..standards import INTENDED, Standing
+from ..tone import Tone
+from ..ui import ended
 
 # What a container row and a machine's list of its containers say alike.
 type ComposeProject = Annotated[str, Describe("The compose project it belongs to; empty for one started on its own.")]

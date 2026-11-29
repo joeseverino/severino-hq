@@ -76,11 +76,11 @@ from .topology_model import (
 )
 lazy from . import derived_reads
 lazy from .adoption import manages_through
+lazy from .answers.relationship import RelationshipsRecord
 lazy from .domains import host_traffic
 lazy from .facts import kinds_read
 lazy from .hq_self import serving
 lazy from .integration_specs import DetailRead, ResourceSpec
-lazy from .relationship_records import RelationshipsRecord
 lazy from .topology_estate import add_estate
 
 

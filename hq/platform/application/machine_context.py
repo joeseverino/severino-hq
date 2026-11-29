@@ -24,10 +24,10 @@ from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
+lazy from .answers.machine import MachineRecord
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .finding_model import CONTAINERS_CARD, TAILNET_CARD
 lazy from .locate import host_of
-lazy from .machine_records import MachineRecord
 lazy from .machines import Machine
 lazy from .own_addresses import tailnet_sightings
 lazy from .policy_links import PolicyNames

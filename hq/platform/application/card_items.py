@@ -281,7 +281,7 @@ class ListRow:
         return None if isinstance(self.named, RowTitle) else self.named
 
     # What the row says, read off ``named`` and ``state`` where a record of
-    # it is written out whole (``domain_records.InsightRowPart``).
+    # it is written out whole (``answers.domain.InsightRowPart``).
     @property
     def title(self) -> str:
         return self.named.title if isinstance(self.named, RowTitle) else self.named.label

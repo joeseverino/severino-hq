@@ -17,14 +17,14 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.contract import READERS, READING_FACETS
 from hq.domains.control_plane.provider_adapters.contracts import REFUSALS
 
-from .answer_fields import AsRead, ObservedAt
-from .contracts import Closed
-from .credential_sight import SightState
-from .describe import Describe, listed
-from .input_errors import misnamed
-from .reasons import Checked, Reason
-from .resources import BoundedQuery, one_of
-from .ui import ended
+from ..answer_fields import AsRead, ObservedAt
+from ..contracts import Closed
+from ..credential_sight import SightState
+from ..describe import Describe, listed
+from ..input_errors import misnamed
+from ..reasons import Checked, Reason
+from ..resources import BoundedQuery, one_of
+from ..ui import ended
 
 
 class ReadingRow(TypedDict):

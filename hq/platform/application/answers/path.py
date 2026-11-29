@@ -2,10 +2,10 @@
 
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from .describe import Describe
-from .json_schemas import Written
-from .path_model import Certificate, Evidence, HopCheck
-from .record_parts import CheckPart, WrittenLink, WrittenSource
+from ..describe import Describe
+from ..json_schemas import Written
+from ..path_model import Certificate, Evidence, HopCheck
+from .parts import CheckPart, WrittenLink, WrittenSource
 
 
 class OverlayPart(TypedDict):

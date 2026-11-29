@@ -21,12 +21,12 @@ from . import (
     services,
 )
 from .adoption import ADOPT_SERVICE, AdoptServiceCommand, adopt_service
+from .answers.managed import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .contracts import Effect
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
-from .managed_records import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
 from .policy_fixes import request_empty_groups_removal
 from .records import EDIT, KEPT
 from .resource_capabilities import MACHINE_DETAILS

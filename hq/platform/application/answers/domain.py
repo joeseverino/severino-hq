@@ -2,12 +2,12 @@
 
 from typing import Annotated, TypedDict
 
-from .answer_fields import ObservedAt, PageUrl
-from .describe import Describe, listed
-from .managed_records import HealthPart
-from .record_parts import OptionalTone, WrittenLink
-from .tone import Tone
-from .ui import ended
+from ..answer_fields import ObservedAt, PageUrl
+from ..describe import Describe, listed
+from ..tone import Tone
+from ..ui import ended
+from .managed import HealthPart
+from .parts import OptionalTone, WrittenLink
 
 
 class ZoneMemberPart(TypedDict):

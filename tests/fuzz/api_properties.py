@@ -28,6 +28,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
+from hq.platform.application.answers.reading import record_filter
 from hq.platform.application.capabilities import CapabilitySpec
 from hq.platform.application.command_fields import Describe
 from hq.platform.application.domains import records_of
@@ -37,7 +38,6 @@ from hq.platform.application.integration_specs import STALE_WRITE_KEYWORD
 from hq.platform.application.integration_testing import override_integration_graph
 from hq.platform.application.integrations import compile_integration_graph
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
-from hq.platform.application.reading_records import record_filter
 from hq.platform.application.security import host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.core import seeds

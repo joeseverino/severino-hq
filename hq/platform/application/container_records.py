@@ -3,9 +3,9 @@
 from typing import Annotated, Any, TypedDict
 
 from .answer_fields import AsRead, PageUrl, PullUrl
+from .answers.parts import ComposeProject, MeasurementPart
 from .describe import Describe, listed
 from .json_schemas import Written
-from .record_parts import ComposeProject, MeasurementPart
 from .sequences import StepAnswer
 from .ui import ended
 from .upgrades import HIGH, LOW, MAJOR, MEDIUM, MINOR, PATCH, UNKNOWN_CHANGE, Blocker

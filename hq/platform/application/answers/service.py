@@ -2,17 +2,17 @@
 
 from typing import Annotated, Any, TypedDict
 
-from .answer_fields import PageUrl
-from .describe import Describe, listed
-from .exposure import LEVELS
-from .json_schemas import Written
-from .managed_records import HealthPart
-from .path_records import PathRecord
-from .record_parts import OptionalTone, WrittenLink
-from .services import HQ_MARK, LISTED, OBSERVED_MARK, PROSPECT
-from .tone import Tone
-from .ui import ended
-from .whereabouts import Origin
+from ..answer_fields import PageUrl
+from ..describe import Describe, listed
+from ..exposure import LEVELS
+from ..json_schemas import Written
+from ..services import HQ_MARK, LISTED, OBSERVED_MARK, PROSPECT
+from ..tone import Tone
+from ..ui import ended
+from ..whereabouts import Origin
+from .managed import HealthPart
+from .parts import OptionalTone, WrittenLink
+from .path import PathRecord
 
 
 class ServiceRow(TypedDict):

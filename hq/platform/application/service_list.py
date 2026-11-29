@@ -11,15 +11,8 @@ from typing import Any
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 
 from .adoption import ADOPT, AdoptCommand, adopt
-from .contracts import Effect
-from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
-from .path_records import PathRecord
-from .projection import page_of, projection_scope, read_once
-from .record_errors import RecordNotFound
-from .resources import EmptyQuery
-from .security import Capability
-from .service_facets import zone_holding
-from .service_records import (
+from .answers.path import PathRecord
+from .answers.service import (
     AliasRecordPart,
     ExposurePart,
     FacetPart,
@@ -28,6 +21,13 @@ from .service_records import (
     ServiceRow,
     SummaryPart,
 )
+from .contracts import Effect
+from .integration_specs import CapabilitySpec, DetailRead, ListRead, ResourceSpec, typed_keys
+from .projection import page_of, projection_scope, read_once
+from .record_errors import RecordNotFound
+from .resources import EmptyQuery
+from .security import Capability
+from .service_facets import zone_holding
 from .services import (
     CONTAINER_KIND,
     HQ_MARK,

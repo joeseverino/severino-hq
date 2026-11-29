@@ -5,11 +5,11 @@ from typing import Annotated, Any, NotRequired, TypedDict
 
 from hq.domains.control_plane.models import OperationRequest
 
-from .answer_fields import AsRead, DateTime, ObservedAt, UpdatedAt
-from .conditions import DEGRADED, DRIFTED, READY
-from .describe import Describe, listed
-from .infrastructure import RecordState
-from .ui import ended
+from ..answer_fields import AsRead, DateTime, ObservedAt, UpdatedAt
+from ..conditions import DEGRADED, DRIFTED, READY
+from ..describe import Describe, listed
+from ..infrastructure import RecordState
+from ..ui import ended
 
 
 class ConditionPart(TypedDict):
