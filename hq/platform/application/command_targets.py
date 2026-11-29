@@ -12,7 +12,7 @@ from hq.platform.core.errors import UpstreamUnavailable
 from .capabilities import CapabilitySpec
 from .command_fields import among, named_records, referred
 from .contracts import route_url
-from .entity_links import kind_label
+from .entity_links import kind_label, named_record
 from .field_masks import WHOLE_RECORD
 from .integration_specs import ON_ITS_PAGE
 from .integrations import held_graph
@@ -44,11 +44,11 @@ def item_name(item: dict[str, Any]) -> str:
     return ""
 
 
-def _option(item: dict[str, Any], value: str) -> CommandTargetOption:
+def _option(item: dict[str, Any], value: str, resource: str, key: str) -> CommandTargetOption:
     kind = item.get("kind")
-    # A type of thing (a kind of reading) is no member of a type to be offered under.
-    group = kind_label(kind) if isinstance(kind, str) and kind.strip() and kind != value else ""
-    return CommandTargetOption(value, item_name(item) or value, group)
+    # A choice addressed by its kind (a type of reading) is a type, under none.
+    group = kind_label(kind) if isinstance(kind, str) and kind.strip() and key != "kind" else ""
+    return CommandTargetOption(value, named_record(resource, value) or item_name(item) or value, group)
 
 
 def _told_apart(listed: list[tuple[CommandTargetOption, str]]) -> list[CommandTargetOption]:
@@ -174,7 +174,9 @@ def resource_options(
         if raw_value is None:
             continue
         value = str(raw_value)
-        options.append((_option(item, value), str(item.get("summary") or ("" if value.isdecimal() else value))))
+        options.append(
+            (_option(item, value, resource.name, key), str(item.get("summary") or ("" if value.isdecimal() else value)))
+        )
     return tuple(sorted(_told_apart(options), key=lambda option: option.label.casefold()))
 
 
@@ -203,7 +205,8 @@ def with_requested_target(
     item = detail.get("resource", detail)
     if not isinstance(item, dict):
         return options
-    listing = resource_registry()[spec.subject_resource].listing
+    held = resource_registry()[spec.subject_resource]
+    listing = held.listing
     # A filter the listing declares keeps any of its comma-separated values of its lookup.
     lookups = {each.name: each.lookup for each in listing.filters} if listing else {}
     for field, value in spec.target_query:
@@ -211,7 +214,7 @@ def with_requested_target(
             return options
         if field not in lookups and item.get(field) != value:
             return options
-    return (_option(item, target), *options)
+    return (_option(item, target, held.name, held.identifier or ""), *options)
 
 
 def capability_target_initial(spec: CapabilitySpec, target: str, *, principal: Principal) -> dict[str, Any]:

@@ -169,6 +169,14 @@ def record_names() -> Mapping[str, str]:
     )
 
 
+def named_record(resource: str, identity: str) -> str:
+    """What a person calls the record of ``resource`` filed as ``identity``,
+    where ``resource`` lists a kind named by more than its identity; else ""."""
+
+    kind = next((kind for kind, node in NODE_KINDS.items() if node.plural == resource and kind in _NAMED), "")
+    return _NAMED[kind](identity) if kind else ""
+
+
 def node_name(node: Any) -> str:
     """What a page calls a topology node: a record by the name it stands for."""
 

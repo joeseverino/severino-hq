@@ -11,9 +11,10 @@ from hq.domains.projects.models import Project
 from hq.platform.application.absence import DoesNotApply
 from hq.platform.application.action_links import command_url
 from hq.platform.application.capabilities import Ran, command_spec
-from hq.platform.application.command_targets import capability_target_options
+from hq.platform.application.command_targets import capability_target_options, record_options
+from hq.platform.application.integration_specs import capability_schema
 from hq.platform.application.markup_testing import elements, links, select, text, texts, with_class, within
-from hq.platform.application.security import Capability, Principal
+from hq.platform.application.security import Capability, Principal, cli_principal
 from hq.platform.application.tests.writers import drawn_key
 from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.models import AuditLog, IdempotencyRecord
@@ -190,6 +191,16 @@ class CommandViewTests(SignedInTestCase):
         self.assertNotIn("Idempotency Key", text(response))
         self.assertNotContains(response, "request_certificate_renewal")
         self.assertNotContains(response, "provider work runs outside this page request")
+
+    def test_a_choice_says_its_name_and_a_type_stands_under_no_heading(self):
+        schema = capability_schema(command_spec("infrastructure.controller.refresh"))
+        offered = record_options(schema, principal=cli_principal())
+
+        kinds = offered["kinds"] or ()
+        self.assertTrue(kinds)
+        for option in kinds:
+            self.assertNotIn(option.value, option.label)
+            self.assertEqual(option.group, "")
 
     def test_target_choices_cost_the_same_however_many_targets(self):
         principal = Principal(
