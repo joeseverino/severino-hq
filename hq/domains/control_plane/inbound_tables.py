@@ -11,13 +11,17 @@ from hq.platform.application.inbound_reads import subject_words
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 
 def _event(item: dict[str, Any]) -> Cell:
-    """The event by the provider's name for it, and who sent it. Plain text,
-    as a readout would draw "push" in words and "pull_request" in code."""
+    """The event in its declaration's words, and beneath them who sent it
+    and the provider's own name for it."""
 
-    return Cell(item["event"], lines=(Cell(item["provider_label"], muted=True),))
+    event, spec = item["event"], INBOUND.get(item["provider"])
+    said = spec.said(event) if spec is not None else event
+    named = (Cell(event, muted=True, readout=True, dot=True),) if said != event else ()
+    return Cell(said, lines=(Cell(item["provider_label"], muted=True, parts=named),))
 
 
 EVENT_COLUMNS = (
@@ -62,8 +66,14 @@ def _channel(taken: Taken) -> Cell:
     return Cell(taken.source.label, parts=(replace(Cell.state(taken.heard), dot=True),))
 
 
+def _events(taken: Taken) -> Cell:
+    """The events in their declaration's words, the provider's names beneath."""
+
+    return Cell(", ".join(taken.said), lines=(Cell(", ".join(taken.events), muted=True, readout=True),))
+
+
 TAKEN_COLUMNS = (
-    TableColumn("Events", cell=lambda taken: Cell(", ".join(taken.events))),
+    TableColumn("Events", cell=_events),
     TableColumn("Makes due", cell=lambda taken: _kinds(taken.reads)),
     TableColumn("Kept current", drop=2, cell=lambda taken: _kinds(taken.kept, muted=True)),
     TableColumn("Channel", kind="status", drop=1, cell=_channel),

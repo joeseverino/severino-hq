@@ -784,24 +784,25 @@ CONNECTIONS = {
     ),
 }
 
-# Cloudflare's notifications on what HQ reads of the account, each alert type
+# Cloudflare's notifications on what HQ reads of the account, each alert type in words
 # by its alert_type (the Alerting API's alert types,
 # https://developers.cloudflare.com/api/resources/alerting/), making its reading
 # due and the alert history's, which has a row for it. Worker Issues alerts as
 # workers_observability_real_time_issue; the vendored spec's pin predates it.
 _ALERTED = {
-    "universal_ssl_event_type": (readings.EDGE_CERTIFICATE_KIND,),
-    "dedicated_ssl_certificate_event_type": (readings.EDGE_CERTIFICATE_KIND,),
-    "access_custom_certificate_expiration_type": (),
-    "expiring_service_token_alert": (readings.ACCESS_SERVICE_TOKEN_KIND,),
-    "tunnel_health_event": (readings.TUNNEL_KIND,),
-    "tunnel_update_event": (readings.TUNNEL_KIND,),
-    "pages_event_alert": (readings.PAGES_PROJECT_KIND,),
-    "workers_observability_real_time_issue": (readings.WORKER_KIND,),
+    "universal_ssl_event_type": ("Universal certificate", (readings.EDGE_CERTIFICATE_KIND,)),
+    "dedicated_ssl_certificate_event_type": ("Advanced certificate", (readings.EDGE_CERTIFICATE_KIND,)),
+    "access_custom_certificate_expiration_type": ("Access mTLS certificate expiring", ()),
+    "expiring_service_token_alert": ("Access service token expiring", (readings.ACCESS_SERVICE_TOKEN_KIND,)),
+    "tunnel_health_event": ("Tunnel health", (readings.TUNNEL_KIND,)),
+    "tunnel_update_event": ("Tunnel created or deleted", (readings.TUNNEL_KIND,)),
+    "pages_event_alert": ("Pages project", (readings.PAGES_PROJECT_KIND,)),
+    "workers_observability_real_time_issue": ("Worker issue", (readings.WORKER_KIND,)),
 }
 INBOUND = {
     "cloudflare_api": InboundSpec(
-        {event: (*kinds, readings.ALERT_KIND) for event, kinds in _ALERTED.items()},
+        {event: (*kinds, readings.ALERT_KIND) for event, (_words, kinds) in _ALERTED.items()},
+        named={event: words for event, (words, _kinds) in _ALERTED.items()},
         path="/cloudflare",
         # A generic webhook carries the destination's secret itself in
         # cf-webhook-auth (developers.cloudflare.com, Notifications, Configure

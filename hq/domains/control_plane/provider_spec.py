@@ -1,9 +1,6 @@
-"""What a provider declaration is made of, and nothing that declares one.
-
-Every provider module builds its declaration from these, and the registry in
-``control_plane.providers`` derives everything else from what they emit. Kept
-apart from both so a provider can import its vocabulary without importing the
-registry that collects it.
+"""What a provider declaration is made of, and nothing that declares one,
+so a provider imports its vocabulary without the registry in
+``control_plane.providers`` that collects and derives from it.
 """
 
 import logging
@@ -359,10 +356,15 @@ class InboundSpec:
     # An event's subject as a person reads it, from the provider's own name
     # for it, which matching and asking keep.
     worded: Callable[[str], str] = str
+    # Each event in words, by the provider's name for it: what a page heads
+    # it by, the name beneath.
+    named: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.events or not all(self.events.values()):
             raise ValueError("An inbound declaration names each event's readings.")
+        if set(self.named) != set(self.events) or not all(self.named.values()):
+            raise ValueError("An inbound declaration words each event it takes, and only those.")
         if not set(self.facts) <= set(self.events) or (self.facts and not self.path):
             raise ValueError("A fact is a declared event's, read from a body the Worker receives.")
         if not set(self.complete) <= {kind for kinds in self.events.values() for kind in kinds}:
@@ -383,6 +385,13 @@ class InboundSpec:
         name = event if event in self.events else event.rpartition(".")[0]
         return name if name in self.events else ""
 
+    def said(self, event: str) -> str:
+        """``event`` in words, its action after them; its name for one HQ does not take."""
+
+        if not (entry := self.declared(event)):
+            return event
+        return f"{self.named[entry]} {event.removeprefix(entry + '.')}" if entry != event else self.named[entry]
+
     def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
         """The readings ``event`` makes due; none for one HQ does not take,
         or one with a fact, which only draws unless what ``fact`` says asks."""
@@ -400,12 +409,9 @@ class ProviderModel(Closed):
     @classmethod
     @checked
     def _settle_line_endings(cls, value: Any) -> Any:
-        """Store one newline, whatever the browser sent.
-
-        HTML submits a textarea as CRLF and every provider returns LF, so a multi-line
-        field saved through a form would never equal the document read back. Asked of
-        every string field rather than the ones that have textareas today.
-        """
+        """Store one newline, whatever the browser sent: a textarea submits
+        CRLF and every provider returns LF, so a saved field would never equal
+        what is read back."""
 
         if isinstance(value, str) and "\r" in value:
             return value.replace("\r\n", "\n").replace("\r", "\n")
@@ -525,13 +531,9 @@ SERVICE_FACETS: tuple[tuple[ServiceFacet, str], ...] = tuple(
 
 @dataclass(frozen=True, slots=True)
 class NameContext:
-    """What HQ already knows about a hostname, offered to the next question.
-
-    Each field was worked out on the way in and is passed rather than re-derived,
-    because a form that cannot see it asks again, or proposes a failure (a Let's
-    Encrypt certificate for a name in no public zone). Built in the application
-    layer, which may touch the database; every field defaults, so a caller that
-    knows nothing yet is a legal caller.
+    """What HQ already knows about a hostname, offered to the next question,
+    so a form neither asks again nor proposes a failure (a Let's Encrypt
+    certificate for a name in no public zone). Every field defaults.
     """
 
     hostname: str = ""
@@ -963,13 +965,7 @@ class ProviderResolutionContext:
 
 
 def expiry_phrase(stamp: str | datetime) -> str:
-    """An expiry a person can act on: the date, and how long that leaves.
-
-    The raw ISO timestamp is what the provider reports and the wrong thing to
-    print. "2026-10-23T22:00:38+00:00" has to be read and subtracted from today
-    before it means anything, and the number it resolves to (how many days are
-    left) is the entire reason anyone looks at it.
-    """
+    """An expiry a person can act on: the date, and the days it leaves."""
 
     expires = stamp if isinstance(stamp, datetime) else moment(stamp)
     if expires is None:

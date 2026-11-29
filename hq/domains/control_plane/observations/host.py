@@ -575,6 +575,8 @@ DEPENDENCY_RUN = "dependency_run"
 # whose every end is its outcome.
 UNIT_FAILURES = ("failed", "timeout", "canceled")
 JOB_ENDS = ("done", *UNIT_FAILURES)
+# How each end of a job is said after what ended.
+_ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
 INBOUND = {
     PROVIDER: InboundSpec(
         {
@@ -585,6 +587,12 @@ INBOUND = {
                 for result in JOB_ENDS
             },
             DOCKER_CONTAINER: CONTAINER_CHANGED,
+        },
+        named={
+            UNIT_FAILED: "Unit failed",
+            **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in UNIT_FAILURES},
+            **{f"{DEPENDENCY_RUN}.{result}": f"Dependency run {_ENDED[result]}" for result in JOB_ENDS},
+            DOCKER_CONTAINER: "Container changed",
         },
         # A unit's event names it as systemd does; a container's name holds
         # no escape, so it reads the same.

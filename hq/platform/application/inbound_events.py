@@ -123,6 +123,8 @@ class Taken:
     # Its channel's standing now.
     heard: WorkerState
     events: tuple[str, ...]
+    # Each of ``events`` in its declaration's words.
+    said: tuple[str, ...]
     reads: tuple[str, ...]
     # Those of ``reads`` the declaration keeps current while its channel is heard.
     kept: tuple[str, ...]
@@ -140,7 +142,15 @@ def taken() -> tuple[Taken, ...]:
             alike.setdefault(reads, []).append(event)
         source = arrives_by(spec)
         found += (
-            Taken(provider, source, heard[source], tuple(events), reads, tuple(k for k in reads if k in spec.complete))
+            Taken(
+                provider,
+                source,
+                heard[source],
+                tuple(events),
+                tuple(map(spec.said, events)),
+                reads,
+                tuple(k for k in reads if k in spec.complete),
+            )
             for reads, events in alike.items()
         )
     return tuple(found)

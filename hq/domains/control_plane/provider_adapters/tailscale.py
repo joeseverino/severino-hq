@@ -402,27 +402,27 @@ CONNECTIONS = {
 # (https://github.com/tailscale/tailscale-client-go-v2/blob/main/webhooks.go).
 # Its deprecated nodeAuthorized and nodeNeedsAuthorization are left out, as
 # nodeApproved and nodeNeedsApproval replace them.
-_DEVICE_EVENTS = (
-    "nodeCreated",
-    "nodeNeedsApproval",
-    "nodeApproved",
-    "nodeKeyExpiringInOneDay",
-    "nodeKeyExpired",
-    "nodeDeleted",
-    "nodeNeedsSignature",
-    "nodeSigned",
-    "exitNodeIPForwardingNotEnabled",
-    "subnetIPForwardingNotEnabled",
-)
-_USER_EVENTS = (
-    "userCreated",
-    "userNeedsApproval",
-    "userApproved",
-    "userRoleUpdated",
-    "userSuspended",
-    "userRestored",
-    "userDeleted",
-)
+_DEVICE_EVENTS = {
+    "nodeCreated": "Device added",
+    "nodeNeedsApproval": "Device needs approval",
+    "nodeApproved": "Device approved",
+    "nodeKeyExpiringInOneDay": "Device key expiring in a day",
+    "nodeKeyExpired": "Device key expired",
+    "nodeDeleted": "Device removed",
+    "nodeNeedsSignature": "Device needs signing",
+    "nodeSigned": "Device signed",
+    "exitNodeIPForwardingNotEnabled": "Exit node without IP forwarding",
+    "subnetIPForwardingNotEnabled": "Subnet router without IP forwarding",
+}
+_USER_EVENTS = {
+    "userCreated": "User added",
+    "userNeedsApproval": "User needs approval",
+    "userApproved": "User approved",
+    "userRoleUpdated": "User role changed",
+    "userSuspended": "User suspended",
+    "userRestored": "User restored",
+    "userDeleted": "User removed",
+}
 INBOUND = {
     "tailscale": InboundSpec(
         {
@@ -430,6 +430,7 @@ INBOUND = {
             **dict.fromkeys(_USER_EVENTS, (readings.USER_KIND,)),
             "policyUpdate": (TAILNET_POLICY_KIND,),
         },
+        named={**_DEVICE_EVENTS, **_USER_EVENTS, "policyUpdate": "Policy file changed"},
         path="/tailscale",
         # "t=<unix time>,v1=<hex>", an HMAC-SHA256 of "<t>.<body>", refused
         # when signed more than five minutes ago.

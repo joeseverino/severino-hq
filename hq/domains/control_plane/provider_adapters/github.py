@@ -250,26 +250,25 @@ CONNECTIONS = {
 # fact draws it as told on the pull requests its commit heads until their next
 # read; one that ended asks for them at once, so how it ended, and why when it
 # failed, is read before the rest of its suite ends.
+_REPOSITORY_EVENTS = {
+    "push": "Push",
+    "check_suite": "Check suite",
+    "pull_request": "Pull request",
+    "deployment_status": "Deployment status",
+    "deployment_review": "Deployment review",
+    "merge_group": "Merge queue",
+    "dependabot_alert": "Dependabot alert",
+    "code_scanning_alert": "Code scanning alert",
+    "secret_scanning_alert": "Secret scanning alert",
+    "workflow_run": "Workflow run",
+}
 INBOUND = {
     PROVIDER: InboundSpec(
         {
-            **dict.fromkeys(
-                (
-                    "push",
-                    "check_suite",
-                    "pull_request",
-                    "deployment_status",
-                    "deployment_review",
-                    "merge_group",
-                    "dependabot_alert",
-                    "code_scanning_alert",
-                    "secret_scanning_alert",
-                    "workflow_run",
-                ),
-                (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND),
-            ),
+            **dict.fromkeys(_REPOSITORY_EVENTS, (*readings.REPOSITORY_KINDS, readings.WEBHOOK_KIND)),
             "workflow_job": (readings.PULL_REQUEST_KIND,),
         },
+        named={**_REPOSITORY_EVENTS, "workflow_job": "Workflow job"},
         path="/github",
         # "sha256=<hex>" over the body alone (docs.github.com, validating
         # webhook deliveries).

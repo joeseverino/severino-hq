@@ -62,6 +62,7 @@ class EventsPageTests(TestCase):
                 "example.moved": ("example.place",),
             },
             complete=("example.place",),
+            named={"example.started": "Started", "example.stopped": "Stopped", "example.moved": "Moved"},
         )
         with mock.patch.dict(INBOUND, {"example": declared}):
             taken = self.client.get(reverse("control_plane:events")).context["taken"]
@@ -70,8 +71,8 @@ class EventsPageTests(TestCase):
         self.assertEqual(
             [tuple(cell.text for cell in row.cells[:3]) for row in group.rows],
             [
-                ("example.started, example.stopped", kind_label("example.reading"), ""),
-                ("example.moved", kind_label("example.place"), kind_label("example.place")),
+                ("Started, Stopped", kind_label("example.reading"), ""),
+                ("Moved", kind_label("example.place"), kind_label("example.place")),
             ],
         )
         # A source that reports over the bridge alone arrives by HQ's host jobs.
