@@ -552,6 +552,9 @@ def main() -> int:
     recorded = {role: ansible.entry_point(role, {role: spec}) for role, spec in fakes.RECORDED_ROLE_SPECS.items()}
     seen = [(event["task"], event["outcome"]) for event in ran_tasks]
     print(f"smoke:runner: {worked} operations; scan {scanned.get('message')}; run {ran.get('outcome')}, events {seen}")
+    # Ansible warns of the interpreter it discovered unless told to keep quiet.
+    if warned := [event["warnings"] for event in ran_tasks if event["warnings"]]:
+        wrong.append(f"a run whose tasks warn of nothing warned: {warned}")
     checked = [event["outcome"] for event in read_tasks if event["task"] == "The read ran as its own login"]
     # One check in the role, one in the escalated block.
     if read.get("success") is not True or checked != ["ok", "ok"]:

@@ -175,6 +175,9 @@ def environment(private_data_dir: Path, project_dir: Path) -> dict[str, str]:
         "ANSIBLE_LOCAL_TEMP": str(private_data_dir / "tmp"),
         "ANSIBLE_SSH_CONTROL_PATH_DIR": str(private_data_dir / "cp"),
         "ANSIBLE_HOST_KEY_CHECKING": "True",
+        # Discovery without its warning, which would stand beside the first
+        # task on every machine of every run.
+        "ANSIBLE_PYTHON_INTERPRETER": "auto_silent",
         "ANSIBLE_ROLES_PATH": str(project_dir / ROLES),
         "ANSIBLE_COLLECTIONS_PATH": str(COLLECTIONS),
         "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH": "False",
