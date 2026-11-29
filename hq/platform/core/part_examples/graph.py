@@ -8,6 +8,7 @@ lazy from hq.domains.control_plane.topology_views import TopologyView
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.topology_lenses import apply_trace
 lazy from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode
+lazy from hq.platform.core.included_parts import TOPOLOGY_MAP as PARTS_MAP
 
 
 def _graph():
@@ -116,3 +117,22 @@ def topology_map(focus="", **asked):
 # The whole map, its quiet lane and unlinked card left out until asked, with
 # nothing selected.
 TOPOLOGY_MAP = Example(context=topology_map)
+
+
+def _one_lane():
+    # A map that holds one lane, as a new estate's does: its cards across the
+    # lane's columns under its one heading.
+    nodes = tuple(
+        TopologyNode(f"machine:example-host-0{number}", "machine", f"example-host-0{number}", "Machine")
+        for number in range(1, 4)
+    )
+    edges = (
+        TopologyEdge("e1", "machine:example-host-01", "machine:example-host-02", "talks_to", "Talks to"),
+        TopologyEdge("e2", "machine:example-host-02", "machine:example-host-03", "talks_to", "Talks to"),
+    )
+    return TopologyView.drawn(Topology(nodes=nodes, edges=edges))
+
+
+TOPOLOGY_MAP_STATES = {
+    "one-lane": Example("{% include drawing %}", context=lambda: {**_one_lane(), "drawing": PARTS_MAP.partial})
+}

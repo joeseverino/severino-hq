@@ -173,6 +173,7 @@ TOPOLOGY_MAP = _part(
     `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
     """,
     example=graph.TOPOLOGY_MAP,
+    states=graph.TOPOLOGY_MAP_STATES,
 )
 
 DOTS = Part(

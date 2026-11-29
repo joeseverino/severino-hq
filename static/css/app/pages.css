@@ -48,6 +48,14 @@
    holds its shadow, which a column ending at the card would otherwise paint
    at the next column's top. */
 .topology-lane { min-width: 0; }
+/* A map of one lane has no other lane to share its columns with, so the
+   lane's cards run down columns of their own under its one heading, all
+   starting level, never one card under the heading and the rest at the
+   columns' top as though they were no lane's (partials/_topology_map.html). */
+.topology-map:not(:has(> .topology-lane ~ .topology-lane)) {
+  columns: auto;
+  & .topology-node-list { columns: 15rem; column-gap: var(--space-8); }
+}
 .topology-lane:not(:has(.topology-node:not([hidden]))) { display: none; }
 .topology-node-slot { padding-block-end: var(--topology-shadow); break-inside: avoid; }
 .topology-node-list > .topology-node-slot { padding-block-start: var(--topology-above); }
