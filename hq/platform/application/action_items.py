@@ -8,6 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -296,7 +297,7 @@ def filter_items(
 ) -> list[dict[str, Any]]:
     """The items matching an exact status and source, and words in their text.
 
-    ``about`` keeps the items whose subject is the page at that address.
+    ``about`` keeps the items about the page at that address (``about_urls``).
     """
 
     query = query.strip().casefold()
@@ -308,9 +309,17 @@ def filter_items(
         for item in items
         if (not status or item["status"] == status)
         and (not source or item["source_id"] == source)
-        and (not about or (item.get("subject") or {}).get("url") == about)
+        and (not about or about in about_urls(item))
         and (not query or query in " ".join((item["source"], item["label"], item["detail"], item["action"])).casefold())
     ]
+
+
+def about_urls(item: Mapping[str, Any]) -> tuple[str, ...]:
+    """The pages an item is about: its subject's, and each of what follows
+    from it, so it stands on the page of each and is counted there."""
+
+    subjects = (item.get("subject"), *(each.get("subject") for each in item.get("consequences", ())))
+    return tuple(dict.fromkeys(subject["url"] for subject in subjects if subject and subject.get("url")))
 
 
 def _audit(user, message: str, count: int) -> None:

@@ -16,7 +16,7 @@ from hq.domains.contacts import inbox
 from hq.platform.application.url_query import with_query
 
 from . import sections
-from .attention import finding_why, readable_by
+from .attention import finding_why, raising_section, readable_by
 from .derivations import derivation
 from .derived_inputs import DASHBOARD_READS, QUEUE_READS, READER_QUEUE_READS, composed_variant
 from .domains import (
@@ -24,6 +24,7 @@ from .domains import (
     domain_attention_items,
     domain_dashboard_cards,
     domain_dashboard_sections,
+    host_domains,
     provided,
     reader_variant,
 )
@@ -187,6 +188,19 @@ def finding_rows(source_id: str, source: str, findings: Iterable[Finding]) -> tu
 
     url = reverse("control_plane:findings")
     return tuple(_queue_item(source_id, source, finding, url) for finding in findings)
+
+
+def estate_rows(findings: Iterable[Finding]) -> tuple[QueueItem, ...]:
+    """The estate's ``findings`` as the queue's rows, each under the section
+    that raises it (``attention.raising_section``), so a row drawn anywhere is the
+    queue's own item, by the same key."""
+
+    labels = {domain.id: domain.label for domain in host_domains()}
+    return tuple(
+        row
+        for finding in findings
+        for row in finding_rows(raising_section(finding), labels[raising_section(finding)], (finding,))
+    )
 
 
 def gathered_rows(entries: Iterable[Mapping[str, Any]]) -> list[QueueItem]:

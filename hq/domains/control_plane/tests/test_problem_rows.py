@@ -5,10 +5,12 @@ never loose between the page's cards."""
 from django.test import TestCase
 from django.urls import reverse
 
+from hq.platform.application.action_items import row_value
 from hq.platform.application.markup_testing import Element, all_elements
+from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.problems import problem_counts
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.security import cli_principal
+from hq.platform.application.security import cli_principal, web_principal
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.names import MACHINE
 from hq.platform.core.example_estate.testing import throwaway_media
@@ -60,3 +62,23 @@ class ProblemRowTests(TestCase):
                 for at, element in enumerate(page):
                     if "data-attention-item" in element.attrs and _in_card(element) is None:
                         self.assertLess(at, first, f"{element.words[:80]} sits outside a card, below one")
+
+    def test_a_count_of_problems_is_the_list_its_link_opens(self):
+        # Each page's count of problems, beside Needs you narrowed to that
+        # page, before and after the reader dismisses one of them.
+        def counted():
+            with projection_scope():
+                return problem_counts(web_principal(self.owner))
+
+        def listed(url):
+            return self.client.get(reverse("action_items"), {"about": url}).context["action_doing"]
+
+        counts = counted()
+        self.assertTrue(counts)
+        for url, count in counts.items():
+            with self.subTest(page=url):
+                self.assertEqual(count, len(listed(url)))
+        url, count = next(iter(counts.items()))
+        self.client.post(reverse("action_items_set_aside"), form_keyed({"key": row_value(listed(url)[0])}))
+        self.assertEqual(len(listed(url)), count - 1)
+        self.assertEqual(counted().get(url, 0), count - 1)

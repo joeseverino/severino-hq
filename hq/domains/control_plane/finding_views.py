@@ -6,7 +6,7 @@ from typing import override
 from django.urls import reverse_lazy
 from django.views.generic import TemplateView
 
-from hq.platform.application.dashboard import finding_rows, waiting
+from hq.platform.application.dashboard import estate_rows, waiting
 from hq.platform.application.findings.checks import checks, tones
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.rules import coverage, finding_rules, rule_for
@@ -15,9 +15,6 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tone import Tally
 from hq.platform.core import queue_table
-
-# The queue's source for findings: the domain whose pages they are about.
-SOURCE_ID, SOURCE = "hq.infrastructure", "Infrastructure"
 
 
 class FindingsView(PageMixin, TemplateView):
@@ -37,7 +34,7 @@ class FindingsView(PageMixin, TemplateView):
         every = estate_findings(principal=principal)
         raised = tuple(finding for finding in every if not active_rule or finding.rule == active_rule.name)
         # The queue's own cards: one renderer for a problem wherever it is drawn.
-        return principal, active_rule, every, raised, finding_rows(SOURCE_ID, SOURCE, raised)
+        return principal, active_rule, every, raised, estate_rows(raised)
 
     @override
     def get_page_actions(self):

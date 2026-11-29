@@ -90,10 +90,16 @@ def _raised() -> dict[str, tuple[Finding, ...]]:
     health_by_key = {resource.key: resource_health(resource) for resource in resources}
     found: dict[str, list[Finding]] = {}
     for finding in _findings_to_raise(resources, health_by_key):
-        rule = rule_for(finding.rule)
-        section = (rule.domain if rule is not None else "") or INFRASTRUCTURE
-        found.setdefault(section, []).append(finding)
+        found.setdefault(raising_section(finding), []).append(finding)
     return {domain: tuple(items) for domain, items in found.items()}
+
+
+def raising_section(finding: Finding) -> str:
+    """The host section that raises ``finding``: its rule's, else Infrastructure.
+    Its queue item's key starts with it, wherever the finding is drawn."""
+
+    rule = rule_for(finding.rule)
+    return (rule.domain if rule is not None else "") or INFRASTRUCTURE
 
 
 def _findings_to_raise(resources, health_by_key: dict[str, dict[str, str]]) -> tuple[Any, ...]:

@@ -12,12 +12,13 @@ from .derivations import derivation
 from .derived_inputs import QUEUE_READS, estate_variant
 from .first_seen import look_due, note_open
 lazy from . import domains
+lazy from .action_items import about_urls, count_waiting, with_aside_state
 lazy from .attention import readable_by
 lazy from .dashboard import gathered_rows
 lazy from .findings.derived import finding_key, rule_of
 lazy from .findings.rules import rule_for
 lazy from .projection import projection_scope
-lazy from .security import Principal
+lazy from .security import Principal, person_of
 lazy from .tone import Tone
 
 
@@ -32,19 +33,12 @@ def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
     """The host's open items by the page each is about, in the queue's order."""
 
     found: dict[str, list[dict[str, Any]]] = {}
-    entries = _host_entries()
-    for entry, item in zip(entries, gathered_rows(entries), strict=True):
+    for item in gathered_rows(_host_entries()):
         if item["notice"]:
             continue
-        # An item stands on the page of each thing it is about, what follows from it included.
-        for url in dict.fromkeys(_subject_url(each) for each in (entry["finding"], *entry["finding"].consequences)):
-            if url:
-                found.setdefault(url, []).append(item)
+        for url in about_urls(item):
+            found.setdefault(url, []).append(item)
     return {url: tuple(items) for url, items in found.items()}
-
-
-def _subject_url(finding: Any) -> str:
-    return finding.subject_link.url if finding.subject_link else ""
 
 
 def problems_about(url: str, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
@@ -157,9 +151,15 @@ def grouped(found: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[str, tuple[M
 
 
 def problem_counts(principal: Principal) -> dict[str, int]:
-    """How many problems ``principal`` may read are open about each page that has any."""
+    """How many problems wait on ``principal`` about each page that has any:
+    what Needs you holds open about it (``action_items.filter_items``'s
+    ``about``), less what its person dismissed, so a count and the list it
+    links to are the same items."""
 
-    counts = {url: len(readable_by(principal, list(items))) for url, items in _by_subject().items()}
+    readable = {url: readable_by(principal, list(items)) for url, items in _by_subject().items()}
+    flat = [item for items in readable.values() for item in items]
+    marked = {item["key"]: item for item in with_aside_state(flat, person_of(principal))}
+    counts = {url: count_waiting([marked[item["key"]] for item in items]) for url, items in readable.items()}
     return {url: count for url, count in counts.items() if count}
 
 

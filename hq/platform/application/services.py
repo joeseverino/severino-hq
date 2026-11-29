@@ -221,11 +221,7 @@ def alias_summary(aliases: Sequence[str]) -> str:
 def fault_rows(hostname: str, faults: Sequence[str]) -> tuple[dict[str, Any], ...]:
     """A service's faults as the queue's row, in the words of the finding they raise."""
 
-    return dashboard.finding_rows(
-        "hq.infrastructure",
-        "Infrastructure",
-        (contradiction_findings.wiring_incomplete(hostname, tuple(faults)),),
-    )
+    return dashboard.estate_rows((contradiction_findings.wiring_incomplete(hostname, tuple(faults)),))
 
 
 def _certificates_in_use() -> dict[str, dict[str, Any]]:
