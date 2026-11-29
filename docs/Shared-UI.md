@@ -882,9 +882,9 @@ while there is room, a popover once there is none (base.css). A bar with no sear
 after it, keeps its controls in a box of their own, the button beside their last line, so it
 never takes a line alone.
 
-The summary is the part's words: "`shown` of `total` shown." Then comes what the page holds back
-without being asked (`held=`, each part counted, as the map's main lanes hold back its context),
-and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
+The summary is the part's words: "`shown` of `total` shown.", unsaid where `total` is none. Then
+comes what the page holds back without being asked (`held=`, each part counted, as the map's main
+lanes hold back its context), and the one link that shows it (`more=`). Last are the page's own facts about what shows (`{%
 summary %}`, "1 needs a look."), never a count of its own. A page passes counts and links, never
 the sentence. A list's table toolbar is the same bar, its count its pager's. A state no control
 holds is the bar's `keep=`, the query's other fields as the view hands them, each sent again while
