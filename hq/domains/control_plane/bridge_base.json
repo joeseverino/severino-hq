@@ -1380,18 +1380,6 @@
             },
             "x-go-type": "map[string][]string",
             "description": "Each machine's lines of what a change would do."
-          },
-          "handoff": {
-            "type": "object",
-            "propertyNames": {
-              "$ref": "#/components/schemas/StatedMachine"
-            },
-            "additionalProperties": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "x-go-type": "map[string]string",
-            "description": "Each machine's systemd unit the run started and left running, whose job's end HQ settles the run at, by a read its procedure names (settled_by). The worker holds it to UnitName; the contract holds no pattern a request's string could be struck out of."
           }
         },
         "additionalProperties": false,

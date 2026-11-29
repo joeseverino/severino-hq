@@ -1454,6 +1454,27 @@ func (e TailscaleScope) Valid() bool {
 	}
 }
 
+// Defines values for UnitFailure.
+const (
+	UnitFailureCanceled UnitFailure = "canceled"
+	UnitFailureFailed   UnitFailure = "failed"
+	UnitFailureTimeout  UnitFailure = "timeout"
+)
+
+// Valid indicates whether the value is a known member of the UnitFailure enum.
+func (e UnitFailure) Valid() bool {
+	switch e {
+	case UnitFailureCanceled:
+		return true
+	case UnitFailureFailed:
+		return true
+	case UnitFailureTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UnpinnedPathKind.
 const (
 	Config    UnpinnedPathKind = "config"
@@ -3369,9 +3390,6 @@ type RunProgress struct {
 
 // RunStated What a playbook stated with set_stats beside its result, keyed by the machines of its run alone. Its compact JSON is at most StatedBytes' maxLength bytes.
 type RunStated struct {
-	// Handoff Each machine's systemd unit the run started and left running, whose job's end HQ settles the run at, by a read its procedure names (settled_by). The worker holds it to UnitName; the contract holds no pattern a request's string could be struck out of.
-	Handoff map[string]string `json:"handoff,omitempty"`
-
 	// Preview Each machine's lines of what a change would do.
 	Preview map[string][]string `json:"preview,omitempty"`
 
@@ -3535,8 +3553,8 @@ type TailscaleUserRecord struct {
 	Status      string `json:"status,omitempty"`
 }
 
-// UnitName A systemd unit's name, as systemd spells it.
-type UnitName = string
+// UnitFailure How a job HQ's host tells it of left its unit failed.
+type UnitFailure string
 
 // UnpinnedPath A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.
 type UnpinnedPath struct {

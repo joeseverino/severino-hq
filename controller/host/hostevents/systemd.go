@@ -21,8 +21,9 @@ const (
 )
 
 // Systemd is the source of each job systemd ends as the contract's
-// HostJobResult names, for any unit on the machine. systemd sends JobRemoved only to a client that
-// asked with Subscribe, and stops when that client's connection closes.
+// UnitFailure names, for any unit on the machine, and of every end of the
+// dependency run's. systemd sends JobRemoved only to a client that asked with
+// Subscribe, and stops when that client's connection closes.
 func Systemd() Source {
 	return func(ctx context.Context) (Stream, error) {
 		conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
@@ -99,10 +100,13 @@ func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, b
 		return runtime.InboundArrival{}, false
 	}
 	// The dependency run's end is its outcome, which HQ reads at once
-	// rather than comparing two readings' times.
+	// rather than comparing two readings' times. Any other unit's job that
+	// succeeded leaves the unit as HQ reads it.
 	event := runtime.HostEventUnitJob
 	if unit == host.RenovateUnit {
 		event = runtime.HostEventDependencyRun
+	} else if !runtime.UnitFailure(result).Valid() {
+		return runtime.InboundArrival{}, false
 	}
 	heard = heard.UTC().Truncate(time.Microsecond)
 	return runtime.InboundArrival{

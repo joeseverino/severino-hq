@@ -21,9 +21,7 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
-lazy from hq.domains.control_plane.models import InboundEvent, InboundSource
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-lazy from hq.domains.control_plane.observations.host import DOCKER_CONTAINER
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, QUEUED, RUNNING, Standing, read_standing
@@ -40,15 +38,12 @@ lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
 lazy from .cadence import automation_standing, swept
-lazy from .containers import stacks
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .hq_self import own_machine
 lazy from .labels import dotted
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
-lazy from .resource_operations import HANDOFF
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -732,50 +727,6 @@ def standing_word(state: str) -> str:
     return next((seen.label for seen, stands in STANDS.items() if stands == state), "")
 
 
-# Each change to a container the host's watcher asks Docker for
-# (``DockerFilters`` in controller/host/hostevents), by Docker's action, as a
-# page says it.
-_CONTAINER_CHANGES = {
-    "start": "started",
-    "die": "stopped",
-    "destroy": "removed",
-    "oom": "out of memory",
-    "health_status: healthy": "healthy",
-    "health_status: unhealthy": "unhealthy",
-    "health_status: starting": "starting",
-}
-
-
-def held_note(handoff: Mapping[str, str], since: datetime | None) -> str:
-    """What a held run waits on: each unit it handed off to, on its machine,
-    then what each container of a Compose project on HQ's own machine did
-    since ``since``, from the events HQ stored. Only HQ's machine tells HQ of
-    its containers, so an app elsewhere shows nothing. A unit is named
-    without its instance, which names the revision the card already shows
-    and, as a commit's full hash, cannot wrap."""
-
-    named = {
-        machine: unit.partition("@")[0] if "@" in unit else unit.rpartition(".")[0] for machine, unit in handoff.items()
-    }
-    waits = get_text_list([f"{name} on {machine}" for machine, name in named.items()], "and")
-    here = own_machine()
-    if here is None or since is None:
-        return f"Waiting on {waits}"
-    prefix = f"{DOCKER_CONTAINER}."
-    heard = InboundEvent.objects.filter(
-        source=InboundSource.HOST, event__startswith=prefix, applied_at__gte=since
-    ).order_by("applied_at")
-    stack = stacks()
-    done: dict[str, list[str]] = {}
-    for subject, event in heard.values_list("subject", "event"):
-        if (here.name, subject) in stack:
-            action = event.removeprefix(prefix)
-            done.setdefault(subject, []).append(_CONTAINER_CHANGES.get(action, action))
-    return dotted(
-        f"Waiting on {waits}", *(f"{name} so far: {get_text_list(said, 'and')}" for name, said in done.items())
-    )
-
-
 def _run_row(
     operation: OperationRequest, seen: JobState, title: str, now: datetime, by: Attribution, *, untaken: str = ""
 ) -> WorkRun:
@@ -791,7 +742,6 @@ def _run_row(
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else seen
     started, finished = operation.claimed_at, operation.completed_at
-    held = claimed and HANDOFF in result
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
         correlation=str(asked.get("correlation") or ""),
@@ -816,11 +766,9 @@ def _run_row(
         state=seen.value,
         word=word,
         # A run not yet ended says only its state, in the State column, unless
-        # it will not start or waits on a unit it handed off to.
+        # it will not start.
         note=untaken
         if stuck
-        else held_note(result[HANDOFF], operation.claimed_at)
-        if held
         else STOPPED_REPORTING
         if lapsed
         else ""
