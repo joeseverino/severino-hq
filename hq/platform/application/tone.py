@@ -7,7 +7,7 @@ a field by it; ``ui`` and ``hq_sdk.ui`` export it.
 from collections import Counter
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import cast
+from typing import Literal, cast
 
 from django.db.models.enums import ChoicesType, TextChoices
 
@@ -95,6 +95,31 @@ def tone_of(tone: str | Toned) -> str:
             f"A status is drawn in a Tone ({', '.join(Tone)}) or a Toned state; got {tone!r}. "
             "Declare its subject's states as a Toned enum (TonedChoices for a model's) and pass the member."
         ) from None
+
+
+class Phrase(str):
+    """Words in the tone they carry, as a ``Toned`` member is a declared
+    state in its own: a figure that is itself a change, a count that asks
+    something of a reader. Words everywhere, so the tone cannot be handed on
+    apart from them."""
+
+    tone: Tone | Literal[""]
+
+    def __new__(cls, words: str, tone: str = "") -> Phrase:
+        made = str.__new__(cls, words)
+        made.tone = cast(Tone | Literal[""], tone_of(tone))
+        return made
+
+
+def words_and_tone(said: str) -> tuple[str, Tone | Literal[""]]:
+    """What ``said`` says and the tone it says it in: plain words none, a
+    ``Phrase`` or a ``Toned`` state its own."""
+
+    if isinstance(said, Toned):
+        return said.label, said.tone
+    if isinstance(said, Phrase):
+        return str(said), said.tone
+    return said, ""
 
 
 class TonedChoices(TextChoices, Toned, metaclass=ChoicesType):

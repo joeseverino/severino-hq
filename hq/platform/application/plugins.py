@@ -20,7 +20,7 @@ from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, 
 from .derivations import forget, holds_until, present
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
-from .tone import Tone
+from .tone import Phrase, Tone, words_and_tone
 from .ui import DomainOverview
 lazy from .action_items import item_key
 lazy from .findings import model as finding_model, steps as finding_steps
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 34
+PLUGIN_API_VERSION = 35
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -536,10 +536,9 @@ def source_cards(
             {
                 "id": f"{source_id}.unreadable",
                 "label": label,
-                "value": "Unreadable",
+                "value": Phrase("Unreadable", Tone.ATTENTION),
                 "url": url,
                 "detail": "Could not be read",
-                "status": Tone.ATTENTION,
             },
         ),
     )
@@ -630,6 +629,16 @@ def checked_cards(source_id: str, cards: tuple[Any, ...]) -> tuple[dict[str, Any
     )
 
 
+def card_tone(card: Mapping[str, Any]) -> str:
+    """The tone a card's words carry: its value's, else its line's, as a reader of its data reads it."""
+
+    return next((tone for said in (card.get("value"), card.get("detail")) if (tone := _tone_of_words(said))), "")
+
+
+def _tone_of_words(said: object) -> str:
+    return words_and_tone(said)[1] if isinstance(said, str) else ""
+
+
 def checked_overview(source_id: str, overview: Any) -> DomainOverview | None:
     if overview is not None and not isinstance(overview, DomainOverview):
         raise ImproperlyConfigured(f"{source_id!r} overview must return DomainOverview.")
@@ -648,10 +657,11 @@ SOURCE_CHECKS: dict[str, Callable[[str, Any], Any]] = {
 # once, so a card must be cheap to produce and safe to show beside any other.
 # A card that counts things gives a ``Counted`` as its label and no value, so a
 # line that sets the label after the count says "1 Draft", never "1 Drafts".
+# Its value and its detail carry their tone in their words, a ``Phrase``.
 CARD_REQUIRED_KEYS = frozenset({"id", "label", "url"})
-CARD_OPTIONAL_KEYS = frozenset({"value", "detail", "status", "trend"})
+CARD_OPTIONAL_KEYS = frozenset({"value", "detail", "trend"})
 # Direction of travel, not a judgment: whether "up" is good is the domain's
-# business, which is what `status` is for.
+# business, which the tone of its words says.
 CARD_TREND_VALUES = frozenset({"up", "down", "flat"})
 
 
@@ -718,9 +728,6 @@ def _validate_dashboard_cards(cards: Iterable[object]) -> None:
         value = card.get("value", "")
         if not isinstance(value, str) or value.replace(",", "").isdigit():
             raise ImproperlyConfigured(f"A dashboard card's count is a Counted as its label; got {value!r}.")
-        status = card.get("status")
-        if status is not None and status not in Tone:
-            raise ImproperlyConfigured(f"Dashboard card status must be one of {', '.join(Tone)}; got {status!r}.")
         trend = card.get("trend")
         if trend is not None and trend not in CARD_TREND_VALUES:
             raise ImproperlyConfigured(

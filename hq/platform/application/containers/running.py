@@ -15,6 +15,7 @@ from functools import partial
 from types import SimpleNamespace as Row
 from typing import Any
 
+from django.utils.text import capfirst
 lazy from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import (
@@ -38,7 +39,7 @@ from ..images import ImageRef, affected, compare, newer, version
 from ..moments import Span, moment
 from ..projection import projection_scope, read_once
 from ..standards import Check, Examples
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import counted
 from .image_findings import SERIOUS, ImageFindings, ranked
 from .standard import STANDARD, posture_of, runtime_path
@@ -399,23 +400,15 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return Tone.GOOD if self.checked else ""
 
     @property
-    def update_tone(self) -> str:
-        """Whether a newer version worth moving to is out as a tone: none
-        while that is unknown or the newest is held back."""
+    def update_said(self) -> Phrase:
+        """Whether a newer version is out, in its band's words: in attention
+        where it is one worth moving to, good once it is known to be the newest."""
 
-        if self.recommended:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.update_state == UP_TO_DATE else ""
-
-    @property
-    def alerts_tone(self) -> str:
-        """Its repository's open alerts as a tone, none being good: "" without one."""
-
-        if self.repository is None:
-            return ""
-        if self.repository.serious_alerts:
-            return Tone.SERIOUS
-        return Tone.ATTENTION if self.repository.open_alerts else Tone.GOOD
+        if self.newer:
+            return Phrase(self.latest, Tone.ATTENTION if self.recommended else "")
+        if self.built_here:
+            return Phrase(capfirst(self.update))
+        return Phrase("Up to date", Tone.GOOD) if self.update_state == UP_TO_DATE else Phrase("Unknown")
 
     @property
     def latest(self) -> str:

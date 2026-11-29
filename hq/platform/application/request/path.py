@@ -24,7 +24,7 @@ from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath,
 from ..paths import hq_path, why_unread
 from ..reach import NETWORKS, network_of
 from ..standards import CheckResult, Standing
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import ended
 from .addresses import Address, addresses_of, addresses_of_hq
 from .channel import UNTRUSTED_FORWARDER, Forwarding
@@ -602,13 +602,24 @@ class RequestPath:
         )
 
     @property
-    def proof(self) -> str:
+    def confirmed(self) -> str:
+        """How many of its checked steps this request confirms."""
+
         checked = [hop for hop in self.hops if hop.check is not None]
         proven = sum(hop.check.state is Standing.MET for hop in checked)
         if checked and proven == len(checked):
             return f"All {len(checked)} steps confirmed by this request"
-        text = f"{proven} of {len(checked)} steps confirmed by this request"
-        return dotted(text, f"{len(self.findings)} disagree") if self.findings else text
+        return f"{proven} of {len(checked)} steps confirmed by this request"
+
+    @property
+    def disagreeing(self) -> Phrase:
+        """The steps this request contradicts, counted in attention: "" where none."""
+
+        return Phrase(f"{len(self.findings)} disagree", Tone.ATTENTION) if self.findings else Phrase("")
+
+    @property
+    def proof(self) -> str:
+        return dotted(self.confirmed, self.disagreeing)
 
 
 def request_path(request, principal=None) -> RequestPath:

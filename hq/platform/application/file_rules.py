@@ -339,11 +339,11 @@ RULES: dict[str, Rule] = {
         skips=("partials/_form_errors.html",),
     ),
     "tone-tag": Rule(
-        "Give the fact's projection a tone and write tone=<it> on {% fact %}",
+        "Give the fact's projection its words in their tone, a Phrase, and write value=<it> on {% fact %}",
         ("**/*.html",),
         matching(r"\{%\s*tone\s*%\}"),
         refuses=('{% fact "State" %}{% tone %}good{% endfact %}',),
-        passes=('{% fact "State" value tone=state.tone %}',),
+        passes=('{% fact "State" value=state.said %}',),
     ),
     "outside-link": Rule(
         "Write {% entity url|outside label=name %} or {% outside_link %}, which open a page outside HQ",

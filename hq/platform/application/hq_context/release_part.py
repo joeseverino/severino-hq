@@ -9,9 +9,9 @@ from typing import Any
 from django.conf import settings
 
 from ..absence import Absent, NotRead, Unreadable
+from ..card_items import Answer, Kpi
 from ..projection import iso
-from ..tone import Tone
-from .band import Tile
+from ..tone import Phrase, Tone
 lazy from ..entity_links import web_url
 lazy from ..github_estate import repository_for
 lazy from ..plugins import installed_plugins
@@ -82,24 +82,16 @@ class Release:
         return self.digest == deployed
 
     @property
-    def standing(self) -> str:
-        """Where the release stands, in a few words; empty while HQ cannot tell."""
+    def standing(self) -> Phrase:
+        """Where the release stands, in a few words and their tone; empty while HQ cannot tell."""
 
-        if self.behind:
-            return f"{self.repository.default_branch or 'Its branch'} is ahead"
         if self.runs_deployed is False:
-            return "Not what production last deployed"
+            return Phrase("Not what production last deployed", Tone.SERIOUS)
+        if self.behind:
+            return Phrase(f"{self.repository.default_branch or 'Its branch'} is ahead", Tone.ATTENTION)
         if self.behind is False:
-            return "Up to date"
-        return ""
-
-    @property
-    def tone(self) -> Tone:
-        if self.runs_deployed is False:
-            return Tone.SERIOUS
-        if self.behind:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.behind is False else Tone.NEUTRAL
+            return Phrase("Up to date", Tone.GOOD)
+        return Phrase("")
 
 
 def repository(container: Any) -> Any:
@@ -149,17 +141,20 @@ def release(container: Any) -> Release:
     )
 
 
-def release_tile(release: Release) -> Tile:
-    return Tile(
+def release_tile(release: Release) -> Kpi:
+    said = (
+        Answer.of(release.short or "Not stamped", release.standing)
+        if release.commit
+        else Answer("Not stamped", ("This build does not say which commit it is.",))
+    )
+    return Kpi(
         "Release",
-        release.short or "Not stamped",
-        release.standing if release.commit else "This build does not say which commit it is.",
+        said,
         # The release itself where it is one production deployed, else them all.
-        reverse("releases:detail", args=[release.commit])
+        url=reverse("releases:detail", args=[release.commit])
         if release.commit and release.commit == release.deployed
         else reverse("releases:list"),
-        release.tone if release.commit else Tone.NEUTRAL,
-        "deploy",
+        icon="deploy",
     )
 
 

@@ -14,7 +14,7 @@ from .absence import Absent
 from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
 from .non_empty import RequiredText, holds_something
-from .tone import Tone
+from .tone import Tone, words_and_tone
 lazy from .labels import dotted
 lazy from .ui import agreed, counted_forms, ended
 
@@ -44,83 +44,39 @@ class Counted:
 
 
 @display
-class Kpi:
-    """One figure: what it counts, its value, and a line saying more.
-
-    The shape a band of facts draws as one of its facts (``{% facts
-    items=... %}``). A figure that counts things takes a ``Counted`` as its
-    label and no value: its label, value and ``is_zero`` are drawn from it.
-    """
-
-    label: str | Counted
-    # What it holds, or why it holds nothing (``absence.Absent``).
-    value: str | Absent = ""
-    detail: str = ""
-    url: str = ""
-    is_zero: bool = False
-    # A mark before the label, by its symbol in ``static/img/icons.svg``: what
-    # kind of thing the figure counts, for an eye scanning a card of several.
-    # A name the set does not draw shows nothing.
-    icon: str = ""
-    # What the figure looks like beside its value: ``Dots`` for a part of a
-    # whole, ``Trend`` for a direction, or under it an ``AllocationBar`` with
-    # its legend for the parts the whole is made of. One or none. It repeats
-    # what the value and the note already say, so the words stay.
-    drawing: Dots | Trend | AllocationBar | None = None
-    # Which way a figure that is itself a change went, as a status tone: the
-    # value is drawn in it at any size, so a rise and a fall never
-    # read alike.
-    tone: Tone | Literal[""] = ""
-    # The same for the line under the value, where the value is a level and
-    # the line says how it moved ("+$120 in 30 days").
-    detail_tone: Tone | Literal[""] = ""
-    # Where the line under the value leads, when it counts things with a page
-    # of their own ("12 expenses").
-    detail_url: str = ""
-    # What pointing at the figure says, its whole sentence, where the cell
-    # holds only a word or two of it (an hour's forecast).
-    tip: str = ""
-
-    def __post_init__(self) -> None:
-        if isinstance(self.label, Counted):
-            if self.value:
-                raise ValueError("A Kpi counting things takes its figure from its Counted, and no value.")
-            count = self.label
-            object.__setattr__(self, "label", count.words)
-            object.__setattr__(self, "value", count.figure)
-            object.__setattr__(self, "is_zero", self.is_zero or not count.count)
-        if self.detail_url and not self.detail:
-            raise ValueError("Kpi detail_url needs a detail: a link is said by its words.")
-
-
-@display
 class Answer:
     """A fact's value as a domain object hands it to ``{% fact value=... %}``:
-    the short answer (a state, a count, a version) and the lines that say why,
-    which the fact draws as its value and its detail. So a sentence has no
-    place but the detail, a tone that asks something of a reader comes with
-    its reason, and a line that opens with the answer's words again is dropped
-    here, once, as ``asks.Standing`` drops one."""
+    the short answer (a state, a count, a version), said in its own tone, and
+    the lines that say why, which the fact draws as its value and its detail.
+    So a sentence has no place but the detail, a tone has no words but the
+    short's, one that asks something of a reader comes with its reason, and a
+    line that opens with the answer's words again is dropped here, once, as
+    ``asks.Standing`` drops one."""
 
-    short: str
+    lead: str
     because: tuple[str | RowLink, ...] = ()
-    # The tone ``short`` is said in: its own words', never a reason's.
-    tone: Tone | Literal[""] = ""
 
     @classmethod
-    def of(cls, *phrases: str | tuple[str, Tone | Literal[""]], because: tuple[str | RowLink, ...] = ()) -> Answer:
-        """What a thing's phrases come to, each given with the tone its own
-        words carry (a bare one calm): the most severe that asks something of
-        a reader leads, in its tone, else the first, and the rest follow it as
-        one run, then ``because``. So a fact's tone is always the tone of the
-        words it leads with."""
+    def of(cls, *phrases: str, because: tuple[str | RowLink, ...] = ()) -> Answer:
+        """What a thing's phrases come to: the most severe that asks
+        something of a reader leads, else the first, and the rest follow it
+        as one run, then ``because``. So a fact's tone is always the tone of
+        the words it leads with."""
 
-        said = [(phrase, "") if isinstance(phrase, str) else phrase for phrase in phrases]
-        said = [phrase for phrase in said if phrase[0]]
-        asking = [at for at, (_, tone) in enumerate(said) if tone and Tone(tone).acted_on]
-        lead = min(asking, key=lambda at: Tone(said[at][1]).rank) if asking else 0
-        rest = dotted(*(words for at, (words, _) in enumerate(said) if at != lead))
-        return cls(said[lead][0], (rest, *because), said[lead][1])
+        said = [phrase for phrase in phrases if words_and_tone(phrase)[0]]
+        tones = [words_and_tone(phrase)[1] for phrase in said]
+        asking = [at for at, tone in enumerate(tones) if tone and Tone(tone).acted_on]
+        lead = min(asking, key=lambda at: Tone(tones[at]).rank) if asking else 0
+        rest = dotted(*(words_and_tone(phrase)[0] for at, phrase in enumerate(said) if at != lead))
+        return cls(said[lead], (rest, *because))
+
+    @property
+    def short(self) -> str:
+        return words_and_tone(self.lead)[0]
+
+    @property
+    def tone(self) -> Tone | Literal[""]:
+        return words_and_tone(self.lead)[1]
 
     def __post_init__(self) -> None:
         kept = tuple(line for line in self.because if line and not _restates(line, self.short))
@@ -143,6 +99,54 @@ class Answer:
 
         reasons = [line for line in self.because if isinstance(line, str)]
         return " ".join(ended(part) for part in (self.short, *reasons)) if reasons else self.short
+
+
+@display
+class Kpi:
+    """One figure: what it counts, its value, and a line saying more.
+
+    The shape a band of facts draws as one of its facts (``{% facts
+    items=... %}``). A figure that counts things takes a ``Counted`` as its
+    label and no value: its label, value and ``is_zero`` are drawn from it.
+    """
+
+    label: str | Counted
+    # What it holds, or why it holds nothing (``absence.Absent``). A figure
+    # that is itself a change is a ``Phrase`` in the tone of the way it went,
+    # so a rise and a fall never read alike; one a domain object words is its
+    # ``Answer``, whose reasons are its line.
+    value: str | Answer | Absent = ""
+    # The line under it; a ``Phrase`` where the value is a level and the line
+    # says how it moved ("+$120 in 30 days").
+    detail: str = ""
+    url: str = ""
+    is_zero: bool = False
+    # A mark before the label, by its symbol in ``static/img/icons.svg``: what
+    # kind of thing the figure counts, for an eye scanning a card of several.
+    # A name the set does not draw shows nothing.
+    icon: str = ""
+    # What the figure looks like beside its value: ``Dots`` for a part of a
+    # whole, ``Trend`` for a direction, or under it an ``AllocationBar`` with
+    # its legend for the parts the whole is made of. One or none. It repeats
+    # what the value and the note already say, so the words stay.
+    drawing: Dots | Trend | AllocationBar | None = None
+    # Where the line under the value leads, when it counts things with a page
+    # of their own ("12 expenses").
+    detail_url: str = ""
+    # What pointing at the figure says, its whole sentence, where the cell
+    # holds only a word or two of it (an hour's forecast).
+    tip: str = ""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.label, Counted):
+            if self.value:
+                raise ValueError("A Kpi counting things takes its figure from its Counted, and no value.")
+            count = self.label
+            object.__setattr__(self, "label", count.words)
+            object.__setattr__(self, "value", count.figure)
+            object.__setattr__(self, "is_zero", self.is_zero or not count.count)
+        if self.detail_url and not self.detail:
+            raise ValueError("Kpi detail_url needs a detail: a link is said by its words.")
 
 
 def _restates(line: str | RowLink, short: str) -> bool:

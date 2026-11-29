@@ -15,7 +15,7 @@ from hq.platform.application.display_words import Code
 from hq.platform.application.labels import DOT
 from hq.platform.application.line_breaks import code_breaks
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import tone_of
+from hq.platform.application.tone import words_and_tone
 from hq.platform.core.part_examples import facts
 from hq.platform.core.template_parts import Option, Part, SlotsNode
 from hq.platform.core.templatetags.icon_tags import drawn
@@ -35,6 +35,20 @@ def fact_markup(value):
     drawn = code_breaks(value)
     lone = _LONE_LINK.fullmatch(str(drawn)) if hasattr(drawn, "__html__") else None
     return mark_safe(lone[1]) if lone else drawn  # noqa: S308 - a part of markup already drawn
+
+
+# A value in markup that opens with words in a tone (``{% status %}``, an
+# ``{% entity %}`` named by a ``Phrase``), their own ink, never a context's.
+_LEADING_TONE = re.compile(r'\s*<(?:a|span)\b[^>]*\bclass="(?![^"]*\btoned-ink-context\b)[^"]*\btone-(\w+)\b')
+
+
+@register.filter
+def leading_tone(value):
+    """The tone of the words a fact's value in markup opens with, or "": the
+    tone a fact drawn as its block takes, so it is only ever its words'."""
+
+    found = _LEADING_TONE.match(str(value)) if hasattr(value, "__html__") else None
+    return found[1] if found else ""
 
 
 FACTS_PARTIAL = "partials/_facts.html"
@@ -67,7 +81,11 @@ class FactTakes(Part):
         if isinstance(answer := given.get("value"), Answer):
             if given.get("detail"):
                 raise ValueError("A fact given an Answer takes its detail from the answer's `because`.")
-            given = {**given, "value": answer.short, "detail": answer.because, "tone": given["tone"] or answer.tone}
+            given = {**given, "value": answer.lead, "detail": answer.because}
+        # A tone is only ever its own words': the value's and the detail's.
+        value, tone = _toned(given.get("value"))
+        detail, detail_tone = _toned(given.get("detail"))
+        given = {**given, "value": value, "tone": tone, "detail": detail, "detail_tone": detail_tone}
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
@@ -75,6 +93,12 @@ class FactTakes(Part):
         if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
             return {**given, "detail": "", "lines": _lines((detail,))}
         return given
+
+
+def _toned(given: object) -> tuple[object, str]:
+    """What a value or detail says and the tone of its own words, none for anything but words."""
+
+    return words_and_tone(given) if isinstance(given, str) else (given, "")
 
 
 class Line(NamedTuple):
@@ -231,13 +255,17 @@ FACT = FactTakes(
     or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
     and a tone other than neutral or good says why there. A value a domain object words is an
     `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's lines
-    (words, a link, or `Code`), its `tone` the fact's. So a sentence has nowhere to go but the
-    detail: an `Answer` whose short is a sentence, or whose attention or serious tone has no reason,
-    is refused where it is built, and a reason that opens with the short answer again is dropped.
-    **A tone is its value's words'.** A thing said in several phrases, each in the tone its own words
-    carry, is `Answer.of(...)`: the most severe phrase that asks something of a reader leads, in its
-    tone, and the rest follow as one run ("1 vulnerable" over "14 of 14 running · All up to date"), so
-    a calm headline never wears a warning.
+    (words, a link, or `Code`). So a sentence has nowhere to go but the detail: an `Answer` whose
+    short is a sentence, or whose attention or serious tone has no reason, is refused where it is
+    built, and a reason that opens with the short answer again is dropped.
+
+    **A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
+    drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
+    an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
+    severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
+    ("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
+    warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
+    `Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
@@ -271,9 +299,9 @@ FACT = FactTakes(
     that is only decoration is not announced. Nothing is drawn against a measure the domain does not
     have: a date that runs out shows the date, not a bar across an invented span.
 
-    A figure that is itself a change takes `tone`, a status tone its value is drawn in, at any size,
-    so a rise and a fall never read alike. A figure that is a level says how it moved in its line,
-    which takes `detail_tone` the same way. `detail_url` links the line where it counts things with a
+    A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
+    size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
+    line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
     page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
     """,
     classes=(
@@ -291,24 +319,22 @@ FACT = FactTakes(
     options={
         "value": Option(
             about=(
-                "Its value, which makes it one tag with no end; an `Answer` gives its short answer as the value, "
-                "its reasons as the detail's lines and its tone."
+                "Its value, which makes it one tag with no end, in the tone its words carry (a `Phrase`, a `Toned` "
+                "state); an `Answer` gives its short answer as the value and its reasons as the detail's lines."
             )
         ),
         "url": Option(about="The page in HQ its value links to; an outside one is the block form's `{% entity %}`."),
         "modal": Option(about="The dialog its value's link opens where script runs."),
         "id": Option(about="The id of the panel its value opens in place, given a `panel` part."),
         "title": Option(about="What pointing at it says."),
-        "detail": Option(about="The words under the value, or a list of them, a line each."),
+        "detail": Option(about="The words under the value, in the tone they carry, or a list of them, a line each."),
         "detail_url": Option(about="The page the words under the value lead to."),
-        "detail_tone": Option(about="A status tone the words under the value are colored by."),
         "cut": Option(
             about="A line longer than its cell, the detail's first, cut at its end and read whole from its tip."
         ),
         "cut_whole": Option(
             about="What the cut line's tip reads, where that is more than the line; the line by default."
         ),
-        "tone": Option(reads=tone_of, about="A status tone the fact is colored by, for what it means."),
         "zero": Option(about="Its value is nothing counted, drawn quiet."),
         "icon": Option(reads=drawn, about="The icon beside it."),
         "drawing": Option(

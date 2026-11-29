@@ -12,11 +12,12 @@ from typing import Any
 
 from hq.platform.application.labels import dotted
 
+from ..card_items import Answer, Kpi
 from ..integration_specs import ListRead, ResourceSpec
 from ..projection import page_of, projection_scope
 from ..resources import EmptyQuery
-from ..tone import Tone
-from .band import Tile
+from ..tone import Phrase, Tone
+from ..ui import counted
 from .release_part import Release, release, release_json, release_tile, repository as repository_of
 from .sight_part import KEYLESS, HqSight, sight, sight_json, sight_tile
 from .work_part import Renderer, Work, WorkUnit, work, work_json
@@ -54,9 +55,9 @@ class HQContext:
         return grouped(zip(self.parts, self.problems, strict=True))
 
     @property
-    def tiles(self) -> tuple[Tile, ...]:
-        """The summary band, each figure in the tone of the worse of its own
-        reading and the problems about its part."""
+    def tiles(self) -> tuple[Kpi, ...]:
+        """The summary band, each figure led by the problems about its part,
+        else by its own reading."""
 
         problems = self.problems_in
         return tuple(
@@ -175,34 +176,30 @@ def counts(problems: Iterable[Mapping[str, Any]]) -> tuple[tuple[Tone, str], ...
     return tuple((tone, f"{tones.count(tone)} {tone.urgency.lower()}") for tone in Tone if tone in tones)
 
 
-def _worse(tile: Tile, problems: Iterable[Mapping[str, Any]]) -> Tile:
-    acted_on = (tone for item in problems if (tone := Tone(item["status"])).acted_on)
-    return replace(tile, tone=Tone.worst((tile.tone, *acted_on)))
+def _worse(tile: Kpi, problems: Iterable[Mapping[str, Any]]) -> Kpi:
+    """``tile`` led by the problems about its part that ask something of a reader, counted in the worst one's tone."""
+
+    acted_on = [tone for item in problems if (tone := Tone(item["status"])).acted_on]
+    if not acted_on or not isinstance(tile.value, Answer):
+        return tile
+    counted_here = Phrase(counted(len(acted_on), "problem"), Tone.worst(acted_on))
+    return replace(tile, value=Answer.of(counted_here, tile.value.lead, because=tile.value.because))
 
 
-def _runs_tile(found: HQContext) -> Tile | None:
+def _runs_tile(found: HQContext) -> Kpi | None:
     if found.machine is None:
         return None
     container = found.container
-    detail = dotted(container.running.name, container.uptime) if container is not None else ""
-    healthy = container is not None and container.running.state.running
-    return Tile(
-        "Runs on", found.machine.name, detail, found.machine.url, Tone.GOOD if healthy else Tone.ATTENTION, "server"
-    )
+    running = (container.running.state, container.running.name, container.uptime) if container is not None else ()
+    return Kpi("Runs on", Answer.of(found.machine.name, *running), url=found.machine.url, icon="server")
 
 
-def _reach_tile(found: HQContext) -> Tile | None:
+def _reach_tile(found: HQContext) -> Kpi | None:
     path = found.request_path
     if path is None:
         return None
-    contradicted = bool(path.findings)
-    return Tile(
-        "Reached through",
-        path.connection.channel.label,
-        path.proof,
-        tone=Tone.ATTENTION if contradicted else Tone.GOOD,
-        icon="network",
-    )
+    said = Answer.of(path.connection.channel.label, path.disagreeing, because=(path.confirmed,))
+    return Kpi("Reached through", said, icon="network")
 
 
 def _where_json(found: HQContext) -> dict[str, Any]:

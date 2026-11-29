@@ -38,7 +38,7 @@ lazy from .hq_self import serving
 lazy from .infrastructure import enabled_resources
 lazy from .machine_context import header_addresses
 lazy from .paths import path_to
-lazy from .plugins import checked_cards
+lazy from .plugins import card_tone, checked_cards
 lazy from .projection import iso
 lazy from .records.saves import row
 lazy from .relationships import readout_records, relationships_for
@@ -72,7 +72,7 @@ def list_estate(*, principal: Principal) -> dict[str, Any]:
                     "label": card["label"],
                     "value": str(card["value"]),
                     "detail": card.get("detail", ""),
-                    "status": card.get("status", ""),
+                    "status": card_tone(card),
                     "url": card["url"],
                 }
                 for card in checked_cards("hq.estate", estate.cards(principal=principal))

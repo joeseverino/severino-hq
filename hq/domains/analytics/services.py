@@ -25,10 +25,13 @@ from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDai
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
 from hq.platform.application.cadence import sweep_interval
+from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import Span, stamp_day
 from hq.platform.application.projection import page_of
+from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.ui import measured
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 lazy from hq.platform.application.projection import iso
 
@@ -501,6 +504,9 @@ def vitals_summary(*, days: int = DEFAULT_WINDOW_DAYS) -> dict[str, Any]:
             # so every surface draws the same threshold.
             "passing": (good / total >= 0.75) if total else None,
         }
+        if total:
+            share = Phrase(measured(good * 100 / total, "%", -1), Tone.GOOD if good / total >= 0.75 else Tone.ATTENTION)
+            summary[metric]["said"] = Answer(share, (f"{good} of {measured(total, 'good')}",))
     return summary
 
 

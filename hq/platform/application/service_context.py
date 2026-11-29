@@ -26,7 +26,7 @@ from .entity_links import EntityLink, entity_link, kind_label
 from .moments import Span, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
-from .tone import Tone
+from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines
 lazy from .action_links import command_url
@@ -318,12 +318,18 @@ class SummaryItem:
     each part of that a line of its own under the value."""
 
     label: str
+    # Its words, in their tone where they carry one (a ``Phrase``).
     value: str | Absent
     link: EntityLink | None = None
     detail: tuple[str, ...] = ()
-    tone: str = ""
     # What kind of fact it is, drawn as its tile: a symbol of static/img/icons.svg.
     icon: str = ""
+
+    @property
+    def tone(self) -> str:
+        """The tone its words carry, as the answer states it beside them."""
+
+        return words_and_tone(self.value)[1] if isinstance(self.value, str) else ""
 
 
 def service_summary(service) -> tuple[SummaryItem, ...]:
@@ -339,9 +345,8 @@ def service_summary(service) -> tuple[SummaryItem, ...]:
         for item in (
             SummaryItem(
                 "Health",
-                service.health.label,
+                Phrase(service.health.label, service.tone),
                 detail=_health_detail(service),
-                tone=service.tone,
                 icon="activity",
             ),
             # Where it runs only when there is no path to show it: the path

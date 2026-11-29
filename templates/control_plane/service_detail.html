@@ -7,8 +7,8 @@ the record says it. The path is the next section, drawn once.
 {% endcomment %}
 {% card element="div" %}{% facts layout="band" %}
   {% for item in record.summary %}
-    {% fact item.label icon=item.icon tone=item.tone detail=item.detail %}
-      {% if item.link and item.link.url %}{% entity item.link label=item.value %}{% else %}{{ item.value|or_empty }}{% endif %}
+    {% fact item.label icon=item.icon detail=item.detail %}
+      {% if item.link and item.link.url %}{% entity item.link label=item.value %}{% elif item.tone %}{% status item.value tone=item.tone %}{% else %}{{ item.value|or_empty }}{% endif %}
     {% endfact %}
   {% endfor %}
   {% if record.aliases %}

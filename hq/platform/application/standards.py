@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Self
 
 from .labels import dotted
-from .tone import Tone, Toned
+from .tone import Phrase, Tone, Toned
 from .ui import counted, ended
 lazy from . import dashboard
 lazy from .cadence import ControllerSweepCommand
@@ -281,14 +281,19 @@ class Measurement:
         return dotted(*parts)
 
     @property
+    def passing(self) -> Phrase:
+        """How many checks pass, in ``tone``."""
+
+        return Phrase(f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}", self.tone)
+
+    @property
     def summary(self) -> str:
         """How many checks pass, then what is wrong in each that fails: what a
         meter of the results says as one control."""
 
-        passing = f"{self.met} of {counted(self.measured, 'check passes', 'checks pass')}"
         if not self.unmet:
-            return passing
-        return f"{passing}; {', '.join(result.check.unmet for result in self.unmet)}"
+            return str(self.passing)
+        return f"{self.passing}; {', '.join(result.check.unmet for result in self.unmet)}"
 
     @property
     def intended(self) -> tuple[CheckResult, ...]:

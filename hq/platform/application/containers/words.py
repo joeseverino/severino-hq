@@ -15,6 +15,7 @@ from ..absence import NotRead
 from ..card_items import Answer
 from ..entity_links import EntityLink, declared_link
 from ..images import version
+from ..tone import Phrase
 from ..ui import agreed, counted, ended
 lazy from ..upgrades import weigh
 
@@ -116,9 +117,8 @@ class ImageStandingWords:
         minor = {str(item.get("id", "")) for item in self.findings if item not in self.serious_findings}
         lower = (f"{len(minor)} of lower severity",) if minor and not self.urgent else ()
         return Answer(
-            capfirst(self.vulnerabilities),
+            Phrase(capfirst(self.vulnerabilities), self.vulnerability_tone),
             (*lower, self.vulnerabilities_note, *named(self.known_vulnerabilities)),
-            self.vulnerability_tone,
         )
 
     @property

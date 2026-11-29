@@ -39,7 +39,7 @@ from hq.platform.application.moments import (
 from hq.platform.application.page_parts import SectionPart
 from hq.platform.application.path_chart import PathChart, PathMarker, PathScale, PathSegment
 from hq.platform.application.status_pill import status_pill
-from hq.platform.application.tone import Tone, Toned, TonedChoices
+from hq.platform.application.tone import Phrase, Tone, Toned, TonedChoices
 from hq.platform.application.ui import (
     ActivityCalendar,
     CalendarDay,
@@ -85,6 +85,7 @@ __all__ = [
     "PathMarker",
     "PathScale",
     "PathSegment",
+    "Phrase",
     "PlanNote",
     "PlannedDay",
     "RowTitle",

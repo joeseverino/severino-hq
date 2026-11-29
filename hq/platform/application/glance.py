@@ -35,7 +35,7 @@ from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal
-from .tone import Severity, Tone
+from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
 lazy from .facts import kept_by, record_read_at
 lazy from .glance_refresh import refresh_ask
@@ -385,8 +385,6 @@ def _panel(
         "outdated": found.stale,
         "unanswered": found.unanswered,
         "freshness": found,
-        # A panel is colored only for what needs a look; a healthy one reads in ink.
-        "tone": payload.get("status") if payload.get("status") in (Tone.ATTENTION, Tone.SERIOUS) else "",
         "readings": shown,
         "hours": payload.get("hours", ()),
         **_head(shown, spec),
@@ -405,7 +403,6 @@ def _failed(failure: str) -> dict[str, Any]:
     """A panel whose last reading failed and had nothing before it to keep."""
 
     return {
-        "status": Tone.SERIOUS,
         "summary": f"Refresh failed ({failure}).",
         "metrics": [],
         "refresh_failed": failure,
@@ -413,7 +410,7 @@ def _failed(failure: str) -> dict[str, Any]:
 
 
 def machine_words(machine: Machine, containers: ContainerCount | None = None) -> dict[str, Any]:
-    """A machine's reading as its panel and its page say it: a tone, a summary
+    """A machine's reading as its panel and its page say it: a summary
     and its metrics, each a label, a value and a detail, led by ``containers``
     where the panel says them."""
 
@@ -421,7 +418,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     counted_here = [_metric("Containers", measured(containers.running, ""), "running")] if containers else []
     if host := machine.host:
         return {
-            "status": Tone.GOOD,
             "summary": f"Host load {measured(host.load_1m, '', 2)}",
             "metrics": [
                 *counted_here,
@@ -441,7 +437,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
         }
     if docker := machine.docker:
         return {
-            "status": Tone.GOOD,
             "summary": dotted(counted(docker.cores, "core"), f"{human_bytes(docker.memory_total)} memory"),
             "metrics": [
                 *counted_here,
@@ -458,7 +453,6 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     if failed:
         return _failed(machine.refresh_failed)
     return {
-        "status": Tone.ATTENTION,
         "summary": "No host telemetry connection is available.",
         "metrics": [],
     }
@@ -479,7 +473,7 @@ def _alert_tone(weather: Weather) -> Tone:
 
 
 def weather_words(weather: Weather) -> dict[str, Any]:
-    """The forecast as the weather panel says it: a tone, the place, its
+    """The forecast as the weather panel says it: the place, its
     metrics, and the hours ahead as tiles."""
 
     hours = weather.hours
@@ -512,9 +506,9 @@ def weather_words(weather: Weather) -> dict[str, Any]:
         metrics.append(_metric("Wind", wind, "NWS hourly forecast"))
     if alerts := weather.alerts:
         more = f" +{len(alerts) - 1}" if len(alerts) > 1 else ""
-        metrics.append(_metric("Alerts", (alerts[0].event or "Weather alert") + more, alerts[0].headline))
+        said = Phrase((alerts[0].event or "Weather alert") + more, _alert_tone(weather))
+        metrics.append(_metric("Alerts", said, alerts[0].headline))
     words = {
-        "status": _alert_tone(weather) if alerts else Tone.GOOD,
         "summary": ", ".join(part for part in (weather.city, weather.state) if part) or "National Weather Service",
         "metrics": metrics,
         # Each hour's time and temperature, and a chance of rain said only when

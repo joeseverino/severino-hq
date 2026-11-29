@@ -632,6 +632,9 @@ attention item. A card that counts things gives a
 `hq_sdk.ui.Counted` as its label and no `value` (`"label": Counted(3, "Draft")`),
 and the host words it to agree with its count ("1 Draft", "3 Drafts"), as a
 `Kpi` given one does; a count given as a value, an int or text, is refused.
+A card's `value` or `detail` that carries a tone is a `hq_sdk.ui.Phrase`
+(`"detail": Phrase("2 overdue", Tone.ATTENTION)`), each drawn in its own
+tone.
 
 An attention provider emits `serious` or `attention` only for a decision that
 needs the operator, and `neutral` or `good` for observations. An item whose
@@ -1111,6 +1114,10 @@ hand.
 `PLUGIN_API_VERSION` 26 makes `Finding`'s `under_way` the `Standing` of the
 work under way on it, or None, in place of a bool: its row says where that
 work stands and links to its page.
+`PLUGIN_API_VERSION` 35 retires `Kpi`'s `tone` and `detail_tone`, `Answer`'s
+`tone`, a dashboard card's `status` and `{% fact %}`'s `tone`: words in a
+tone are a `hq_sdk.ui.Phrase`, the words and their tone as one value, so a
+fact is drawn only in the tone of the words it leads with.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

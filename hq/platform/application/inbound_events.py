@@ -21,11 +21,13 @@ lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings
 from .absence import Absent, NoneHeld
+from .card_items import Answer
 from .derivations import passed
 from .entity_links import provider_label
 from .moments import moment
 from .projection import read_once
 from .record_errors import worded
+from .tone import Phrase, Tone
 lazy from .cadence import WorkerStanding, WorkerState
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
@@ -177,13 +179,16 @@ class RouteAnswers:
         return self.unsigned_last_hour >= REFUSING_AT and not self.accepted_last_hour
 
     @property
-    def said(self) -> tuple[str, ...]:
-        """The detail under its count: what was refused, and for what."""
+    def said(self) -> Answer:
+        """Its count over what was refused and for what, led by the refusals
+        while it is refusing."""
 
-        lines = [f"{self.refused} refused"]
-        if self.unsigned:
-            lines.append(f"{self.unsigned} not matching {self.secret}")
-        return tuple(lines)
+        unsigned = f"{self.unsigned} not matching {self.secret}" if self.unsigned else ""
+        return Answer.of(
+            f"{self.accepted} accepted",
+            Phrase(unsigned, Tone.ATTENTION if self.refusing else ""),
+            f"{self.refused} refused",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +226,18 @@ class EventsWorker:
 
         tags = {tag for _number, tag in self.versions}
         return bool(tags) and ("" in tags or tags != {inbound_worker.deploy_tag()})
+
+    @property
+    def routes_said(self) -> Phrase:
+        """Whether the routes it serves are the ones HQ generates, in their tone."""
+
+        return Phrase("Behind", Tone.ATTENTION) if self.behind else Phrase("Current", Tone.GOOD)
+
+    @property
+    def reading_said(self) -> Phrase:
+        """How its reading stands, in its tone: what the page says while there is no reading to date."""
+
+        return Phrase(self.standing.label, self.standing.tone)
 
 
 def events_worker() -> EventsWorker:

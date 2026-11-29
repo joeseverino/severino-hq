@@ -7,7 +7,7 @@ lazy from datetime import UTC, date, datetime, timedelta
 lazy from django.templatetags.static import static
 
 from hq.platform.application.action_links import read_link
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
@@ -166,8 +166,7 @@ def _inventory() -> tuple[dict, ...]:
             "error": "",
             "age": Freshness(CURRENT, DRAWN_AT - timedelta(minutes=5), hourly),
             "state": "readable",
-            "state_label": "Readable",
-            "tone": "",
+            "state_label": Phrase("Readable"),
             "refused": "",
         },
         {
@@ -178,8 +177,7 @@ def _inventory() -> tuple[dict, ...]:
             "error": "",
             "age": Freshness(STALE, DRAWN_AT - timedelta(days=2), hourly),
             "state": "stale",
-            "state_label": "Out of date",
-            "tone": "attention",
+            "state_label": Phrase("Out of date", Tone.ATTENTION),
             "refused": "Example addresses not read",
         },
         {
@@ -190,8 +188,7 @@ def _inventory() -> tuple[dict, ...]:
             "error": "The example provider refused the credential.",
             "age": Freshness(NEVER, None, hourly),
             "state": "refused",
-            "state_label": "Refused",
-            "tone": "serious",
+            "state_label": Phrase("Refused", Tone.SERIOUS),
             "refused": "",
         },
     )

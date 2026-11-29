@@ -24,7 +24,7 @@ from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_checks, repositories
 from .images import ImageRef
 from .projection import projection_scope, read_once
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .app_update_approval import (
@@ -160,15 +160,15 @@ class AppUpdate:
     def brings_said(self) -> Answer:
         if self.brings:
             counts = counted(len(self.brings), "serious vulnerability", "serious vulnerabilities")
-            return Answer(counts, named(self.brings), Tone.SERIOUS)
+            return Answer(Phrase(counts, Tone.SERIOUS), named(self.brings))
         if self.scanned:
-            return Answer("Nothing serious", tone=Tone.GOOD)
+            return Answer(Phrase("Nothing serious", Tone.GOOD))
         if self.readable and not self.pins:
-            return Answer("Not checked", ("It rebuilds on the host",), Tone.ATTENTION)
+            return Answer(Phrase("Not checked", Tone.ATTENTION), ("It rebuilds on the host",))
         if any(pin.unlisted for pin in self.pins):
             publisher = self.publisher or "Its publisher"
-            return Answer("Can't check", (f"{publisher} publishes no package list",), Tone.ATTENTION)
-        return Answer("Not checked yet", ("Its new image's packages are not read yet",), Tone.ATTENTION)
+            return Answer(Phrase("Can't check", Tone.ATTENTION), (f"{publisher} publishes no package list",))
+        return Answer(Phrase("Not checked yet", Tone.ATTENTION), ("Its new image's packages are not read yet",))
 
     @property
     def evidence(self) -> tuple[Fact, ...]:

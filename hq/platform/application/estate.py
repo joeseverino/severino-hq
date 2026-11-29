@@ -31,7 +31,7 @@ from .moments import moment, span, when_day
 from .projection import read_once
 from .resources import EmptyQuery
 from .security import Capability, Principal
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import derived_reads, machines, services, zones
@@ -275,7 +275,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
             # Only the states that need a reader, so a card whose machines
             # are all where they should be says nothing under its count.
             **(
-                {"detail": in_states(machine.state for machine in estate.down), "status": Tone.ATTENTION}
+                {"detail": Phrase(in_states(machine.state for machine in estate.down), Tone.ATTENTION)}
                 if estate.down
                 else {}
             ),
@@ -311,8 +311,10 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     "label": label,
                     "value": span(max(first.days, 0)),
                     "url": first.url or reverse(listed),
-                    "detail": dotted(first.subject, first.source, "not renewed by its issuer" if first.overdue else ""),
-                    **({"status": Tone.ATTENTION} if first.overdue else {}),
+                    "detail": Phrase(
+                        dotted(first.subject, first.source, "not renewed by its issuer" if first.overdue else ""),
+                        Tone.ATTENTION if first.overdue else "",
+                    ),
                 }
             )
     if total := connection_total(principal=principal):
@@ -333,11 +335,11 @@ def _connections_card(estate: Estate, total: int) -> dict[str, Any]:
         # One leads to its own row; several to the page that lists them.
         card |= {
             "url": entity_link("connection", troubled[0].ref).url,
-            "detail": f"{troubled[0].ref} {troubled[0].state.label.lower()}",
+            "detail": Phrase(f"{troubled[0].ref} {troubled[0].state.label.lower()}", Tone.ATTENTION),
         }
     elif troubled:
-        card["detail"] = f"{len(troubled)} with a problem"
-    return card | ({"status": Tone.ATTENTION} if troubled else {})
+        card["detail"] = Phrase(f"{len(troubled)} with a problem", Tone.ATTENTION)
+    return card
 
 
 def _answers_at(machine) -> str:

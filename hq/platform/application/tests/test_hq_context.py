@@ -158,7 +158,7 @@ class ProblemTests(TestCase):
         self.assertEqual(found.status[0], "serious")
         # A controller is what HQ sees through, so its problems are drawn there.
         self.assertEqual(set(found.parts), {"sight"})
-        self.assertIn("serious", {tile.tone for tile in found.tiles})
+        self.assertIn("serious", {tile.value.tone for tile in found.tiles})
 
 
 @SITE

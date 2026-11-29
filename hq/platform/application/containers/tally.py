@@ -5,7 +5,7 @@ from typing import Any
 
 from ..card_items import Answer
 from ..display_words import display
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import counted, measured
 from .running import Container, containers
 from .state import ContainerCount
@@ -43,30 +43,39 @@ class Tally:
         return self.count.total - self.checkable
 
     @property
-    def updates_tone(self) -> str:
-        """Updates as a tone: none until every one is known up to date."""
+    def vulnerable_said(self) -> Phrase:
+        """The containers with a known vulnerability, in the worst tone their rows draw."""
 
-        if self.update_available:
-            return Tone.ATTENTION
-        return Tone.GOOD if self.up_to_date == self.pulled else ""
+        words = counted(self.vulnerable, "container") if self.vulnerable else "None serious"
+        return Phrase(words, self.vulnerable_tone)
 
     @property
-    def pinned_tone(self) -> str:
-        return Tone.GOOD if self.pinned == self.pulled else ""
+    def updates_said(self) -> Phrase:
+        """Updates as the containers page says them: good only once every one is known up to date."""
+
+        if self.update_available:
+            return Phrase(counted(self.update_available, "has an update", "have an update"), Tone.ATTENTION)
+        if self.up_to_date == self.pulled:
+            return Phrase("All up to date", Tone.GOOD)
+        return Phrase(f"{self.up_to_date} of {measured(self.pulled, 'up to date')}" if self.up_to_date else "Unknown")
+
+    @property
+    def pinned_said(self) -> Phrase:
+        return Phrase(f"{self.pinned} of {self.pulled}", Tone.GOOD if self.pinned == self.pulled else "")
 
     @property
     def said(self) -> Answer:
         """All of it as a machine's band says it, led by what asks something of a reader."""
 
-        if self.update_available:
-            updates = (counted(self.update_available, "has an update", "have an update"), Tone.ATTENTION)
-        elif self.up_to_date == self.pulled:
-            updates = ("All up to date", "")
+        if self.update_available or self.up_to_date == self.pulled:
+            updates: str | Phrase = self.updates_said
         else:
-            updates = (measured(self.up_to_date, "up to date") if self.up_to_date else "Updates not checked yet", "")
+            updates = measured(self.up_to_date, "up to date") if self.up_to_date else "Updates not checked yet"
         return Answer.of(
-            (self.count.said, Tone.SERIOUS if self.count.stopped else ""),
-            (counted(self.vulnerable, "vulnerable", "vulnerable"), self.vulnerable_tone) if self.vulnerable else "",
+            Phrase(self.count.said, Tone.SERIOUS if self.count.stopped else ""),
+            Phrase(counted(self.vulnerable, "vulnerable", "vulnerable"), self.vulnerable_tone)
+            if self.vulnerable
+            else "",
             updates,
         )
 

@@ -16,6 +16,7 @@ from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_snapshots import TIMED
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn
+from hq.platform.application.tone import Phrase
 lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
@@ -111,7 +112,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         principal = web_principal(self.request.user)
         url = self.record["url"]
-        context["tone"] = deploy_outcomes.said(self.record)[1]
+        context["outcome"] = Phrase(self.record["outcome_said"], deploy_outcomes.said(self.record)[1])
         context["image"] = ImageRef.parse(self.record["image"])
         pull = self.record["pull_request"]
         context["pull"] = f"#{pull['number']}" if pull else ""

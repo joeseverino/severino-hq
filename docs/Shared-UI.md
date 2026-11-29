@@ -123,17 +123,15 @@ and those that hold across parts in [Design](Design.md).
 | `fact` | `label`, first and unnamed | required |  | Its label. |
 | `fact` | `cut` |  |  | A line longer than its cell, the detail's first, cut at its end and read whole from its tip. |
 | `fact` | `cut_whole` |  |  | What the cut line's tip reads, where that is more than the line; the line by default. |
-| `fact` | `detail` |  |  | The words under the value, or a list of them, a line each. |
-| `fact` | `detail_tone` |  |  | A status tone the words under the value are colored by. |
+| `fact` | `detail` |  |  | The words under the value, in the tone they carry, or a list of them, a line each. |
 | `fact` | `detail_url` |  |  | The page the words under the value lead to. |
 | `fact` | `drawing` |  |  | What its value looks like, beside it: `Dots` for a part of a whole, `Trend` for a direction, or under it an `AllocationBar` with its legend. |
 | `fact` | `icon` |  |  | The icon beside it. |
 | `fact` | `id` |  |  | The id of the panel its value opens in place, given a `panel` part. |
 | `fact` | `modal` |  |  | The dialog its value's link opens where script runs. |
 | `fact` | `title` |  |  | What pointing at it says. |
-| `fact` | `tone` |  |  | A status tone the fact is colored by, for what it means. |
 | `fact` | `url` |  |  | The page in HQ its value links to; an outside one is the block form's `{% entity %}`. |
-| `fact` | `value` |  |  | Its value, which makes it one tag with no end; an `Answer` gives its short answer as the value, its reasons as the detail's lines and its tone. |
+| `fact` | `value` |  |  | Its value, which makes it one tag with no end, in the tone its words carry (a `Phrase`, a `Toned` state); an `Answer` gives its short answer as the value and its reasons as the detail's lines. |
 | `fact` | `zero` |  |  | Its value is nothing counted, drawn quiet. |
 | `fact` | `data_*` | | | Each a `data-` attribute. |
 | `facts` | `items` |  |  | Figures (`Kpi`) to draw as its facts, which makes it one tag with no end. |
@@ -738,9 +736,17 @@ band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
 or its state's word again ("Waiting: Waiting for…"). The sentence that explains it is the detail,
 and a tone other than neutral or good says why there. A value a domain object words is an
 `Answer` (`value=update.brings_said`): its `short` is the value, its `because` the detail's lines
-(words, a link, or `Code`), its `tone` the fact's. So a sentence has nowhere to go but the
-detail: an `Answer` whose short is a sentence, or whose attention or serious tone has no reason,
-is refused where it is built, and a reason that opens with the short answer again is dropped.
+(words, a link, or `Code`). So a sentence has nowhere to go but the detail: an `Answer` whose
+short is a sentence, or whose attention or serious tone has no reason, is refused where it is
+built, and a reason that opens with the short answer again is dropped.
+
+**A tone is its words'.** No fact takes a tone apart from what it says: a value or a detail is
+drawn in a tone only as words that carry one, a `Phrase` or a subject's declared `Toned` state, and
+an `Answer`'s tone is its short's. A thing said in several phrases is `Answer.of(...)`: the most
+severe phrase that asks something of a reader leads, in its tone, and the rest follow as one run
+("1 vulnerable" over "14 of 14 running · All up to date"), so a calm headline never wears a
+warning. A value in markup takes the tone of the words it opens with: a `{% status %}` given a
+`Phrase` or a `Toned` state, or an `{% entity %}` named by a `Phrase` (`leading_tone`).
 A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
 A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,
@@ -774,9 +780,9 @@ carry none. A drawing repeats what the value and its note already say, so the wo
 that is only decoration is not announced. Nothing is drawn against a measure the domain does not
 have: a date that runs out shows the date, not a bar across an invented span.
 
-A figure that is itself a change takes `tone`, a status tone its value is drawn in, at any size,
-so a rise and a fall never read alike. A figure that is a level says how it moved in its line,
-which takes `detail_tone` the same way. `detail_url` links the line where it counts things with a
+A figure that is itself a change is a `Phrase` in the tone of the way it went, drawn in it at any
+size, so a rise and a fall never read alike. A figure that is a level says how it moved in its
+line, a `Phrase` the same way. `detail_url` links the line where it counts things with a
 page of their own ("12 expenses"). It needs a `detail`, since a link is said by its words.
 
 ### facts

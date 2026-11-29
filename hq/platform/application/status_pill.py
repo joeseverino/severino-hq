@@ -14,7 +14,7 @@ from hq.platform.core.held_values import format_html
 from .labels import sentence
 from .line_breaks import breakable
 from .page_parts import html_attributes
-from .tone import Tone, Toned, tone_of
+from .tone import Phrase, Tone, Toned, tone_of
 
 # Whose ink a dotted status's words take: its tone's, or the text around it.
 Ink = Literal["tone", "context"]
@@ -93,7 +93,7 @@ def status_pill(
     shown: bool = True,
     **data: object,
 ) -> SafeString:
-    """A state: ``parts`` its words, the first in sentence case; ``tone`` its color, a ``Toned``'s own.
+    """A state: ``parts`` its words, the first in sentence case; ``tone`` its color, a ``Toned``'s or a ``Phrase``'s own.
 
     One ``Toned`` member is drawn as its pill, so a pill holds only a declared
     state; other words, and the member with ``pill=False``, are drawn in that
@@ -105,8 +105,11 @@ def status_pill(
     name in no tone and its own case.
     """
 
-    if not tone and not chip and parts and isinstance(parts[0], Toned):
-        tone = parts[0]
+    if not tone and not chip and parts and isinstance(parts[0], Toned | Phrase):
+        tone = parts[0] if isinstance(parts[0], Toned) else parts[0].tone
+        if not tone and not (href or dot or icon or tip or title or css or data):
+            # Words that carry no tone are words.
+            return breakable(sentence(" ".join(str(part) for part in parts if part not in (None, ""))))
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     pill = pilled(parts, pill=pill, chip=chip, dot=dot, icon=icon)
     words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]

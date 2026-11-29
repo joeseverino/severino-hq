@@ -51,9 +51,9 @@ in a title.
       {% facts layout="band" %}
         {% for snapshot in inventory %}
           {% if not snapshot.read %}
-            {% fact snapshot.label tone=snapshot.tone %}{% empty_value %}{% detail %}{% status snapshot.state_label tone=snapshot.tone title=snapshot.error %}{% endfact %}
+            {% fact snapshot.label value=snapshot.state_label title=snapshot.error %}
           {% else %}
-            {% fact snapshot.label tone=snapshot.tone title=snapshot.refused %}{{ snapshot.count }}{% detail %}{% include "partials/_reading_age.html" with at=snapshot.age.observed_at only %}{% if snapshot.state == "partial" %}{% dot %}{% status snapshot.state_label|lower tone=snapshot.tone %}{% endif %}{% endfact %}
+            {% fact snapshot.label title=snapshot.refused %}{% if snapshot.state_label.tone %}{% status snapshot.state_label %}{% else %}{{ snapshot.count }}{% endif %}{% detail %}{% if snapshot.state_label.tone %}<small>{{ snapshot.count|measured:"read" }}</small>{% endif %}{% include "partials/_reading_age.html" with at=snapshot.age.observed_at only %}{% endfact %}
           {% endif %}
         {% endfor %}
       {% endfacts %}

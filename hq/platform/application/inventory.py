@@ -44,6 +44,7 @@ lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 from .conditions import DEGRADED, DRIFTED, READY, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
+from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
@@ -834,8 +835,8 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
                 "detail": snapshot.detail,
                 "age": seen.age,
                 "state": seen.state,
-                "state_label": seen.label,
-                "tone": "" if seen.state == READABLE else str(seen.tone),
+                # Its state in its tone, none while it reads.
+                "state_label": Phrase(seen.label, "" if seen.state == READABLE else seen.tone),
                 "refused": get_text_list([refused.phrase for refused in refused_parts(snapshot)], "and"),
             }
         )

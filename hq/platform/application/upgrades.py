@@ -19,7 +19,7 @@ from .containers.words import named
 from .describe import Describe
 from .display_words import Code
 from .images import affected, version
-from .tone import Tone
+from .tone import Phrase, Tone
 from .ui import counted, ended
 lazy from . import exposure
 lazy from .app_updates import plan_for
@@ -96,14 +96,16 @@ class Plan:
         if not self.data:
             return Answer("Keeps no data", ("It has no writable mount",))
         sources = tuple(Code(str(mount.get("source", ""))) for mount in self.data)
-        return Answer(counted(len(self.data), "mount"), ("A new version may rewrite it", *sources), Tone.ATTENTION)
+        return Answer(
+            Phrase(counted(len(self.data), "mount"), Tone.ATTENTION), ("A new version may rewrite it", *sources)
+        )
 
     @property
     def verified_said(self) -> Answer:
         """What would show the new version works: the first over the rest, or nothing, in attention."""
 
         if not self.verified_by:
-            return Answer("Nothing", ("HQ can only see that it stays running",), Tone.ATTENTION)
+            return Answer(Phrase("Nothing", Tone.ATTENTION), ("HQ can only see that it stays running",))
         return Answer(capfirst(self.verified_by[0]), tuple(capfirst(what) for what in self.verified_by[1:]))
 
     @property
@@ -358,7 +360,7 @@ def _not_automatic(change: str, verified_by, blockers, unvetted=()) -> tuple[Blo
 def fixes_said(fixes: tuple[Mapping[str, Any], ...]) -> Answer:
     """What a move fixes, counted, over the first two it names."""
 
-    return Answer(counted(len(fixes), "known vulnerability", "known vulnerabilities"), named(fixes), Tone.GOOD)
+    return Answer(Phrase(counted(len(fixes), "known vulnerability", "known vulnerabilities"), Tone.GOOD), named(fixes))
 
 
 def plans() -> list[Plan]:

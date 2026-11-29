@@ -38,7 +38,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import (
     agreed as _agreed,
     counted as _counted,
@@ -456,27 +456,38 @@ def _named(context, link, *, code, label, mark):
     if link is None:
         return empty_value() + conditional_escape(mark)
     # A count of nothing is still a name to show.
+    # Words that carry a tone (a ``Phrase``) are drawn in it, as ``{% status %}`` draws them.
+    tone = label.tone if isinstance(label, Phrase) else ""
+    toned = format_html(' class="toned tone-{}"', tone) if tone else ""
     if label is not None and label != "":
         link = replace(link, label=str(label))
     label = format_html("<code>{}</code>", breakable(link.label, mark)) if code else breakable(link.label, mark)
     if link.url and not link.external and _is_this_page(context, link.url):
-        return format_html('<span data-entity="{}">{}</span>', link.kind_label, label)
+        return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
     if link.url and link.external:
         return mark_safe(  # noqa: S308 - the template's own escaped output
             render_to_string(
                 OUTSIDE_LINK,
-                {"url": link.url, "arrow": True, "entity": link.kind_label, "content": label},
+                {
+                    "url": link.url,
+                    "arrow": True,
+                    "entity": link.kind_label,
+                    "content": label,
+                    "css": "toned" if tone else "",
+                    "tone": tone,
+                },
             ).strip()
         )
     if link.url:
         return format_html(
-            '<a href="{}" data-entity="{}"{}>{}</a>',
+            '<a href="{}"{} data-entity="{}"{}>{}</a>',
             link.url,
+            toned,
             link.kind_label,
             format_html(' title="{}"', link.title) if link.title else "",
             label,
         )
-    return format_html('<span data-entity="{}">{}</span>', link.kind_label, label)
+    return format_html('<span{} data-entity="{}">{}</span>', toned, link.kind_label, label)
 
 
 def cell_line(text, url="", *, lines: Literal[1, 2] = 2):
