@@ -1027,10 +1027,14 @@ it was sent when it is bound, and its ids carry the row's key. With script
 the link, the form and its Cancel are answered in the table's region. The
 form posts `next`, the page with the editor closed, for the view to return to.
 
-A state is `{% status label tone=... %}`, a pill said in sentence case; with
-`pill=False` it is the label in its tone alone, as a figure that says which
-way it went (`{% status change tone="good" pill=False %}`). Neither is written
-by hand: the pill and tone classes are not public.
+A state is `{% status state %}`, a pill said in sentence case in the tone of
+the words it leads with: a `Phrase` or a `Toned` member carries its own. With
+`pill=False` it is the words in their tone alone, as a figure that says which
+way it went (`{% status change pill=False %}`). `tone=` is written only as one
+value with the words, a quoted tone beside quoted words (`{% status "Problem"
+tone="attention" %}`) or the tone of the value the words are read from
+(`{% status verdict.label tone=verdict.tone %}`); the tag refuses any other.
+Neither is written by hand: the pill and tone classes are not public.
 
 `PLUGIN_API_VERSION` 10 retires the `|sortable` filter and the `num-col`,
 `pill*` and `worth*` classes, each derived or drawn by the host.
@@ -1115,9 +1119,10 @@ hand.
 work under way on it, or None, in place of a bool: its row says where that
 work stands and links to its page.
 `PLUGIN_API_VERSION` 35 retires `Kpi`'s `tone` and `detail_tone`, `Answer`'s
-`tone`, a dashboard card's `status` and `{% fact %}`'s `tone`: words in a
-tone are a `hq_sdk.ui.Phrase`, the words and their tone as one value, so a
-fact is drawn only in the tone of the words it leads with.
+`tone`, a dashboard card's `status`, `{% fact %}`'s `tone` and
+`status_pill`'s `tone`: words in a tone are a `hq_sdk.ui.Phrase`, the words
+and their tone as one value, so a fact or a state is drawn only in the tone
+of the words it leads with.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

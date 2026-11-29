@@ -151,7 +151,7 @@ class UnreadableSiblingTests(SimpleTestCase):
         unreadable = self.cards(broken)
 
         self.assertEqual(unreadable["value"], "Unreadable")
-        self.assertEqual(unreadable["status"], "attention")
+        self.assertEqual(unreadable["value"].tone, "attention")
 
     def test_a_card_the_host_cannot_draw_as_it_says_is_its_sources_failure(self):
         """An unknown key, a Counted beside a value, a count not given as a Counted, or one id twice."""

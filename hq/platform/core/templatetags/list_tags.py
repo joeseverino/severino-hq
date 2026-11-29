@@ -183,7 +183,7 @@ LIST = Part(
             '{% section "Example advisories" %}{% list data_example="example" %}'
             '<li class="prose">{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
             "An example advisory long enough to wrap onto a second line on a phone.</li>"
-            '<li>{% status low tone="attention" %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
+            '<li>{% status low %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
             '<li class="muted">and 2 more on its page</li>'
             "{% endlist %}{% endsection %}",
             lambda: {"high": Severity.HIGH, "low": Severity.LOW},

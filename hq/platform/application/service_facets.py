@@ -17,7 +17,7 @@ from .labels import dotted, lower_first
 from .moments import moment
 from .projection import read_once
 from .service_declarations import Claim
-from .tone import Tone
+from .tone import Phrase, Tone
 lazy from .connections.rows import connection_rows
 lazy from .naming import public_zones_declared
 
@@ -103,7 +103,7 @@ class ServiceFacet:
         return tuple(lines)
 
     @property
-    def not_visible(self) -> str:
+    def not_visible(self) -> Phrase:
         """Why nothing HQ reads could show this facet, or "" when something could.
 
         "" when a connected kind supplies the facet: then an empty facet means
@@ -122,13 +122,13 @@ class ServiceFacet:
                 kinds.append(kind)
                 providers.append(spec.provider)
         if not providers or connected_kinds() & set(kinds):
-            return ""
+            return Phrase("")
         held = {row.provider for row in connection_rows()}
         missing = [provider_label(p) for p in dict.fromkeys(providers) if p not in held]
         if missing:
-            return f"Connect {' or '.join(missing)} to see it."
+            return Phrase(f"Connect {' or '.join(missing)} to see it.", Tone.NEUTRAL)
         unread = [provider_label(p) for p in dict.fromkeys(providers)]
-        return f"Not read through {' or '.join(unread)} yet."
+        return Phrase(f"Not read through {' or '.join(unread)} yet.", Tone.NEUTRAL)
 
     @property
     def declarable(self) -> tuple[tuple[str, str], ...]:

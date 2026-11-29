@@ -92,7 +92,6 @@ def measures(pace: float, beats: int, unread: float | None) -> None:
 
 def sentences(registrar: str) -> None:
     ui.ended(None)  # type: ignore[arg-type]
-    ui.status_pill("Renewing", tone=3)  # type: ignore[arg-type]
     ui.status_pill("+3 bpm", pill="no")  # type: ignore[arg-type]
     ui.status_pill("Allowed", dot="yes")  # type: ignore[arg-type]
     ui.status_pill("Tailnet", dot=True, ink="page")  # type: ignore[arg-type]

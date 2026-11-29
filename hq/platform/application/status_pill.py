@@ -61,7 +61,7 @@ def pilled(
     return pill and not (chip or dot or icon) and len(said) == 1 and isinstance(said[0], Toned)
 
 
-def refuse_mixed(*, tone: str, chip: bool, dot: bool, ink: str, icon: str, shown: bool) -> None:
+def refuse_mixed(*, tone: object, chip: bool, dot: bool, ink: str, icon: str, shown: bool) -> None:
     """Refuse options no one form takes together: a toned chip, a mark beside
     a dot, context ink with neither a dot nor a mark, unshown words with no
     mark to stand for them."""
@@ -80,7 +80,6 @@ def refuse_mixed(*, tone: str, chip: bool, dot: bool, ink: str, icon: str, shown
 
 def status_pill(
     *parts: object,
-    tone: str | Toned = "",
     css: str = "",
     href: str = "",
     title: str = "",
@@ -93,7 +92,9 @@ def status_pill(
     shown: bool = True,
     **data: object,
 ) -> SafeString:
-    """A state: ``parts`` its words, the first in sentence case; ``tone`` its color, a ``Toned``'s or a ``Phrase``'s own.
+    """A state: ``parts`` its words, the first in sentence case, its color
+    the first's own, a ``Toned`` member's or a ``Phrase``'s, so a state is
+    only ever drawn in the tone of its words.
 
     One ``Toned`` member is drawn as its pill, so a pill holds only a declared
     state; other words, and the member with ``pill=False``, are drawn in that
@@ -105,11 +106,13 @@ def status_pill(
     name in no tone and its own case.
     """
 
-    if not tone and not chip and parts and isinstance(parts[0], Toned | Phrase):
-        tone = parts[0] if isinstance(parts[0], Toned) else parts[0].tone
-        if not tone and not (href or dot or icon or tip or title or css or data):
-            # Words that carry no tone are words.
-            return breakable(sentence(" ".join(str(part) for part in parts if part not in (None, ""))))
+    if stray := next((name for name in data if not name.startswith("data_")), ""):
+        raise TypeError(f"status_pill() takes no {stray}=: its tone is its words', a Phrase or a Toned member")
+    lead = "" if chip or not parts else parts[0]
+    tone: str | Toned = lead if isinstance(lead, Toned) else lead.tone if isinstance(lead, Phrase) else ""
+    if isinstance(lead, Phrase) and not tone and not (href or dot or icon or tip or title or css or data):
+        # Words that carry no tone are words.
+        return breakable(sentence(" ".join(str(part) for part in parts if part not in (None, ""))))
     refuse_mixed(tone=tone, chip=chip, dot=dot, ink=ink, icon=icon, shown=shown)
     pill = pilled(parts, pill=pill, chip=chip, dot=dot, icon=icon)
     words = [str(part.label if isinstance(part, Toned) else part) for part in parts if part not in (None, "")]

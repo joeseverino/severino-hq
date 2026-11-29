@@ -98,7 +98,7 @@ class NamesTests(TestCase):
             row = row_for(a_machine("site.test"), "site.test")
 
         said = row[2].parts[0].status
-        self.assertEqual((said.words, said.options["tone"], said.pill), ("does not answer", "serious", False))
+        self.assertEqual((said.words, said.parts[0].tone, said.pill), ("does not answer", "serious", False))
         self.assertEqual(row[2].link.label, "10.9.9.9")
         self.assertIn("site-dns", row[2].url)
 

@@ -227,18 +227,6 @@ class EventsWorker:
         tags = {tag for _number, tag in self.versions}
         return bool(tags) and ("" in tags or tags != {inbound_worker.deploy_tag()})
 
-    @property
-    def routes_said(self) -> Phrase:
-        """Whether the routes it serves are the ones HQ generates, in their tone."""
-
-        return Phrase("Behind", Tone.ATTENTION) if self.behind else Phrase("Current", Tone.GOOD)
-
-    @property
-    def reading_said(self) -> Phrase:
-        """How its reading stands, in its tone: what the page says while there is no reading to date."""
-
-        return Phrase(self.standing.label, self.standing.tone)
-
 
 def events_worker() -> EventsWorker:
     """The events Worker, by the name its configuration gives it."""

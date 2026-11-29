@@ -25,6 +25,7 @@ from hq.platform.application.automation_workers import profile_workers, workers_
 from hq.platform.application.pages import PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.tone import Phrase
 from hq.platform.application.web_writes import execute_posted
 from hq.platform.core.web_refusals import refused
 lazy from hq.domains.jobs.models import JobState
@@ -59,8 +60,8 @@ class PlaybooksView(PageMixin, TemplateView):
             page_aside="control_plane/_playbooks_read.html",
             # View diff, Adopt all and Reject all side by side while a commit waits.
             page_beside=MOST_BESIDE if sources.pending else "",
-            failed_tone=(
-                JobState(sources.reached.seen).tone
+            failed=(
+                Phrase(sources.reach.note, JobState(sources.reached.seen).tone)
                 if sources.reached is not None and sources.reach.state == FAILED
                 else ""
             ),

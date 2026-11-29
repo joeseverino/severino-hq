@@ -281,6 +281,12 @@ class Measurement:
         return dotted(*parts)
 
     @property
+    def shortfalls(self) -> tuple[Phrase, ...]:
+        """What each unmet check lacks, in attention."""
+
+        return tuple(Phrase(result.check.unmet, Tone.ATTENTION) for result in self.unmet)
+
+    @property
     def passing(self) -> Phrase:
         """How many checks pass, in ``tone``."""
 

@@ -24,7 +24,6 @@ from .moments import Span
 from .projection import projection_scope
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
-from .tone import Phrase, Tone
 lazy from .answers.machine import MachineRecord
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .findings.model import CONTAINERS_CARD, TAILNET_CARD
@@ -233,8 +232,6 @@ def machine_links(record: MachineRecord) -> dict[str, object]:
         "device_link": None,
         "magic_dns_link": None,
         "opening_links": (),
-        "authorized_said": "",
-        "lock_said": "",
     }
     if presence is None:
         return links
@@ -249,13 +246,6 @@ def machine_links(record: MachineRecord) -> dict[str, object]:
     )
     if presence["dns_name"]:
         links["magic_dns_link"] = entity_link(TAILNET_KIND, presence["dns_name"], record=addresses)
-    # Each said only where it is so, a device no lock trusts and one authorized being every device.
-    if not presence["authorized"]:
-        links["authorized_said"] = Phrase("No", Tone.ATTENTION)
-    if presence["lock_error"]:
-        links["lock_said"] = Phrase("Not signed", Tone.ATTENTION)
-    elif presence["signs_tailnet_lock"]:
-        links["lock_said"] = Phrase("Signing device")
     names = PolicyNames()
     links["opening_links"] = tuple((item, names.of(item["open_to"])) for item in presence["openings"])
     return links

@@ -21,6 +21,7 @@ lazy from hq.platform.application.routes import reverse
 
 from .display_words import refused
 from .entity_links import link_url
+from .tone import Phrase, Tone
 lazy from . import domains
 lazy from .moments import clock, month as month_name, weekday
 lazy from .pages import PageAction
@@ -412,7 +413,7 @@ def _read(source: CalendarSource, first: date, last: date) -> tuple[tuple[Calend
             type(exc).__name__,
             extra={"event": "calendar.source.failed", "source": source.id},
         )
-        return (), "Could not be read just now"
+        return (), Phrase("Could not be read just now", Tone.ATTENTION)
     for event in events:
         if not isinstance(event, CalendarEvent):
             raise TypeError(f"Calendar source {source.id!r} returned {type(event).__name__}.")

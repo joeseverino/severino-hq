@@ -21,7 +21,7 @@ report as written a click deeper.
     {% if taken.cpu_percent is not None %}{% fact "CPU" %}{{ taken.cpu_percent|measured:"%,-1" }} of one core{% detail %}<small>Since its container started</small>{% endfact %}{% endif %}
     {% endwith %}
     {% for run in runs %}
-    {% if run.ended_at %}{% fact run.label %}{% if run.result == "success" %}Ran{% else %}{% status run.result|capfirst tone="serious" %}{% endif %}{% if run.seconds is not None %} in {{ run.seconds|span:"seconds" }}{% endif %}{% detail %}{% if run.status %}<small>{{ run.status }}</small>{% endif %}<small>{{ run.ended_at|when }}</small>{% endfact %}{% else %}{% fact run.label %}{% if run.next_at %}Runs {{ run.next_at|when }}{% else %}Not run since it went live{% endif %}{% endfact %}{% endif %}
+    {% if run.ended_at %}{% fact run.label %}{% if run.result == "success" %}Ran{% else %}{% status run.failed %}{% endif %}{% if run.seconds is not None %} in {{ run.seconds|span:"seconds" }}{% endif %}{% detail %}{% if run.status %}<small>{{ run.status }}</small>{% endif %}<small>{{ run.ended_at|when }}</small>{% endfact %}{% else %}{% fact run.label %}{% if run.next_at %}Runs {{ run.next_at|when }}{% else %}Not run since it went live{% endif %}{% endfact %}{% endif %}
     {% endfor %}
   {% endfacts %}
   {% elif release.replaced %}

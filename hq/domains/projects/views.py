@@ -39,7 +39,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
-from hq.platform.application.tone import Severity
+from hq.platform.application.tone import Phrase, Severity, Tone
 from hq.platform.application.ui import counted
 from hq.platform.application.where_it_runs import where_it_runs
 from hq.platform.core.writes import RecordDeleteMixin, RecordFormMixin
@@ -391,6 +391,7 @@ class WatchingView(PageMixin, TemplateView):
         context["app_repositories"] = self.app_repositories
         # Why the account is yours, on hover beside its name: the sign-in
         # names it, and the App installed on it says so from GitHub's side.
+        context["account_badge"] = Phrase("Your account", Tone.GOOD)
         context["account_tip"] = "\n".join(
             (
                 "This is your GitHub account, according to your sign-in.",

@@ -17,7 +17,7 @@ open problems whose fix is read here (`problems`).
     {% detail %}{% if worker.deployed_at %}<small>Deployed {{ worker.deployed_at|when }}</small>{% endif %}
     {% endfact %}
     {% if worker.deployed %}
-    {% fact "Routes" value=worker.routes_said %}
+    {% fact "Routes" %}{% if worker.behind %}{% status "Behind" tone="attention" %}{% else %}{% status "Current" tone="good" %}{% endif %}{% endfact %}
     {% endif %}
     {% fact "Invocations, 24 h" value=worker.requests %}
     {% fact "Errors, 24 h" value=worker.errors %}
@@ -25,7 +25,7 @@ open problems whose fix is read here (`problems`).
     {% for route in worker.routes %}
     {% fact route.label|add:", 24 h" value=route.said %}
     {% endfor %}
-    {% fact "Reading" %}{% if standing.read %}{% include "partials/_reading_age.html" with at=standing.age.observed_at only %}{% else %}{% status worker.reading_said %}{% endif %}
+    {% fact "Reading" %}{% if standing.read %}{% include "partials/_reading_age.html" with at=standing.age.observed_at only %}{% else %}{% status standing.label tone=standing.tone %}{% endif %}
     {% detail %}{% if standing.sight.remedy %}<small>{{ standing.sight.remedy }}</small>{% endif %}
     {% endfact %}
   {% endfacts %}

@@ -10,6 +10,7 @@ from hq.platform.application.describe import Describe
 from hq.platform.application.payload_words import ChangeRow
 from hq.platform.application.status_pill import status_pill
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tone import Phrase
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_parts import Part, slotted
 lazy from hq.platform.application.approval_review import (
@@ -30,7 +31,7 @@ def change_status(
     """A row's kind of change as the status its Status column says (its Part's about)."""
 
     return (
-        status_pill(change_words(kind, preview), tone=CHANGE_KINDS[kind].tone)
+        status_pill(Phrase(change_words(kind, preview), CHANGE_KINDS[kind].tone))
         if kind in CHANGE_KINDS
         else SafeString("")
     )

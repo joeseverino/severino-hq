@@ -478,6 +478,12 @@ class Repository:
         return links[0].url if links else f"{self.url}/security"
 
     @property
+    def unrequired_said(self) -> Phrase:
+        """How many checks run without being required, in attention."""
+
+        return Phrase(counted(len(self.unrequired_checks), "check not required", "checks not required"), Tone.ATTENTION)
+
+    @property
     def unrequired_checks(self) -> list[str]:
         """Checks that run on a pull request but the default branch's rules do not
         require: the ones that could stop a merge and do not."""

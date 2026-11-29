@@ -23,7 +23,7 @@ from hq.platform.application.tone import Tone
 from hq.platform.application.url_query import with_query
 from hq.platform.core.included_queue import ICON_LINKS, INSIGHT_FACTS, OPERATOR_STEPS
 from hq.platform.core.templatetags.action_tags import remedies, triage
-from hq.platform.core.templatetags.status_tags import origin_tip, urgency_tone
+from hq.platform.core.templatetags.status_tags import origin_tip
 from hq.platform.core.templatetags.value_tags import _is_this_page
 
 _COLUMNS = (TableColumn("Item"),)
@@ -141,9 +141,8 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
 
     dialog = f"modal-{item['origin']['panel']}"
     quiet = where.glance or item.get("notice") or item["status"] != "serious"
-    mark = Cell.toned(
+    mark = Cell.state(
         item["urgency"],
-        urgency_tone(item),
         css="is-mark visually-hidden" if quiet else "is-mark",
         tip=origin_tip(item, "mark"),
         data={"origin": dialog},

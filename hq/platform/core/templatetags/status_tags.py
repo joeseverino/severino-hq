@@ -12,7 +12,7 @@ from django import template
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.status_pill import Ink, refuse_mixed, status_pill, tone_class
-from hq.platform.application.tone import Toned, Urgency, tone_of
+from hq.platform.application.tone import Phrase, Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
@@ -57,7 +57,7 @@ def drift_tip(reading):
 
 def status(
     *parts: Annotated[Any, Describe("Its words, several being one label, only the first sentence-cased.")],
-    tone: Annotated[Any, Describe("Its tone, or a subject's state in its own words and tone."), Reads(tone_of)] = "",
+    tone: Annotated[str, Describe("The tone of the quoted words it is written beside."), Reads(tone_of)] = "",
     css: Annotated[str, Describe("The classes of where it stands.")] = "",
     href: Annotated[Any, Describe("Where it leads.")] = "",
     title: Annotated[Any, Describe("Its `title`.")] = "",
@@ -76,9 +76,10 @@ def status(
     words and tone, other words in a tone; ``pill``, ``dot``, ``ink``,
     ``icon`` and ``chip`` are ``status_pill``'s, and several parts are one label."""
 
+    if tone and not isinstance(parts[0], Toned):
+        parts = (Phrase(str(parts[0]), str(tone)), *parts[1:])
     return status_pill(
         *parts,
-        tone=tone if isinstance(tone, Toned) else str(tone or ""),
         css=css,
         href=str(href or ""),
         title=str(title or ""),
@@ -121,9 +122,13 @@ slotted(
         from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
         Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
         `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
-        `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. `tone`
-        may draw a state in another of the four. Several parts are one label (`{% status "HQ expects"
-        desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+        `TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+        is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
+        `Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
+        a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
+        value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
+        holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
+        expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
         line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
         whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
         a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no
@@ -145,6 +150,14 @@ slotted(
         about="One short state, drawn in its tone and said in sentence case, the one way a page draws a state.",
         function=status,
         refuses=(refuse_mixed,),
+        paired=(
+            "tone",
+            (
+                'status takes tone= only as one value with its words: {% status "Problem" tone="attention" %}, '
+                "or the tone of the value the words are read from, {% status verdict.label tone=verdict.tone %}. "
+                "Words from data carry their own tone, a Phrase or a Toned member: {% status state %}."
+            ),
+        ),
         public=True,
         example=Example("{% status state %}", context=lambda: {"state": Urgency.NEEDS_ATTENTION}),
         states={"in-a-cell": Example("{% data_table table %}", context=lambda: {"table": _state_in_a_cell()})},

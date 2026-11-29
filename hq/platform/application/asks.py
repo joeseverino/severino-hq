@@ -32,6 +32,7 @@ from .projection import read_once
 from .quoted import Quoted
 from .record_errors import Sentence, worded
 from .routes import reverse
+from .tone import Phrase, Tone
 from .ui import button_classes, ended
 lazy from . import cadence
 lazy from .action_links import read_now_payload
@@ -51,7 +52,7 @@ FAILED = "failed"
 LIVE = frozenset({QUEUED, RUNNING})
 
 # What asked-for work says while it waits its turn, and while a read is under way.
-WAITING = "Waiting…"
+WAITING = Phrase("Waiting…", Tone.ATTENTION)
 REFRESHING = "Refreshing…"
 # What a read says once it is in, and what a page says of a newer reading it
 # could not draw in place, with the link that loads it.

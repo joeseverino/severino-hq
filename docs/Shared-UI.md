@@ -32,7 +32,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_form_actions.html` | `verb` | `bar`, `cancel_url`, `choice_field`, `choices`, `gap`, `in_place`, `live`, `note` | A form's closing row: its one verb, Cancel, and what saving does. |
 | `partials/_form_errors.html` | nothing | `form` | What was wrong with a submitted form as a whole, above its fields. |
 | `partials/_icon.html` | `name` | nothing | One of the host's icons, by `name`, the height of the text beside it. |
-| `partials/_identity.html` | `name`, `url` | `about`, `badge`, `handle`, `picture`, `tip`, `tone` | An account's picture, name and handle. |
+| `partials/_identity.html` | `name`, `url` | `about`, `badge`, `handle`, `picture`, `tip` | An account's picture, name and handle. |
 | `partials/_insight_grid.html` | `items` | `label`, `level` | Readings that need interpreting, each with its next step. |
 | `partials/_job_progress.html` | `job` | nothing | A running job and what it is doing. |
 | `partials/_meter.html` | `label`, `max`, `value` | `marks` | A proportion as a bar, or as a segment for each of what it counts. |
@@ -231,7 +231,7 @@ and those that hold across parts in [Design](Design.md).
 | `status` | `shown` | `True` |  | Its words shown; with `False`, its icon alone, the words said aloud. |
 | `status` | `tip` |  |  | What a press or a hover shows. |
 | `status` | `title` |  |  | Its `title`. |
-| `status` | `tone` |  |  | Its tone, or a subject's state in its own words and tone. |
+| `status` | `tone` |  |  | The tone of the quoted words it is written beside. |
 | `status` | `**data` |  |  | Each a `data-` attribute. |
 | `with_query` | `url`, first and unnamed | required |  | The address, which may hold a query of its own. |
 | `with_query` | `**query` |  |  | Each name=value added to it. |
@@ -1765,9 +1765,13 @@ only from `every=`.
 from Python) says the state in sentence case (`labels.sentence`), whatever its source wrote:
 Docker's "exited" reads "Exited" beside a model's "Done". A pill holds one declared state, a
 `Toned` member carrying its words and tone (a machine's `MachineState`, a model's status as
-`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. `tone`
-may draw a state in another of the four. Several parts are one label (`{% status "HQ expects"
-desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
+`TonedChoices`), so it never wraps: any other words are drawn in their tone, never a pill. A state
+is drawn only in the tone of the words it leads with: words from data carry theirs, a `Phrase` or a
+`Toned` member (`{% status sight.said %}`). `tone=` is written only as one value with the words:
+a quoted tone beside quoted words (`{% status "Problem" tone="attention" %}`), or the tone of the
+value the words are read from (`{% status verdict.label tone=verdict.tone %}`), as an answer's part
+holds both. The tag refuses any other: a tone set on words from data, or read from another value. Several parts are one label (`{% status "HQ
+expects" desired tone="serious" %}`); `href`, `title`, `tip`, `css` and `data_*` say the rest. No template or module writes a pill by hand. A pill or a chip sets its own
 line height (cards.css), so it is one height wherever it stands, in a cell or beside a run of links
 whose line is a target tall; that line keeps its height around it. With `chip=True` it is one of
 a record's names (a technology, a domain, a role) as a neutral chip, said as written and taking no

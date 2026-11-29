@@ -244,10 +244,6 @@ class Row:
         return self.effect.label if self.effect.changes else ""
 
     @property
-    def effect_tone(self) -> Tone:
-        return self.effect.tone
-
-    @property
     def overrides(self) -> tuple[PolicyCell, ...]:
         return tuple(cell for cell in self.cells if cell.rule)
 
@@ -279,7 +275,7 @@ def table(label: str, columns: tuple[Column, ...], groups: tuple[Group, ...], *,
     ``settable``, else its words."""
 
     def action(row: Row) -> tables.Cell:
-        does = tables.Cell.toned(row.effect_label, row.effect_tone)
+        does = tables.Cell.toned(row.effect_label, row.effect.tone)
         return tables.Cell(row.label, header=True, parts=(does,) if row.effect_label else ())
 
     def setting(cell: PolicyCell) -> tables.Cell:

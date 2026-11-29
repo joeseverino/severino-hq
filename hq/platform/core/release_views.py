@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import override
 
 from django.urls import reverse_lazy
+from django.utils.text import capfirst
 from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
@@ -16,7 +17,7 @@ from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_snapshots import TIMED
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn
-from hq.platform.application.tone import Phrase
+from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
@@ -119,7 +120,10 @@ class ReleaseView(RecordPageMixin, TemplateView):
         # What a release's readings and pages wait on before any is taken.
         context["unread"] = unswept()
         context["charts"] = release_trend.charts(self.record["history"], self.record["commit"])
-        context["runs"] = [{**run, "label": TIMED[run["unit"]]} for run in self.record["runs"]]
+        context["runs"] = [
+            {**run, "label": TIMED[run["unit"]], "failed": Phrase(capfirst(run["result"] or ""), Tone.SERIOUS)}
+            for run in self.record["runs"]
+        ]
         readings = self.record["readings"] or {}
         context["extensions"] = [f"{each['id']} {each['version']}" for each in readings.get("extensions", ())]
         context["moved"] = release_pages.moved_table(self.record)

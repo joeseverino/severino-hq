@@ -22,6 +22,7 @@ from .figured import Figure
 from .moments import epoch
 from .pieces import Partial
 from .status_pill import Ink, pilled, status_pill
+from .tone import Phrase, Toned
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
@@ -29,7 +30,6 @@ if TYPE_CHECKING:
     from .entity_links import EntityLink
     from .freshness import Freshness
     from .pages import PageAction, RowMark, RowOrder
-    from .tone import Toned
     from .work_runs import RunEvidence
 
 
@@ -299,7 +299,8 @@ class Cell:
         """Words in a tone, leading to ``url`` where they have one; the missing
         mark for none. A pill only where they are one declared state."""
 
-        return cls(status=_mark(text, tone=tone, href=url, **look)) if text else cls()
+        said = Phrase(text, tone) if tone and not isinstance(text, Toned) else text
+        return cls(status=_mark(said, href=url, **look)) if text else cls()
 
     @classmethod
     def chip(cls, name: str, title: str = "") -> Cell:

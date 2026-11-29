@@ -84,8 +84,7 @@ class FactTakes(Part):
             given = {**given, "value": answer.lead, "detail": answer.because}
         # A tone is only ever its own words': the value's and the detail's.
         value, tone = _toned(given.get("value"))
-        detail, detail_tone = _toned(given.get("detail"))
-        given = {**given, "value": value, "tone": tone, "detail": detail, "detail_tone": detail_tone}
+        given = {**given, "value": value, "tone": tone, "detail_tone": _toned(given.get("detail"))[1]}
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}

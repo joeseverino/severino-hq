@@ -17,7 +17,7 @@ from ..absence import NotRead
 from ..labels import dotted, human_bytes
 from ..reach import network_of, on_link_networks
 from ..standards import CheckResult, Measurement, Standing
-from ..tone import Tone
+from ..tone import Phrase, Tone
 from ..ui import counted
 from .channel import Channel, encryption, forwarding_of
 from .identity import Identity, identity_of
@@ -186,12 +186,13 @@ class Connection:
         return Tone.ATTENTION if self.verdict == "failing" else Tone.NEUTRAL
 
     @property
-    def summary(self) -> str:
-        """How the checks stand; one left open quietly is counted, never failed."""
+    def summary(self) -> Phrase:
+        """How the checks stand, in attention while one fails; one left open
+        quietly is counted, never failed."""
 
         total = len(self.checks.results)
         if self.holds:
-            return (
+            return Phrase(
                 f"All {total} checks passed"
                 if self.checks.met == total
                 else f"{self.checks.met} of {total} checks passed"
@@ -201,7 +202,7 @@ class Connection:
             parts.append(f"{len(self.failing)} failed")
         if self.unverified:
             parts.append(f"{len(self.unverified)} not confirmed")
-        return dotted(*parts)
+        return Phrase(dotted(*parts), Tone.ATTENTION if self.failing else "")
 
     @property
     def request_line(self) -> str:
