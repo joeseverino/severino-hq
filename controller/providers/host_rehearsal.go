@@ -30,15 +30,15 @@ var (
 	rehearsalPageLimit   = api.MustLimit("HostRehearsalRecord", "properties", "pages", "maxItems")
 	rehearsedPage        = api.MustPattern("HostRehearsalRehearsedPage", "properties", "page")
 	rehearsedPageLength  = api.MustLimit("HostRehearsalRehearsedPage", "properties", "page", "maxLength")
-	composedName         = api.MustPattern("HostRehearsalComposedExtension", "properties", "id")
-	composedNameLength   = api.MustLimit("HostRehearsalComposedExtension", "properties", "id", "maxLength")
+	composedID           = composedField("id")
+	composedVersion      = composedField("version")
 	composedLimit        = api.MustLimit("HostRehearsalRecord", "properties", "extensions", "maxItems")
 )
 
 // hostRehearsal is the last rehearsal's one record, its pages by path. A
 // page whose path the contract does not admit, or whose costs no walk could
 // measure, is passed over, never a refusal of the rest, as is an extension
-// whose name it does not admit.
+// whose id or version it does not admit.
 func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 	if r.Env.RehearsalPages == "" {
 		return nil, &ProviderError{Message: "no release's rehearsal was given"}
@@ -71,7 +71,7 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 		ReadyMs: int(max(0, walked.ReadyMS)),
 	}
 	for _, extension := range walked.Extensions {
-		if len(record.Extensions) < composedLimit && admitsName(extension.ID) && admitsName(extension.Version) {
+		if len(record.Extensions) < composedLimit && composedID(extension.ID) && composedVersion(extension.Version) {
 			record.Extensions = append(record.Extensions,
 				runtime.HostRehearsalComposedExtension{ID: extension.ID, Version: extension.Version})
 		}
@@ -93,7 +93,10 @@ func (r *Registry) hostRehearsal(context.Context) ([]any, error) {
 	return []any{record}, nil
 }
 
-// admitsName is whether the contract takes name as an extension's id or version.
-func admitsName(name string) bool {
-	return len(name) <= composedNameLength && composedName.MatchString(name)
+// composedField says whether the contract takes a value as an extension's
+// property, by that property's own pattern and length.
+func composedField(property string) func(string) bool {
+	pattern := api.MustPattern("HostRehearsalComposedExtension", "properties", property)
+	limit := api.MustLimit("HostRehearsalComposedExtension", "properties", property, "maxLength")
+	return func(value string) bool { return len(value) <= limit && pattern.MatchString(value) }
 }
