@@ -1113,6 +1113,7 @@ def _checked(records: task.Records | None) -> Asked:
         undrawn += unreached
         rest = tuple(dict.fromkeys([*(name for name in rest if not name.startswith(task.CATALOG)), *entries]))
     pages = _served(rest, records) if rest or not undrawn else []
+    _estate_flags_reach(rest, pages)
     if (rule := Look.rule_asked()) and rule not in _rules():
         raise AssertionError(no_rule(rule))
     probe, probe_source = _probe(given.text("probe"))
@@ -1123,6 +1124,38 @@ def _checked(records: task.Records | None) -> Asked:
             f"--operation opens an operation of the API reference: name {' or '.join(REFERENCE_PAGES)}"
         )
     return Asked(pages, probe, probe_source, _argument(given.text("arg")), undrawn)
+
+
+# The flags only the estate's pages read: a gate page and a catalog entry draw
+# their own data, as their own reader.
+_ESTATE_ONLY = ("seed", "as")
+
+
+def _estate_flags_reach(asked: tuple[str, ...], pages: list[str]) -> None:
+    """AssertionError when a flag of ``_ESTATE_ONLY`` set off its default would
+    reach none of the pages named outright: a gate page shares its name with
+    the estate page that draws the seed (``findings``), so the refusal offers
+    that page instead. ``all`` names the estate's pages too, so it stays."""
+
+    given, flags = _asked(), declared_flags()
+    set_off = [
+        f"--{name} {given.text(name)}"
+        for name in _ESTATE_ONLY
+        if name in flags and [given.text(name)] != flags[name].get("default")
+    ]
+    if not set_off or "all" in asked:
+        return
+    theirs = [page for page in pages if page in asked and not is_estate(page) and not is_post(page)]
+    if not theirs:
+        return
+    instead = {}
+    for name in theirs:
+        with suppress(task.PageRefused):
+            instead[name] = estate_name(task.pages((name,), estate_pages())[0])
+    raise AssertionError(
+        f"{' and '.join(set_off)} draws the estate's pages, and {', '.join(theirs)} draws its own data"
+        f"\n{_rerun({name: instead.get(name, '') for name in theirs})}"
+    )
 
 
 def _not_the_hosts(asked: tuple[str, ...]) -> list[str]:
