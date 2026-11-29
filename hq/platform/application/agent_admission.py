@@ -121,13 +121,7 @@ def refused(caller: Principal | Stopped, *, source: str = "") -> AgentRefusal | 
     principal = caller.principal if isinstance(caller, Stopped) else caller
     stopped = caller.refusal if isinstance(caller, Stopped) else _carried.get()
     if isinstance(stopped, Limited):
-        record_limited(
-            interface=principal.interface,
-            reason=stopped.code,
-            actor=principal.actor,
-            source=source,
-            device=principal.device,
-        )
+        _count(principal, stopped, source)
         return stopped
     applies = stopped or agent_access.refusal(principal)
     if applies is not None:
@@ -149,13 +143,7 @@ def at_once(principal: Principal, *, source: str = "") -> Iterator[Limited | Non
 
     held = agent_limits.limits().occupy(agent_subject(principal))
     if isinstance(held, Limited):
-        record_limited(
-            interface=principal.interface,
-            reason=held.code,
-            actor=principal.actor,
-            source=source,
-            device=principal.device,
-        )
+        _count(principal, held, source)
         yield held
         return
     with held:
@@ -169,14 +157,20 @@ def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str
 
     held = agent_limits.limits().listen(agent_subject(principal), watching)
     if isinstance(held, Limited):
-        record_limited(
-            interface=principal.interface,
-            reason=held.code,
-            actor=principal.actor,
-            source=source,
-            device=principal.device,
-        )
+        _count(principal, held, source)
     return held
+
+
+def _count(principal: Principal, limited: Limited, source: str) -> None:
+    """``limited`` counted against ``principal``, as the Agents page reads its refusals for asking too much."""
+
+    record_limited(
+        interface=principal.interface,
+        reason=limited.code,
+        actor=principal.actor,
+        source=source,
+        device=principal.device,
+    )
 
 
 def challenge(*params: tuple[str, str]) -> str:
