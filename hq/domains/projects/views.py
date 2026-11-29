@@ -514,10 +514,6 @@ class PostureView(PageMixin, TemplateView):
     page_reads = ("github.repository",)
 
     @override
-    def get_page_lede(self) -> str:
-        return "Each repository, checked against your rules."
-
-    @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         found = sorted(postures(), key=lambda item: (not item.unmet, item.subject.private, item.subject.name))
