@@ -597,6 +597,19 @@ class PullReceipt(BaseModel):
     revision: str
     last_attempt: str
     ok: bool
+    # The files of the machine's own half a merge since its last host run
+    # changed, which the pull never installs, and the one command that
+    # does, as the machine words it; empty while it runs what its head holds.
+    host_changed: tuple[str, ...] = ()
+    host_run: str = ""
+
+    @property
+    def host_said(self) -> str:
+        """What only a host run installs and the command that runs it, "" where nothing waits on one."""
+
+        if not self.host_changed:
+            return ""
+        return dotted(f"Only a host run installs {get_text_list(list(self.host_changed), 'and')}", self.host_run)
 
 
 def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Model | None:
@@ -666,6 +679,8 @@ def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
     receipt = _read(PullReceipt, record)
     if receipt is None:
         return Unreadable("not a pull receipt").words, Tone.NEUTRAL
+    if receipt.host_said:
+        return receipt.host_said, Tone.ATTENTION
     if receipt.ok:
         return "Applied", Tone.GOOD
     if receipt.last_attempt == receipt.revision:
@@ -684,6 +699,18 @@ RECEIPT_KIND = StatedKind(
     describe=lambda record: _receipt_said(record)[0],
     tone=lambda record: _receipt_said(record)[1],
 )
+
+
+def host_runs(stated: tuple[dict[str, Any], ...]) -> str:
+    """What only a host run installs on each machine a run's readings name, and how, "" where none waits on one."""
+
+    receipts = (
+        (each["host"], _read(PullReceipt, record))
+        for each in stated
+        if each["kind"] == RECEIPT
+        for record in each["records"]
+    )
+    return dotted(*(f"{host}: {receipt.host_said}" for host, receipt in receipts if receipt and receipt.host_said))
 
 
 def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:
