@@ -12,7 +12,7 @@ from pydantic import Field, GetJsonSchemaHandler, WithJsonSchema, field_validato
 from pydantic_core import CoreSchema
 
 from hq.platform.application.absence import NoneHeld
-from hq.platform.application.command_fields import Reason, RequiredText, checked
+from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
 from hq.platform.application.stored_columns import IPV4, IPV6
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.moments import stamp_day
@@ -186,7 +186,8 @@ class TLSDeliveryTargetSpec(ProviderModel):
         title="Name at target",
         description=("The certificate's name on the target. Used only by the certificate below."),
     )
-    certificate_resource: str = Field(
+    # A certificate record's key, so a page names the record in its place.
+    certificate_resource: Annotated[str, Names("infrastructure")] = Field(
         default="",
         max_length=160,
         title="Certificate using this name",

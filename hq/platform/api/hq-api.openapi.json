@@ -32504,7 +32504,10 @@
             "description": "The certificate that uses the name above. Blank if none.",
             "maxLength": 160,
             "title": "Certificate using this name",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "infrastructure"
+            }
           },
           "connection_ref": {
             "description": "The connection HQ uses to reach this target.",
