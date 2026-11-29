@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -169,18 +170,23 @@ func severityCounts(severities []string) map[string]int {
 
 // pullAlerts counts each open pull request's open code scanning alerts on
 // its merge ref by severity, where the repository's own were read: a pull
-// request GitHub holds no merge ref of (one that conflicts) is left unread,
-// and a spent allowance ends the reads.
+// request GitHub holds no merge ref of (one that conflicts, answered 404) is
+// left unread, any other failure refuses the part on that pull request, and a
+// spent allowance ends the reads.
 func (g *githubRepository) pullAlerts(ctx context.Context, pulls []GitHubOpenPullRequestRecord, read map[runtime.ReadingPartName]map[string]int) error {
 	if _, ok := read[runtime.PartCodeScanning]; !ok {
 		return nil
 	}
 	for i := range pulls {
 		alerts, err := g.codeScanning(ctx, new(fmt.Sprintf("refs/pull/%d/merge", pulls[i].Number)))
-		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
+		answered, _ := errors.AsType[*ProviderError](err)
+		if answered != nil && answered.Limited {
 			return err
 		}
 		if err != nil {
+			if answered == nil || answered.HTTPStatus != http.StatusNotFound {
+				refuse(ctx, runtime.PartCodeScanning, g.c.ref, fmt.Sprintf("%s#%d", g.name, pulls[i].Number), err)
+			}
 			continue
 		}
 		pulls[i].Alerts = map[runtime.ReadingPartName]map[string]int{runtime.PartCodeScanning: severityCounts(codeScanningSeverities(alerts))}

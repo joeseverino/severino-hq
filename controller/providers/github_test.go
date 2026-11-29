@@ -1417,6 +1417,24 @@ func TestARepositoryPartLeftOffSaysWhyInHQsWordsGitHubsBehind(t *testing.T) {
 	}
 }
 
+// A pull request whose merge ref's alerts GitHub failed to answer is refused
+// that part on the pull request, so it never reads as one with no merge ref,
+// which GitHub answers as not found and HQ leaves unread.
+func TestAPullRequestsAlertsNotReadAreRefusedOnIt(t *testing.T) {
+	h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
+	h.refuse(githubFakeAPI, "/repos/example/app/code-scanning/alerts?ref=refs/pull/5/merge&state=open&per_page=100", http.StatusServiceUnavailable)
+	h.refuse(githubFakeAPI, "/repos/example/app/code-scanning/alerts?ref=refs/pull/6/merge&state=open&per_page=100", http.StatusNotFound)
+	_, _, pulls, refused := readPass(t, h)
+	if len(refused) != 1 || refused[0].Part != runtime.PartCodeScanning || refused[0].Scope != "example/app#5" {
+		t.Fatalf("refused %+v", refused)
+	}
+	for _, pull := range pulls {
+		if pull.Alerts != nil {
+			t.Errorf("#%d counted alerts GitHub did not answer: %+v", pull.Number, pull.Alerts)
+		}
+	}
+}
+
 // An archived repository is read for what it is, and none of its parts are:
 // GitHub scans it no more and HQ measures nothing of it, so nothing it leaves
 // off is refused.
