@@ -670,8 +670,11 @@ def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
         return "Applied", Tone.GOOD
     if receipt.last_attempt == receipt.revision:
         return "Not every app released", Tone.SERIOUS
+    # The pull diffs from the revision its last attempt proved, so with none it releases every app.
     return (
-        f"Last attempted {receipt.last_attempt[:12]}" if receipt.last_attempt else NoneHeld("pulls").words
+        f"Last attempted {receipt.last_attempt[:12]}"
+        if receipt.last_attempt
+        else dotted(NoneHeld("pulls").words, "Releases every app")
     ), Tone.NEUTRAL
 
 

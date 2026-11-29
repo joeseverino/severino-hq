@@ -29,7 +29,7 @@ from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .app_update_approval import REFUSED, of_update, pull_applied, waits_on
+lazy from .app_update_approval import RECEIPT, REFUSED, of_update, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import THEN, OperationAsked, operation_asked
@@ -158,8 +158,21 @@ def _preview(state: UpdateState) -> Read | None:
     if preview is None:
         return WAITING
     if preview.state == OperationRequest.State.SUCCEEDED:
-        return Read(Standing(DONE, word="Passed", url=run_row(preview).url))
+        return Read(Standing(DONE, _receipts(preview), word="Passed", url=run_row(preview).url))
     return Read(_ran(preview, ended="" if preview.state in _ACTIVE else "Failed"))
+
+
+def _receipts(run: OperationRequest) -> str:
+    """What each machine's last pull proved, as ``run`` stated it: how much its apply releases there."""
+
+    return dotted(
+        *(
+            f"{reading.host}: {said}"
+            for reading in run_row(run).evidence.readings
+            if reading.kind == RECEIPT
+            for _title, said, _tone in reading.records
+        )
+    )
 
 
 def _merge(state: UpdateState) -> Read | None:
