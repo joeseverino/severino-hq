@@ -36,6 +36,7 @@ lazy from .app_update_approval import (
     apply_target,
     approval_of,
     approve_target,
+    update_id,
 )
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing, open_target
@@ -180,6 +181,13 @@ class AppUpdate:
             ("Fixes", self.fixes_said.short),
             (BRINGS, self.brings_said.said),
         )
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        """What it moves its app to, each pin as written (``update_id``); none
+        where it moves no pin, and the commit that brings it names the move."""
+
+        return tuple(_reference(pin.after) for pin in self.pins)
 
     def moves(self, item: Container) -> bool:
         return any(each.address == item.address for each in self.containers)
@@ -422,6 +430,8 @@ class UpdateState:
     managed: Managed | None = None
     # The plan for the move it offers, None where it offers none HQ can weigh.
     plan: Plan | None = None
+    # The update's identity, which every operation of it carries (``update_id``); "" where HQ moves none.
+    identity: str = ""
 
     @property
     def offered(self) -> UpdateAction | None:
@@ -464,6 +474,7 @@ def update_state(item: Container) -> UpdateState:
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
         plan = plan_to(item, _pinned(pin) if pin else "")
+        target = _reference(pin.after) if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
         return _decided(
             UpdateKind.OPEN,
@@ -473,6 +484,7 @@ def update_state(item: Container) -> UpdateState:
             approval_of(update),
             update=update,
             plan=plan,
+            identity=update_id(update.repository, update.app, target),
         )
     managed = managed_by(item)
     if managed is None:
@@ -494,6 +506,7 @@ def update_state(item: Container) -> UpdateState:
             apply_of(managed.repository, head, (item,)),
             managed=managed,
             plan=plan_to(item, _reference(pinned)) if pinned else None,
+            identity=update_id(managed.repository, managed.app, target_at_head(item)),
         )
     plan = plan_to(item)
     latest = _move(item, plan)
@@ -565,6 +578,19 @@ def _behind(item: Container, repository: Any, app: str) -> str | None:
     if not applied or applied in (build.get("commits") or ()):
         return None
     return f"{applied[:7]} to {str((repository.head or {}).get('sha') or '')[:7]}"
+
+
+def target_at_head(item: Container) -> str:
+    """What its repository's default branch moves ``item`` to, as its
+    update's identity names it (``update_id``): the pin the head holds as
+    written, else the newest commit that changed its app's directory."""
+
+    managed = managed_by(item)
+    repository = repositories()[managed.repository]
+    if (pinned := _pinned_at_head(item, repository)) is not None:
+        return _reference(pinned)
+    build = next((each for each in repository.builds or () if each.get("app") == managed.app), None)
+    return str(((build or {}).get("commits") or [""])[-1])
 
 
 def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:

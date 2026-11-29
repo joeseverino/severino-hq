@@ -20,7 +20,7 @@ from .app_update_open import OPEN as OPEN_PRESS
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .containers import Container, containers
-from .github_estate import check_state, check_step, repositories
+from .github_estate import check_state, check_step
 from .labels import dotted, lower_first
 from .moments import when
 from .projection import read_once
@@ -29,7 +29,7 @@ from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .app_update_approval import REFUSED, pull_applied, waits_on
+lazy from .app_update_approval import REFUSED, of_update, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import THEN, OperationAsked, operation_asked
@@ -44,8 +44,9 @@ _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 @dataclass(frozen=True, slots=True)
 class _Asked:
-    """The operations of the newest approval of an update at its head, each
-    after the one that queued it, or the newest apply of a merged commit."""
+    """The operations of an update (``update_id``): while its pull request is
+    open, the newest preview at its head and the merge and apply since; once
+    merged, the newest apply, kept however it ended until a newer one."""
 
     preview: OperationRequest | None = None
     merge: OperationRequest | None = None
@@ -53,39 +54,32 @@ class _Asked:
 
 
 def _asked(state: UpdateState) -> _Asked:
-    if state.update is not None:
-        update = state.update
-        return read_once(f"app_update_flow.{update.repository}#{update.number}@{update.head}", lambda: _approved(state))
-    if state.kind == UpdateKind.MERGED and (managed := state.managed) is not None:
-        head = str((repositories()[managed.repository].head or {}).get("sha") or "")
-        return read_once(f"app_update_flow.{managed.repository}@{head}", lambda: _applying(head))
-    return _Asked()
+    if not state.identity or state.kind not in _MOVED:
+        return _Asked()
+    head = state.update.head if state.update else ""
+    return read_once(f"app_update_flow.{state.identity}@{head}", lambda: _of(state.identity, head))
 
 
-def _approved(state: UpdateState) -> _Asked:
-    """The newest preview at the update's head, and the newest merge and apply
-    its correlation joins since it was asked."""
-
-    update = state.update
-    correlation = f"{update.repository}#{update.number}@{update.head[:12]}"
-    asked = list(OperationRequest.objects.filter(input__correlation=correlation).order_by("-created_at"))
-    preview = next((each for each in asked if each.action == "run" and (each.input or {}).get(CHECK)), None)
-    since = [each for each in asked if preview is None or each.created_at >= preview.created_at]
-    merge = next((each for each in since if each.action == "merge"), None)
-    apply = next((each for each in since if each.action == "run" and CHECK not in (each.input or {})), None)
-    return _Asked(preview, merge, apply if merge is not None else None)
-
-
-def _applying(head: str) -> _Asked:
-    """The newest run that applied ``head``, kept however it ended until a newer one."""
-
-    apply = (
-        OperationRequest.objects.filter(action="run", **{f"input__parameters__{REVISION}": head})
-        .exclude(input__has_key=CHECK)
-        .order_by("-created_at")
-        .first()
+def _of(identity: str, head: str) -> _Asked:
+    asked = of_update(identity)
+    applies = (each for each in asked if each.action == "run" and CHECK not in (each.input or {}))
+    if not head:
+        return _Asked(apply=next(applies, None))
+    preview = next(
+        (
+            each
+            for each in asked
+            if each.action == "run"
+            and (each.input or {}).get(CHECK)
+            and ((each.input or {}).get("parameters") or {}).get(REVISION) == head
+        ),
+        None,
     )
-    return _Asked(apply=apply)
+    if preview is None:
+        return _Asked()
+    merge = next((each for each in asked if each.action == "merge" and each.created_at >= preview.created_at), None)
+    apply = next((each for each in applies if each.created_at >= preview.created_at), None)
+    return _Asked(preview, merge, apply if merge is not None else None)
 
 
 def _then(operation: OperationRequest | None) -> dict:
@@ -317,6 +311,8 @@ UPDATE = SequenceSpec(
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED),
         "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED),
+        # A commit merged since that leaves the app alone keeps its failed apply on its card.
+        "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED),
         "applied": Example("update-applied", _UPDATED),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE),
     },

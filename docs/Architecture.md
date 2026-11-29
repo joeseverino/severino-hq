@@ -1728,8 +1728,13 @@ its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
-once. The merge's `then` is the playbook's id,
-its adopted revision, its machines and the correlation all three share. Each
+Every operation of an update carries its identity as its correlation
+(`app_update_approval.update_id`): the app, its repository and what it moves
+to, the pin as written or, where it moves no pin, the commit that brings it.
+It reads the same before the merge and after, whoever merged it, and an
+unrelated commit leaves it alone, so the card finds each step by it. The
+merge's `then` is the playbook's id, its adopted revision, its machines, and
+the repository and targets the apply's correlation is made from. Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
@@ -1824,7 +1829,7 @@ Its security properties:
   token and `Consent.require` as before; the consent is the press's, held as
   the preview's requester and `approved_by`.
 - The follow-ups were fixed at approval. The merge's pull request and head,
-  and the apply's playbook, revision, machines and correlation, are the
+  and the apply's playbook, revision, machines and targets, are the
   preview's `input`. The only value taken later is GitHub's merge commit,
   which must be 40 hex and must pass the playbook's own input type.
 - Each runs as the approver and never exceeds them. Each step is asked as

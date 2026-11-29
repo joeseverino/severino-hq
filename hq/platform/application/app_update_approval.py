@@ -10,6 +10,7 @@ input (``THEN``), queued once it ends (``resource_operations.follow``). What bin
 and what each may do: docs/Architecture.md, "Approving an app update".
 """
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -39,7 +40,7 @@ from .work_runs import StatedKind
 lazy from . import cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
-lazy from .app_updates import AppUpdate, app_updates, merged_of, update_state
+lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
@@ -252,6 +253,41 @@ def _parameters(manifest: OperationManifest, revision: str) -> dict[str, Any]:
         raise PolicyError("The playbook refused the commit as its revision, so nothing ran.") from refused
 
 
+def update_id(repository: str, app: str, target: str) -> str:
+    """One update's identity: ``app`` of ``repository`` moved to ``target``,
+    the image a pin names as written, or for an update that moves no pin the
+    commit that brings it. It reads the same before the merge and after,
+    whoever merged it, and an unrelated commit leaves it alone, so the card
+    finds every operation of the update by it (``joins``)."""
+
+    digest = hashlib.sha256("\n".join((repository.casefold(), app, target)).encode()).hexdigest()[:12]
+    return f"{app}@{digest}"
+
+
+# What separates the updates one operation is of, as its correlation says them.
+_JOINED = "+"
+
+
+def correlation(repository: str, targets: list[list[str]], commit: str) -> str:
+    """The correlation every operation of a change carries: the identity of
+    each update it makes, where a target of "" is the commit ``commit``."""
+
+    return _JOINED.join(sorted({update_id(repository, app, target or commit) for app, target in targets}))
+
+
+def joins(operation: OperationRequest, identity: str) -> bool:
+    """Whether ``operation`` is of the update ``identity`` names."""
+
+    return identity in str((operation.input or {}).get("correlation") or "").split(_JOINED)
+
+
+def of_update(identity: str) -> list[OperationRequest]:
+    """Every operation of the update ``identity`` names, newest first."""
+
+    found = OperationRequest.objects.filter(input__correlation__icontains=identity).order_by("-created_at")
+    return [each for each in found if joins(each, identity)]
+
+
 @transaction.atomic
 def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> OperationAsked:
     """Preview the apply of the update at the head reviewed where it runs,
@@ -275,7 +311,9 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
     reached(manifest, hosts)
     pull = _declared(command, consented=consented)
-    correlation = f"{command.repository}#{command.number}@{command.head_sha[:12]}"
+    # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
+    targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
+    carried = correlation(command.repository, targets, command.head_sha)
     # The preview is the run in check mode, asked the one way every preview
     # is (``queue_run``), whose record is the playbook's as approved: the
     # apply runs only while it still is.
@@ -286,14 +324,18 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": correlation,
+            "correlation": carried,
             THEN: SEQUENCE.then(
                 pull_request=pull.key,
                 head_sha=command.head_sha,
                 apps=sorted({update.app for update in updates}),
                 **{
                     THEN: SEQUENCE.then(
-                        operation=manifest.id, revision=manifest.revision, hosts=list(hosts), correlation=correlation
+                        operation=manifest.id,
+                        revision=manifest.revision,
+                        hosts=list(hosts),
+                        repository=command.repository,
+                        targets=targets,
                     )
                 },
             ),
@@ -369,7 +411,9 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": f"{command.repository}@{command.head_sha[:12]}",
+            "correlation": correlation(
+                command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha
+            ),
             THEN: SEQUENCE.then(),
         },
         reason="",
@@ -425,7 +469,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         "revision": manifest.revision,
         "parameters": _parameters(manifest, sha),
         "hosts": hosts,
-        "correlation": str(then.get("correlation", "")),
+        "correlation": correlation(str(then.get("repository", "")), list(then.get("targets") or ()), sha),
         THEN: SEQUENCE.then(),
     }
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}

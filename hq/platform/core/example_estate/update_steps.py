@@ -27,8 +27,10 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
-# apply refused, still applying, or applied.
+# apply refused, that and a commit merged since that leaves the app alone,
+# still applying, or applied.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
+MERGED_SINCE = "not-applied-merged-since"
 # The steps a run stops on when the host refuses to start the pull.
 _REFUSED = (
     ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
@@ -49,6 +51,21 @@ def _applying(applied) -> None:
         completed_at=None,
         lease_expires_at=claimed + timedelta(seconds=1500),
         result={},
+    )
+
+
+def _moved_on(merged: str) -> None:
+    """A commit merged after ``merged`` that changes none of the apps: the default branch's head moves alone."""
+
+    repository = f"example/{APPS}"
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**each, "head": {"sha": hexed("since", merged, length=40)}}
+            if each.get("repository") == repository
+            else each
+            for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+        ),
     )
 
 
@@ -94,8 +111,9 @@ def approval(owner, ended: str) -> None:
     queued as its approval queues it and ended as its worker leaves it."""
 
     from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import applier
+    from hq.platform.application.app_update_approval import applier, correlation
     from hq.platform.application.app_update_flow import UPDATE
+    from hq.platform.application.app_updates import app_updates
     from hq.platform.application.automation_runs import CHECK, resource_key
     from hq.platform.application.resource_operations import THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
@@ -105,11 +123,18 @@ def approval(owner, ended: str) -> None:
     # The playbook the real approval previews and applies with.
     manifest = applier()
     playbook = ManagedResource.objects.get(key=resource_key(manifest.id))
+    # What the real approval carries for each update the pull request makes.
+    targets = [
+        [each.app, target]
+        for each in app_updates()
+        if (each.repository, each.number) == (repository, update["number"])
+        for target in each.targets
+    ]
     applies = {
         "operation": manifest.id,
         "revision": manifest.revision,
         "hosts": [MACHINE],
-        "correlation": f"{repository}#{update['number']}@{update['head'][:12]}",
+        "correlation": correlation(repository, targets, update["head"]),
     }
     events = [
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
@@ -124,7 +149,12 @@ def approval(owner, ended: str) -> None:
         OperationRequest.objects.filter(pk=operation.pk).update(**finished)
         return operation
 
-    merging = {"head_sha": update["head"], "apps": [UPDATED_APP], THEN: UPDATE.then(**applies)}
+    carried = {key: applies[key] for key in ("operation", "revision", "hosts")}
+    merging = {
+        "head_sha": update["head"],
+        "apps": [UPDATED_APP],
+        THEN: UPDATE.then(**carried, repository=repository, targets=targets),
+    }
     previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}
     if ended == PREVIEW_QUEUED:
         enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)))
@@ -139,7 +169,7 @@ def approval(owner, ended: str) -> None:
         spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
     )
     merged = hexed("merged", APPS, length=40)
-    failed = ended == NOT_APPLIED
+    failed = ended in (NOT_APPLIED, MERGED_SINCE)
     applied = record(
         playbook,
         "run",
@@ -158,6 +188,8 @@ def approval(owner, ended: str) -> None:
     if failed:
         _merged_on_main(update, merged)
         _stopped()
+    if ended == MERGED_SINCE:
+        _moved_on(merged)
     record(
         pull,
         "merge",
