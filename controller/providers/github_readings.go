@@ -144,7 +144,8 @@ type GitHubOpenPullRequestRecord struct {
 	// HeadRepository is the repository its head branch lives in, as
 	// owner/name: another repository's for a fork, "" once the fork is gone.
 	HeadRepository string `json:"head_repository"`
-	// Checks is the head commit's checks, nil for no head. Files is what it
+	// Checks is the head commit's checks, as CheckRuns are, nil for no head
+	// or where that part is refused. Files is what it
 	// changes (one page of githubPullFilesPage), ChangedFiles how many files
 	// GitHub says it changes, and Apps the images it moves, read for an
 	// update's pull request (its branch under githubUpdateBranch) and nil or
@@ -554,10 +555,12 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	pulls = githubPulls(g.c.ref, g.name, listed)
-	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, aside, githubWorkflowSuites(slices.Concat(page.WorkflowRuns, read)), layout); err != nil {
+	if err := g.pullStates(ctx, pulls); err != nil {
 		return record, runs, pulls, err
 	}
-	g.pullStates(ctx, pulls)
+	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, layout); err != nil {
+		return record, runs, pulls, err
+	}
 	if record.Waiting, err = g.waiting(ctx, page.WorkflowRuns); err != nil {
 		return record, runs, pulls, err
 	}

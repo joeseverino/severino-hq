@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -12,7 +13,10 @@ import (
 // What GitHub says of each open pull request beyond its REST listing: whether
 // it can merge, where its review stands and every check on its head, commit
 // statuses among them, asked in one GraphQL query per repository. GraphQL
-// spends its own points budget, not the installation's REST requests.
+// spends its own points budget, not the installation's REST requests: a
+// connection of 100 under each of 30 pull requests costs one point
+// (https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api),
+// where the REST API spends a request for each head's check runs.
 
 // githubPullStatesRead is what the query reads; a commit status needs a
 // permission of its own, so the query runs under a token of its own and is
@@ -27,7 +31,9 @@ var githubPullStatesRead = githubapi.AppPermissions{
 
 // githubPullStatesQuery asks for the same page of open pull requests the REST
 // listing reads, newest first. A check of a run githubAside sets apart is
-// not the pull request's, so each check run names its run's event and title.
+// not the pull request's, so each check run names its run's event and title;
+// one in a workflow run's suite is that run's job, by the same id, whose
+// failure its log says, and any other says why in its own title and summary.
 const githubPullStatesQuery = `query($owner: String!, $name: String!, $pulls: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: $pulls, orderBy: {field: CREATED_AT, direction: DESC}) {
@@ -35,7 +41,7 @@ const githubPullStatesQuery = `query($owner: String!, $name: String!, $pulls: In
         number mergeStateStatus reviewDecision
         statusCheckRollup { contexts(first: 100) { nodes {
           __typename
-          ... on CheckRun { name status conclusion startedAt completedAt url checkSuite { workflowRun { event displayTitle } } }
+          ... on CheckRun { databaseId name status conclusion startedAt completedAt url title summary checkSuite { databaseId workflowRun { event displayTitle } } }
           ... on StatusContext { context state createdAt targetUrl }
         } } }
       }
@@ -56,13 +62,17 @@ type githubPullState struct {
 
 type githubRollupContext struct {
 	Typename    string `json:"__typename"`
+	DatabaseID  int    `json:"databaseId"`
 	Name        string `json:"name"`
 	Status      string `json:"status"`
 	Conclusion  string `json:"conclusion"`
 	StartedAt   string `json:"startedAt"`
 	CompletedAt string `json:"completedAt"`
 	URL         string `json:"url"`
+	Title       string `json:"title"`
+	Summary     string `json:"summary"`
 	CheckSuite  struct {
+		DatabaseID  int `json:"databaseId"`
 		WorkflowRun *struct {
 			Event        string `json:"event"`
 			DisplayTitle string `json:"displayTitle"`
@@ -75,14 +85,15 @@ type githubRollupContext struct {
 }
 
 // pullStates fills each pull request's merge state, review decision and
-// checks from one query, or refuses that part for the repository.
-func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPullRequestRecord) {
+// checks from one query, with why each failing check failed, or refuses that
+// part for the repository and leaves its checks unsaid.
+func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPullRequestRecord) error {
 	if len(pulls) == 0 {
-		return
+		return nil
 	}
 	states, ok := part(ctx, g, runtime.PartPullStates, func() (map[int]githubPullState, error) { return g.readPullStates(ctx) })
 	if !ok {
-		return
+		return nil
 	}
 	for i := range pulls {
 		state, found := states[pulls[i].Number]
@@ -90,12 +101,24 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPul
 			continue
 		}
 		pulls[i].MergeableState, pulls[i].ReviewState = strings.ToLower(state.MergeStateStatus), strings.ToLower(state.ReviewDecision)
-		if state.StatusCheckRollup != nil {
-			pulls[i].CheckRuns = rollupChecks(state.StatusCheckRollup.Contexts.Nodes, pulls[i].Head)
+		if state.StatusCheckRollup == nil || pulls[i].Head == "" {
+			continue
 		}
+		runs, said, workflows := rollupRuns(state.StatusCheckRollup.Contexts.Nodes, pulls[i].Head)
+		pulls[i].CheckRuns = make([]GitHubCheckRun, 0, len(runs))
+		for _, run := range latestChecks(runs, nil) {
+			pulls[i].CheckRuns = append(pulls[i].CheckRuns, said[run.ID])
+		}
+		checks := summarizeChecks(runs, nil)
+		failures := map[string]GitHubFailure{}
+		if err := g.failures(ctx, runs, nil, workflows, failures); err != nil {
+			return err
+		}
+		checks.Failures = stated(failures)
+		pulls[i].Checks = &checks
 	}
+	return nil
 }
-
 func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPullState, error) {
 	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, githubPullStatesRead)
 	if err != nil {
@@ -130,24 +153,34 @@ func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPu
 	return found, nil
 }
 
-// rollupChecks is each check as its last run stands, by name in the order
-// each first appears: a check run in GitHub's words, lower-cased, and a
-// commit status completed once it succeeded or failed, an error a failure.
-func rollupChecks(contexts []githubRollupContext, head string) []GitHubCheckRun {
-	latest, started, order := map[string]GitHubCheckRun{}, map[string]string{}, []string{}
-	for _, context := range contexts {
+// rollupRuns is each check on a pull request's head as the REST API names a
+// check run, leaving out a run githubAside sets apart: a check run by its id,
+// a commit status, which has none, by a negative one of its own, each with
+// how GitHub says it stands by the same id, and the check suites that are
+// workflow runs, whose check runs are their jobs. A commit status is pending
+// until it succeeded or failed, an error a failure, and has one moment, when
+// it was set.
+func rollupRuns(contexts []githubRollupContext, head string) ([]githubapi.CheckRun, map[int]GitHubCheckRun, map[int]bool) {
+	runs, said, workflows := []githubapi.CheckRun{}, map[int]GitHubCheckRun{}, map[int]bool{}
+	for i, context := range contexts {
+		run := githubapi.CheckRun{ID: -1 - i}
 		check := GitHubCheckRun{}
 		switch context.Typename {
 		case "CheckRun":
-			if run := context.CheckSuite.WorkflowRun; run != nil && githubAside(githubapi.WorkflowRun{Event: run.Event, DisplayTitle: run.DisplayTitle, HeadSha: head}) {
+			workflow := context.CheckSuite.WorkflowRun
+			if workflow != nil && githubAside(githubapi.WorkflowRun{Event: workflow.Event, DisplayTitle: workflow.DisplayTitle, HeadSha: head}) {
 				continue
 			}
 			check = GitHubCheckRun{
 				Name: context.Name, Status: strings.ToLower(context.Status), Conclusion: strings.ToLower(context.Conclusion),
 				StartedAt: context.StartedAt, CompletedAt: context.CompletedAt, URL: context.URL,
 			}
+			run.ID, run.CheckSuite.ID, run.StartedAt = cmp.Or(context.DatabaseID, run.ID), context.CheckSuite.DatabaseID, context.StartedAt
+			run.Output.Title, run.Output.Summary = context.Title, context.Summary
+			if workflow != nil && workflow.Event != "dynamic" && run.CheckSuite.ID != 0 {
+				workflows[run.CheckSuite.ID] = true
+			}
 		case "StatusContext":
-			// A commit status has one moment, when it was set, and no end of its own.
 			check = GitHubCheckRun{Name: context.Context, Status: "pending", StartedAt: context.CreatedAt, URL: context.TargetURL}
 			switch context.State {
 			case "SUCCESS":
@@ -155,19 +188,12 @@ func rollupChecks(contexts []githubRollupContext, head string) []GitHubCheckRun 
 			case "FAILURE", "ERROR":
 				check.Status, check.Conclusion = "completed", "failure"
 			}
+			run.StartedAt = context.CreatedAt
 		default:
 			continue
 		}
-		if _, seen := latest[check.Name]; !seen {
-			order = append(order, check.Name)
-		} else if context.StartedAt < started[check.Name] {
-			continue
-		}
-		latest[check.Name], started[check.Name] = check, context.StartedAt
+		run.Name, run.Status, run.Conclusion = check.Name, githubapi.CheckRunStatus(check.Status), githubapi.CheckRunConclusion(check.Conclusion)
+		runs, said[run.ID] = append(runs, run), check
 	}
-	found := make([]GitHubCheckRun, 0, len(order))
-	for _, name := range order {
-		found = append(found, latest[name])
-	}
-	return found
+	return runs, said, workflows
 }
