@@ -161,9 +161,8 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
   gap: var(--space-6);
   min-inline-size: 0;
   padding-block: var(--space-4);
-  background: color-mix(in srgb, var(--ground) 92%, transparent);
+  background: var(--ground);
   border-block-end: 1px solid var(--line);
-  backdrop-filter: saturate(160%) blur(8px);
 }
 .page-nav-list {
   display: flex;
@@ -375,10 +374,9 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
   column-gap: var(--space-7);
   padding: var(--space-5) var(--space-14);
   /* stylelint-disable-next-line hq/ground-cover -- the chrome is a surface of its own above the page, never the ground it covers */
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
   position: sticky; top: 0; z-index: 10;
-  backdrop-filter: saturate(180%) blur(12px);
 }
 .brand {
   grid-area: brand;
