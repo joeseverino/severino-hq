@@ -36,7 +36,7 @@ from hq.platform.application.effects import Effect
 from hq.platform.application.fragments import regions
 from hq.platform.application.security import web_principal
 from hq.platform.core import seeds
-from hq.platform.core.example_estate import REQUEST, SSO
+from hq.platform.core.example_estate import REQUEST, SSO, doors
 from hq.platform.core.example_estate.names import HQ, HQ_SOURCE
 from hq.platform.core.example_estate.testing import as_production
 from hq.platform.core.middleware import DEMO_SESSION_KEY
@@ -452,7 +452,9 @@ class DemoBuild(TestCase):
             raised = first_glance.raised(owner)
             (OUT / "__fragments__" / "raised.json").write_text(json.dumps({item_anchor(key): key for key in raised}))
             client = _Browser(**REQUEST)
-            client.force_login(owner, backend=SSO)
+            # Through the sign-in's own door, as the owner's browser signs in.
+            with doors.page(doors.SIGN_IN):
+                client.force_login(owner, backend=SSO)
             # Demo data on for every page; demo.js keeps the switch from turning it off.
             session = client.session
             session[DEMO_SESSION_KEY] = True
