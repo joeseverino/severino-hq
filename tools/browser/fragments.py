@@ -13,7 +13,7 @@ from django.template.loader import render_to_string
 from django.test import Client
 from django.urls import reverse
 
-from hq.platform.application.asks import DONE, QUEUED, Standing
+from hq.platform.application.asks import DONE, QUEUED, Ask, Standing
 from hq.platform.application.pages import PageAction, PageVisit
 from hq.platform.application.visit_refresh import FOLLOWS
 from hq.platform.core import ahead
@@ -196,6 +196,27 @@ def _visit_control(standing, **named):
     return render_to_string(
         "partials/_visit_refresh.html", {**named, "visit_standing": standing, "visit_follows": FOLLOWS}
     )
+
+
+def _followed_dialog_probe(*, in_main):
+    """A dialog whose panel, fetched from its own address, holds a press
+    following its work, as a search's or a connection's row draws one: the
+    page's own address never draws it. The dialog is in the page's main or
+    after it, as a page's and the frame's are."""
+
+    ask = Ask("Example read", "/example/read/", _VISIT_LIVE, follows="estate", title="Reads the example again.")
+    panel = Template('{% include "partials/_ask.html" with ask=ask %}').render(Context({"ask": ask}))
+    slot = Template('<div data-fragment="/probe-followed-panel/" data-fragment-load>waiting</div>')
+    dialog = Template('{% include "partials/_modal.html" with id="probe" title="Probe" body_template=slot %}').render(
+        Context({"slot": slot})
+    )
+    opener = '<button type="button" data-probe="open" command="show-modal" commandfor="modal-probe">Open</button>'
+    main = f'<main class="content" id="content">{opener}{dialog if in_main else ""}</main>'
+    page = f"""<!doctype html><html><head><title>Probe</title>
+{_FRAGMENT_JS}
+{_ASK_JS}
+</head><body data-live="/live/">{main}{"" if in_main else dialog}</body></html>"""
+    return page, f'<div data-fragment="/probe-followed-panel/">{panel}</div>'
 
 
 # The readings a page asked for, under way, then landed.
@@ -439,6 +460,11 @@ class FragmentBrowserTests(BrowserGate):
             return self.fulfill(route, self.asking)
         if parts.path == "/probe-panel/":
             return self.fulfill(route, self.panels.pop(0) if len(self.panels) > 1 else self.panels[0])
+        if parts.path.startswith("/probe-followed-dialog/"):
+            in_main = parts.path.endswith("/main/")
+            return self.fulfill(route, _followed_dialog_probe(in_main=in_main)[0])
+        if parts.path == "/probe-followed-panel/":
+            return self.fulfill(route, _followed_dialog_probe(in_main=True)[1])
         if parts.path == "/probe-asking-head/":
             return self.fulfill(route, self.heads.pop(0) if len(self.heads) > 1 else self.heads[0])
         if parts.path == reverse("control_plane:visit"):
@@ -704,6 +730,29 @@ class FragmentBrowserTests(BrowserGate):
             note,
         )
         self.assertEqual(state, {"asks": 1, "newNote": True, "named": True})
+
+    def test_a_press_followed_in_a_dialog_stays_when_the_page_does_not_draw_it(self):
+        for where in ("main/", "frame/"):
+            with self.subTest(where=where):
+                self.streams.clear()
+                address = f"/probe-followed-dialog/{where}"
+                self.page.goto(f"{ORIGIN}{address}", wait_until="load")
+                self.page.evaluate("() => document.querySelector('[data-probe=\"open\"]').click()")
+                self.page.wait_for_function("() => document.querySelector('dialog [data-ask]')")
+                if not self.streams:
+                    with self.page.expect_request(lambda request: urlsplit(request.url).path == "/live/"):
+                        pass
+                (stream,) = self.streams
+                # The change it follows asks the page, which draws no such part.
+                with self.page.expect_request(lambda request, address=address: urlsplit(request.url).path == address):
+                    streamed(stream, "id: 1\ndata: estate\n\n")
+                self.page.evaluate(SETTLE)
+
+                state = self.page.evaluate(
+                    "() => ({ask: !!document.querySelector('dialog [data-ask]'),"
+                    " open: document.querySelector('dialog').open})"
+                )
+                self.assertEqual(state, {"ask": True, "open": True})
 
     def test_paging_the_calendar_asks_for_its_part_and_keeps_the_page(self):
         self.page.goto(f"{ORIGIN}{self.calendar}", wait_until="load")

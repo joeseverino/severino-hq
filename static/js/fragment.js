@@ -524,8 +524,9 @@ const hqFragment = (() => {
   //                      focused one by default
   //   page               the answer is the page, the region found in it by
   //                      its id; anything else is shown as the page
-  //   gone               a region the answered page no longer draws has left
-  //                      it: `hq:gone` is told to it, then it is removed
+  //   gone               a region of the page's main, outside a dialog, that
+  //                      the answered page no longer draws has left it:
+  //                      `hq:gone` is told to it, then it is removed
   //
   // Resolves true when the answer was placed, false when it was unchanged.
   // Rejects when it could not be had, with nothing on the page touched.
@@ -565,7 +566,10 @@ const hqFragment = (() => {
         }
         // A press is answered with the page it was made on, never a bare part.
         if (options.page && !(single?.id && page.getElementById(single.id))) throw new Error("not this page");
-        if (options.gone && single?.id && !page.getElementById(single.id) && page.querySelector("main")) {
+        // Only a part of the page's own main can have left it: one in a
+        // dialog or outside main is drawn from an answer of its own.
+        const ours = single?.closest("main") && !single.closest("dialog");
+        if (options.gone && ours && !page.getElementById(single.id) && page.querySelector("main")) {
           if (single.dispatchEvent(new CustomEvent("hq:gone", { bubbles: true, cancelable: true }))) single.remove();
           return true;
         }
