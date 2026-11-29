@@ -20,7 +20,7 @@ and those that hold across parts in [Design](Design.md).
 | --- | --- | --- | --- |
 | `partials/_activity_calendar.html` | `calendar` | `calendar_id` | One month of plan against execution, from `hq_sdk.ui.ActivityCalendar`. |
 | `partials/_allocation.html` | `allocation` | `legend`, `stacked` | Parts of one whole as one bar, from `hq_sdk.ui.AllocationBar`. |
-| `partials/_ask.html` | `ask` | `extra`, `heard` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
+| `partials/_ask.html` | `ask` | `extra`, `heard`, `place` | A do-this-now control and how its work stands, from `hq_sdk.outbound.ask`. |
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
@@ -1776,7 +1776,7 @@ mark is toned ("Up to date"), and with `shown=False` the mark stands alone, its 
 to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
 that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
 wraps between its words and never inside one. *Catalog:*
-`status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
+`status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
 the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
 written as a class.
 

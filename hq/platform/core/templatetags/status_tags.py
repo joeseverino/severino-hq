@@ -137,7 +137,7 @@ slotted(
         to a screen reader, as a certificate's check after the name it serves is. A first word holding a digit, a version, is said as written. A cell
         that is a state is `Cell.state(member)`: a note its state needs is a line under it, which
         wraps between its words and never inside one. *Catalog:*
-        `status/icon`. *Gates:* the `status-pill-built-by-status-pill` ast-grep rule and
+        `status/icon`. *Gates:* the `markup-drawn-by-templates` ast-grep rule and
         the `status-by-hand` file rule, which reads every template for a hand-written pill or a state's tone
         written as a class.
         """,

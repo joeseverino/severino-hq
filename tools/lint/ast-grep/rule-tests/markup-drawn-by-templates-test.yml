@@ -6,8 +6,8 @@ valid:
   - 'css = "btn ghost"'
   - 'format_html("<span class=\"btn-group-label\">{}</span>", label)'
   - 'format_html("<header>{}</header>", title)'
-  - 'mark_safe("<span class=\"pill\">Draft</span>")'
 invalid:
+  - 'mark_safe("<span class=\"pill\">Draft</span>")'
   - 'format_html("<table class=\"data-table\">{}</table>", rows)'
   - "format_html('<form method=\"post\">{}</form>', fields)"
   - 'f"<section>{body}</section>"'
