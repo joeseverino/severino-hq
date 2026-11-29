@@ -192,6 +192,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SEVERINO_EXPORTS_ROOT=/exports \
     DJANGO_STATIC_ROOT=/static \
     SEVERINO_DESIGN_GALLERY=/usr/local/share/hq/design-gallery.html
+# Every thread's stack to stderr on SIGABRT, a fault or a fatal error: a
+# rehearsal still waiting for ready at its deadline signals it, so its log
+# shows where the boot stood.
+ENV PYTHONFAULTHANDLER=1
 
 # Install Python deps from the build stage.
 COPY --from=build /install /usr/local

@@ -1,5 +1,5 @@
 """A record's words say each key as its field is labeled, so its rows are drawn
-again from their records once every app is migrated (``apps.reproject``)."""
+again from their records once HQ serves (``services.reproject``)."""
 
 from django.db import migrations
 

@@ -31,9 +31,10 @@ const (
 // rehearsal is how the host answers a rehearsal's checks. Its zero value is a
 // release that passes every one.
 type rehearsal struct {
-	notReady, noSocket, damaged, runsAnyJob, killed, liveRestarts bool
-	planExit                                                      int
-	marks                                                         int
+	// notReady exits without answering ready; starting runs on unanswering.
+	notReady, starting, noSocket, damaged, runsAnyJob, killed, liveRestarts bool
+	planExit                                                                int
+	marks                                                                   int
 	// pages is what the walk prints, walked when empty.
 	pages string
 }
@@ -59,7 +60,7 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 		}
 		switch {
 		case call == "docker exec "+rehearsed+" hq-controller ready http://127.0.0.1:8000/health/ready/":
-			return answer("", r.notReady)
+			return answer("", r.notReady || r.starting)
 		case call == "docker inspect --format {{.State.Running}} "+rehearsed:
 			return answer(strconv.FormatBool(!r.notReady)+"\n", false)
 		case strings.HasPrefix(call, "docker exec "+rehearsed+" python") && strings.Contains(call, "S_ISSOCK"):
@@ -128,6 +129,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		fail       string
 	}{
 		{name: "the web process never answers ready", says: "ready=no", host: rehearsal{notReady: true}},
+		{name: "the web process is still starting at the deadline", says: "ready=no", host: rehearsal{starting: true}},
 		{name: "the database could not be copied", says: "ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
 		{name: "a damaged copy", says: "integrity=damaged", host: rehearsal{damaged: true}},
@@ -187,6 +189,45 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				t.Error("the controller planned against a web process that never became ready")
 			}
 			f.rehearsalLeftNothing(t)
+		})
+	}
+}
+
+// A web process still starting when the wait for ready ends prints every
+// thread's stack before the log is kept, so the log says where it stood; one
+// that already exited has nothing to print.
+func TestARehearsalThatGivesUpOnReadyKeepsWhereTheBootStood(t *testing.T) {
+	const stacks, logs = "docker exec " + rehearsed + " sh -c kill -s ABRT 1 -1", "docker logs --tail 200 " + rehearsed
+	for _, tc := range []struct {
+		name   string
+		host   rehearsal
+		signal bool
+	}{
+		{name: "still starting", host: rehearsal{starting: true}, signal: true},
+		{name: "exited", host: rehearsal{notReady: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeHost(t)
+			if err := f.machine.Record(running); err != nil {
+				t.Fatal(err)
+			}
+			d, _ := newDeployer(f)
+			f.rehearses(&tc.host)
+
+			if err := d.Release(context.Background(), next); err == nil {
+				t.Fatal("a release that never answered ready deployed")
+			}
+
+			signaled, kept := f.index(stacks), f.index(logs)
+			if kept < 0 {
+				t.Fatalf("the rehearsal kept no log of the web container:\n%s", strings.Join(f.calls(), "\n"))
+			}
+			if tc.signal && (signaled < 0 || signaled > kept) {
+				t.Errorf("the stacks were not asked for before the log was kept:\n%s", strings.Join(f.calls(), "\n"))
+			}
+			if !tc.signal && signaled >= 0 {
+				t.Error("an exited web container was signaled")
+			}
 		})
 	}
 }

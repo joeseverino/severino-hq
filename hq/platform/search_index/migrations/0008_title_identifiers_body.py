@@ -1,8 +1,8 @@
 """The index holds a record's title, identifiers and words as columns of their own.
 
-Its rows are emptied here and drawn again from their records once every app is
-migrated (``apps.reproject``): the full-text table is replaced, and its old
-rows hold all three run together.
+Its rows are emptied here and drawn again from their records once HQ serves
+(``services.reproject``): the full-text table is replaced, and its old rows
+hold all three run together.
 """
 
 import sqlite3

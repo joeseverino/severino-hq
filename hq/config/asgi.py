@@ -22,7 +22,7 @@ lazy from hq.domains.control_plane.bridge_application import (
     events_application as events_bridge_application,
     worker_application as worker_bridge_application,
 )
-lazy from hq.platform.application import agent_admission, tokens
+lazy from hq.platform.application import agent_admission, outbound_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
 lazy from hq.platform.core import doorbell, unix_server
 lazy from hq.platform.core.ahead import keeping
@@ -174,6 +174,9 @@ async def lifespan(_app):
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):
+            # What the boot left to derive, on a job of its own, so the boot
+            # never waits on work that grows with the records.
+            await asyncio.to_thread(outbound_work.start_due_at_start)
             yield
 
 

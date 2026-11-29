@@ -40,7 +40,7 @@ from hq.platform.application.references import Kind
 from hq.platform.application.security import API_INTERFACE, WEB_INTERFACE
 from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
-from hq.platform.search_index.services import rebuild_search_index
+from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
 
 VENDORS = (
@@ -726,7 +726,7 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     # After the operations, whose dates are spread over every operation then written.
     _runs(scale, user)
     _references(assets, expenses, entries)
-    rebuild_search_index()
+    reproject()
     return Seeded(
         user=user,
         project=projects[0],

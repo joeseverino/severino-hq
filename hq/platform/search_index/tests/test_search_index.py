@@ -16,7 +16,7 @@ from hq.platform.core.testing import declare
 from ..backends import _fts_query, search_backend, snippet_parts
 from ..models import SearchDocument
 from ..registry import by_scope
-from ..services import rebuild_search_index
+from ..services import reproject
 
 OPERATOR = cli_principal()
 # An agent granted only the baseline read.
@@ -82,15 +82,24 @@ class IndexedSearchTests(TestCase):
         with connection.cursor() as cursor:
             cursor.execute("INSERT INTO search_index_fts(search_index_fts) VALUES ('integrity-check')")
 
-    def test_rebuild_recovers_a_missing_projection(self):
-        project = Project.objects.create(name="Recovery target")
-        SearchDocument.objects.filter(scope="projects").delete()
-        self.assertEqual(hits("projects", "recovery"), [])
+    def test_reprojection_redraws_each_row_from_its_record_and_drops_the_rest(self):
+        missing = Project.objects.create(name="Recovery target")
+        stale = Project.objects.create(name="Lighthouse")
+        SearchDocument.objects.filter(scope="projects", object_id=missing.slug).delete()
+        SearchDocument.objects.filter(scope="projects", object_id=stale.slug).update(body="harbor")
+        SearchDocument.objects.create(scope="projects", object_id="example-gone", body="orphan")
+        SearchDocument.objects.create(scope="example.retired", object_id="1", body="orphan")
 
-        counts = rebuild_search_index()
+        counts = reproject()
 
-        self.assertEqual(counts["projects"], 1)
-        self.assertEqual(hits("projects", "recovery"), [project.slug])
+        self.assertEqual((counts["created"], counts["updated"], counts["deleted"]), (1, 1, 2))
+        self.assertEqual(hits("projects", "recovery"), [missing.slug])
+        self.assertEqual(hits("projects", "lighthouse"), [stale.slug])
+        self.assertEqual(hits("projects", "harbor"), [])
+        self.assertEqual(hits("projects", "orphan"), [])
+        self.assertFalse(SearchDocument.objects.filter(scope="example.retired").exists())
+        # Every row already stands as drawn, so a second pass writes nothing.
+        self.assertEqual((reproject()["created"], reproject()["updated"]), (0, 0))
 
     def test_projection_and_fts_roll_back_with_domain_write(self):
         def create_then_fail():
