@@ -204,10 +204,16 @@ class Ask:
     # (a panel's), each standing as its own work does.
     of: str = ""
     # A PageAction is a link or a post; this is neither, and says so.
-    is_ask = True
     danger = False
     method = "post"
     modal = ""
+
+    @property
+    def asked(self) -> Ask:
+        """The ask a page draws for this control, as a ``PageAction`` names
+        the one it carries."""
+
+        return self
 
     def __post_init__(self) -> None:
         # A set nothing pulses for would leave the control under way for good.
@@ -237,25 +243,23 @@ class Ask:
         return button_classes(self.look)
 
 
-def operation_ask(link: Mapping[str, Any]) -> Ask | None:
-    """The press of an emitted link (``ActionLink``'s fields) that asks the
-    controller for its command's verb on the record it targets, saying how
-    the operation it last asked for stands until its result is read; None for
-    a command that asks for none."""
+def operation_ask(capability: str, target: str, label: str, url: str, *, title: str, primary: bool) -> Ask | None:
+    """The press of the command ``capability`` on ``target`` that asks the
+    controller for its verb, saying how the operation it last asked for
+    stands until its result is read; None for a command that asks for none."""
 
-    action = ASKED_ACTION.get(link.get("capability", ""))
-    target = link.get("target", "")
+    action = ASKED_ACTION.get(capability)
     if action is None or not target:
         return None
     followed = asked_operation(target, action)
     return Ask(
-        link["label"],
-        link["url"],
+        label,
+        url,
         standing=followed.standing,
         follows="estate",
         settling=followed.settling,
-        title=link.get("reason", ""),
-        primary=link.get("recommended", False),
+        title=title,
+        primary=primary,
     )
 
 

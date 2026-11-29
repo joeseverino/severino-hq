@@ -36,7 +36,7 @@ class PressFollowsItsOperationTests(TestCase):
             "capability": "infrastructure.resource.start",
             "target": KEY,
         }
-        return PageAction.of(link)
+        return PageAction.of(link).asked
 
     def asked(self, state, **fields):
         return OperationRequest.objects.create(

@@ -98,6 +98,9 @@ class PageAction:
     sends: Mapping[str, str] = dataclasses.field(default_factory=dict, init=False, hash=False)
     # The press on the command's own confirmation, loud where it destroys.
     confirms: bool = dataclasses.field(default=False, init=False)
+    # A lone press that asks the controller for an operation, drawn as the
+    # ask that says how that operation stands (``_followed``).
+    asked: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
 
     @classmethod
     def command(
@@ -118,7 +121,8 @@ class PageAction:
         unusable, saying why, while the command would be refused for ``target``.
         """
 
-        return cls._offered(name, target, variant, query, refused, primary=primary)
+        offered = cls._offered(name, target, variant, query, refused, primary=primary)
+        return offered and _followed(name, target, offered)
 
     @classmethod
     def post(
@@ -137,17 +141,9 @@ class PageAction:
         ``target``, built as ``command`` builds its control; ``confirms`` makes
         it the press on its view's confirmation."""
 
-        return cls._offered(
-            name,
-            target,
-            variant,
-            query,
-            refused,
-            primary=primary,
-            posts=True,
-            sends=dict(sends or {}),
-            confirms=confirms,
-        )
+        sent = {"sends": dict(sends or {}), "confirms": confirms}
+        offered = cls._offered(name, target, variant, query, refused, primary=primary, posts=True, **sent)
+        return offered and _followed(name, target, offered)
 
     @classmethod
     def dialog(
@@ -201,7 +197,7 @@ class PageAction:
         )
 
     @classmethod
-    def of(cls, link: Any) -> PageAction | Ask:
+    def of(cls, link: Any) -> PageAction:
         """An ``ActionLink`` as a page control, drawn unusable, saying why,
         while its command would be refused; a press that asks the controller
         for an operation says how it stands (``asks.operation_ask``)."""
@@ -211,9 +207,7 @@ class PageAction:
         values = dataclasses.asdict(link) if dataclasses.is_dataclass(link) else dict(link)
         method = values.get("method", "GET").lower()
         refusal = values.get("refusal", "")
-        if method == "post" and not refusal and (asked := operation_ask(values)) is not None:
-            return asked
-        return cls._built(
+        built = cls._built(
             label=values["label"],
             url=values["url"],
             primary=values.get("recommended", False),
@@ -222,6 +216,7 @@ class PageAction:
             method=method,
             danger=values.get("effect") == Effect.DESTRUCTIVE,
         )
+        return _followed(values.get("capability", ""), values.get("target", ""), built)
 
     @classmethod
     def _built(cls, **values: Any) -> PageAction:
@@ -345,6 +340,17 @@ class RowOrder:
             for glyph, way, there in ways
             if there
         )
+
+
+def _followed(name: str, target: Target, action: PageAction) -> PageAction:
+    """``action``, a command's lone press that asks the controller for an
+    operation carrying the ask that says how it stands (``asks.operation_ask``)."""
+
+    if action.method == "post" and not (action.disabled or action.sends or action.confirms):
+        subject = "" if isinstance(target, Mapping) else str(target)
+        asked = operation_ask(name, subject, action.label, action.url, title=action.title, primary=action.primary)
+        object.__setattr__(action, "asked", asked)
+    return action
 
 
 def _pressed(label: str, url: str, *, title: str, sends: Mapping[str, str] | None = None) -> PageAction:
