@@ -153,7 +153,9 @@ type Providers interface {
 	Analytics(context.Context, []AnalyticsSiteIdentity, []AnalyticsWindow) (AnalyticsReadings, error)
 	Glance(context.Context, GlancePlan) (GlanceObservations, error)
 	StepFailures() []StepFailure
-	BeginSnapshot() func()
+	// BeginSnapshot starts a sweep's reads: what is read through the context
+	// it returns is read once for the sweep, and the function ends it.
+	BeginSnapshot(context.Context) (context.Context, func())
 }
 
 // OpenedMaterial is Material with each sealed slot opened: what the worker

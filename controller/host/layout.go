@@ -144,6 +144,12 @@ const (
 	// controller's.
 	AutomationUnit     = "severino-hq-automation.service"
 	AutomationDoorbell = hostcore.RunDir + "/automation-doorbell"
+	// ControllerDoorbell is the file HQ replaces when a pass is due, which
+	// the controller's path unit waits for and a pass under way hears.
+	ControllerDoorbell = hostcore.RunDir + "/controller-doorbell"
+	// controllerBellDir is where a pass finds the doorbell's directory,
+	// read-only: beside RunDir, whose targets the pass's other files take.
+	controllerBellDir = "/run/hq-doorbell"
 	// AutomationState is the worker's journal directory, the one place it
 	// writes that outlives a crash: the worker's account's alone, made by
 	// the tmpfiles rule.

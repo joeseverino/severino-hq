@@ -41,6 +41,9 @@ type Environment struct {
 	// SealKeyDir holds the private keys HQ's web seals to (NewOpener),
 	// mounted read-only.
 	SealKeyDir string `env:"HQ_SEAL_DIR"`
+	// Doorbell is the file HQ replaces to ring this controller, in its
+	// directory mounted read-only (Rings).
+	Doorbell string `env:"SEVERINO_CONTROLLER_DOORBELL"`
 	// Runs is the registry of hq-host's runs in flight (host.RunsDir),
 	// mounted read-only.
 	Runs string `env:"HQ_CONTROLLER_RUNS"`

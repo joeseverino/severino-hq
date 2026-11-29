@@ -256,7 +256,7 @@ type githubPass struct {
 func (r *Registry) githubPassReaders() {
 	share := func(kind runtime.ResourceKind, records func(githubPass) []any, owns func(runtime.ReadingPartName) bool) {
 		r.reader(kind, func(ctx context.Context) ([]any, error) {
-			pass, _ := cached(ctx, r, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
+			pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
 			if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 				ledger.mu.Lock()
 				for _, refused := range pass.refused {

@@ -15,7 +15,7 @@ import (
 // What a Cloudflare account holds beyond its DNS, each list read once per sweep.
 
 func (r *Registry) cloudflareAccount(ctx context.Context, ref string) (string, error) {
-	return cached(ctx, r, "cloudflare-account:"+ref, func() (string, error) { return r.cloudflareAnalyticsAccount(ctx, ref) })
+	return cached(ctx, "cloudflare-account:"+ref, func() (string, error) { return r.cloudflareAnalyticsAccount(ctx, ref) })
 }
 
 // cloudflareAccountItems reads one account list, read once per sweep, page
@@ -25,7 +25,7 @@ func cloudflareAccountItems[T any](ctx context.Context, r *Registry, ref, what s
 	if err != nil {
 		return nil, err
 	}
-	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+	client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 	return cloudflarePages[T](what, perPage, func(page int) (vendorReply, error) { return read(client, account, page) })
 }
 
@@ -101,7 +101,7 @@ func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]any, error) {
 
 // cloudflareD1Size is a database's size in bytes; the list omits it.
 func (r *Registry) cloudflareD1Size(ctx context.Context, account, uuid, ref string) (*int64, error) {
-	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true).D1GetDatabaseWithResponse(ctx, account, uuid))
+	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1GetDatabaseWithResponse(ctx, account, uuid))
 	if err != nil || !present(raw) {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (r *Registry) cloudflareTunnels(ctx context.Context) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 		for _, tunnel := range tunnels {
 			record := CloudflareTunnelRecord{ConnectionRef: ref, AccountID: account, ID: tunnel.ID, Name: tunnel.Name, Status: string(tunnel.Status), CreatedAt: tunnel.CreatedAt, ConnsActiveAt: tunnel.ConnsActiveAt}
 			if config, err := cloudflareOptional[cfapi.TunnelConfiguration](cloudflareResult(client.CloudflareTunnelConfigurationGetConfigurationWithResponse(ctx, account, tunnel.ID))); err != nil {
@@ -271,7 +271,7 @@ func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]any, error
 			return nil, err
 		}
 		named := namedZones(zones)
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 		var refused []error
 		for _, zone := range named {
 			name := hostname(zone.Name)

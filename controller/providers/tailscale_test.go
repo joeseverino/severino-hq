@@ -110,7 +110,6 @@ func tailnetRegistry(t *testing.T, api *tailnetAPIServer) *Registry {
 	}
 	r := New(runtime.Environment{}, supplied(oauthConnection(runtime.ConnectionProviderTailscale, "example-tailnet", "client-id", "client-secret")), client)
 	r.TailnetURL = api.server.URL + "/api/v2"
-	t.Cleanup(r.BeginSnapshot())
 	return r
 }
 
@@ -139,8 +138,10 @@ func withLedger() (context.Context, *refusals) {
 func TestTailnetTokenIsExchangedOncePerSweep(t *testing.T) {
 	api := newTailnetAPI(t, nil)
 	r := tailnetRegistry(t, api)
+	sweep, done := r.BeginSnapshot(t.Context())
+	defer done()
 	for range 2 {
-		if token, err := r.tailnetToken(t.Context(), "example-tailnet"); err != nil || token != "ts-token" {
+		if token, err := r.tailnetToken(sweep, "example-tailnet"); err != nil || token != "ts-token" {
 			t.Fatalf("%q %v", token, err)
 		}
 	}

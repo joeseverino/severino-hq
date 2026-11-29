@@ -16,10 +16,10 @@ import (
 // allowance record it reports beside it.
 func allowanceSweep(t *testing.T, h *githubHarness) runtime.GitHubAllowanceRecord {
 	t.Helper()
-	done := h.r.BeginSnapshot()
+	snap, done := h.r.BeginSnapshot(t.Context())
 	defer done()
 	controller := NewController(h.r, runtime.ControllerRegistry{})
-	inventory, err := controller.Inventory(t.Context(), []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}, nil, nil)
+	inventory, err := controller.Inventory(snap, []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +80,9 @@ func TestOthersSpendIsWhatGitHubCountedBeyondTheSweeps(t *testing.T) {
 // record rather than one that would read as nothing spent.
 func TestAnInstallationNeverAskedAfterIsNotReported(t *testing.T) {
 	h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
-	done := h.r.BeginSnapshot()
+	snap, done := h.r.BeginSnapshot(t.Context())
 	defer done()
-	records, err := h.r.githubAllowances(t.Context())
+	records, err := h.r.githubAllowances(snap)
 	if err != nil || len(records) != 0 {
 		t.Fatalf("a sweep that read nothing reported %+v, %v", records, err)
 	}

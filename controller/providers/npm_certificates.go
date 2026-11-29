@@ -79,7 +79,7 @@ func npmCertificateList(ctx context.Context, client *npmapi.ClientWithResponses)
 // npmManagedCertificate uploads into the certificate HQ installed for this
 // consumer, found by its recorded id, else by its display name, else created.
 func (r *Registry) npmManagedCertificate(ctx context.Context, consumer TLSConsumer, certificateDomains []string, fullchain, privateKey []byte, knownID *int) (int, NPMCertificateIdentity, error) {
-	client := r.npm(ctx, "", false)
+	client := r.npm(ctx, "")
 	niceName := npmCertificateName(consumer)
 	certificates, err := npmCertificateList(ctx, client)
 	if err != nil {

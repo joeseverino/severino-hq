@@ -224,7 +224,7 @@ func (c *cloudflareChallenges) CleanUp(ctx context.Context, _, token, _ string) 
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), acmeChallengeCleanup)
 	defer cancel()
-	client := c.r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false)
+	client := c.r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "")
 	if _, err := cloudflareRead(client.DNSRecordsForAZoneDeleteDNSRecordWithResponse(ctx, record.zoneID, record.recordID)); err != nil {
 		err = fmt.Errorf("the challenge record %s could not be removed: %w", record.name, err)
 		c.mu.Lock()
@@ -298,7 +298,7 @@ func (r *Registry) placeChallenge(ctx context.Context, name, value string) (chal
 	if err != nil {
 		return challengeRecord{}, err
 	}
-	written, err := writtenRecord(cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "", false).DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, payload)))
+	written, err := writtenRecord(cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareDNS, "").DNSRecordsForAZoneCreateDNSRecordWithResponse(ctx, zoneID, payload)))
 	if err != nil {
 		return challengeRecord{}, err
 	}

@@ -215,6 +215,14 @@ func (c *Controller) Run(ctx context.Context, pass Pass) error {
 		if err := c.prepareOut(run); err != nil {
 			return err
 		}
+		if pass == Apply {
+			// The doorbell's directory, read-only, so the pass hears a ring
+			// while it sweeps. A ring carries nothing: the pass still claims
+			// what it is for through the bridge.
+			args = append(args,
+				"--mount", readOnly(filepath.Dir(ControllerDoorbell), controllerBellDir),
+				"--env", "SEVERINO_CONTROLLER_DOORBELL="+filepath.Join(controllerBellDir, filepath.Base(ControllerDoorbell)))
+		}
 		args = append(args,
 			"--mount", "type=bind,source="+c.ACME+",target="+controllerACME,
 			"--mount", readOnly(c.Seal, controllerSeal),

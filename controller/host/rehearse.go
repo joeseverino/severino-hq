@@ -449,7 +449,7 @@ func (r *rehearsing) startWeb(ctx context.Context) bool {
 		"--pids-limit", "512", "--memory", "1g",
 		"--mount", "type=volume,target="+Spool,
 		"--env", "TMPDIR="+Spool,
-		"--env", "SEVERINO_CONTROLLER_DOORBELL="+hostcore.RunDir+"/controller-doorbell",
+		"--env", "SEVERINO_CONTROLLER_DOORBELL="+ControllerDoorbell,
 		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket,
 		"--env", "SEVERINO_APP_ENV_PATH="+appEnv,
 		"--mount", "type=volume,source="+rehearsalData+",target=/data",

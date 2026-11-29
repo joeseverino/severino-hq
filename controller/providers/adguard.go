@@ -38,16 +38,13 @@ func (r *Registry) admitAdGuard() {
 	r.probe(runtime.ConnectionProviderAdGuard, r.adguardProbe)
 }
 
-// adguard is the generated client for one AdGuard connection. A sweep's
-// client reads each endpoint once, whichever kinds need it; a write's reads
-// fresh. A connection that is missing or holds no login fails every call.
-func (r *Registry) adguard(ref string, sweep bool) *adguardapi.ClientWithResponses {
+// adguard is the generated client for one AdGuard connection. Within a sweep
+// it reads each endpoint once, whichever kinds need it (cached). A connection
+// that is missing or holds no login fails every call.
+func (r *Registry) adguard(ref string) *adguardapi.ClientWithResponses {
 	connection, err := r.Supplied.For(runtime.ConnectionProviderAdGuard, ref)
 	login, missing := runtime.Need(connection.Login)
-	doer := vendorDoer{r: r, err: cmp.Or(err, missing), headers: map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password.Reveal()))}}
-	if sweep {
-		doer.cache = "adguard:" + ref
-	}
+	doer := vendorDoer{r: r, err: cmp.Or(err, missing), cache: "adguard:" + ref, headers: map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(login.Username+":"+login.Password.Reveal()))}}
 	return &adguardapi.ClientWithResponses{ClientInterface: &adguardapi.API{Server: strings.TrimRight(login.URL, "/") + adguardapi.ServerUrlControl + "/", Client: doer}}
 }
 
@@ -60,7 +57,7 @@ func adguardRewrites(ctx context.Context, client *adguardapi.ClientWithResponses
 }
 
 func (r *Registry) adguardReconcile(ctx context.Context, spec AdGuardRewriteSpec, observed AdGuardRewriteObserved, apply bool) (Result, error) {
-	client := r.adguard("", false)
+	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
 		return Result{}, err
@@ -111,7 +108,7 @@ func matchingRewrites(rewrites []adguardapi.RewriteEntry, domain string) []adgua
 }
 
 func (r *Registry) adguardDelete(ctx context.Context, spec AdGuardRewriteSpec, _ struct{}, apply bool) (Result, error) {
-	client := r.adguard("", false)
+	client := r.adguard("")
 	rewrites, err := adguardRewrites(ctx, client)
 	if err != nil {
 		return Result{}, err
@@ -134,7 +131,7 @@ func (r *Registry) adguardDelete(ctx context.Context, spec AdGuardRewriteSpec, _
 func (r *Registry) adguardInventory(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.refs(runtime.ConnectionProviderAdGuard) {
-		client := r.adguard(ref, true)
+		client := r.adguard(ref)
 		rewrites, err := adguardRewrites(ctx, client)
 		if err != nil {
 			return nil, err
@@ -153,7 +150,7 @@ func (r *Registry) adguardInventory(ctx context.Context) ([]any, error) {
 // with a version is AdGuard's status; dns_addresses may be null, which is
 // AdGuard listening on nothing yet, and says nothing about the credential.
 func (r *Registry) adguardProbe(ctx context.Context, ref string) (ProbeResult, error) {
-	client := r.adguard(ref, true)
+	client := r.adguard(ref)
 	status, err := json200(client.StatusWithResponse(ctx))
 	if err != nil {
 		return ProbeResult{}, fmt.Errorf("adguard status: %w", err)

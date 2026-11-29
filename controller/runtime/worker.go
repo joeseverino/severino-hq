@@ -22,6 +22,10 @@ type Worker struct {
 	Opener Unsealer
 	Output io.Writer
 	Log    *slog.Logger
+	// Bell receives each time HQ rings this controller's doorbell (Rings),
+	// so work queued while a pass sweeps is claimed at once; nil hears
+	// nothing, and that work waits for the claim after the sweep.
+	Bell <-chan struct{}
 }
 
 func (w *Worker) logger() *slog.Logger {
@@ -52,8 +56,9 @@ func (w *Worker) claimable() []string {
 	return capabilities
 }
 
-// Run preserves the host's two bounded queue passes and sweep ordering. A failed
-// operation stops its queue, but does not prevent observing the estate.
+// Run claims queued work, sweeps while claiming whatever the doorbell rings
+// for, and claims once more after the sweep. A failed operation stops its
+// queue, but does not prevent observing the estate.
 func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
 	if !apply {
 		return w.plan(ctx)
@@ -65,32 +70,30 @@ func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
 		}
 		w.post("steps", w.Bridge.Steps(ctx, w.ID, failures))
 	}()
-	applied, stopped, failed, queueErr := w.applyQueued(ctx)
-	sweepErr := w.sweep(ctx)
+	q := w.queue()
+	q.drain(ctx)
+	stop := q.listen(ctx)
+	sweepErr := w.sweep(ctx, q)
 	if sweepErr == nil {
 		sweepErr = w.Bridge.Schedule(ctx, w.ID)
 	}
-	if queueErr != nil {
-		return 1, queueErr
+	stop()
+	if q.err != nil {
+		return 1, q.err
 	}
 	if sweepErr != nil {
 		return 1, sweepErr
 	}
-	if !stopped {
-		var next int
-		var err error
-		next, stopped, failed, err = w.applyQueued(ctx)
-		applied += next
-		if err != nil {
-			return 1, err
-		}
+	q.drain(ctx)
+	if q.err != nil {
+		return 1, q.err
 	}
-	if applied == 0 && !stopped {
+	if q.applied == 0 && !q.stopped {
 		if err := w.emit(IdlePassOutput{OK: true, Mode: PassModeApply}); err != nil {
 			return 1, err
 		}
 	}
-	if failed {
+	if q.failed {
 		return 1, nil
 	}
 	return 0, nil
@@ -207,9 +210,9 @@ func (w *Worker) retryNetwork(ctx context.Context, connections []ConnectionRecor
 // a refused one stopped the queue, and whether that refusal is a failure. A
 // refusal for an allowance spent stops the queue without failing the pass:
 // HQ is told the operation did not apply and the next pass tries again.
-func (w *Worker) applyQueued(ctx context.Context) (applied int, stopped, failed bool, err error) {
+func (q *queue) applyQueued(ctx context.Context) (applied int, stopped, failed bool, err error) {
 	for range ApplyLimit {
-		claimed, refusal, err := w.applyOne(ctx)
+		claimed, refusal, err := q.applyOne(ctx)
 		if err != nil {
 			return applied, false, false, err
 		}
@@ -226,7 +229,8 @@ func (w *Worker) applyQueued(ctx context.Context) (applied int, stopped, failed 
 
 // applyOne claims and applies one operation: whether one was claimed, and the
 // provider's refusal of it, which HQ has been told.
-func (w *Worker) applyOne(ctx context.Context) (bool, *ProviderError, error) {
+func (q *queue) applyOne(ctx context.Context) (bool, *ProviderError, error) {
+	w := q.w
 	pending, err := w.Bridge.Claim(ctx, w.ID, w.claimable())
 	if err != nil {
 		return false, nil, err
@@ -235,6 +239,8 @@ func (w *Worker) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		return false, nil, nil
 	}
 	resource := pending.Resource
+	q.begin(resource.Kind)
+	defer q.end(resource.Kind)
 	result, err := w.execute(ctx, pending, &resource)
 	var refusal *ProviderError
 	if err != nil && !errors.As(err, &refusal) {
@@ -262,7 +268,7 @@ func (w *Worker) applyOne(ctx context.Context) (bool, *ProviderError, error) {
 		Message:            result.Message,
 		Detail:             detail,
 	}
-	if err := w.Bridge.Report(ctx, w.ID, pending.Operation.ID, report); err != nil {
+	if err := q.report(func() error { return w.Bridge.Report(ctx, w.ID, pending.Operation.ID, report) }); err != nil {
 		return true, nil, err
 	}
 	var output any = AppliedOperationOutput{OK: true, Operation: pending.Operation.ID, Resource: resource.Key, Changed: result.Changed}

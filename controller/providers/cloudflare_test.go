@@ -158,9 +158,10 @@ func TestZonesReadPastFiftyIsNotTruncated(t *testing.T) {
 // A sweep reads each Cloudflare list once.
 func TestCloudflareSweepReadsAListOnce(t *testing.T) {
 	r, fake := newCloudflare(t, map[string]http.HandlerFunc{"GET /zones": answer([]any{zone(1)})})
-	defer r.BeginSnapshot()()
+	snap, done := r.BeginSnapshot(t.Context())
+	defer done()
 	for range 2 {
-		if _, err := r.cloudflareAPIZones(t.Context(), "example-api"); err != nil {
+		if _, err := r.cloudflareAPIZones(snap, "example-api"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -176,10 +177,9 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 	r, fake := newCloudflare(t, map[string]http.HandlerFunc{
 		"GET /accounts": refusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1"),
 	})
-	end := r.BeginSnapshot()
-	ctx := t.Context()
+	snap, end := r.BeginSnapshot(t.Context())
 	for _, read := range []Reader{r.cloudflarePagesProjects, r.cloudflareD1Databases, r.cloudflareTunnels} {
-		_, err := read(ctx)
+		_, err := read(snap)
 		failure, refusal, reason := runtime.Classify(err)
 		if failure != runtime.FailureClassCredential || refusal != runtime.RefusalCredential || !strings.Contains(reason, "from location") {
 			t.Fatalf("%v: %q %q %q", err, failure, refusal, reason)
@@ -189,9 +189,9 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 		t.Fatalf("the refused credential was used %d times in one sweep", n)
 	}
 	end()
-	end = r.BeginSnapshot()
+	snap, end = r.BeginSnapshot(t.Context())
 	defer end()
-	if _, err := r.cloudflarePagesProjects(ctx); err == nil || fake.count("GET", "/accounts") != 2 {
+	if _, err := r.cloudflarePagesProjects(snap); err == nil || fake.count("GET", "/accounts") != 2 {
 		t.Fatalf("the next sweep asks again: %v", err)
 	}
 }

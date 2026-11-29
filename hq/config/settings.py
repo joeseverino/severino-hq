@@ -757,9 +757,7 @@ SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS = env_bool("SEVERINO_INFRASTRUCTURE_EN
 # that decides whether the board is worth trusting at a glance.
 #
 # Longer than a sweep takes, or the controller never rests: one sweep is due
-# again before the last has finished, every run is a sweep, and a doorbell rung
-# while it runs is not heard until it ends. The controller being idle between
-# sweeps is what lets queued work start the moment it is asked for.
+# again before the last has finished, and every run is a sweep.
 SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS = 300
 # And while nobody is. Every sweep costs a call to each provider, and nothing
 # reads the answer until somebody opens a page.

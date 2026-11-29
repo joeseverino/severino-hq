@@ -157,7 +157,7 @@ func firstN(parts []string, n int) []string {
 // read-only token of the repository being read; only a commit that was read
 // is shared, since one repository's token failing says nothing of the next's.
 func (g *githubRepository) commitOf(ctx context.Context, source, at string) string {
-	raw, err := cached(ctx, g.r, "github.commit|"+source+"|"+at, func() (json.RawMessage, error) {
+	raw, err := cached(ctx, "github.commit|"+source+"|"+at, func() (json.RawMessage, error) {
 		owner, repo, _ := strings.Cut(source, "/")
 		commit, err := json200(g.api.ReposGetCommitWithResponse(ctx, owner, repo, at))
 		if err != nil {

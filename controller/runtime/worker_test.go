@@ -10,7 +10,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type bridgeCall struct {
@@ -18,15 +20,20 @@ type bridgeCall struct {
 	Payload any
 }
 type fakeBridge struct {
+	mu        sync.Mutex
 	Calls     []bridgeCall
 	Responses map[string]any
 	Fail      map[string]error
 	Pending   []Pending
 	// Plans answer glance-plan in turn, then Responses does.
 	Plans []GlancePlan
+	// Reported, when set, is called after each report HQ is handed.
+	Reported func()
 }
 
 func (b *fakeBridge) call(action string, payload, into any) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.Calls = append(b.Calls, bridgeCall{action, payload})
 	if err := b.Fail[action]; err != nil {
 		return err
@@ -68,7 +75,11 @@ func (b *fakeBridge) Material(context.Context, string) (material Material, err e
 	return material, err
 }
 func (b *fakeBridge) Report(_ context.Context, _, _ string, report ControllerReport) error {
-	return b.call("report", report, nil)
+	err := b.call("report", report, nil)
+	if b.Reported != nil {
+		b.Reported()
+	}
+	return err
 }
 func (b *fakeBridge) Schedule(context.Context, string) error { return b.call("schedule", nil, nil) }
 func (b *fakeBridge) SweepDue(context.Context, string) (verdict SweepVerdict, err error) {
@@ -99,6 +110,8 @@ func (b *fakeBridge) Steps(_ context.Context, _ string, failures []StepFailure) 
 	return b.call("steps", failures, nil)
 }
 func (b *fakeBridge) actions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	a := []string{}
 	for _, c := range b.Calls {
 		a = append(a, c.Action)
@@ -118,11 +131,19 @@ type fakeProviders struct {
 	SnapshotOpen   bool
 	Material       bool
 	Executed       []Resource
+	// InSweep is, for each operation executed, whether its context carried
+	// the sweep's snapshot.
+	InSweep []bool
+	// Reading, when set, is called as the sweep reads, before it answers.
+	Reading func()
 }
+
+type sweepKey struct{}
 
 func (*fakeProviders) Capabilities() []Capability        { return []Capability{{"example.kind", "reconcile"}} }
 func (p *fakeProviders) NeedsMaterial(ResourceKind) bool { return p.Material }
-func (p *fakeProviders) Execute(_ context.Context, resource Resource, _ string, apply bool) (Result, error) {
+func (p *fakeProviders) Execute(ctx context.Context, resource Resource, _ string, apply bool) (Result, error) {
+	p.InSweep = append(p.InSweep, ctx.Value(sweepKey{}) != nil)
 	p.Apply = append(p.Apply, apply)
 	p.Executed = append(p.Executed, resource)
 	return Result{Changed: true, Status: Object{"ready": true}, Message: "Current."}, p.ExecErr
@@ -138,7 +159,11 @@ func (p *fakeProviders) Connections(_ context.Context, carry []string) ([]Connec
 }
 func (p *fakeProviders) Inventory(_ context.Context, only, _ []ResourceKind, _ []ForcedRead) (Inventory, error) {
 	p.Only = only
-	return Inventory{}, nil
+	if p.Reading != nil {
+		p.Reading()
+	}
+	read := KindReport{OK: true, Records: []any{"as read"}}
+	return Inventory{"example.kind": read, "example.other": read}, nil
 }
 func (p *fakeProviders) AnalyticsSites(context.Context) ([]AnalyticsSiteIdentity, error) {
 	return p.Sites, nil
@@ -151,9 +176,9 @@ func (*fakeProviders) Glance(context.Context, GlancePlan) (GlanceObservations, e
 	return GlanceObservations{}, nil
 }
 func (*fakeProviders) StepFailures() []StepFailure { return []StepFailure{} }
-func (p *fakeProviders) BeginSnapshot() func() {
+func (p *fakeProviders) BeginSnapshot(ctx context.Context) (context.Context, func()) {
 	p.SnapshotOpen = true
-	return func() { p.SnapshotOpen = false }
+	return context.WithValue(ctx, sweepKey{}, true), func() { p.SnapshotOpen = false }
 }
 
 func newWorker() (*Worker, *fakeBridge, *fakeProviders) {
@@ -404,6 +429,53 @@ func TestFailedReportDoesNotPreventSweepOrBecomeSuccess(t *testing.T) {
 		t.Fatal(b.actions())
 	}
 }
+
+// Work the doorbell rings for while the sweep reads is claimed, applied and
+// reported before the sweep ends, outside the sweep's snapshot, and the kind
+// it acted on is withheld from the sweep's inventory, whose reading of it may
+// predate the operation, so HQ keeps what the operation's report settled.
+func TestARingWhileTheSweepReadsIsClaimedBeforeItEnds(t *testing.T) {
+	w, b, p := newWorker()
+	bell := make(chan struct{}, 1)
+	w.Bell = bell
+	reported := make(chan struct{})
+	b.Reported = func() { close(reported) }
+	p.Reading = func() {
+		b.mu.Lock()
+		b.Pending = []Pending{pending("rung")}
+		b.mu.Unlock()
+		rang := time.Now()
+		bell <- struct{}{}
+		<-reported
+		t.Logf("rung mid-sweep, reported %s later", time.Since(rang))
+	}
+
+	code, err := w.Run(t.Context(), true)
+
+	if code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	actions := b.actions()
+	if slices.Index(actions, "report") > slices.Index(actions, "inventory") {
+		t.Fatalf("the rung operation waited for the sweep: %v", actions)
+	}
+	if !slices.Equal(p.InSweep, []bool{false}) {
+		t.Errorf("the operation read through the sweep's snapshot: %v", p.InSweep)
+	}
+	for _, call := range b.Calls {
+		if call.Action != "inventory" {
+			continue
+		}
+		inventory := call.Payload.(Inventory)
+		if acted := inventory["example.kind"]; !acted.Carried || len(acted.Records) != 0 {
+			t.Errorf("the kind an operation acted on mid-read was reported as read: %+v", acted)
+		}
+		if other := inventory["example.other"]; other.Carried || len(other.Records) != 1 {
+			t.Errorf("a kind no operation touched was withheld: %+v", other)
+		}
+	}
+}
+
 func TestQueueIsBoundedBeforeAndAfterSweep(t *testing.T) {
 	w, b, p := newWorker()
 	for range 15 {
@@ -513,7 +585,7 @@ func TestMaterialIsOpenedForTheActionThatNeedsIt(t *testing.T) {
 	w, _, p, v := sealedPending(t)
 	w.Opener = vectorOpener(t)
 
-	if _, refusal, err := w.applyOne(t.Context()); err != nil || refusal != nil {
+	if _, refusal, err := w.queue().applyOne(t.Context()); err != nil || refusal != nil {
 		t.Fatalf("%v %v", refusal, err)
 	}
 	opened, ok := p.Executed[0].Spec["material"].(OpenedMaterial)

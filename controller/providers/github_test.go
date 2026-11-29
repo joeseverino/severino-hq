@@ -388,16 +388,16 @@ func TestGitHubTokensAreScopedAndMintedOncePerSweep(t *testing.T) {
 	h := newGitHubHarness(t, map[string]string{githubFakeAPI + " /repos/example/app": `{}`}, runtime.Environment{})
 	c, _ := h.r.githubConnection("")
 	ctx := t.Context()
-	call := func(perms githubapi.AppPermissions) {
+	call := func(ctx context.Context, perms githubapi.AppPermissions) {
 		t.Helper()
 		if _, err := h.r.githubAs(ctx, c, []string{"example/app"}, perms).ReposGetWithResponse(ctx, "example", "app"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	end := h.r.BeginSnapshot()
-	call(githubChecksRead)
-	call(githubChecksRead)
-	call(githubPullsRead)
+	sweep, end := h.r.BeginSnapshot(ctx)
+	call(sweep, githubChecksRead)
+	call(sweep, githubChecksRead)
+	call(sweep, githubPullsRead)
 	end()
 	if h.minted() != 2 {
 		t.Fatalf("one token per scope within a sweep, got %d", h.minted())
@@ -410,8 +410,8 @@ func TestGitHubTokensAreScopedAndMintedOncePerSweep(t *testing.T) {
 			t.Errorf("a token names exactly its repositories: %+v", grant)
 		}
 	}
-	call(githubChecksRead)
-	call(githubChecksRead)
+	call(ctx, githubChecksRead)
+	call(ctx, githubChecksRead)
 	if h.minted() != 4 {
 		t.Fatalf("outside a sweep every call mints, got %d", h.minted())
 	}

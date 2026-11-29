@@ -78,12 +78,10 @@ func (r *Registry) cloudflareDoer(provider runtime.ConnectionProvider, ref strin
 // once the sweep saw the credential refused, classifies a refusal, and reads a
 // 200 with success false as one too: a token missing one permission answers
 // with no result, and an account that refused to answer must not read as
-// empty. A sweep's client reads each GET once.
-func (r *Registry) cloudflare(provider runtime.ConnectionProvider, ref string, sweep bool) *cfapi.ClientWithResponses {
+// empty. Within a sweep it reads each GET once (cached).
+func (r *Registry) cloudflare(provider runtime.ConnectionProvider, ref string) *cfapi.ClientWithResponses {
 	held, base, doer := r.cloudflareDoer(provider, ref)
-	if sweep {
-		doer.cache = "cloudflare:" + string(provider) + ":" + held
-	}
+	doer.cache = "cloudflare:" + string(provider) + ":" + held
 	doer.exchange = func(ctx context.Context, url, method string, headers map[string]string, payload any) (runtime.Answer, error) {
 		if err := r.cloudflareBreaker(held); err != nil {
 			return runtime.Answer{}, err
@@ -183,7 +181,7 @@ func cloudflareRefusal(detail string, status int, verified func() bool) runtime.
 // since those rules ask it.
 func (r *Registry) cloudflareVerified(ctx context.Context, provider runtime.ConnectionProvider, ref string) bool {
 	held, base, doer := r.cloudflareDoer(provider, ref)
-	verified, _ := cached(ctx, r, "cloudflare-verification:"+held, func() (cfapi.IamTokenVerifyResponseSingleSegment, error) {
+	verified, _ := cached(ctx, "cloudflare-verification:"+held, func() (cfapi.IamTokenVerifyResponseSingleSegment, error) {
 		// Any failure is kept as "does not verify", so the sweep asks once.
 		var verified cfapi.IamTokenVerifyResponseSingleSegment
 		if body, err := replyBody((&cfapi.ClientWithResponses{ClientInterface: &cfapi.API{Server: base, Client: doer}}).UserAPITokensVerifyTokenWithResponse(ctx)); err == nil && present(body) {
@@ -292,7 +290,7 @@ func (r *Registry) cloudflareAPIZones(ctx context.Context, ref string) ([]cfapi.
 // cloudflareZoneList is every zone one Cloudflare credential can see, read
 // once per snapshot for that credential.
 func (r *Registry) cloudflareZoneList(ctx context.Context, provider runtime.ConnectionProvider, ref string, perPage int) ([]cfapi.ZonesZone, error) {
-	client := r.cloudflare(provider, ref, true)
+	client := r.cloudflare(provider, ref)
 	return cloudflarePages[cfapi.ZonesZone]("zone", perPage, func(page int) (vendorReply, error) {
 		return client.ZonesGetWithResponse(ctx, &cfapi.ZonesGetParams{Page: new(float32(page)), PerPage: new(float32(perPage))})
 	})

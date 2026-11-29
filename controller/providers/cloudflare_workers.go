@@ -86,7 +86,7 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, true)
+		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 		scripts, err := cloudflareOptional[[]cfapi.WorkersScriptResponse](cloudflareResult(client.WorkerScriptListWorkersWithResponse(ctx, account)))
 		if err != nil {
 			return nil, err

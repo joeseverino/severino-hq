@@ -31,13 +31,13 @@ func repositorySweep(t *testing.T, h *githubHarness, held ...runtime.GitHubRepos
 func toldSweep(t *testing.T, h *githubHarness, forced []runtime.ForcedRead, held ...runtime.GitHubRepositoryHeld) (runtime.KindReport, int) {
 	t.Helper()
 	h.r.told = forced
-	done := h.r.BeginSnapshot()
+	snap, done := h.r.BeginSnapshot(t.Context())
 	defer done()
 	h.mu.Lock()
 	before := h.counted
 	h.mu.Unlock()
 	controller := NewController(h.r, runtime.ControllerRegistry{GithubRepositories: runtime.GitHubRepositoriesPlan{Held: held}})
-	report := controller.readKind(t.Context(), h.r.readers[string(runtime.ResourceKindGitHubRepository)])
+	report := controller.readKind(snap, h.r.readers[string(runtime.ResourceKindGitHubRepository)])
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if spent := h.r.GitHubSpent(); spent != h.counted-before {

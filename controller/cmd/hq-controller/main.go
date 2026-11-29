@@ -378,6 +378,13 @@ func run(ctx context.Context, args []string, env runtime.Environment, supplied r
 			slog.String("actions", strings.Join(uncovered, ", ")))
 	}
 	worker := runtime.Worker{ID: *controllerID, Bridge: bridge, Providers: controller, Output: stdout, Log: log}
+	if *apply && env.Doorbell != "" {
+		// A pass that cannot hear the doorbell claims what it rings for after
+		// its sweep, as the path unit starts the next pass for it.
+		if worker.Bell, err = runtime.Rings(ctx, env.Doorbell); err != nil {
+			log.Warn("doorbell unheard", slog.String("event", "controller.doorbell"), slog.Any("error", err))
+		}
+	}
 	// Keys that cannot be read refuse each action that needs one, with the
 	// reason, and leave the rest of the pass to run.
 	if opener, err := runtime.NewOpener(env.SealKeyDir); err != nil {

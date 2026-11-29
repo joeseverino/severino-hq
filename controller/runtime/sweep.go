@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-func (w *Worker) sweep(ctx context.Context) error {
+func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	verdict, err := w.Bridge.SweepDue(ctx, w.ID)
 	if err != nil {
 		w.logger().Warn("sweep policy unavailable", slog.Any("error", err))
@@ -14,8 +14,9 @@ func (w *Worker) sweep(ctx context.Context) error {
 	} else if !verdict.Due {
 		return nil
 	}
-	closeSnapshot := w.Providers.BeginSnapshot()
+	ctx, closeSnapshot := w.Providers.BeginSnapshot(ctx)
 	defer closeSnapshot()
+	q.reads()
 	// A sweep of named kinds, as an event asks, probes no connection unless a
 	// forced read names one.
 	if len(verdict.OnlyKinds) == 0 || slices.ContainsFunc(verdict.Forced, func(read ForcedRead) bool { return read.ConnectionRef != "" }) {
@@ -29,7 +30,7 @@ func (w *Worker) sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w.post("inventory", w.Bridge.Inventory(ctx, w.ID, inventory))
+	q.settle(inventory, func(inventory Inventory) { w.post("inventory", w.Bridge.Inventory(ctx, w.ID, inventory)) })
 	if len(verdict.OnlyKinds) != 0 {
 		return nil
 	}

@@ -164,19 +164,19 @@ func TestAdguardReconcileAndPlan(t *testing.T) {
 }
 
 // A sweep reads each endpoint once whichever kinds need it, and a write still
-// reads the live list first.
+// reads the live list first, on a context of its own.
 func TestAdguardSweepReadsOnceAndAWriteReadsFresh(t *testing.T) {
 	r := adguardFixture()
 	h := r.HTTP.(*fakeHTTP)
 	h.routes["/control/status"] = Object{"version": "example"}
 	h.routes["/control/rewrite/list"] = []Object{{"domain": "example.test", "answer": "192.0.2.1"}}
-	done := r.BeginSnapshot()
+	snap, done := r.BeginSnapshot(t.Context())
 	defer done()
 	for range 2 {
-		if _, err := r.adguardProbe(t.Context(), "example"); err != nil {
+		if _, err := r.adguardProbe(snap, "example"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.adguardInventory(t.Context()); err != nil {
+		if _, err := r.adguardInventory(snap); err != nil {
 			t.Fatal(err)
 		}
 	}

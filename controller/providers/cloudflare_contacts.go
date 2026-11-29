@@ -61,7 +61,7 @@ func (r *Registry) d1Query(ctx context.Context, ref, account, database, sql stri
 		params = []any{}
 	}
 	statement := d1Statement{SQL: sql, Params: params}
-	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref, false).D1QueryDatabaseWithResponse(ctx, account, database, statement))
+	raw, err := cloudflareResult(r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref).D1QueryDatabaseWithResponse(ctx, account, database, statement))
 	if err != nil {
 		return d1QueryResult{}, err
 	}
