@@ -108,7 +108,7 @@ def _container_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tu
     #
     # No "State" row either: what a container is doing comes from the sweep and
     # is on the card above, with its uptime.
-    return (("Container", spec.get("name", ""), status.get("container", "")),)
+    return (("Container", spec.get("name", ""), status.get("name", "")),)
 
 
 def _container_from_record(record: dict[str, Any]) -> dict[str, Any]:

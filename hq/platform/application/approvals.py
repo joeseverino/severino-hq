@@ -21,7 +21,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.digests import digest
-lazy from hq.domains.control_plane.providers import record_spec
+lazy from hq.domains.control_plane.providers import observed_spec
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
@@ -172,7 +172,7 @@ def _baseline_of(resource: ManagedResource) -> dict[str, Any]:
         "spec": resource.spec,
         "enabled": resource.enabled,
         "generation": resource.generation,
-        "observed": (resource.status and record_spec(resource.kind, resource.status)) or {},
+        "observed": observed_spec(resource) or {},
     }
 
 

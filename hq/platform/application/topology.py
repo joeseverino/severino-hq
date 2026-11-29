@@ -19,7 +19,7 @@ from pydantic import Field, StringConstraints, create_model
 from hq.domains.analytics.services import HOST_TRAFFIC_DAYS, traffic_for_hosts
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS
+from hq.domains.control_plane.providers import PROVIDERS, observed_spec
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 
@@ -210,17 +210,15 @@ def _unconfirmed(resource: ManagedResource, provider) -> tuple[str, ...]:
     record already says which fields the reading disagrees with.
     """
 
-    if not resource.last_observed_at or not isinstance(resource.status, dict) or holding(resource.conditions, DRIFTED):
+    if not resource.last_observed_at or holding(resource.conditions, DRIFTED):
         return ()
-    # A provider with no ``_from_record`` cannot turn a reading into a spec, so
-    # no field of that spec is ever echoed back. A certificate declares what was
-    # asked for (which name, which domains, where to install) and its
-    # reading reports what exists: issuer, expiry, the PEM. Two vocabularies
-    # that were never meant to overlap, and a per-field exemption list for them
-    # is a list that goes stale.
-    if provider is not None and not provider.sweeps:
+    # A kind no sweep reads has no reading in its spec's words: a certificate
+    # declares what was asked for and its reconcile reports what exists, two
+    # vocabularies never meant to overlap.
+    observed = observed_spec(resource)
+    if observed is None:
         return ()
-    unobservable = set(provider.unobservable_fields if provider is not None else ())
+    unobservable = set(provider.unobservable_fields)
     # Without the empty-value clause every DNS record but an MX would assert an
     # unconfirmed ``priority`` nothing can clear, since the provider rightly
     # reads none back for a type that has none.
@@ -228,7 +226,7 @@ def _unconfirmed(resource: ManagedResource, provider) -> tuple[str, ...]:
         sorted(
             field
             for field, value in (resource.spec or {}).items()
-            if field not in resource.status and field not in unobservable and not _asserts_nothing(value)
+            if field not in observed and field not in unobservable and not _asserts_nothing(value)
         )
     )
 

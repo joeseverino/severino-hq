@@ -114,6 +114,8 @@ DEFINITION = ProviderSpec(
     label_plural="HQ deploys",
     name=lambda _spec: "HQ deploys",
     reported_fields=("production",),
+    # Each plugin's commits and stage, which the readout and a delivery's progress read.
+    observed_fields=("extensions",),
     console=_console,
     console_label="Open deploy on GitHub",
     connection_providers=(PROVIDER,),

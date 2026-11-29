@@ -159,6 +159,8 @@ DEVICE = ProviderSpec(
     console=tailscale_machine,
     readout=_tailnet_device_readout,
     _from_record=_tailnet_device_from_record,
+    # When its node key expires, which the readout says.
+    observed_fields=("key_expires",),
     # Carries an expiry, so the round-trip guard has something to check
     # rather than passing on a field the fixture never supplied.
     sample_record={

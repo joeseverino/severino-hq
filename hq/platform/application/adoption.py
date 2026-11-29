@@ -21,7 +21,7 @@ lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, record_spec, registry_label, service_facets
+from hq.domains.control_plane.providers import PROVIDERS, observation, record_spec, registry_label, service_facets
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
 from .answer_fields import CallMessage
@@ -329,6 +329,8 @@ class Unmanaged:
     identity: tuple[str, ...]
     hostnames: tuple[str, ...]
     live: Live
+    # The record as the sweep read it, whose observation adopting it records.
+    record: dict[str, Any]
     observed_at: Any
     # False when the provider will not take this record on unasked: it stays
     # here, and a finding says so, until a person adopts or removes it.
@@ -415,6 +417,7 @@ def unmanaged() -> tuple[Unmanaged, ...]:
                     identity=identity,
                     hostnames=service_hostnames(snapshot.kind, spec),
                     live=_live(snapshot.kind, spec),
+                    record=dict(record),
                     observed_at=snapshot.observed_at,
                     adoptable=not provider.adoption_gap and (provider.adopts is None or provider.adopts(record)),
                     connection_ref=connection_ref,
@@ -627,8 +630,7 @@ def _record_as_observed(key: str, found: Unmanaged) -> None:
         return
     resource.observed_generation = resource.generation
     resource.last_observed_at = timezone.now()
-    # What was found, which for an adopted resource is what was declared.
-    resource.status = dict(found.spec)
+    resource.status = observation(found.kind, found.spec, found.record)
     resource.conditions = stamped(
         resource.conditions,
         [

@@ -30,7 +30,7 @@ lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.security import subject_parts
 
-lazy from .providers import registry_label, resource_home, validate_spec
+lazy from .providers import observed_spec, registry_label, resource_home, validate_spec
 
 
 # Choices as callables, which Django reads on first use: the contracts live in
@@ -81,7 +81,14 @@ class ManagedResource(TimestampedModel):
     desired_fingerprint = models.CharField(max_length=64, blank=True, default="")
     generation = models.PositiveIntegerField(default=1)
     observed_generation = models.PositiveIntegerField(default=0)
-    status = models.JSONField(default=dict, blank=True)
+    # What its kind's one observer last saw (``observed_by_sweep``): for a
+    # swept kind, what its sweep keeps of the live record
+    # (``providers.observation``); for any other, its reconcile's report.
+    status = StoredJSONField(
+        default=dict,
+        blank=True,
+        load=lambda resource: observed_spec(resource),  # noqa: PLW0108 - reads the lazy import as a row loads
+    )
     conditions = models.JSONField(default=list, blank=True)
     last_observed_at = models.DateTimeField(null=True, blank=True)
     # What this declaration points at, derived by the database from ``spec``

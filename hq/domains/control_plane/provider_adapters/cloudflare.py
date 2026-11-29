@@ -584,6 +584,8 @@ DNS_RECORD = ProviderSpec(
     answers=_dns_record_answers,
     readout=_dns_record_readout,
     _from_record=_dns_record_from_record,
+    # How a reconcile finds the record again after its name changes.
+    observed_fields=("record_id",),
     fronts=lambda spec: bool(spec.get("proxied")),
     slot=lambda spec: str(spec.get("record_type", "")).upper(),
     sample_record={

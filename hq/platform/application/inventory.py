@@ -25,7 +25,14 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
-from hq.domains.control_plane.providers import OBSERVATION_KINDS, PROVIDERS, read_spec, record_spec, registry_label
+from hq.domains.control_plane.providers import (
+    OBSERVATION_KINDS,
+    PROVIDERS,
+    observation,
+    read_spec,
+    record_spec,
+    registry_label,
+)
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
@@ -288,11 +295,12 @@ def confirm_observed(payload: dict[str, Any]) -> int:
             # One whose observation changed is saved, so the change is audited
             # and indexed; the rest take the moment in one statement for the
             # whole sweep, with no save, no event and nothing to index.
+            observed = observation(kind, found, record)
             if drift := _differences(kind, resource.spec, found):
-                _record_drift(resource, drift, record)
+                _record_drift(resource, drift, observed)
                 unchanged.append(resource.pk)
                 continue
-            if not _observe(resource, found, seen):
+            if not _observe(resource, observed, seen):
                 unchanged.append(resource.pk)
             confirmed += 1
     if unchanged:
@@ -315,10 +323,9 @@ def _live_specs(kind: str, records: list[Any]) -> dict[tuple[str, ...], tuple[di
     return live
 
 
-def _observe(resource: ManagedResource, found: dict[str, Any], seen: datetime) -> bool:
+def _observe(resource: ManagedResource, status: dict[str, Any], seen: datetime) -> bool:
     """Save what the sweep found when it differs from what is stored; whether it did."""
 
-    status = dict(found)
     conditions = stamped(
         resource.conditions,
         [
@@ -509,7 +516,7 @@ def _canonical_document(text: str) -> str:
     return canonical(parsed)
 
 
-def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], ...], record: Any) -> None:
+def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], ...], status: dict[str, Any]) -> None:
     """Say what the sweep found instead, rather than leaving the last good word.
 
     Named field by field, since which side is wrong is the operator's to
@@ -522,17 +529,11 @@ def _record_drift(resource: ManagedResource, drift: tuple[tuple[str, str, str], 
     # nothing looks at.
     # Stamped, so the drift keeps the moment it was first seen however many
     # sweeps find it again: that is what lets a finding say what happened then.
-    condition = _difference_condition(resource.kind, drift)
-    conditions = stamped(resource.conditions, [condition])
-    status = dict(record) if condition["reason"] == REPORTED else resource.status
+    conditions = stamped(resource.conditions, [_difference_condition(resource.kind, drift)])
     if (conditions, status) == (resource.conditions, resource.status):
         return
     resource.conditions, resource.status = conditions, status
     resource.save(update_fields=["conditions", "status"])
-
-
-# The reason a difference in the thing's own report raises.
-REPORTED = "Reported"
 
 
 def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) -> dict[str, Any]:
@@ -550,7 +551,7 @@ def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) ->
         return {
             "type": DEGRADED,
             "status": True,
-            "reason": REPORTED,
+            "reason": "Reported",
             "message": " ".join(ended(said) for said in reported),
         }
     fields = provider.spec_type.model_fields

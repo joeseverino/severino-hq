@@ -22,6 +22,7 @@ from hq.domains.control_plane.providers import (
     PROVIDERS,
     controller_capability_registry,
     enabled_controller_actions,
+    observed_by_sweep,
 )
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
@@ -829,19 +830,16 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
     )
 
     resource.conditions = stamped(resource.conditions, report.conditions)
+    resource_fields: tuple[str, ...] = ("conditions", "updated_at")
     if report.success:
-        resource.status = report.status
         resource.last_observed_at = timezone.now()
         resource.observed_generation = report.observed_generation
-        resource_fields = (
-            "status",
-            "conditions",
-            "last_observed_at",
-            "observed_generation",
-            "updated_at",
-        )
-    else:
-        resource_fields = ("conditions", "updated_at")
+        resource_fields += ("last_observed_at", "observed_generation")
+        # A swept kind's observation is its record, which the read-back's
+        # sweep brings (``_read_back_lifecycle``).
+        if not observed_by_sweep(resource.kind):
+            resource.status = report.status
+            resource_fields += ("status",)
     resource.save(update_fields=resource_fields)
     if report.success:
         _confirm_delivery_targets(resource, report.status)

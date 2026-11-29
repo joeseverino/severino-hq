@@ -635,6 +635,10 @@ class ProviderSpec:
     # changed. A difference in one is a problem said in those words. It is
     # never "changed outside HQ", so nothing offers to keep or restore a side.
     reported_fields: tuple[str, ...] = ()
+    # Fields of a swept record its observation keeps beside the spec the
+    # record reproduces (``providers.observation``), for a reader the spec
+    # cannot answer. Every other field of the record stays in the sweep's.
+    observed_fields: tuple[str, ...] = ()
     # Why nothing sweeps this kind, said exactly where ``_from_record`` is
     # unset (``sweeps``): a sentence rather than a boolean, since "nothing can
     # reach it" and "no collector has been written yet" are different states.

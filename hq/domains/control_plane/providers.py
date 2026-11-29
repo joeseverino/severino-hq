@@ -135,6 +135,39 @@ def readout_rows(resource: Any) -> tuple[tuple[str, str, str], ...]:
         return ()
 
 
+def observed_by_sweep(kind: str) -> bool:
+    """Whether a sweep's record is what ``kind`` was last observed holding,
+    rather than its reconcile's report: the one rule of who writes
+    ``ManagedResource.status``."""
+
+    provider = PROVIDERS.get(kind)
+    return provider is not None and provider.sweeps
+
+
+def observation(kind: str, spec: dict[str, Any], record: Mapping[str, Any]) -> dict[str, Any]:
+    """What a sweep keeps as ``status`` of a record it read: the spec the
+    record reproduces, and its kind's ``observed_fields``."""
+
+    kept = PROVIDERS[kind].observed_fields
+    return {**spec, **{name: record[name] for name in kept if name in record}}
+
+
+def observed_spec(resource: Any) -> dict[str, Any] | None:
+    """The spec ``resource``'s last observation reproduces, or None for a kind
+    no sweep reads or one not seen yet. Its ``status``'s shape: a ValueError
+    or TypeError for a value its kind's observer could not have written."""
+
+    if not isinstance(resource.status, dict):
+        raise TypeError("An observation is a JSON object.")
+    if not resource.status or not observed_by_sweep(resource.kind):
+        return None
+    provider = PROVIDERS[resource.kind]
+    spec = {name: value for name, value in resource.status.items() if name not in provider.observed_fields}
+    if unknown := sorted(set(spec) - set(getattr(provider.spec_type, "model_fields", ()))):
+        raise ValueError(f"A {resource.kind} observation holds {', '.join(unknown)}, which its spec does not.")
+    return spec
+
+
 def read_record[T](kind: str, record: Mapping[str, Any], read: Callable[[dict[str, Any]], T]) -> T | None:
     """What ``read`` makes of the spec a swept record reproduces (``read_spec``),
     or None when its provider cannot read the record."""
