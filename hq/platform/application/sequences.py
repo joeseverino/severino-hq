@@ -229,7 +229,7 @@ class SequenceSpec[Subject]:
     examples: Mapping[str, Example] = field(default_factory=dict)
     # The one press a subject offers, by its capability's name, which only
     # the step that takes it (``StepSpec.takes``) makes the person's.
-    press: Callable[[Subject], str] = lambda _subject: ""
+    press: Callable[[Subject], str] = field(default=lambda _subject: "")
     # What a step queues once the operation it asked ends, by that
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).

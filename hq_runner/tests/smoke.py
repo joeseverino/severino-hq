@@ -24,6 +24,7 @@ ones ``collections.yml`` pins.
 import dataclasses
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -208,6 +209,7 @@ REPOINTED_FILES = {
 DELEGATE = "delegate.example.com"
 DELEGATED = "playbooks/delegated.yml"
 UNCARRIED = "playbooks/uncarried_login.yml"
+UNCARRIED_LOGIN = "elsewhere.example.com"
 DELEGATED_FILES = {
     DELEGATED: f"""\
 - name: Ask a machine a task is delegated to
@@ -222,7 +224,7 @@ DELEGATED_FILES = {
 - name: Name a login the run does not carry
   hosts: all
   gather_facts: false
-  vars: {{{ansible.LOGIN}: elsewhere.example.com}}
+  vars: {{{ansible.LOGIN}: {UNCARRIED_LOGIN}}}
   tasks:
     - name: Ask the host
       ansible.builtin.command: {{argv: [/usr/bin/true]}}
@@ -519,7 +521,7 @@ def main() -> int:
     ):
         wrong.append(f"a delegated task did not go through its machine's own login: {reached_tasks}")
     if (refused.get("outcome") or {}).get("ending") != "task_failed" or not any(
-        "elsewhere.example.com" in event["message"] for event in refused_tasks
+        re.search(rf"\b{re.escape(UNCARRIED_LOGIN)}\b", event["message"]) for event in refused_tasks
     ):
         wrong.append(f"a play that named a login the run does not carry got past it: {refused_tasks}")
     if shown.get("success") is not True:

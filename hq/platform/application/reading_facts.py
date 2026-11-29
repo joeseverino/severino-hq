@@ -7,7 +7,7 @@ withholds its rows from every rule and ``unjudged`` says why.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
@@ -191,7 +191,7 @@ class OnEachMachine[R: ReadingRow]:
     claim: Callable[[tuple[R, ...]], str]
     explanation: Callable[[tuple[R, ...]], str]
     evidence: Callable[[R], Iterable[tuple[str, str]]]
-    fixes: Callable[[TopologyNode, R], Iterable[Advice]] = lambda _node, _row: ()
+    fixes: Callable[[TopologyNode, R], Iterable[Advice]] = field(default=lambda _node, _row: ())
     look_into: Callable[[R], LookInto] | None = None
 
     def __call__(self, estate: FindingEstate) -> tuple[Finding, ...]:
