@@ -140,7 +140,6 @@ READING_AGE = Part(
     name="",
     partial=Partial.READING_AGE,
     about="When a reading was taken, `at` the moment, in the one wording every page uses; `unread` why there is none.",
-    classes=("reading-age",),
     public=True,
     rules="""
     **A reading speaks of its age only when a reader must act.** Wherever a page shows what was read,
