@@ -6,7 +6,6 @@ much work has run.
 """
 
 import json
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -32,7 +31,7 @@ from .doors import NOBODY, Attribution
 from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
-from .tone import Tone, Toned
+from .tone import Tally, Tone, Toned
 from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
@@ -253,13 +252,13 @@ class RunEvidence:
         """How its tasks ended, counted by outcome ("4 tasks: 2 ok and 2
         skipped"); "" with none ended."""
 
-        counts = Counter(str(event.get("outcome") or "") for event in self.events)
-        ended = [(each, counts[each]) for each in TaskOutcome if each != TaskOutcome.STARTED and counts[each]]
+        tally = Tally(str(event.get("outcome") or "") for event in self.events)
+        ended = tally.drawn(each for each in TaskOutcome if each != TaskOutcome.STARTED)
         if len(ended) == 1:
-            ((outcome, count),) = ended
+            ((count, outcome),) = ended
             return f"{counted(count, 'task')} {outcome}"
-        said = get_text_list([f"{count} {outcome}" for outcome, count in ended], "and")
-        return f"{counted(sum(count for _outcome, count in ended), 'task')}: {said}" if ended else ""
+        said = get_text_list([f"{count} {outcome}" for count, outcome in ended], "and")
+        return f"{counted(sum(count for count, _outcome in ended), 'task')}: {said}" if ended else ""
 
     @property
     def raw_readings(self) -> str:
