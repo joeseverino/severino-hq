@@ -9,9 +9,10 @@ work is live (``Ask.follows``, ``core.live``).
 """
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Annotated, Any, ClassVar, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -337,32 +338,50 @@ class AskMixin:
         return redirect(safe_next(request, fallback=self.back()))
 
     def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        """To the page's script: the page again (``answered``), or a refusal's
-        sentence. To a plain form post: back to the page, and the ask's sentence."""
-
-        # A script's ask is answered with the control drawn again, so its
-        # answer's sentence is said only to a plain post, and work that failed
-        # as it was asked, which nothing stores, is said as a refusal.
-        scripted = request.headers.get("X-Requested-With") == "XMLHttpRequest"
         if said := self.cannot():
-            if scripted:
+            if _scripted(request):
                 return _said(said, 403)
             messages.error(request, said)
             return redirect(safe_next(request, fallback=self.back()))
-        call = (request, self.capability, self.payload())
-        target = self.target()
-        if scripted:
-            answer = run_posted(*call, target=target).answer
-            if not answer.get("ok"):
-                return refusal_response(answer)
-            standing = Asked.of(answer).standing
-            return _said(standing.note, 409) if standing.state == FAILED else self.answered(request)
-        result = execute_posted(*call, target=target)
-        asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
-        failed = asked.standing.state == FAILED
-        if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
-            (messages.error if failed else messages.success)(request, note)
-        return redirect(safe_next(request, fallback=self.back()))
+        answered = partial(self.answered, request)
+        return asked_answer(request, self.capability, self.payload(), self.target(), self.back(), answered)
+
+
+def asked_answer(
+    request: HttpRequest,
+    capability: str,
+    payload: dict[str, Any],
+    target: str | None,
+    back: str,
+    answered: Callable[[], HttpResponse] | None = None,
+) -> HttpResponse:
+    """A press of an ask, ``capability`` run on ``target`` as the person who
+    pressed it. To the page's script: the page again (``answered``, else
+    ``next`` or ``back``), or a refusal's sentence. To a plain form post:
+    back there, and the ask's sentence."""
+
+    # A script's ask is answered with the control drawn again, so its
+    # answer's sentence is said only to a plain post, and work that failed
+    # as it was asked, which nothing stores, is said as a refusal.
+    call = (request, capability, payload)
+    if _scripted(request):
+        answer = run_posted(*call, target=target).answer
+        if not answer.get("ok"):
+            return refusal_response(answer)
+        standing = Asked.of(answer).standing
+        if standing.state == FAILED:
+            return _said(standing.note, 409)
+        return answered() if answered else redirect(safe_next(request, fallback=back))
+    result = execute_posted(*call, target=target)
+    asked = Asked.of(result) if result.get("ok") else Asked(Standing(FAILED, refusal_of(result).message))
+    failed = asked.standing.state == FAILED
+    if (failed or not result.get("message")) and (note := asked.message or asked.standing.note):
+        (messages.error if failed else messages.success)(request, note)
+    return redirect(safe_next(request, fallback=back))
+
+
+def _scripted(request: HttpRequest) -> bool:
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 
 def _said(sentence: str, status: int) -> HttpResponse:

@@ -11,6 +11,7 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from hq.platform.application import fragments
+from hq.platform.application.asks import asked_answer
 from hq.platform.application.capabilities import capability_words, command_spec
 from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
@@ -651,13 +652,10 @@ class OperationView(View):
 
     def post(self, request, key):
         resource = get_object_or_404(ManagedResource, key=key)
-        # Back where the verb was offered. These forms are on pages that show
-        # the fact the verb answers (a machine's routes, a service's
-        # container) and send `next`. Validated through the shared helper, so
-        # the field cannot become an open redirect.
-        destination = safe_next(request, fallback=page_url(Kind.RESOURCE, key))
-        refused(request, _web_operation(request, resource, self.action))
-        return redirect(destination)
+        # Answered as every ask is, back where the verb was pressed (`next`).
+        payload = {"reason": request.POST.get("reason", "").strip()}
+        capability = ACTION_CAPABILITY[self.action]
+        return asked_answer(request, capability, payload, resource.key, page_url(Kind.RESOURCE, key))
 
 
 class CertificateDownloadView(View):
