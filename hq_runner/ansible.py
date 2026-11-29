@@ -71,17 +71,23 @@ EXTRAVARS = "extravars.yml"
 UNSAFE = "!unsafe"
 # Each host's login (``login``), by the host's name, as one extra var.
 LOGINS = "hq_logins"
+# The host var naming which of ``LOGINS`` a host is reached through: its own
+# name, in the inventory. A task delegated to another host reads that host's
+# vars for its connection (``executor/task_executor.py``, ``cvars``), so it
+# goes through the delegated host's login.
+LOGIN = "hq_login"
 # Every variable the ssh connection plugin reads for where it connects, as
 # whom, with which key or password, and with which program and arguments
 # (``plugins/connection/ssh.py`` in ansible-core 2.22; the smoke holds this to
-# it): each the field of the host's login it is pinned to, or None for one no
-# run sets. Each is an extra var, the one place Ansible ranks above a play's,
-# a role's, a task's, ``set_fact`` and ``include_vars``
-# (``vars/manager.py``, ``get_vars``), so nothing a playbook declares changes
-# which login a host is reached through. A var of the plugin's outranks its
-# keyword (``remote_user``), and None hides a play's value, leaving the
-# setting at its default (``config/manager.py``,
-# ``get_config_value_and_origin``).
+# it): each the field of the login ``LOGIN`` names it is pinned to, or None
+# for one no run sets. Each is an extra var, the one place Ansible ranks above
+# a play's, a role's, a task's, ``set_fact`` and ``include_vars``
+# (``vars/manager.py``, ``get_vars``), so every value comes from a login the
+# run carries, whole. A playbook that sets ``LOGIN`` only picks another of
+# them, as ``delegate_to`` does, and one naming a login the run does not carry
+# fails its task. A var of the plugin's outranks its keyword
+# (``remote_user``), and None hides a play's value, leaving the setting at its
+# default (``config/manager.py``, ``get_config_value_and_origin``).
 PINNED: Mapping[str, str | None] = {
     "ansible_host": "host",
     "ansible_ssh_host": "host",
@@ -130,17 +136,19 @@ def login(target: Target) -> dict[str, Any]:
     }
 
 
-def _inventory(hosts: tuple[str, ...], targets: tuple[Target, ...]) -> dict[str, Any]:
-    """Each host, opened over ssh as a shell of its type; where to and as whom is ``PINNED``'s."""
+def _inventory(logins: Mapping[str, Target]) -> dict[str, Any]:
+    """Each host the run reaches, opened over ssh as a shell of its type
+    through its own login; where to and as whom is ``PINNED``'s."""
 
     return {
         "all": {
             "hosts": {
                 host: {
                     "ansible_connection": "ssh",
+                    LOGIN: host,
                     **({"ansible_shell_type": each.shell_type} if each.shell_type else {}),
                 }
-                for host, each in zip(hosts, targets, strict=True)
+                for host, each in logins.items()
             }
         }
     }
@@ -183,7 +191,7 @@ def extravars(run: Run) -> dict[str, Any]:
     """
 
     found = dict(run.parameters)
-    found[LOGINS] = {host: login(target) for host, target in zip(run.hosts, run.targets, strict=True)}
+    found[LOGINS] = {host: login(target) for host, target in run.logins.items()}
     if not run.escalates:
         found[BECOME] = False
     return found
@@ -215,9 +223,9 @@ def _mapping(written: Mapping[str, str]) -> str:
 
 def _pinned(field: str | None) -> str:
     """What ``PINNED`` sets a variable to: the worker's own template of the
-    host's login field, read per host, or null."""
+    field of the login the connecting host names, or null."""
 
-    return json.dumps(None if field is None else f"{{{{ {LOGINS}[inventory_hostname].{field} }}}}")
+    return json.dumps(None if field is None else f"{{{{ {LOGINS}[{LOGIN}].{field} }}}}")
 
 
 def write_extravars(run: Run, private_data_dir: Path) -> Path:
@@ -242,7 +250,10 @@ def arguments(run: Run, private_data_dir: Path) -> dict[str, Any]:
         "ident": run.operation,
         "project_dir": str(run.procedure.project_dir),
         "playbook": run.procedure.playbook,
-        "inventory": _inventory(run.hosts, run.targets),
+        "inventory": _inventory(run.logins),
+        # The play runs on the run's hosts alone; the rest of the inventory
+        # is only where a task may be delegated.
+        "limit": ",".join(run.hosts),
         # A file (``write_extravars``), never a mapping: ansible-runner puts a
         # mapping on the command line as JSON, where no text can be tagged.
         "extravars": str(private_data_dir / EXTRAVARS),

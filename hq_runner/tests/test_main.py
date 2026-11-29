@@ -75,7 +75,7 @@ class DrainTests(unittest.TestCase):
         self.assertEqual(run.procedure.revision, self.revision)
         self.assertTrue(run.procedure.project_dir.is_relative_to((self.root / "scratch").resolve()))
         self.assertEqual(run.procedure.playbook, fakes.PLAYBOOK)
-        self.assertEqual(run.targets[0].identity, self.root / "ssh" / f"{fakes.APP}-{fakes.PRIVILEGE}")
+        self.assertEqual(run.logins[fakes.APP].identity, self.root / "ssh" / f"{fakes.APP}-{fakes.PRIVILEGE}")
         self.assertEqual(list((self.root / "scratch").iterdir()), [])
 
     def test_a_host_without_a_runner_connection_is_refused_before_it_runs(self):

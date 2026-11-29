@@ -292,6 +292,24 @@ class RefusedRunTests(RunTestCase):
         OperationRequest.objects.update(state=OperationRequest.State.SUCCEEDED, completed_at="2026-01-01T00:00:00Z")
         self.assertTrue(self.ask(run_payload(APP), key="example-run-4")["queued"])
 
+    def test_a_playbook_that_delegates_runs_only_while_a_login_reaches_each_machine_it_delegates_to(self):
+        from ..playbook_reach import reachable
+
+        delegating = manifest(delegates_to=(DB,))
+        self.supply(delegating)
+        self.supply.reach((APP, "read"))
+
+        error = self.refused(run_payload(APP), "precondition")
+        self.assertEqual(error["details"]["missing"], [{"machine": DB, "profile": "read"}])
+        self.assertEqual(reachable(delegating), ())
+
+        self.supply.reach((APP, "read"), (DB, "read"))
+        self.assertTrue(self.ask(run_payload(APP), key="example-run-2")["queued"])
+        # The worker reads which machines to carry logins to from the record it claims.
+        claimed = claim_next_operation("example-worker", capabilities=((KIND, "run"),))
+        self.assertEqual(claimed["resource"]["spec"]["delegates_to"], [DB])
+        self.assertEqual(claimed["input"]["hosts"], [APP])
+
     def test_an_agent_s_change_no_login_reaches_is_refused_before_a_person_is_asked(self):
         from hq.domains.control_plane.models import ApprovalRequest
 

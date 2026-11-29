@@ -63,6 +63,9 @@ class OperationSpec(ProviderModel):
     hosts: Annotated[
         list[str], Describe("", api="The machines the playbook may run on. Empty for any machine a target names.")
     ] = Field(default_factory=list, title="Machines")
+    delegates_to: Annotated[
+        list[str], Describe("", api="The machines its tasks may be delegated to beside the one each runs for.")
+    ] = Field(default_factory=list, title="Delegates to")
     privilege: Annotated[str, Describe("", api="The privilege profile it runs with. Empty for none.")] = Field(
         default="", max_length=160, title="Privilege"
     )

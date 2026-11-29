@@ -1482,6 +1482,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `input_type` | A `Closed` subclass | A run's parameters refuse a field they do not name, as every capability's command does. |
 | `target_kinds` | The resource kinds it may act on, at least one | A run's target is held to what the procedure was written for. |
 | `hosts` | The hosts it may act on, empty for any of those kinds | A procedure written for one machine says so. |
+| `delegates_to` | The machines its tasks may be delegated to (`delegate_to`) beside the one each runs for; empty by default | A run carries the login of each, as its profile, and of no other machine, so delegation reaches only what was reviewed. A run is offered and accepted only while the worker reaches every one. |
 | `privilege` | `None`, or the reviewed profile it escalates through | Escalation is reviewed per procedure, since Ansible's `become` bounds nothing. |
 | `effect` | `read`, `infrastructure_change` or `destructive` | The capability effects, so approval and grants treat a run as they treat any command. |
 | `timeout_seconds` | 1 to 3600 | A stalled run holds what it acts on for a bounded time. |
@@ -1508,7 +1509,7 @@ HQ's facts, never from the caller.
 A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
 know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
-`hosts`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
+`hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
 `fixes` and `readings`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
 Ansible's own, read from the playbook and its roles at the commit ([Scanning
@@ -1900,19 +1901,27 @@ escalate to nothing.
 
 Its login is that connection's address, port and user, its identity file
 alone (no agent, no password), and its pinned `known_hosts` with host key
-checking on, since ansible-runner turns it off unless told otherwise; its
-inventory entry says only `ssh` and the connection's `shell_type` when it
-carries one. The login is pinned as extra vars (`ansible.PINNED`): every
-variable the ssh connection reads for where it connects, as whom, with which
-key or password, and with which program and arguments, each set from the
-host's entry in `hq_logins` by a template of the worker's own, or to null. An
-extra var outranks every variable a playbook sets, and a variable outranks
-the `remote_user` keyword, so nothing a playbook declares changes the login a
-host is reached through, and a task delegated to another machine still goes
-to its own host as its own login. The smoke points the login elsewhere in
-every way a play can (its, a role's, a block's and a task's vars, `set_fact`,
-`include_vars`, `remote_user`) and holds each variable to the run's login, and
-it holds `PINNED` to the ssh connection's options in the pinned ansible-core.
+checking on, since ansible-runner turns it off unless told otherwise. The
+inventory holds the run's hosts and each machine its procedure delegates to,
+and the play is limited to the run's hosts. Each entry says only `ssh`, the
+connection's `shell_type` when it carries one, and `hq_login`, the machine's
+own name: which of the run's logins it is reached through. The login is
+pinned as extra vars (`ansible.PINNED`): every variable the ssh connection
+reads for where it connects, as whom, with which key or password, and with
+which program and arguments, each set by a template of the worker's own to
+that field of the entry `hq_login` names in `hq_logins`, or to null. Ansible
+reads a delegated task's connection from the delegated machine's vars, so it
+goes through that machine's own login. An extra var outranks every variable a
+playbook sets, and a variable outranks the `remote_user` keyword, so every
+address, user, key and program a run connects with is one of its logins,
+whole. A playbook that sets `hq_login` can only pick another of them, as
+`delegate_to` does, and one naming a login the run does not carry fails its
+task. The smoke points the login elsewhere in every way a play can (its, a
+role's, a block's and a task's vars, `set_fact`, `include_vars`,
+`remote_user`) and holds each variable to the run's login, sends a delegated
+task through its machine's own login, refuses a play that names a login the
+run does not carry, and holds `PINNED` to the ssh connection's options in the
+pinned ansible-core.
 A playbook may still set `ansible_connection`; a task run on the worker
 itself is the case below of a playbook's local tasks. The hosts and extra-vars come from the claim's `input`, and
 every ansible-runner argument is fixed in `hq_runner/ansible.py`. A parameter

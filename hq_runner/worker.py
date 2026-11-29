@@ -242,7 +242,7 @@ def run_claimed(
     struck of ``secrets``, of its secret parameters and of its key paths, and
     stating only about ``run``'s own machines (``events.stated``)."""
 
-    secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.targets}
+    secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.logins.values()}
     hold = _Hold(bridge, controller_id, run, clock, secrets)
     said: list[Stated] = []
     stopped = Stopped(run.procedure.project_dir, secrets)

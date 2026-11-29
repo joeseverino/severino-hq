@@ -22131,6 +22131,14 @@
         "additionalProperties": false,
         "description": "One adopted playbook: every field but its input type, which its schema's digest stands for.",
         "properties": {
+          "delegates_to": {
+            "description": "The machines its tasks may be delegated to beside the one each runs for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Delegates to",
+            "type": "array"
+          },
           "effect": {
             "description": "What running it does.",
             "enum": [

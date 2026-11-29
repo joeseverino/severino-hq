@@ -167,6 +167,10 @@ class ProcedureTerms(Closed):
     target_kinds: Annotated[tuple[DottedName, ...], NonEmpty(), Checked(sorted_unique)]
     # Empty: any host of those kinds.
     hosts: Annotated[tuple[str, ...], Checked(host_names)] = ()
+    # The machines its tasks may be delegated to (Ansible's ``delegate_to``)
+    # beside the one each runs for, so each of its runs carries their logins
+    # as its profile too.
+    delegates_to: Annotated[tuple[str, ...], Checked(host_names)] = ()
     # None, or the reviewed profile a run escalates through.
     privilege: DottedName | None
     effect: PlaybookEffect

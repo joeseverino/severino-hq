@@ -581,6 +581,19 @@ class LoginTests(PassTestCase):
         self.assertEqual(report["outcome"]["ending"], "refused")
         self.assertIn("read", report["outcome"]["message"])
 
+    def test_a_machine_its_record_delegates_to_that_no_login_reaches_is_refused_naming_it(self):
+        answer = fakes.pending()
+        answer["resource"]["spec"]["delegates_to"] = ["db.example.com"]
+        bridge = fakes.Bridge(answer)
+        runner = fakes.Runner()
+
+        self.work(bridge, runner)
+
+        self.assertEqual(runner.runs, [])
+        report = self.only_report(bridge)
+        self.assertEqual(report["outcome"]["ending"], "refused")
+        self.assertIn("db.example.com", report["outcome"]["message"])
+
     def test_a_record_that_is_a_read_naming_a_privilege_is_refused(self):
         runs, looked, report = self.logins(effect="read")
 
