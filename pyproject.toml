@@ -245,11 +245,8 @@ forbidden_modules = [
   "hq.platform.core.writes",
 ]
 allow_indirect_imports = true
-# asks.py reads refusal_response through web_refusals, which imports it from
-# refusal_status, until that file's holder retargets the import.
 ignore_imports = [
   "hq.platform.application.tests.** -> hq.**",
-  "hq.platform.application.asks -> hq.platform.core.web_refusals",
 ]
 
 # A low-level piece with one home lives in a module of its own, which only

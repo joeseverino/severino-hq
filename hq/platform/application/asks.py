@@ -23,7 +23,6 @@ from django.utils import timezone
 lazy from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
-lazy from hq.platform.core.web_refusals import refusal_response
 
 from .derived_inputs import region
 from .describe import Describe, listed
@@ -37,7 +36,7 @@ lazy from . import cadence
 lazy from .action_links import read_now_payload
 lazy from .cadence import every_sweep
 lazy from .read_requests import forced_kinds, read_request_lifetime
-lazy from .refusal_status import refusal_of
+lazy from .refusal_status import refusal_of, refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted
