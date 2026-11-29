@@ -73,8 +73,7 @@ class FactTakes(Part):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
         plain = isinstance(detail, str) and not hasattr(detail, "__html__")
         if plain and DOT in detail and not (given.get("detail_url") or given.get("detail_tone")):
-            # Its parts a run, so where it wraps no line starts or ends with a dot.
-            return {**given, "detail": "", "lines": (Line(parts=tuple(detail.split(DOT))),)}
+            return {**given, "detail": "", "lines": _lines((detail,))}
         return given
 
 
@@ -90,12 +89,15 @@ class Line(NamedTuple):
 
 def _lines(given: Iterable[object]) -> tuple[Line, ...]:
     """Each line as drawn, words after a finished sentence raised to start
-    their own."""
+    their own, and a dotted one a run, so where it wraps no line starts or
+    ends with a dot."""
 
     drawn: list[Line] = []
     for line in given:
         if isinstance(line, Code):
             drawn.append(Line(line, code=True))
+        elif isinstance(line, str) and not hasattr(line, "__html__") and DOT in line:
+            drawn.append(Line(parts=tuple(line.split(DOT))))
         elif isinstance(line, str):
             follows = bool(drawn) and drawn[-1].text.rstrip().endswith((".", "!", "?"))
             drawn.append(Line(capfirst(line) if follows else line))
@@ -232,6 +234,10 @@ FACT = FactTakes(
     (words, a link, or `Code`), its `tone` the fact's. So a sentence has nowhere to go but the
     detail: an `Answer` whose short is a sentence, or whose attention or serious tone has no reason,
     is refused where it is built, and a reason that opens with the short answer again is dropped.
+    **A tone is its value's words'.** A thing said in several phrases, each in the tone its own words
+    carry, is `Answer.of(...)`: the most severe phrase that asks something of a reader leads, in its
+    tone, and the rest follow as one run ("1 vulnerable" over "14 of 14 running · All up to date"), so
+    a calm headline never wears a warning.
     A measure in the detail says what it measures ("asked 3 minutes ago", never a bare "3 s").
 
     A fact's detail is running words. Its lines are the ones its markup declares: a `<small>` each,

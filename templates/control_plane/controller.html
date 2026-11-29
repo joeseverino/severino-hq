@@ -33,9 +33,7 @@ Nothing here asks it anything.
     {% elif controller.overdue %}{% list kind="dots" %}<li>{{ controller.oldest.sight.label }}</li><li>{% include "partials/_reading_age.html" with at=controller.oldest.sight.tried_at only %}</li>{% endlist %}<small>{{ controller.cadence }}.</small>
     {% elif controller.sweep_due or controller.next_sweep_at %}<small>{{ controller.cadence }}.</small>{% endif %}
   {% endfact %}
-  {% fact "Pending" icon="layers" tone=controller.queue_tone %}
-    {{ controller.waiting_said|default:"Nothing" }}
-  {% endfact %}
+  {% fact "Pending" icon="layers" value=controller.pending %}
 {% endfacts %}{% endcard %}
 {% comment %}
 Never run: what the controller is, and how to start it and see why it has not

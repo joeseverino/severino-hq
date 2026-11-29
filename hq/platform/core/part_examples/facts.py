@@ -197,15 +197,18 @@ FACTS_STATES = {
     # Values a domain object words (``Answer``), as a container's Upgrade card
     # draws them: a state over what it waits on and when it was asked, a
     # reason a check cannot run, a count in attention over why with each
-    # thing it counts as code, and a count over the links it names.
+    # thing it counts as code, a count over the links it names, and a thing
+    # said in phrases led by the one that asks something of a reader.
     "answered": Example(
         '{% card element="div" %}{% facts layout="band" %}'
+        '{% fact "Example containers" icon="container" value=phrased %}'
         '{% fact "Example approval" icon="commit" value=waiting url="/example/run/" %}'
         '{% fact "Example new vulnerabilities" icon="info" value=unchecked %}'
         '{% fact "Example data" icon="layers" value=data %}'
         '{% fact "Example fixes" icon="shield" value=fixes %}'
         "{% endfacts %}{% endcard %}",
         lambda: {
+            "phrased": Answer.of(("3 of 3 running", ""), ("1 vulnerable", Tone.ATTENTION), "All up to date"),
             "waiting": Answer(
                 "Waiting",
                 ("Example playbook worker has not taken it yet.", "asked an example minute ago"),

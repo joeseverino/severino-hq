@@ -20,3 +20,12 @@ class AnswerTests(SimpleTestCase):
         for made in (lambda: Answer("Can't check: no package list"), lambda: Answer("2 mounts", tone="attention")):
             with self.subTest(), self.assertRaises(ValueError):
                 made()
+
+    def test_the_words_that_ask_something_lead_in_their_tone(self):
+        from ..card_items import Answer
+
+        said = Answer.of(("3 of 3 running", "good"), ("1 has an update", "attention"), ("1 stopped", "serious"))
+        calm = Answer.of(("3 of 3 running", "good"), ("All up to date", "neutral"))
+
+        self.assertEqual((said.short, said.tone), ("1 stopped", "serious"))
+        self.assertEqual((calm.short, calm.tone), ("3 of 3 running", "good"))

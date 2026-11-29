@@ -15,6 +15,7 @@ from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
 from .non_empty import RequiredText, holds_something
 from .tone import Tone
+lazy from .labels import dotted
 lazy from .ui import agreed, counted_forms, ended
 
 
@@ -103,7 +104,23 @@ class Answer:
 
     short: str
     because: tuple[str | RowLink, ...] = ()
+    # The tone ``short`` is said in: its own words', never a reason's.
     tone: Tone | Literal[""] = ""
+
+    @classmethod
+    def of(cls, *phrases: str | tuple[str, Tone | Literal[""]], because: tuple[str | RowLink, ...] = ()) -> Answer:
+        """What a thing's phrases come to, each given with the tone its own
+        words carry (a bare one calm): the most severe that asks something of
+        a reader leads, in its tone, else the first, and the rest follow it as
+        one run, then ``because``. So a fact's tone is always the tone of the
+        words it leads with."""
+
+        said = [(phrase, "") if isinstance(phrase, str) else phrase for phrase in phrases]
+        said = [phrase for phrase in said if phrase[0]]
+        asking = [at for at, (_, tone) in enumerate(said) if tone and Tone(tone).acted_on]
+        lead = min(asking, key=lambda at: Tone(said[at][1]).rank) if asking else 0
+        rest = dotted(*(words for at, (words, _) in enumerate(said) if at != lead))
+        return cls(said[lead][0], (rest, *because), said[lead][1])
 
     def __post_init__(self) -> None:
         kept = tuple(line for line in self.because if line and not _restates(line, self.short))

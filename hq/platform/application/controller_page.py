@@ -18,6 +18,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.models import InboundSource, OperationRequest
 from hq.domains.jobs.models import JobState
 
+from .card_items import Answer
 from .cadence import WorkerStanding, controller_standing, every_sweep, sweep_due
 from .connections.credential_sight import Standing
 from .entity_links import EntityLink, entity_link, kind_label
@@ -70,11 +71,12 @@ class ControllerPage:
         return self.queue + self.asked
 
     @property
-    def waiting_said(self) -> str:
-        """What waits, counted in words, or "" when nothing does."""
+    def pending(self) -> Answer:
+        """What waits, counted in words: the controller's next work, calm,
+        since its lateness is the next read's to say."""
 
         counts = ((len(self.queue), "change"), (len(self.asked), "refresh"))
-        return get_text_list([counted(count, noun) for count, noun in counts if count], "and")
+        return Answer(get_text_list([counted(count, noun) for count, noun in counts if count], "and") or "Nothing")
 
     @property
     def cadence(self) -> str:
@@ -89,9 +91,6 @@ class ControllerPage:
     def overdue_tone(self) -> str:
         return Tone.SERIOUS if self.overdue else ""
 
-    @property
-    def queue_tone(self) -> str:
-        return Tone.ATTENTION if self.queue else ""
 
 
 def controller_page(now: datetime | None = None) -> ControllerPage:

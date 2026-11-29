@@ -3,8 +3,10 @@ containers page count it, each container by what its row says."""
 
 from typing import Any
 
+from ..card_items import Answer
 from ..display_words import display
 from ..tone import Tone
+from ..ui import counted, measured
 from .running import Container, containers
 from .state import ContainerCount
 from .words import UP_TO_DATE, UPDATE_AVAILABLE, UPDATE_HELD
@@ -53,15 +55,19 @@ class Tally:
         return Tone.GOOD if self.pinned == self.pulled else ""
 
     @property
-    def tone(self) -> str:
-        """All of it in one tone, as a machine's band says it."""
+    def said(self) -> Answer:
+        """All of it as a machine's band says it, led by what asks something of a reader."""
 
-        return Tone.worst(
-            (
-                self.vulnerable_tone,
-                *((Tone.SERIOUS,) if self.count.stopped else ()),
-                *((Tone.ATTENTION,) if self.update_available else ()),
-            )
+        if self.update_available:
+            updates = (counted(self.update_available, "has an update", "have an update"), Tone.ATTENTION)
+        elif self.up_to_date == self.pulled:
+            updates = ("All up to date", "")
+        else:
+            updates = (measured(self.up_to_date, "up to date") if self.up_to_date else "Updates not checked yet", "")
+        return Answer.of(
+            (self.count.said, Tone.SERIOUS if self.count.stopped else ""),
+            (counted(self.vulnerable, "vulnerable", "vulnerable"), self.vulnerable_tone) if self.vulnerable else "",
+            updates,
         )
 
 
