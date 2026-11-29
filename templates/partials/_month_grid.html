@@ -31,9 +31,8 @@ and a table cell outside a grid takes no aria-selected.
               {% if piece.reach %}
                 <a class="month-span series-{{ piece.placed.source.slot }}{% if piece.starts_here %} is-start{% endif %}{% if piece.ends_here %} is-end{% endif %}" data-reach="{{ piece.reach }}" data-hit="coarse" data-target-equivalent="{{ cell.anchor }}" href="{{ piece.placed.event.url|default:cell.url }}" data-tip="{{ piece.placed.event.title }}{% if piece.placed.event.detail %} · {{ piece.placed.event.detail }}{% endif %}">{{ piece.placed.event.title }}</a>
               {% else %}
+                {% comment %}A bar titled on an earlier day of the week runs over this one: named once, on that day, as a calendar names an event once a week; this day's count holds it.{% endcomment %}
                 <span class="month-span is-gap" aria-hidden="true"></span>
-                {% comment %}A bar titled on an earlier day of the week runs over this one, which still names it to a reader.{% endcomment %}
-                {% if piece %}<span class="visually-hidden">{{ piece.placed.event.title }}</span>{% endif %}
               {% endif %}
             {% endfor %}
             {% for placed in cell.items %}
