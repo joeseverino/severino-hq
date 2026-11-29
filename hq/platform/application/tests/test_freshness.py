@@ -291,24 +291,24 @@ class ReadingAgeTests(TestCase):
         self.assertTrue(select(html, "data-reading-age", CURRENT))
         self.assertTrue(elements(html, "time"))
 
-    def test_an_out_of_date_reading_says_so_beside_its_age_and_never_its_cadence(self):
+    def test_an_out_of_date_reading_leads_with_so_before_its_age_and_never_its_cadence(self):
         reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
 
         html = self.render(reading=reading)
 
         self.assertIn(f'data-reading-age="{STALE}"', html)
         self.assertTrue(elements(html, "time"))
-        self.assertIn(reading.label.lower(), text(html))
+        self.assertTrue(text(html).strip().startswith(reading.label))
         self.assertNotIn("every", text(html))
 
-    def test_a_failed_try_is_said_in_place_of_out_of_date(self):
+    def test_a_failed_try_leads_in_place_of_out_of_date(self):
         from ..freshness import age_of
 
         reading = freshness(SWEPT, timezone.now() - stale_after(SWEPT) - timedelta(hours=1))
 
         age = age_of(reading, tried=timezone.now())
 
-        self.assertTrue(age.stale)
+        self.assertTrue(age.words.startswith("Could not be read"))
         self.assertTrue(age.note.startswith("tried "))
 
     def test_a_cadence_of_one_unit_says_the_unit_alone(self):

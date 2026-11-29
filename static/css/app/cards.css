@@ -110,7 +110,6 @@
 
 /* How old the reading behind it is: quiet while current, in the attention
    tone once out of date. */
-.reading-age.is-stale { color: var(--tone-ink); }
 /* The reason it cannot be done from here, in a row's opened line. */
 [data-attention-reason] { margin: var(--space-3) 0 0; font-size: var(--text-xs); line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
 /* What raised an item, opened from its urgency: a small modal over the page,
