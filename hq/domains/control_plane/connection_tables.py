@@ -134,9 +134,9 @@ def _name(row: Any, *, starts: bool) -> Cell:
     if sight is not None and sight.credential_refusal:
         refused = f"{sight.label} refused this credential: {sight.credential_refusal}"
         lines.append(Cell.toned(refused, Lifecycle.REVOKED.tone))
-    if sight is not None and sight.sights:
-        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight.age and sight.age.said else ()
-        lines.append(Cell(sight.summary, muted=True, parts=age))
+    if row.reads:
+        age = (Cell(piece=reading_age(sight.age), dot=True),) if sight and sight.age and sight.age.said else ()
+        lines.append(Cell(row.summary, muted=True, parts=age))
     if row.fix and row.fix.expiring and not row.fix.refused:
         lines.append(Cell.toned(f"Expires {row.fix.expiry}", "attention"))
     return replace(Cell.of(connection.name_link), lines=tuple(lines))
@@ -204,13 +204,8 @@ def _pieces(
 def _reaches(instance: Any) -> Cell:
     """The targets it reaches and the dependencies it names, every name a part of its own."""
 
-    return Cell(
-        parts=(
-            *(Cell.of(declared_link(link.label, link.url)) for link in instance.targets),
-            *(replace(Cell.of(declared_link(link.label, link.url)), readout=True) for link in instance.dependencies),
-        ),
-        fit=True,
-    )
+    links = (*instance.targets, *instance.dependencies)
+    return Cell(parts=tuple(Cell.of(declared_link(link.label, link.url)) for link in links), fit=True)
 
 
 def _state(row: Any) -> Cell:

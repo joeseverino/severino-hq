@@ -126,6 +126,8 @@
   // again apart from its row clones its entry, or the whole line, from the
   // frame `{% open_line %}` draws (_ask.html), once, and the row is marked as
   // holding a block there (`data-below`), which shows its toggle (tables.css).
+  // Its note gone, the row keeps the mark while its line holds another block
+  // or a part only the open line shows, as table_layout marks it.
   const sayBelow = (control, said) => {
     const row = control.closest(".data-table > tbody > tr:not(.row-detail)");
     const button = control.querySelector("[data-ask-button]");
@@ -136,7 +138,8 @@
       .flatMap((root) => [...root.querySelectorAll("[data-ask-why]")].filter((why) => why.dataset.askWhy === key));
     if (!said) {
       copies.forEach((why) => (why.closest(".row-columns > *") || why).remove());
-      row.toggleAttribute("data-below", Boolean(detail?.querySelector(".row-below")));
+      const held = detail?.querySelector(".row-below") || row.querySelector(".row-more, .line-rest");
+      row.toggleAttribute("data-below", Boolean(held));
       return;
     }
     if (copies.length) {

@@ -15,6 +15,8 @@ from hq.platform.application.absence import NoneHeld
 from hq.platform.application.command_fields import Names, Reason, RequiredText, checked
 from hq.platform.application.stored_columns import IPV4, IPV6
 from hq.platform.application.ui import ended
+lazy from hq.platform.application.entity_links import entity_link, record_name
+lazy from hq.platform.application.infrastructure import enabled_resources
 lazy from hq.platform.application.moments import stamp_day
 
 from ..connection_shapes import SERVICE_ACCOUNT, SSH_TRANSPORT, ConnectionRef
@@ -360,6 +362,17 @@ def _machine_readout(spec: dict[str, Any], _status: dict[str, Any]) -> tuple[tup
     )
 
 
+def _delivery_target_name(spec: dict[str, Any]) -> str:
+    """What a target is called: the certificate it takes, by that record's
+    name, on the connection that reaches it ("*.example.com on Nginx Proxy
+    Manager")."""
+
+    key = str(spec.get("certificate_resource") or "")
+    certificate = next((each for each in enabled_resources() if each.key == key), None) if key else None
+    named = record_name(certificate.kind, certificate.spec or {}, key) if certificate else str(spec.get("name", ""))
+    return f"{named} on {entity_link('connection', str(spec.get('connection_ref', ''))).label}"
+
+
 def _delivery_target_key_hint(spec: dict[str, Any]) -> str:
     return str(spec.get("connection_ref", ""))
 
@@ -484,6 +497,7 @@ DELIVERY_TARGET = ProviderSpec(
     declaration_only=True,
     resolution_input=True,
     hostnames=None,
+    name=_delivery_target_name,
     readout=_delivery_target_readout,
     # No ``_from_record`` for the same reason as a machine: how a place takes
     # a certificate is not something any provider reports, which is exactly

@@ -29,6 +29,7 @@ from ..integration_validation import required_capability_names
 from ..integrations import held_graph
 from ..moments import when
 from ..record_errors import RecordNotFound
+from ..references import Kind
 from ..resources import BoundedQuery, EmptyQuery, one_of
 from ..security import Capability, Principal
 from ..ui import ended
@@ -56,6 +57,7 @@ lazy from ..locate import index_of
 lazy from ..machines import machines_once
 lazy from ..projection import read_once
 lazy from ..resource_refusals import READINGS
+lazy from ..zones import zone_names
 lazy from . import context as connection_context
 lazy from .answers import ConnectionStandingRecord, ConnectionStandingRow, CredentialRecord, CredentialRow
 lazy from .credential_sight import fed_kinds, sight_by_connection
@@ -148,6 +150,13 @@ def _one_name(resource) -> str:
     return normalized_hostname(str(names[0])) if len(names) == 1 else ""
 
 
+def _domain_page(name: str) -> str:
+    """The page of the domain ``name`` is, where HQ knows it as one; else ""."""
+
+    zone = normalized_hostname(name)
+    return entity_link(Kind.ZONE, zone).url if zone in zone_names() else ""
+
+
 def _depends(reading: ConnectionReading) -> tuple[tuple[ConnectionLink, ...], tuple[ConnectionLink, ...]]:
     """Targets and dependencies, with a declaration that is a target shown once.
 
@@ -159,7 +168,7 @@ def _depends(reading: ConnectionReading) -> tuple[tuple[ConnectionLink, ...], tu
     targets = (
         tuple(ConnectionLink(name, url) for name, url in reading.machines)
         if reading.machines
-        else tuple(ConnectionLink(name) for name in reading.reaches)
+        else tuple(ConnectionLink(name, _domain_page(name)) for name in reading.reaches)
     )
     by_name = {name: (key, url) for name, key, url in reading.named}
     folded: set[str] = set()

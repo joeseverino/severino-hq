@@ -26,7 +26,6 @@ from ..projection import read_once
 from ..tone import Tally, Tone, TonedChoices
 lazy from ..facts import records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
-lazy from ..ui import counted
 lazy from .rows import connection_rows
 
 
@@ -84,9 +83,13 @@ class Sight:
         """Its state in words; a kind read only when asked that nobody has
         asked for says what asks for it, since it is owed nothing yet."""
 
-        if self.state == NEVER_SWEPT and (asked := asked_when(self.kind)):
-            return asked
-        return SightState(self.state).label
+        return asked_when(self.kind) if self.asked_only else SightState(self.state).label
+
+    @property
+    def asked_only(self) -> bool:
+        """Whether it is read only when asked and nobody has: owed nothing yet."""
+
+        return self.state == NEVER_SWEPT and bool(asked_when(self.kind))
 
     @property
     def tone(self) -> Tone:
@@ -191,15 +194,6 @@ class ProviderSight:
         """(count, state label) for each state present, in ``SightState``'s order."""
 
         return tuple((count, state.label) for count, state in self.states.drawn(SightState))
-
-    @property
-    def summary(self) -> str:
-        """The tally as a sentence: "Reads 4 things", "Reads 1 thing, 1 partly read"."""
-
-        states = self.states
-        parts = [f"Reads {counted(states[READABLE], 'thing')}" if states[READABLE] else "Reads nothing"]
-        parts.extend(f"{count} {state.label.lower()}" for count, state in states.drawn(SightState) if state != READABLE)
-        return ", ".join(parts)
 
     @property
     def age(self) -> Freshness | None:

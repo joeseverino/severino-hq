@@ -36,7 +36,7 @@ from ..records import saves as record_saves
 from ..request.path import request_path
 from ..security import Principal
 from ..standards import Measurement
-from ..tone import Tone
+from ..tone import Tally, Tone
 from ..workflow_contracts import ActionLink
 from .catalog import (
     CONTROLLER_CONNECTIONS,
@@ -47,12 +47,22 @@ from .catalog import (
 )
 from .contracts import UNKNOWN_CREDENTIAL, ConnectionInstance
 from .credential_mint import CredentialFix, credential_fixes
-from .credential_sight import ProviderSight, Sight, Standing, fed_kinds, read_through, sight_by_connection
+from .credential_sight import (
+    READABLE,
+    ProviderSight,
+    Sight,
+    SightState,
+    Standing,
+    fed_kinds,
+    read_through,
+    sight_by_connection,
+)
 from .lifecycle import Lifecycle
 from .reach import ConnectionReach, connection_reach
 from .security import ConnectionSecurityPosture, connection_security_posture
 from .setup import ProviderSetup, guide_url, setups
 lazy from .. import domains
+lazy from ..ui import counted
 lazy from .answers import (
     AbilityPart,
     ConnectionStandingRecord,
@@ -141,6 +151,19 @@ class ConnectionRow:
             ),
         )
         return tuple(sorted(reads, key=lambda read: read.label))
+
+    @property
+    def summary(self) -> str:
+        """``reads`` counted, then each of them a sweep owes that did not read
+        whole: "Reads 3 things", "Reads 8 things, 1 never read"."""
+
+        unread = Tally(
+            read.sight.state
+            for read in self.reads
+            if read.sight is not None and read.sight.state != READABLE and not read.sight.asked_only
+        )
+        said = (f"{count} {state.label.lower()}" for count, state in unread.drawn(SightState))
+        return ", ".join((f"Reads {counted(len(self.reads), 'thing')}", *said))
 
     @property
     def changes(self) -> tuple[ConnectionAbilityState, ...]:
