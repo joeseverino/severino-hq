@@ -277,6 +277,9 @@ def started(total: int, into: Path, command: list[str], env: dict[str, str], out
                 run.process.kill()
             run.process.wait()
             run.relay.join()
+            # The relay has read the pipe to its end; nothing else closes it.
+            if run.process.stdout is not None:
+                run.process.stdout.close()
             for path in (run.database, *(run.database.with_name(run.database.name + end) for end in ("-wal", "-shm"))):
                 path.unlink(missing_ok=True)
 
