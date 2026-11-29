@@ -24,7 +24,7 @@ from .card_items import Counted, Kpi
 from .certificate_expiry import serving
 from .connections.lifecycle import Lifecycle
 from .drawings import Dot, Dots
-from .entity_links import entity_link
+from .entity_links import entity_link, record_name
 from .expiry import DEFAULT_RENEWAL_WINDOW_DAYS, days_until, renewal_window
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
@@ -242,7 +242,7 @@ def managed_certificates() -> list[Expiry]:
         spec = resource.spec or {}
         found.append(
             Expiry(
-                str(spec.get("certificate_name") or resource.key),
+                record_name(resource.kind, spec, resource.key),
                 "Certificate",
                 when,
                 subject_link("resource", resource.key),

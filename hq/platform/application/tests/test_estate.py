@@ -127,7 +127,8 @@ class CertificateListTests(TestCase):
 
         found = self.certificates()
 
-        self.assertEqual([item.subject for item in found], ["unnamed-cert", "example.com", "example-cert"])
+        # Each named by the names it covers.
+        self.assertEqual([item.subject for item in found], ["api.example.com", "example.com", "app.example.com"])
         self.assertEqual([item.resource_key for item in found], ["unnamed-cert", "", "example-cert"])
 
 
