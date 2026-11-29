@@ -359,7 +359,9 @@ _CLAMP_TABLE = "{% data_table clamps %}"
 
 
 def _clamp_values() -> dict[str, DataTable]:
-    up = Cell.state(MachineState.ONLINE)
+    # The rows' states differ, so their column stays (a state every row
+    # shares is said above the table) and holds a cell back for the line.
+    up, away = Cell.state(MachineState.ONLINE), Cell.state(MachineState.AWAY)
     columns = (
         TableColumn("Name"),
         TableColumn("Value", css="key-col"),
@@ -369,7 +371,7 @@ def _clamp_values() -> dict[str, DataTable]:
     clamped = " ".join(["a value that runs well past the three lines its clamp holds"] * 6)
     rows = (
         Row((Cell("Clamped"), Cell(clamped), Cell(""), up)),
-        Row((Cell("Plain"), Cell("Short"), Cell(""), up), data={"probe": "plain"}),
+        Row((Cell("Plain"), Cell("Short"), Cell(""), away), data={"probe": "plain"}),
     )
     return {"clamps": DataTable("Clamps", columns, rows)}
 
