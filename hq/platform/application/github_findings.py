@@ -124,7 +124,7 @@ def others_spent(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 # Each event HQ takes from the App, by the name the App's settings tick it under.
-_TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
+TAKEN = tuple(dict.fromkeys(event.partition(".")[0] for event in INBOUND[PROVIDER].events))
 
 
 def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
@@ -133,9 +133,9 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     An App never pointed at HQ is not set up, which is nothing to raise."""
 
     subscribed = set(record.get("events") or ())
-    if not record.get("deliveries") and not subscribed & set(_TAKEN):
+    if not record.get("deliveries") and not subscribed & set(TAKEN):
         return ()
-    return tuple(event for event in _TAKEN if event not in subscribed)
+    return tuple(event for event in TAKEN if event not in subscribed)
 
 
 def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:

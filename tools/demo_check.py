@@ -37,6 +37,8 @@ _ALARMS = ("No reading yet", "Not configured", "not fully set up", "not answerin
 # Each thing the demo leaves to do on purpose, its queue key by where it is on
 # Needs you, as demo/first_glance.py declares them and demo/build.py saves them.
 _ON_PURPOSE = OUT / "__fragments__" / "on-purpose.json"
+# Everything the estate raises, by the same anchors, as demo/build.py saves it.
+_RAISED = OUT / "__fragments__" / "raised.json"
 
 
 class _OpenItems(HTMLParser):
@@ -269,22 +271,29 @@ class DemoSiteTests(unittest.TestCase):
                 self.assertNotIn(alarm, dashboard)
         on_purpose = json.loads(_ON_PURPOSE.read_text(encoding="utf-8"))
         self.assertTrue(on_purpose, "the demo leaves something to do on purpose")
-        items = _open_items((OUT / "action-items" / "index.html").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(items), sorted(on_purpose))
+        queue = (OUT / "action-items" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(sorted(_open_items(queue)), sorted(on_purpose))
+        # Settled by its facts: nothing is dismissed that another page would show live.
+        self.assertNotIn("data-set-aside", queue)
         connection = (OUT / "connection" / "index.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'class="ladder-rung" data-state="(?!met")([\w-]+)"', connection), [])
 
-    def test_a_machine_s_page_shows_only_what_is_left_on_purpose(self):
-        # Each finding a machine's page names, by the queue key it draws, is
-        # one of the things the demo leaves to do.
-        kept = set(json.loads(_ON_PURPOSE.read_text(encoding="utf-8")).values())
-        machines = sorted((OUT / "infrastructure" / "machines").glob("*/index.html"))
-        self.assertTrue(machines, "the demo has machines")
-        for page in machines:
-            with self.subTest(machine=page.parent.name):
-                lines = _visible_lines(page.read_text(encoding="utf-8"))
-                found = {line for line in lines if re.fullmatch(r"hq\.[\w.]+:finding:\S+", line)}
-                self.assertEqual(sorted(found - kept), [])
+    def test_every_page_shows_only_what_is_left_on_purpose(self):
+        # Each thing the estate raises that any saved page draws open, by the
+        # anchor its key gives it, is one the demo leaves to do, so no page
+        # shows live what Needs you does not. The component catalog draws its
+        # own examples.
+        kept = set(json.loads(_ON_PURPOSE.read_text(encoding="utf-8")))
+        raised = set(json.loads(_RAISED.read_text(encoding="utf-8")))
+        shown: dict[str, set[str]] = {}
+        for page in OUT.rglob("*.html"):
+            if page.relative_to(OUT).parts[0] == "design":
+                continue
+            for found in _open_items(page.read_text(encoding="utf-8")):
+                anchor = re.search(r"item-[0-9a-f]+$", found)
+                shown.setdefault(anchor.group(0) if anchor else found, set()).add(page.relative_to(OUT).as_posix())
+        live = {anchor: sorted(pages)[:3] for anchor, pages in shown.items() if anchor in raised - kept}
+        self.assertEqual(live, {})
 
     def test_the_playbooks_open_healthy_with_an_approved_run_finished(self):
         # Playbooks and Jobs say nothing failed or alarming at first glance:

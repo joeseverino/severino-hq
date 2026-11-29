@@ -448,6 +448,9 @@ class DemoBuild(TestCase):
             # Each thing left to do on purpose by where it is on Needs you, for the checks.
             (OUT / "__fragments__").mkdir()
             (OUT / "__fragments__" / "on-purpose.json").write_text(json.dumps({item_anchor(key): key for key in kept}))
+            # Everything the estate raises, by the same anchors, so the checks know a problem drawn anywhere.
+            raised = first_glance.raised(owner)
+            (OUT / "__fragments__" / "raised.json").write_text(json.dumps({item_anchor(key): key for key in raised}))
             client = _Browser(**REQUEST)
             client.force_login(owner, backend=SSO)
             # Demo data on for every page; demo.js keeps the switch from turning it off.

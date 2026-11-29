@@ -43,14 +43,22 @@ controller reports HQ's own pages use. It:
 - lets the worker finish what waits, and runs again each playbook whose newest
   run did not finish;
 - has the controller's next sweep find the machine restarted, room on its
-  root, the failing service fixed and the laptop's tailnet key renewed;
-- files the dropped-in receipt against its expense;
-- dismisses everything on Needs you except four things left on purpose: an
-  image update, an image run by tag alone, a certificate to renew and the
-  agent's held DNS change.
+  root, the failing service fixed, the laptop's tailnet key renewed, the
+  proxy's unused certificates deleted, the events Worker deployed again with
+  Tailscale's secret, the App's webhook answered, the failing branch fixed,
+  the deploy that waited on its reviewer live with every check passing, and
+  the alert no release fixes dismissed on GitHub;
+- hears the host's event reader again;
+- files the dropped-in receipt against its expense, and writes the handed-down
+  gear as costing nothing.
 
-History stays: a failed run is still in Jobs and on its machine, and what was
-dismissed is under Dismissed on Needs you. Only the showcase and standard sets
+It dismisses nothing. What is left is left on purpose, declared in
+`first_glance.py` by the keys its findings' rules give them: two image
+updates, an image run by tag alone, a certificate to renew, the agent's held
+DNS change and the owner's laptop the agent waits on. A build whose queue holds
+anything else, or lacks one of these, stops.
+
+History stays: a failed run is still in Jobs and on its machine. Only the showcase and standard sets
 are settled, and only in the demo build.
 
 Everything in the seeds is `example.*` and private address ranges; tailnet
@@ -147,11 +155,9 @@ so Scalar does not offer GitHub Pages as one.
   page carries HQ's policy without the nonce and `'strict-dynamic'`, since a
   nonce saved into HTML is the same on every visit, and no tag carries one.
 - The first glance is healthy: no alarm on the dashboard, every control on
-  the connection panel passing, and only the four things left to do on
-  purpose (an image update, an image run by tag alone, a certificate to
-  renew and an agent's request held for approval), each offering a way to do
-  it, and nothing else waiting on Needs you. A machine's page names no
-  finding but those four.
+  the connection panel passing, and only the things left to do on purpose,
+  each offering a way to do it, and nothing else waiting on Needs you or
+  dismissed there. No page draws anything else the estate raises.
 - Playbooks and Jobs show no warning, error or failed scan, and a playbook
   Playbooks links has a run a person approved that finished, each task's
   outcome beside it.

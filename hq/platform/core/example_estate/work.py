@@ -35,6 +35,7 @@ from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import READY
 from hq.platform.application.freshness import cadence
+from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
 from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
 from hq.platform.application.security import internal_principal
@@ -285,7 +286,7 @@ def repositories():
             "connection_ref": GITHUB,
             "app": "example-hq",
             "owner": "example",
-            "events": ["push", "workflow_run", "check_suite", "pull_request", "deployment_status", "deployment_review"],
+            "events": list(TAKEN),
             "deliveries": 40,
             "failing": 3,
             "newest": {

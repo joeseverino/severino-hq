@@ -34,6 +34,7 @@ lazy from .topology_estate import machine_nodes, readers_of
 # certificate still inside three weeks of expiry missed that renewal.
 WARN_DAYS = Threshold(21, "days")
 SERIOUS_DAYS = Threshold(7, "days")
+RULE = "certificate-expiring"
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,7 +234,7 @@ def _finding(node, certificate: HeldCertificate, days: int, apart: tuple[str, st
     label = f"{lead} {lower_first(label)}" if lead else label
     day = when.date().isoformat() if (when := moment(stamp)) else stamp
     return Finding(
-        rule="certificate-expiring",
+        rule=RULE,
         subject=node.id,
         claim=" ".join(filter(None, (label, title, tail, said))),
         # One connection can hold several certificates for one name, each its
@@ -276,7 +277,7 @@ def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple
             continue
         findings.append(
             Finding(
-                rule="certificate-expiring",
+                rule=RULE,
                 subject=node.id,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
                 claim=capfirst(expiry_words(days)),
@@ -294,7 +295,7 @@ def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple
 # where it is held does.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
-        "certificate-expiring",
+        RULE,
         # Its family holds certificates still to expire and those already past.
         "Certificate near or past expiry",
         Tone.ATTENTION,
