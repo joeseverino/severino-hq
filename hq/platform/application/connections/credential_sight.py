@@ -13,7 +13,7 @@ from datetime import datetime
 from django.utils.text import capfirst
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
-from hq.domains.control_plane.models import ProviderInventory, attempted_at
+from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
@@ -261,7 +261,7 @@ def sight(
             source,
             NOT_CONNECTED,
             observed_at=row.observed_at,
-            tried_at=attempted_at(row.observed_at, row.updated_at),
+            tried_at=row.read_at,
             requires=requires,
             permissions=permissions,
         )
@@ -275,7 +275,7 @@ def sight(
             source,
             REFUSED if refusal else UNREADABLE,
             observed_at=row.observed_at,
-            tried_at=attempted_at(row.observed_at, row.updated_at),
+            tried_at=row.read_at,
             # A refused credential is said once for the provider, not per kind.
             error="" if refusal == CREDENTIAL_REFUSAL else row.error,
             requires=requires,
@@ -290,7 +290,7 @@ def sight(
         PARTIAL if refused else READABLE,
         records=len(row.records or ()) if records is None else records,
         observed_at=row.observed_at,
-        tried_at=attempted_at(row.observed_at, row.updated_at),
+        tried_at=row.read_at,
         requires=requires,
         permissions=permissions,
         parts=refused,

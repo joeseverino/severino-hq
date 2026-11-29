@@ -45,6 +45,7 @@ from .conditions import DEGRADED, DRIFTED, READY, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
 from .ui import counted, ended
+lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
 lazy from .facts import inventory_records
 lazy from .payload_words import value_words
@@ -64,6 +65,26 @@ def record_token(kind: str, identity: tuple[str, ...]) -> str:
     return hashlib.sha256("\x1f".join((kind, *identity)).encode()).hexdigest()[:16]
 
 
+def begin_pass(controller_id: str) -> None:
+    """Note that ``controller_id``'s pass begins now, as it asks which
+    readings are due: everything it reports before its next pass begins was
+    read no earlier."""
+
+    readings.record(_BEGUN + controller_id, {})
+
+
+_BEGUN = "controller-pass."
+
+
+def _read_at(controller_id: str) -> datetime:
+    """When what ``controller_id`` reports now was read, at the latest: when
+    its pass began, on HQ's clock, so no controller's clock is trusted. A report
+    with no pass begun is read now."""
+
+    began = readings.stored(_BEGUN + controller_id)
+    return began.observed_at if began is not None else timezone.now()
+
+
 @transaction.atomic
 def record_inventory(
     payload: dict[str, Any], *, controller_id: str = "", asked: Mapping[str, str] | None = None
@@ -79,7 +100,7 @@ def record_inventory(
     creation context of the read that asked for the kind (``read_requests.askers``).
     """
 
-    observed_at = timezone.now()
+    observed_at = _read_at(controller_id)
     stored = []
     summary: dict[str, dict[str, Any]] = {}
     # Each member is read as the type the contract gives it.
@@ -122,7 +143,7 @@ def _record_carried(kind: str, report: dict[str, Any], controller_id: str, obser
     parts = clean_refused_parts(kind, report.get("refused_parts"))
     if parts:
         ProviderInventory.objects.filter(kind=kind).update(
-            refused_parts=parts, controller_id=controller_id, updated_at=observed_at
+            refused_parts=parts, controller_id=controller_id, read_at=observed_at, updated_at=timezone.now()
         )
     return bool(parts)
 
@@ -145,7 +166,14 @@ def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, f
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)
     ProviderInventory.objects.update_or_create(
-        kind=kind, defaults={"records": [*others, *found], "reachable": reachable, "error": failed[:500], **answered}
+        kind=kind,
+        defaults={
+            "records": [*others, *found],
+            "reachable": reachable,
+            "error": failed[:500],
+            "read_at": read_at,
+            **answered,
+        },
     )
 
 
@@ -166,6 +194,7 @@ def _record_report(kind: str, report: dict[str, Any], controller_id: str, observ
         # A refused read refuses every part; only a read that answered has some.
         "refused_parts": clean_refused_parts(kind, report.get("refused_parts")) if reached else [],
         "controller_id": controller_id,
+        "read_at": observed_at,
     }
     seen = {"records": records, "observed_at": observed_at}
     before = _last_records(kind) if reached else None
@@ -641,7 +670,7 @@ def record_connections(payload: list[dict[str, Any]], *, admitted: Admitted) -> 
     """
 
     controller_id = admission(admitted).controller_id
-    observed_at = timezone.now()
+    observed_at = _read_at(controller_id)
     stored = []
     for connection in payload:
         connection_ref = connection["connection_ref"].strip()

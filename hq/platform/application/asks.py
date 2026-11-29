@@ -21,7 +21,7 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
+lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
@@ -36,7 +36,7 @@ from .ui import button_classes, ended
 lazy from . import cadence
 lazy from .action_links import read_now_payload
 lazy from .cadence import every_sweep
-lazy from .read_requests import forced_kinds, read_request_lifetime
+lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
 lazy from .refusal_status import refusal_of, refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
@@ -417,7 +417,23 @@ def read_now_standing(url: str) -> Standing:
         return Standing()
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
     ref = refs[0] if len(refs) == 1 and not kinds else ""
-    standing = read_standing(dict.fromkeys(forced), asked, connection_ref=ref)
+    return _drawn(read_standing(dict.fromkeys(forced), asked, connection_ref=ref))
+
+
+def kind_read_standing(kind: str) -> Standing:
+    """How the last ask for a read of ``kind`` stands, as a Read now control
+    of that kind draws it (``read_now_standing``)."""
+
+    asked = max(
+        (at for ref, asked_kind, at in read_once(_ASKED, _asked) if not ref and asked_kind == kind), default=None
+    )
+    return Standing() if asked is None else _drawn(read_standing((kind,), asked))
+
+
+def _drawn(standing: Standing) -> Standing:
+    """A read's standing as its control draws it: idle once it ended well,
+    the page showing what it stored."""
+
     return standing if standing.live or standing.state == FAILED else Standing()
 
 
@@ -450,29 +466,14 @@ def _untried(asked: datetime) -> Standing:
 def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "") -> Standing:
     """How a read the controller was asked for at ``asked`` stands.
 
-    Three stored facts decide it and nothing is asked of anyone: when each kind
-    was last tried, when the connection was last probed, and when the
+    Three stored facts decide it and nothing is asked of anyone: whether what
+    it forces was read since (``ReadMoments.answered``), and when the
     controller last arrived.
     """
 
-    wanted = tuple(sorted(set(kinds)))
-    found = ProviderInventory.objects.defer("records")
-    snapshots = {
-        snapshot.kind: snapshot
-        # No kinds named is every kind a sweep reads.
-        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
-        if wanted or every_sweep(snapshot.kind)
-    }
-    tried = bool(snapshots) and all(
-        kind in snapshots and snapshots[kind].updated_at > asked for kind in wanted or snapshots
-    )
-    if connection_ref:
-        probed = max(
-            ProviderConnection.objects.filter(connection_ref=connection_ref).values_list("observed_at", flat=True),
-            default=None,
-        )
-        tried = tried and probed is not None and probed > asked
-    if not tried:
+    # No kinds named is every kind a sweep reads.
+    wanted = tuple(sorted(set(kinds))) or None
+    if not ReadMoments.now().answered(asked, wanted, connection_ref):
         if timezone.now() - asked > read_request_lifetime():
             return Standing(
                 FAILED,
@@ -480,13 +481,19 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
                 since=asked,
             )
         return _untried(asked)
-    failed = [snapshot for snapshot in snapshots.values() if not snapshot.reachable]
+    found = ProviderInventory.objects.defer("records")
+    snapshots = [
+        snapshot
+        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
+        if wanted or every_sweep(snapshot.kind)
+    ]
+    failed = [snapshot for snapshot in snapshots if not snapshot.reachable]
     if failed:
         first = failed[0]
         return Standing(FAILED, first.error or f"{registry_label(first.kind)} could not be read.", since=asked)
     refused = [
         refusal
-        for snapshot in snapshots.values()
+        for snapshot in snapshots
         for refusal in refused_parts(snapshot)
         if refusal.part.name == WHOLE and not refusal.scope
     ]

@@ -233,7 +233,6 @@ def opening(owner, at: str) -> None:
     app's pull request."""
 
     from hq.platform.application.capabilities import run_capability
-    from hq.platform.application.read_requests import forced_reads, take
     from hq.platform.application.refusal_status import refused
     from hq.platform.application.security import web_principal
 
@@ -243,8 +242,6 @@ def opening(owner, at: str) -> None:
         raise RuntimeError(f"The estate's Open PR was refused: {answer.answer}")
     if at == ASKED:
         return
-    # The controller's pass took the ask and handed the run off.
-    take(forced_reads())
     opened = {
         "repository": f"example/{APPS}",
         "branch": f"renovate/{HELD_APP}",

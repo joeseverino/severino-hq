@@ -221,7 +221,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     if "" in asked:
         due = True
-    elif snapshot is not None and not snapshot.reachable and now - snapshot.updated_at < RETRY_AFTER:
+    elif snapshot is not None and not snapshot.reachable and now - snapshot.read_at < RETRY_AFTER:
         due = False
     else:
         runs = _last_runs()

@@ -31,7 +31,7 @@ def read(*devices, age: timedelta = timedelta(0)) -> None:
 
     taken = timezone.now() - age
     a_tailnet(*({**device, "last_handshake": (taken - timedelta(minutes=2)).isoformat()} for device in devices))
-    ProviderInventory.objects.filter(kind="tailscale.device").update(observed_at=taken, updated_at=taken)
+    ProviderInventory.objects.filter(kind="tailscale.device").update(observed_at=taken, read_at=taken)
 
 
 def laptop(**extra):

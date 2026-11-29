@@ -17,7 +17,7 @@ from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND
 from hq.platform.core.models import LinkedAccount
 
-from .asks import AskedAnswer, Standing, asked_read, read_standing
+from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
 from .command_fields import Describe
 from .contracts import Effect
 from .freshness import RETRY_AFTER, freshness
@@ -126,14 +126,13 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     held = {login.lower() for login in profiles()}
     behind = freshness(KIND, snapshot.observed_at, now).due or any(login.lower() not in held for login in wanted)
-    return {"accounts": list(wanted), "due": behind and now - snapshot.updated_at >= RETRY_AFTER}
+    return {"accounts": list(wanted), "due": behind and now - snapshot.read_at >= RETRY_AFTER}
 
 
 def standing() -> Standing:
     """How a read somebody asked for stands; idle when nobody is waiting on one."""
 
-    asked = asked_at(KIND)
-    return read_standing((KIND,), asked) if asked is not None else Standing()
+    return kind_read_standing(KIND)
 
 
 class ProfileReadRequested(AskedAnswer):

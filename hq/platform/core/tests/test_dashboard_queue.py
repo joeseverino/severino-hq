@@ -135,7 +135,7 @@ class DashboardQueueTests(SignedInTestCase):
                     kind="github.repository",
                     defaults={"records": [], "reachable": True, "observed_at": timezone.now() - age},
                 )
-                ProviderInventory.objects.filter(kind="github.repository").update(updated_at=timezone.now() - age)
+                ProviderInventory.objects.filter(kind="github.repository").update(read_at=timezone.now() - age)
 
                 self.assertEqual(ask in self.client.get("/").content.decode(), asks)
 

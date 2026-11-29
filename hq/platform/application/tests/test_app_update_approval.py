@@ -562,7 +562,7 @@ class ApproveUpdateTests(TestCase):
 
         applied = self.worked(success=False, events=stopped("Start the pull unit", STOPPED))
 
-        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container", taken_at=None).exists())
+        self.assertTrue(ReadRequest.objects.filter(kind="portainer.container").exists())
         # The read that answers finds the app stopped.
         inventory("portainer.container", [{**running("app", RUNNING), "state": "exited", "status": "Exited (0)"}])
         self.merged_on_main()

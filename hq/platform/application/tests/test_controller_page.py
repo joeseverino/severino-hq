@@ -24,7 +24,7 @@ def store(kind: str, *, age: timedelta = timedelta(0), **fields) -> None:
         defaults={"records": [{}, {}], "reachable": True, "observed_at": timezone.now() - age, **fields},
     )
     # Tried when it was read: storing it just now is not an attempt.
-    ProviderInventory.objects.filter(kind=kind).update(updated_at=timezone.now() - age)
+    ProviderInventory.objects.filter(kind=kind).update(read_at=timezone.now() - age)
 
 
 @SWEEPS

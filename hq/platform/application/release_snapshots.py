@@ -20,7 +20,6 @@ from typing import Any
 from django.conf import settings
 from pydantic import BaseModel, ConfigDict
 
-from hq.domains.control_plane.models import attempted_at
 from hq.domains.control_plane.observations.host import (
     CONTROLLER_UNIT,
     DRIFT_UNIT,
@@ -210,7 +209,7 @@ def _rehearsal(revision: str, asked_at: datetime | None) -> Mapping[str, Any] | 
     )
     if found is not None:
         return found
-    if stored is None or asked_at is None or attempted_at(stored.observed_at, stored.updated_at) <= asked_at:
+    if stored is None or asked_at is None or stored.read_at <= asked_at:
         return None
     return {"reason": f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"}
 

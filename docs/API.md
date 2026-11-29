@@ -385,8 +385,8 @@ reads. `carry_kinds` names each kind an inbound declaration keeps current
 has passed since it was read: the sweep reports it carried and asks its
 provider nothing, and a page opened asks nothing for it either.
 
-A request is answered once each forced reading is stored after it, and stops
-forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
+A request is answered once each forced reading is read after it, by a pass
+that began after it, and stops forcing after `SEVERINO_READ_REQUEST_SECONDS`. The web form is
 `POST /infrastructure/connections/read/`, a `connection_ref` or `kind`
 parameter for each subject; a GET is refused.
 

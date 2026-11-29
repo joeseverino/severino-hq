@@ -37,7 +37,6 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     ProviderInventory,
     ReadRequest,
-    attempted_at,
 )
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
@@ -416,7 +415,7 @@ def newest_reading() -> datetime | None:
     whether or not it answered: a failed first read stores no ``observed_at``
     and is still a report."""
 
-    times = [attempted_at(row.observed_at, row.updated_at) for rows in stored_snapshots().values() for row in rows]
+    times = [row.read_at for rows in stored_snapshots().values() for row in rows]
     return max(times, default=None)
 
 
@@ -516,17 +515,16 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-def sweep_due(controller_id: str = "", forced: tuple[ForcedRead, ...] | None = None) -> dict[str, object]:
+def sweep_due(controller_id: str = "") -> dict[str, object]:
     """Whether the controller should sweep now, and why.
 
     The oldest sweep decides, unless a pending ``ReadRequest`` makes it due
     whatever the cadence says. The reason rides along because a controller
     that stopped sweeping and one told not to look are the same from outside,
-    and only one of them is a fault. ``forced`` is what a controller's pass
-    took (``read_requests.take``), else every pending request.
+    and only one of them is a fault.
     """
 
-    forced = forced_reads() if forced is None else forced
+    forced = forced_reads()
     interval = sweep_interval()
     oldest = _oldest_sweep()
     verdict: dict[str, object] = {
@@ -571,11 +569,8 @@ def _oldest_sweep() -> datetime | None:
     tried again at the next interval rather than on every run.
     """
 
-    rows = ProviderInventory.objects.values_list("kind", "observed_at", "updated_at")
-    return min(
-        (attempted_at(observed_at, updated_at) for kind, observed_at, updated_at in rows if every_sweep(kind)),
-        default=None,
-    )
+    rows = ProviderInventory.objects.values_list("kind", "read_at")
+    return min((read_at for kind, read_at in rows if every_sweep(kind)), default=None)
 
 
 def _carry_kinds(forced: tuple[ForcedRead, ...]) -> list[str]:
@@ -588,11 +583,8 @@ def _carry_kinds(forced: tuple[ForcedRead, ...]) -> list[str]:
     asked = {kind for read in forced for kind in read.kinds or ()}
     return sorted(
         kind
-        for kind, observed_at, updated_at in ProviderInventory.objects.values_list("kind", "observed_at", "updated_at")
-        if kind not in asked
-        and covers(kind)
-        and (every := own_clock(kind)) is not None
-        and not passed(attempted_at(observed_at, updated_at) + every)
+        for kind, read_at in ProviderInventory.objects.values_list("kind", "read_at")
+        if kind not in asked and covers(kind) and (every := own_clock(kind)) is not None and not passed(read_at + every)
     )
 
 
@@ -879,7 +871,7 @@ def ask(
             connection_ref=connection,
             kind=kind,
             subject=subject if kind else "",
-            defaults={"requested_at": now, "taken_at": None, "traceparent": queued_in()},
+            defaults={"requested_at": now, "traceparent": queued_in()},
         )
     if panels:
         asked = DashboardRefreshRequest.objects.select_for_update().in_bulk(list(panels), field_name="panel_id")

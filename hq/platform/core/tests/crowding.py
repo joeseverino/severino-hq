@@ -472,7 +472,7 @@ def _due_on_opening():
 
     channel_heard(silent=True)
     old = timezone.now() - timedelta(hours=3)
-    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(observed_at=old, updated_at=old)
+    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(observed_at=old, read_at=old)
 
 
 def _connections():

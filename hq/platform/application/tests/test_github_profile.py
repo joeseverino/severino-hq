@@ -74,10 +74,13 @@ def hold(profile=PROFILE, *, at=None, **fields):
 
     snapshot, _ = ProviderInventory.objects.update_or_create(
         kind=github_profile.KIND,
-        defaults={"records": [profile] if profile else [], "observed_at": at or timezone.now(), **fields},
+        defaults={
+            "records": [profile] if profile else [],
+            "observed_at": at or timezone.now(),
+            "read_at": at or timezone.now(),
+            **fields,
+        },
     )
-    if at is not None:
-        ProviderInventory.objects.filter(pk=snapshot.pk).update(updated_at=fields.get("updated_at", at))
     return snapshot
 
 
@@ -116,7 +119,7 @@ class PlanTests(TestCase):
 
     def test_a_read_that_just_failed_is_not_tried_on_every_sweep(self):
         old = timezone.now() - PROFILE_EVERY
-        hold(at=old, updated_at=timezone.now(), reachable=False, error="GitHub API returned HTTP 502.")
+        hold(at=old, read_at=timezone.now(), reachable=False, error="GitHub API returned HTTP 502.")
 
         self.assertFalse(github_profile.plan()["due"])
         self.assertTrue(github_profile.plan(timezone.now() + RETRY_AFTER)["due"])
@@ -169,7 +172,7 @@ class IngestTests(TestCase):
         before.refresh_from_db()
         self.assertEqual(result["recorded"], [])
         self.assertEqual(before.records, [PROFILE])
-        self.assertLess(before.updated_at, timezone.now() - RETRY_AFTER / 2)
+        self.assertLess(before.read_at, timezone.now() - RETRY_AFTER / 2)
 
     def test_a_read_the_allowance_refused_is_an_attempt_that_keeps_the_reading(self):
         before = hold(at=timezone.now() - RETRY_AFTER)

@@ -38,7 +38,7 @@ def containers(*states: tuple[str, str, int]) -> None:
         },
     )
     # Read before anything in the test asked for it.
-    ProviderInventory.objects.filter(pk=row.pk).update(updated_at=timezone.now() - timedelta(minutes=1))
+    ProviderInventory.objects.filter(pk=row.pk).update(read_at=timezone.now() - timedelta(minutes=1))
 
 
 def container(name: str) -> ManagedResource:
@@ -115,7 +115,7 @@ class ReadBackTests(Estate):
         self.assertEqual(followed(following), ["estate"])
 
         containers(("example-web", "exited", 8080))
-        ProviderInventory.objects.filter(kind=CONTAINER_KIND).update(updated_at=timezone.now())
+        ProviderInventory.objects.filter(kind=CONTAINER_KIND).update(read_at=timezone.now())
 
         landed = self.client.post(
             reverse("control_plane:visit"),

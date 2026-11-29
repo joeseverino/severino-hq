@@ -3,7 +3,6 @@ per delivery, and makes nothing due that no declaration names."""
 
 import json
 import tempfile
-from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from unittest import mock
@@ -204,36 +203,6 @@ class ApplyEventsTests(TestCase):
         reads = forced_reads()
         self.assertEqual(sorted(read.kind for read in reads), PUSHED)
         self.assertEqual({read.subject for read in reads}, {"example/app"})
-
-    def test_an_ask_made_after_a_pass_took_its_verdict_is_read_by_the_next(self):
-        from hq.domains.control_plane.models import ProviderInventory
-
-        from ..cadence import sweep_due
-        from ..derivation_testing import frozen
-        from ..read_requests import forced_reads, take
-
-        start = timezone.now()
-
-        @contextmanager
-        def at(seconds):
-            moment = start + timedelta(seconds=seconds)
-            with frozen(moment), mock.patch("django.utils.timezone.now", return_value=moment):
-                yield
-
-        with at(-3600):
-            for kind in PUSHED:
-                ProviderInventory.objects.create(kind=kind, records=[], reachable=True)
-        with at(0):
-            self.apply(worker(PUSH))
-        with at(1):
-            sweep_due("example-controller", take(forced_reads()))
-        with at(2):
-            self.apply(worker({**PUSH, "event": "pull_request.opened", "delivery_id": "after"}))
-        # The pass that read before the second ask stores after it.
-        with at(3):
-            ProviderInventory.objects.update(observed_at=timezone.now(), updated_at=timezone.now())
-            self.assertEqual(sorted(read.kind for read in forced_reads()), PUSHED)
-            self.assertTrue(sweep_due()["due"])
 
     def test_each_declared_fact_is_told_from_its_example_until_its_subject_is_read(self):
         """Walks every fact a declaration gives an event, from its example
