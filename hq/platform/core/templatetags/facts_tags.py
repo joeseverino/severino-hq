@@ -13,7 +13,7 @@ from django.utils.text import capfirst
 from hq.platform.application.card_items import Answer
 from hq.platform.application.display_words import Code
 from hq.platform.application.labels import DOT
-from hq.platform.application.line_breaks import code_breaks
+from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
 from hq.platform.core.part_examples import facts
@@ -84,7 +84,13 @@ class FactTakes(Part):
             given = {**given, "value": answer.lead, "detail": answer.because}
         # A tone is only ever its own words': the value's and the detail's.
         value, tone = _toned(given.get("value"))
-        given = {**given, "value": value, "tone": tone, "detail_tone": _toned(given.get("detail"))[1]}
+        given = {
+            **given,
+            "value": value,
+            "tone": tone,
+            "detail_tone": _toned(given.get("detail"))[1],
+            "whole": _whole(value),
+        }
         detail = given.get("detail")
         if isinstance(detail, list | tuple):
             return {**given, "detail": "", "lines": _lines(line for line in detail if line)}
@@ -98,6 +104,23 @@ def _toned(given: object) -> tuple[object, str]:
     """What a value or detail says and the tone of its own words, none for anything but words."""
 
     return words_and_tone(given) if isinstance(given, str) else (given, "")
+
+
+# The most characters a run of a value's words (a word, or a figure held to
+# its counted word) may hold and still fit a band's narrowest cell at the
+# value's size; ``facts-band`` counts a band holding a longer one on the
+# floor an identifier takes, so the run stands whole on its line.
+_NARROW_RUN = 11
+# What a line breaks at in a value's words: any space but a no-break one.
+_BREAKS = re.compile(r"[^\S\xa0]+")
+
+
+def _whole(value: object) -> bool:
+    """Whether a value in words holds a run longer than a narrow cell holds."""
+
+    if not isinstance(value, str) or hasattr(value, "__html__"):
+        return False
+    return max(map(len, _BREAKS.split(held(value))), default=0) > _NARROW_RUN
 
 
 class Line(NamedTuple):
@@ -140,8 +163,9 @@ FACTS = Part(
     are sized by what they hold: a wrapping row where each cell starts at its own widest line, a
     row's cells share the room left over, and a cell takes the next row only when the band has no
     room for it. So a label wraps only in a band too narrow for it on one line. A band holding an
-    identifier (a version, a tag) counts its rows on a floor as wide as one, so a short version
-    stands whole on its line (*Gate:* `split identifiers`). Each cell is its own
+    identifier (a version, a tag), or words with a run longer than its narrowest cell (a figure held
+    to its counted word), counts its rows on a floor as wide as one, so a short version stands whole
+    on its line and no word breaks (*Gates:* `split identifiers`, `words broken in text`). Each cell is its own
     stack, top-aligned, its value right under its label, no taller than what it holds; a ragged line
     across cells is better than a gap inside one.
 

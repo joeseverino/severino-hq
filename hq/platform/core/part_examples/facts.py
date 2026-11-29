@@ -286,6 +286,21 @@ FACTS_STATES = {
         '{% fact "Example uptime" icon="clock" value="12 days" detail="Since Nov 5" %}'
         "{% endfacts %}{% endcard %}"
     ),
+    # Seven counts, as the events Worker's band draws them, one a figure held
+    # to its counted word that is wider than the narrowest cell: it stands
+    # whole on its line, the band counting its rows on a floor as wide as it.
+    "band-counted": Example(
+        '{% card element="div" %}{% facts layout="band" %}'
+        '{% fact "Example version" value="14" %}{% fact "Example routes" value="Current" %}'
+        '{% fact "Example invocations" value="1284" %}{% fact "Example errors" value="3" %}'
+        '{% fact "Example route" value=route %}{% fact "Example other route" value=other %}'
+        '{% fact "Example reading" value="Last read just now" %}'
+        "{% endfacts %}{% endcard %}",
+        lambda: {
+            "route": Answer.of("12,340 accepted", "3 not matching", "4 refused"),
+            "other": Answer.of("2 accepted", "0 refused"),
+        },
+    ),
     # A page's headline figures (`size="large"`), two drawn as well as said,
     # standing alone and in a section's frame.
     "band-figures": Example(
