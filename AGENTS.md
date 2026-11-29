@@ -230,7 +230,8 @@ than styling a page.
     percent `ui.measured` (`|measured` in a template, never `floatformat`);
   - a moment is `moments.when`, a length of time `moments.Span`, and the
     days to an expiry `expiry.days_until`;
-  - a tally is `collections.Counter`;
+  - a tally of the states a list's rows stand in is `tone.Tally`, and any
+    other tally `collections.Counter`;
   - a hostname compared is `names.normalized_hostname(name)`, and an
     entity's page is addressed through `entity_links`;
   - a control that reaches a command says its declared words
