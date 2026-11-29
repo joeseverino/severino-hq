@@ -30,7 +30,7 @@ from hq.platform.application.outward_links import link_choices, outward_links
 from hq.platform.application.pages import PageVisit, page_context
 from hq.platform.application.pins import CHOOSE, DASHBOARD_LINK
 from hq.platform.application.references import Kind
-from hq.platform.application.request_path import request_path
+from hq.platform.application.request.path import request_path
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
 from hq.platform.application.tone import Tone

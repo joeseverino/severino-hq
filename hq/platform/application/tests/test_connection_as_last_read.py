@@ -17,8 +17,8 @@ from hq.platform.core.testing import operator
 from hq.platform.core.tests.forwarding import arrived
 
 from .. import cadence
-from ..request_connection import connection
-from ..request_path import request_path
+from ..request.connection import connection
+from ..request.path import request_path
 from ..standards import Standing
 from .connection_requests import A_TAILNET_ADDRESS, a_device, a_request, a_tailnet
 

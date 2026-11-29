@@ -31,7 +31,7 @@ lazy from starlette.authentication import AuthCredentials, UnauthenticatedUser
 lazy from starlette.requests import HTTPConnection
 lazy from starlette.routing import request_response
 
-from hq.platform.application import request_context
+from hq.platform.application.request import context as request_context
 from hq.platform.core import strict_json
 from hq.platform.core.network import strict_host
 from hq.platform.core.outside_requests import thread_of_its_own

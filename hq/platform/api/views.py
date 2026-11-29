@@ -66,7 +66,7 @@ from hq.platform.application.pages import page_refusal
 from hq.platform.application.projection import QueryRefusal
 from hq.platform.application.refusal_codes import Code, Door, answered_by
 from hq.platform.application.refusal_status import Refusal, RefusalEnvelope, capability_doors, refusal_of
-from hq.platform.application.request_identity import signed_in
+from hq.platform.application.request.identity import signed_in
 from hq.platform.application.resources import (
     ResourceCatalog,
     ResourceCollection,

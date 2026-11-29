@@ -17,7 +17,7 @@ lazy from hq.platform.application.asks import DONE, FAILED, QUEUED, RUNNING, WAI
 lazy from hq.platform.application.command_center import DiscoveryItem
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence
 lazy from hq.platform.application.pages import Page, PageAction, PageVisit
-lazy from hq.platform.application.request_channel import TAILNET_CHANNEL
+lazy from hq.platform.application.request.channel import TAILNET_CHANNEL
 lazy from hq.platform.application.service_context import ServiceSection
 lazy from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
 lazy from hq.platform.application.ui import PageNavigation, PageSection, button_classes

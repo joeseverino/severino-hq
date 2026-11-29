@@ -31,7 +31,7 @@ lazy from hq.platform.application.dashboard import gathered_rows
 lazy from hq.platform.application.derived_inputs import region
 lazy from hq.platform.application.page_parts import html_attributes
 lazy from hq.platform.application.pages import PageAction, offered_now
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import web_principal
 lazy from hq.platform.application.ui import button_classes
 lazy from hq.platform.application.url_query import with_query

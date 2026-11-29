@@ -226,7 +226,7 @@ class Hop:
     # On a path walked for a request (``hq_path(request)``): what the request
     # itself carried here, whether it agrees with the readings, and the
     # checks of the request standard decided at this hop (each its
-    # ``Check.hop``). See ``application.request_path``.
+    # ``Check.hop``). See ``application.request.path``.
     evidence: tuple[Evidence, ...] = ()
     check: HopCheck | None = None
     checks: tuple[CheckResult, ...] = ()

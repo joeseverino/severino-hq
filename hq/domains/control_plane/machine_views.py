@@ -39,7 +39,7 @@ lazy from hq.platform.application.containers.tally import on_machine
 lazy from hq.platform.application.docker_sections import docker_line
 lazy from hq.platform.application.page_relations import for_machine
 lazy from hq.platform.application.problems import grouped, problems_by_part
-lazy from hq.platform.application.request_channel import forwarding_of
+lazy from hq.platform.application.request.channel import forwarding_of
 lazy from hq.platform.application.resource_operations import ACTION_CAPABILITY
 lazy from hq.platform.application.tailnet import declaration, may_reach, ports, proposed_grant
 

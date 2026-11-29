@@ -87,7 +87,7 @@ document.getElementById("modal-connection")?.addEventListener("close", () => {
 // What HQ sent back, taken from a real response rather than from the settings
 // meant to produce one. A same-origin fetch exposes every response header, so
 // the browser reading the panel is the honest place to ask what it was given.
-// The server draws each row it asks about (request_headers.RESPONSE_CHECKS);
+// The server draws each row it asks about (request.headers.RESPONSE_CHECKS);
 // this fills in the value and shows the state the response holds.
 const hqShowResponseHeaders = (root) => {
   const table = root.querySelector("[data-response-headers]");

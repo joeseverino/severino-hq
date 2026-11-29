@@ -29,13 +29,14 @@ from .moments import Span
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
-lazy from . import connections, request_path, services
+lazy from . import connections, services
 lazy from .containers.running import container_watchers, standing_of, started_at, up_for
 lazy from .expiry import days_until
 lazy from .hq_self import hq_service, scoped_served_at, scoped_served_port
 lazy from .inventory import record_identity
 lazy from .known_hosts import operator
 lazy from .moments import moment
+lazy from .request import path as request_path
 lazy from .whereabouts import locate, machine_link, whereabouts
 
 # How deep an alias chain is followed before the path stops saying more.
@@ -783,8 +784,8 @@ def _upstream(address: str, connector: tuple[str, ...] = (), on: str = "") -> li
 
 def hq_path(request: Any = None, *, found: Any = None) -> ServicePath | None:
     """HQ's own path; for a request, from the caller's device, each hop joined
-    to what the request shows (``request_path.joined``), with ``found`` its
-    ``request_connection.Connection``. Only ``request_path`` asks with one, so
+    to what the request shows (``request.path.joined``), with ``found`` its
+    ``request.connection.Connection``. Only ``request_path`` asks with one, so
     every page that draws a request's path draws the one it reads.
     """
 

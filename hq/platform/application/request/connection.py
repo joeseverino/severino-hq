@@ -12,24 +12,24 @@ from typing import Any
 from hq.domains.control_plane.names import is_hostname
 from hq.platform.core.network import split_host_port
 
-from . import tailnet
-from .absence import NotRead
-from .labels import dotted, human_bytes
-from .reach import network_of, on_link_networks
-from .request_channel import Channel, encryption, forwarding_of
-from .request_identity import Identity, identity_of
-from .request_standard import RequestFacts, ServingDeviceResolution, measure_request
-from .standards import CheckResult, Measurement, Standing
-from .tone import Tone
-from .ui import counted
-lazy from . import connections
-lazy from .entity_links import entity_link
-lazy from .hq_self import hq_machine, hq_service, own_addresses, served_at
-lazy from .infrastructure import declared_machines
-lazy from .locate import index_of
-lazy from .moments import moment, when
-lazy from .tailnet_presence import tailnet_presence
-lazy from .zones import public_answers_for
+from .. import tailnet
+from ..absence import NotRead
+from ..labels import dotted, human_bytes
+from ..reach import network_of, on_link_networks
+from ..standards import CheckResult, Measurement, Standing
+from ..tone import Tone
+from ..ui import counted
+from .channel import Channel, encryption, forwarding_of
+from .identity import Identity, identity_of
+from .standard import RequestFacts, ServingDeviceResolution, measure_request
+lazy from .. import connections
+lazy from ..entity_links import entity_link
+lazy from ..hq_self import hq_machine, hq_service, own_addresses, served_at
+lazy from ..infrastructure import declared_machines
+lazy from ..locate import index_of
+lazy from ..moments import moment, when
+lazy from ..tailnet_presence import tailnet_presence
+lazy from ..zones import public_answers_for
 
 
 @dataclass(frozen=True, slots=True)

@@ -16,10 +16,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Literal, TypedDict
 
-from . import request_context
 from .describe import Describe
 from .money import quantize_money, to_money
 from .record_errors import InputError
+from .request import context as request_context
 lazy from .security import Principal
 
 # The capability that switches the mode, and where a browser's session keeps it.

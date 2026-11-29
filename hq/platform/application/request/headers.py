@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from .tone import Tone, Toned
+from ..tone import Tone, Toned
 
 
 class HeaderState(Toned):

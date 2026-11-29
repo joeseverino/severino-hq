@@ -15,7 +15,7 @@ from ..connections import (
     ConnectionSpec,
 )
 from ..posture import Inputs, posture
-from ..request_connection import connection
+from ..request.connection import connection
 from ..security import Capability
 from ..standards import Reading, Standing
 

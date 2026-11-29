@@ -8,8 +8,8 @@ from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.platform.application import request_context
 from hq.platform.application.markup_testing import text
+from hq.platform.application.request import context as request_context
 from hq.platform.application.work_runs import job_run, standing_of
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AuditLog

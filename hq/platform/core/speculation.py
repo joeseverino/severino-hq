@@ -21,7 +21,7 @@ from django.utils.cache import patch_vary_headers
 from django.views.decorators.cache import cache_control
 from django.views.decorators.http import require_safe
 
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.routes import reverse, routed
 
 RULES_TYPE = "application/speculationrules+json"

@@ -24,7 +24,7 @@ lazy from django.test import Client
 
 lazy from hq.platform.application.pages import listed_routes
 lazy from hq.platform.application.plugins import installed_plugins
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.roles import Role
 lazy from hq.platform.application.routes import reverse
 lazy from hq.platform.core import redirects

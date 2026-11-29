@@ -17,8 +17,8 @@ from typing import override
 from django.db import transaction
 from django.utils.text import Truncator
 
-lazy from hq.platform.application import request_context
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request import context as request_context
+lazy from hq.platform.application.request.identity import signed_in
 
 from . import log_lines
 from .tracing import NO_TRACE

@@ -4,8 +4,8 @@ from django.test import RequestFactory, TestCase, override_settings
 
 from hq.platform.core.tests.forwarding import arrived
 
-from ..request_channel import forwarding_of
-from ..request_path import address_chain
+from ..request.channel import forwarding_of
+from ..request.path import address_chain
 
 
 @override_settings(

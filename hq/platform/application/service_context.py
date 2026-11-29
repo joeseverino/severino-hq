@@ -42,7 +42,7 @@ lazy from .path_dependencies import consequence_of
 lazy from .path_model import Route
 lazy from .reach import network_of
 lazy from .record_timeline import record_timeline
-lazy from .request_path import request_path
+lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
 lazy from .services import served_here
@@ -661,7 +661,7 @@ _HEALTH_READERS: dict[str, Callable[[Any, int], tuple[str, Tone] | None]] = {
 def routes_for(service, request) -> tuple:
     """The routes the page draws: the walked ones, except that on HQ's own name,
     viewed through that very name, the first is the route this request took,
-    each hop joined to what the request showed (``request_path.request_path``).
+    each hop joined to what the request showed (``request.path.request_path``).
 
     Only then: a request for another name traveled a different path and proves
     nothing about this one. The evidence itself is the connection page's.

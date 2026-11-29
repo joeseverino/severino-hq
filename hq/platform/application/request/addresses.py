@@ -4,10 +4,10 @@ from dataclasses import dataclass
 
 from hq.platform.core.network import split_host_port
 
-from .reach import NETWORKS
-from .request_channel import channel_of
-from .request_connection import Connection
-from .tone import Tone
+from ..reach import NETWORKS
+from ..tone import Tone
+from .channel import channel_of
+from .connection import Connection
 
 # The tone of an address's network: the tailnet is the private way in, the
 # internet the exposed one.

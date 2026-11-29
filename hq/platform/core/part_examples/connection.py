@@ -1,11 +1,11 @@
 """The examples of the connection panel's parts: the peering, the identity and the link."""
 
-from hq.platform.application.request_channel import NETWORK_CHANNEL, TAILNET_CHANNEL
+from hq.platform.application.request.channel import NETWORK_CHANNEL, TAILNET_CHANNEL
 from hq.platform.core.template_parts import Example
-lazy from hq.platform.application.request_connection import Connection, Peering
-lazy from hq.platform.application.request_headers import RESPONSE_CHECKS
-lazy from hq.platform.application.request_identity import Identity
-lazy from hq.platform.application.request_standard import RequestFacts, ServingDeviceResolution
+lazy from hq.platform.application.request.connection import Connection, Peering
+lazy from hq.platform.application.request.headers import RESPONSE_CHECKS
+lazy from hq.platform.application.request.identity import Identity
+lazy from hq.platform.application.request.standard import RequestFacts, ServingDeviceResolution
 lazy from hq.platform.application.standards import Check, Reading, measure
 lazy from hq.platform.application.tailnet import Device
 lazy from hq.platform.application.tailnet_presence import Presence

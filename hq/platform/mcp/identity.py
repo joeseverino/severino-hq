@@ -2,7 +2,7 @@
 
 import contextvars
 
-from hq.platform.application import request_context
+from hq.platform.application.request import context as request_context
 from hq.platform.application.security import AuthorizationError, Principal
 from hq.platform.core.network import client_ip
 

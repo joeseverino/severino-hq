@@ -52,11 +52,12 @@ from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
-lazy from hq.platform.application import references, request_identity, security
+lazy from hq.platform.application import references, security
 lazy from hq.platform.application.derivations import this_year
 lazy from hq.platform.application.freshness import LAST_READ, age_of
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
+lazy from hq.platform.application.request import identity as request_identity
 lazy from hq.platform.application.where_it_runs import named_links as _named_links
 lazy from hq.platform.core.oidc import SIGNED_IN_SESSION_KEY
 

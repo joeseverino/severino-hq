@@ -31,7 +31,7 @@ from .connection_lifecycle import ATTENTION, WORKING, Lifecycle
 from .freshness import OUT_OF_DATE, never_read
 from .posture import SCOPE, STANDARD, Inputs, advanced
 from .reach import TAILNET
-from .request_standard import ADMISSION
+from .request.standard import ADMISSION
 from .standards import Check, CheckResult, Examples, Measurement, Reading, Standing, measure
 from .tone import Tone
 from .ui import counted, ended

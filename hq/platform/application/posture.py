@@ -96,7 +96,7 @@ def _sign_in(_subject) -> Reading:
     return Reading.unmet("Password sign-in installed", detail="Password sign-in is installed.")
 
 
-# Of HQ's standard, and measured on every request too (``request_standard``).
+# Of HQ's standard, and measured on every request too (``request.standard``).
 SIGN_IN = Check(
     "sign-in",
     "Sign-in is single sign-on only",
@@ -107,7 +107,7 @@ SIGN_IN = Check(
     holds="Every session starts with single sign-on.",
     boundary="Human identity",
     mechanism="HQ's sign-in settings",
-    # Changes to the request standard's kept request (``request_standard``),
+    # Changes to the request standard's kept request (``request.standard``),
     # the one standard of its two with examples, as for the two below.
     breaks=({"settings": {"AUTHENTICATION_BACKENDS": ["django.contrib.auth.backends.ModelBackend"]}},),
 )
@@ -213,7 +213,7 @@ def _approval(_inputs) -> Reading:
     return Reading.met(f"Reviewers: {', '.join(reviewers)}") if reviewers else Reading.unmet("No reviewers")
 
 
-# Of HQ's standard, and drawn on a request's path too (``request_standard``),
+# Of HQ's standard, and drawn on a request's path too (``request.standard``),
 # where only a reading of it exists.
 EDGE = Check(
     "edge",

@@ -1,6 +1,6 @@
 """The request standard's kept request: one request that meets every check,
 as plain data, and the same request forwarded by a trusted proxy. Each check's
-examples (``request_standard``) are changes to it."""
+examples (``request.standard``) are changes to it."""
 
 from typing import Any
 
@@ -8,8 +8,8 @@ from django.utils.csp import CSP
 
 from hq.platform.core.network import JUDGED, PROXY
 
-from .reach import TAILNET
-from .standards import Reading
+from ..reach import TAILNET
+from ..standards import Reading
 
 # The devices the examples name, each an address of the tailnet's own range,
 # so a check reads it as a tailnet device: the caller's laptop, a proxy, HQ's

@@ -19,28 +19,28 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 
-from .entity_links import entity_link
-from .path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
-from .paths import hq_path, why_unread
-from .reach import NETWORKS, network_of
-from .request_addresses import Address, addresses_of, addresses_of_hq
-from .request_channel import UNTRUSTED_FORWARDER, Forwarding
-from .request_connection import Connection, connection
-from .request_headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
-from .request_standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
-from .standards import CheckResult, Standing
-from .tone import Tone
-from .ui import ended
-lazy from . import connections
-lazy from .connection_security import request_readings
-lazy from .dashboard import finding_rows
-lazy from .derived_reads import serialize_hop
-lazy from .facts import Subject, readings
-lazy from .finding_model import Finding
-lazy from .finding_steps import Do
-lazy from .hq_self import own_addresses, served_at, served_port, site_label
-lazy from .locate import index_of
-lazy from .projection import iso, page_of
+from ..entity_links import entity_link
+from ..path_model import Evidence, Hop, HopCheck, HopSource, Route, ServicePath, last_machine
+from ..paths import hq_path, why_unread
+from ..reach import NETWORKS, network_of
+from ..standards import CheckResult, Standing
+from ..tone import Tone
+from ..ui import ended
+from .addresses import Address, addresses_of, addresses_of_hq
+from .channel import UNTRUSTED_FORWARDER, Forwarding
+from .connection import Connection, connection
+from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
+from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
+lazy from .. import connections
+lazy from ..connection_security import request_readings
+lazy from ..dashboard import finding_rows
+lazy from ..derived_reads import serialize_hop
+lazy from ..facts import Subject, readings
+lazy from ..finding_model import Finding
+lazy from ..finding_steps import Do
+lazy from ..hq_self import own_addresses, served_at, served_port, site_label
+lazy from ..locate import index_of
+lazy from ..projection import iso, page_of
 
 # How each role in the forwarded chain was decided.
 _CHAIN_DETAIL = {

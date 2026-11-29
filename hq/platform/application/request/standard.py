@@ -21,12 +21,14 @@ from hq.platform.application.labels import dotted
 from hq.platform.core.network import IGNORED, JUDGED, PROXY, split_host_port
 lazy from hq.domains.control_plane.providers import PROVIDERS, operator_label
 
-from . import tailnet
-from .doors import approved_words
-from .freshness import PAGE_VISIT, freshness
-from .moments import Span, expiry_words, moment
-from .posture import EDGE, FIREWALL, SIGN_IN, STANDARD, advanced
-from .request_channel import (
+from .. import tailnet
+from ..doors import approved_words
+from ..freshness import PAGE_VISIT, freshness
+from ..moments import Span, expiry_words, moment
+from ..posture import EDGE, FIREWALL, SIGN_IN, STANDARD, advanced
+from ..standards import Break, Check, Examples, Measurement, Reading, Standing, measure
+from ..ui import counted, ended
+from .channel import (
     ELSEWHERE_CHANNEL,
     LOOPBACK_CHANNEL,
     NETWORK_CHANNEL,
@@ -37,10 +39,8 @@ from .request_channel import (
     Forwarding,
     encryption,
 )
-from .request_identity import SSO_LINK, Identity
-from .request_kept import HQ_HOST, KEPT, LAPTOP, PERSON, STRANGER, via_proxy
-from .standards import Break, Check, Examples, Measurement, Reading, Standing, measure
-from .ui import counted, ended
+from .identity import SSO_LINK, Identity
+from .kept import HQ_HOST, KEPT, LAPTOP, PERSON, STRANGER, via_proxy
 
 # A request whose Host is an address names nothing public DNS could answer for.
 ADDRESS_HOST = "This request used an address."

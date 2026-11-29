@@ -20,7 +20,7 @@ from .record_errors import RecordNotFound, one_of
 from .references import Kind
 from .security import Principal
 from .standards import CheckResult, Measurement
-lazy from . import connections, dashboard, estate, machines, request_context
+lazy from . import connections, dashboard, estate, machines
 lazy from .action_items import filter_items
 lazy from .answers.domain import DnsRecordPart, DomainRecord, DomainRow, InsightPart
 lazy from .answers.machine import LoadPart, MachineRecord, PeeringPart, PresencePart
@@ -42,7 +42,8 @@ lazy from .plugins import checked_cards
 lazy from .projection import iso
 lazy from .record_saves import row
 lazy from .relationships import readout_records, relationships_for
-lazy from .request_path import request_path, serialize_request_path
+lazy from .request import context as request_context
+lazy from .request.path import request_path, serialize_request_path
 lazy from .search import global_search
 lazy from .service_list import served_on, services_by_zone
 lazy from .tailnet_ports import ports_of

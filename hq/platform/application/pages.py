@@ -37,8 +37,8 @@ lazy from .outbound_work import refusal as outbound_refusal
 lazy from .page_reads import remedy
 lazy from .record_errors import RecordNotFound
 lazy from .refusal_status import Refusal, refusal_of
-lazy from .request_context import current as current_request
-lazy from .request_identity import signed_in
+lazy from .request.context import current as current_request
+lazy from .request.identity import signed_in
 lazy from .resources import every_item, get_resource, resource_registry
 lazy from .routes import reverse, routed
 lazy from .security import AuthorizationError, Capability, web_principal

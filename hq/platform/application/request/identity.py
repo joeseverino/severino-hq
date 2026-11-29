@@ -10,10 +10,10 @@ from django.conf import settings
 
 lazy from hq.platform.core.oidc import TAILSCALE_PRINCIPAL_SESSION_KEY
 
-from . import tailnet
-lazy from . import agent_devices
-lazy from .agent_devices import DeviceStanding
-lazy from .security import AGENT_SURFACES, Principal
+from .. import tailnet
+lazy from .. import agent_devices
+lazy from ..agent_devices import DeviceStanding
+lazy from ..security import AGENT_SURFACES, Principal
 
 # The agreement single sign-on proves: the tailnet owner is the account it signed in.
 SSO_LINK = "SSO-signed principal link"

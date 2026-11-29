@@ -52,7 +52,7 @@ def as_production():
         # Facts about the host HQ runs on, which no database row holds.
         stack.enter_context(mock.patch("hq.platform.application.hq_self.host_addresses", return_value=frozenset({LAN})))
         stack.enter_context(
-            mock.patch("hq.platform.application.request_path.own_container_id", return_value=container_id("hq"))
+            mock.patch("hq.platform.application.request.path.own_container_id", return_value=container_id("hq"))
         )
         stack.enter_context(throwaway_media())
         yield

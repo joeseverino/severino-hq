@@ -19,7 +19,7 @@ value.
 ## Every HQ
 
 Every request is measured against these, at HQ's own step of its path
-(`REQUEST_STANDARD`, `hq/platform/application/request_standard.py`):
+(`REQUEST_STANDARD`, `hq/platform/application/request/standard.py`):
 
 | Check | Stops | Enforced by |
 | --- | --- | --- |

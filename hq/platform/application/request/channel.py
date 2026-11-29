@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from hq.platform.core.network import PROXY, client_ip, forwarded_hops, split_host_port
 
-from .reach import NETWORKS, network_of
-from .tone import Tone
+from ..reach import NETWORKS, network_of
+from ..tone import Tone
 
 
 @dataclass(frozen=True, slots=True)

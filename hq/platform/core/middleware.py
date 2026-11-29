@@ -16,17 +16,17 @@ from django.core.exceptions import PermissionDenied
 from django.template.response import SimpleTemplateResponse
 from django.urls import Resolver404, resolve
 
-from hq.platform.application import request_context
 from hq.platform.application.arrivals import ARRIVALS, note as note_arrival
 from hq.platform.application.cadence import note_activity
 from hq.platform.application.demo import DEMO_SESSION_KEY, demo_scope
+from hq.platform.application.request import context as request_context
 from hq.platform.core import bindings, live, speculation, tracing
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, Bound, writes
 lazy from hq.platform.application import automation_adoption, hq_self
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
-lazy from hq.platform.application.request_identity import signed_in
+lazy from hq.platform.application.request.identity import signed_in
 lazy from hq.platform.application.security import API_INTERFACE, API_NAMESPACE, WEB_INTERFACE
 
 _request_logger = logging.getLogger("severino.request")

@@ -39,7 +39,7 @@ def own(*addresses):
             "hq.platform.application.hq_self.host_addresses",
             return_value=frozenset({"127.0.0.1", "::1", *addresses}),
         ),
-        mock.patch("hq.platform.application.request_path.own_container_id", return_value="0123456789ab"),
+        mock.patch("hq.platform.application.request.path.own_container_id", return_value="0123456789ab"),
     )
 
 

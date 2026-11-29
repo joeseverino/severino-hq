@@ -49,7 +49,7 @@ from .problems import problem_counts
 from .projection import iso, page_of, projection_scope, read_once
 from .read_requests import forced_reads
 from .record_errors import RecordNotFound
-from .request_path import request_path
+from .request.path import request_path
 from .security import Principal
 from .standards import Measurement
 from .tone import Tone
