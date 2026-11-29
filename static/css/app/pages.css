@@ -180,9 +180,16 @@ form[data-changed] .save-bar::before { content: ""; position: absolute; z-index:
    once there is something to say, in the menu's own inset. */
 .overflow-menu-panel .ask-said { padding: 0 var(--space-5); }
 :is(.page-head .page-actions, .overflow-menu-panel) > .ask > .ask-said:has(.ask-note:empty):has(.ask-elapsed:empty) { display: none; }
-/* A head's note it says itself takes the measure of a short line under the
-   controls, so a long one runs back over the head's free space. */
-.page-head:not(:has([data-reading-age])) .page-actions:has(> .ask > .ask-said > .ask-note:not(:empty)) { min-inline-size: min(22rem, 100%); }
+/* A head with no reading line says its ask's note itself, on one line in the
+   gap the head keeps beneath it, at its end: drawn over nothing and taking no
+   room, so a press moves nothing. A long one is cut (cuts.css). */
+.page-head:not(:has([data-reading-age])):has(> .page-actions > .ask) { position: relative; }
+.page-head:not(:has([data-reading-age])) > .page-actions:has(> .ask) { position: static; }
+.page-head:not(:has([data-reading-age])) > .page-actions > .ask > .ask-said {
+  position: absolute; inset-block-start: 100%; inset-inline-end: 0; contain: none;
+  flex-wrap: nowrap; max-inline-size: min(22rem, 100%); block-size: var(--stack-gap); min-block-size: 0;
+  line-height: var(--stack-gap); white-space: nowrap;
+}
 .ask-note { overflow-wrap: anywhere; }
 /* A note says its state's word and its sentence (_ask.html): the sentence
    where the line is the row's, the word alone in a table's cell, whose line is

@@ -392,8 +392,8 @@ ASK_STATES = {
         },
         heads_the_page=True,
     ),
-    # Waiting in the head with a long sentence, which runs back from the
-    # button over the head's free space.
+    # Waiting in a head with no reading line, with a long sentence, said on
+    # one line in the gap beneath the head and cut there.
     "in-the-head-waiting": Example(
         '{% include "partials/_page_head.html" %}',
         lambda: {

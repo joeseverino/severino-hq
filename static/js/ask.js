@@ -95,7 +95,14 @@
   };
   const echo = (control, said) => {
     const line = lineOf(control);
-    if (!line) return;
+    if (!line) {
+      // A head with no reading line says the note itself, cut to one line
+      // (pages.css), so the note holds the whole of it in its title.
+      const note = control.closest(".page-head") && noteOf(control);
+      if (note && said) note.title = said;
+      else note?.removeAttribute("title");
+      return;
+    }
     const state = control.dataset.askState;
     const shown =
       state === "failed" ? said : state === "idle" || unpressed(control) ? "" : document.body.dataset.askRefreshing;
