@@ -256,8 +256,8 @@ CREDENTIAL_FIX = Part(
     example=tags.CREDENTIAL_FIX,
     rules="""
     **A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
-    `application.credential_mint` approves, a warning notice a connection's row opens to; the row's
-    own line says what is missing.
+    `application.connections.credential_mint` approves, a warning notice a connection's row opens
+    to; the row's own line says what is missing.
     """,
 )
 

@@ -427,8 +427,8 @@ count: its title, what it says and when (`newest_at`).
 ### control_plane/_credential_fix.html (host only)
 
 **A credential's fix is one notice.** The permissions it lacks, then the steps of the one fix
-`application.credential_mint` approves, a warning notice a connection's row opens to; the row's
-own line says what is missing.
+`application.connections.credential_mint` approves, a warning notice a connection's row opens
+to; the row's own line says what is missing.
 
 ### core/_policy_setting.html (host only)
 

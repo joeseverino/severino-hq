@@ -240,7 +240,7 @@ class ProviderConnection(TimestampedModel):
     expires_at = models.DateTimeField(null=True, blank=True)
     # Where the credential is kept, as references: ``vault`` and ``item`` it
     # was rendered from, and the ``bootstrap`` item that may mint a replacement.
-    # Never a value; ``application.credential_mint`` builds the fix from these.
+    # Never a value; ``application.connections.credential_mint`` builds the fix from these.
     store = models.JSONField(default=dict, blank=True)
     # When it was last probed. An SSH connection is probed on its own slower
     # clock and carried between probes, so this can trail ``reported_at``.

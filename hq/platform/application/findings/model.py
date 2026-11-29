@@ -1,6 +1,6 @@
 """What a finding is made of: the claim, its fixes, the rule that raises it and the estate it reads.
 
-Every detector module builds its findings from these, and application.findings
+Every detector module builds its findings from these, and application.findings.derived
 derives, resolves and serves them. Kept apart so a detector can import its
 vocabulary without importing the pipeline that collects it."""
 

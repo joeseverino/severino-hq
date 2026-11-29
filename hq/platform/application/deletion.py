@@ -1,7 +1,7 @@
 """Explicit, confirmed deletes for HQ domain records.
 
 A record domain's delete is built from its declaration by
-``application.records.deleter``; this module holds the one way a delete runs.
+``application.records.commands.deleter``; this module holds the one way a delete runs.
 """
 
 from dataclasses import dataclass

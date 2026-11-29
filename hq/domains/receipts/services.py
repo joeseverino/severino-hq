@@ -47,7 +47,7 @@ lazy from hq.platform.application.projection import iso
 
 UPLOAD = "receipt.upload"
 REPLACE = "receipt.replace"
-# The record capability application.records derives from the domain's declaration.
+# The record capability application.records.commands derives from the domain's declaration.
 UPDATE = "receipt.update"
 
 _RECEIPT = Held("That receipt was not found.", "That receipt changed after it was read.")

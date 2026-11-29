@@ -1,7 +1,7 @@
 """Every running container, its upgrade and each open update of its app, as
 registered read resources.
 
-The containers page's own answer (``application.containers``), projected to
+The containers page's own answer (``application.containers.running``), projected to
 JSON, so an agent asks the same question the page does and gets the same
 answer: what runs where, whether it is current and safe, how it is run, and
 what it would take to change it. Nothing here derives a fact.
