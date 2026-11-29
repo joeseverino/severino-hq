@@ -678,12 +678,14 @@ ROW_ACTIONS_STATES = {
 }
 
 
-def _hosts(note: str = "") -> DataTable:
+def _hosts(note: str = "", *, away: str = "example-host-two") -> DataTable:
     return DataTable.of(
         "Example hosts",
         (
             TableColumn("Host", cell=lambda name: Cell(name, f"/example/{name}/")),
-            TableColumn("State", cell=lambda name: Cell.state(MachineState.ONLINE)),
+            TableColumn(
+                "State", cell=lambda name: Cell.state(MachineState.AWAY if name == away else MachineState.ONLINE)
+            ),
             TableColumn("Cost", kind="numeric", cell=lambda name: Cell(amount=Decimal(len(name)))),
         ),
         ("example-host-01", "example-host-two"),
@@ -919,6 +921,8 @@ DATA_TABLE_STATES = {
         "{% data_table table %}",
         context=lambda: {"table": _hosts(note="Each cost is the example host's monthly bill, before tax.")},
     ),
+    # A state every row shares, said once above them, its column gone.
+    "shared": Example("{% data_table table %}", context=lambda: {"table": _hosts(away="")}),
 }
 
 

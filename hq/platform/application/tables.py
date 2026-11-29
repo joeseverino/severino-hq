@@ -536,6 +536,20 @@ def box(
 REGION = inspect.signature(box)
 
 
+def _plain(cell: Cell) -> bool:
+    """Whether a cell is one word or pill alone, which a line above a table
+    can say for every row: nothing after it, beneath it or behind a press."""
+
+    return (
+        (bool(cell.text) or cell.status is not None)
+        and not cell.says_nothing
+        and not (cell.url or cell.link or cell.parts or cell.lines or cell.below or cell.fold or cell.tip)
+        and not (cell.status and cell.status.options.get("href"))
+        and not isinstance(cell.text, Absent)
+        and cell.count is None
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class DataTable:
     """A table drawn whole by ``{% data_table %}``: its columns, each of which
@@ -570,6 +584,10 @@ class DataTable:
     # controls take their own width at its end rather than one shared down
     # the table, so a fold that opens moves no other row.
     controls_per_row: bool = False
+    # Each column of states whose every row says the same, by its heading,
+    # with that one value: said once above the rows, its column gone. Found
+    # by the table itself (``_share``), and kept by a copy (``replace``).
+    shared: tuple[tuple[str, Cell], ...] = ()
 
     def __post_init__(self) -> None:
         held_data(self.data, "A table")
@@ -577,6 +595,7 @@ class DataTable:
             raise ValueError("Only a table of one column with no headings sizes each row's controls apart.")
         if self.rows and self.groups:
             raise ValueError("A table holds rows or groups of them, not both.")
+        self._share()
         # A column past its grid's last track would be drawn over that one.
         if (drawn := len(self.columns) + self.has_actions) > TRACKS:
             raise ValueError(f"{self.label!r} draws {drawn} columns; a table holds {TRACKS}, its controls among them.")
@@ -602,6 +621,39 @@ class DataTable:
         """Its groups, or its rows as one group with no heading."""
 
         return self.groups or (Group("", self.rows),)
+
+    def _share(self) -> None:
+        """Say once above the rows each state every row of two or more says
+        alike, and drop its column, so a column never repeats one word down
+        the table. Only a headed column past the one naming the row, of states
+        or pills and never figures, whose value is one plain word or pill."""
+
+        things = self.things
+        width = len(self.columns)
+        if not self.headed or len(things) < 2 or any(len(row.cells) != width for row in things):
+            return
+        alike = {
+            at: first
+            for at, column in enumerate(self.columns)
+            if at and _plain(first := things[0].cells[at]) and column.kind != "numeric"
+            if column.kind == "status" or first.status
+            if all(row.cells[at] == first for row in things)
+        }
+        if not alike:
+            return
+
+        def kept(row: Row) -> Row:
+            if row.across or len(row.cells) != width:
+                return row
+            return replace(row, cells=tuple(cell for at, cell in enumerate(row.cells) if at not in alike))
+
+        found = tuple((self.columns[at].label, cell) for at, cell in alike.items())
+        object.__setattr__(self, "shared", (*self.shared, *found))
+        object.__setattr__(self, "columns", tuple(c for at, c in enumerate(self.columns) if at not in alike))
+        object.__setattr__(self, "rows", tuple(map(kept, self.rows)))
+        object.__setattr__(self, "groups", tuple(replace(g, rows=tuple(map(kept, g.rows))) for g in self.groups))
+        if self.footer is not None:
+            object.__setattr__(self, "footer", kept(self.footer))
 
     def _dated(self) -> tuple[TableColumn, ...]:
         """Its columns, each whose rows each say a moment or nothing marked a
