@@ -10,7 +10,7 @@ default branch failing, a serious alert, an admission about to lapse.
 """
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, NamedTuple
@@ -48,6 +48,7 @@ from .projection import read_once
 from .sequences import Step
 from .thresholds import Threshold
 from .tone import Severity, Tone
+from .ui import counted
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
 lazy from .facts import record_read_at, snapshots_of
@@ -119,16 +120,31 @@ PRODUCTION = "production"
 
 def workflow_run(run: Mapping[str, Any]) -> ListRow:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
-    the workflow, what it came to (or where it is while it has not finished)
-    in its tone, then its branch, commit and age."""
+    the workflow, its failing jobs and why (``failing_said``), what it came
+    to (or where it is while it has not finished) in its tone, then its
+    branch, commit and age."""
 
     said = str(run.get("conclusion") or run.get("status") or "")
     state = check_state(said) if said else None
+    failing = [str(job.get("name") or "") for job in run.get("jobs") or () if job.get("conclusion") in FAILED]
     return ListRow(
         RowTitle(str(run.get("name") or "Workflow"), web_url(run.get("url")), external=True),
+        detail=dotted(*failing_said(failing, run.get("failures") or {})),
         meta=dotted(str(run.get("branch") or ""), str(run.get("sha") or "")[:7], _age(run.get("created_at"))),
         state=Badge(state.word, state.tone) if state else None,
     )
+
+
+def failing_said(failing: Sequence[str], failures: Mapping[str, Any], *first: Mapping[str, Any]) -> tuple[str, str]:
+    """Failing checks as every page names them, and why in the failing tool's
+    own words: the first of ``first`` that says (an update run's artifact
+    problem), else the first failing check's cause (``failure_cause``)."""
+
+    causes = (
+        *(failure_cause(each) for each in first),
+        *(failure_cause(failures[job]) for job in failing if job in failures),
+    )
+    return ", ".join(failing), next((each for each in causes if each), "")
 
 
 def _age(stamp: object) -> str:
@@ -167,12 +183,10 @@ def pull_checks(pull: Mapping[str, Any]) -> PullChecks:
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
     if checks.get("state") != "failure":
         return PullChecks(badge, tone, "", "")
-    failures = checks.get("failures") or {}
-    causes = (
-        failure_cause({"log": pull.get("artifact_problem") or ()}),
-        *(failure_cause(failures[job]) for job in checks.get("failing") or () if job in failures),
+    failing, why = failing_said(
+        checks.get("failing") or (), checks.get("failures") or {}, {"log": pull.get("artifact_problem") or ()}
     )
-    return PullChecks(badge, tone, ", ".join(checks.get("failing") or ()), next((each for each in causes if each), ""))
+    return PullChecks(badge, tone, failing, why)
 
 
 class PullCheck(NamedTuple):
@@ -360,18 +374,27 @@ class Repository:
 
     @property
     def pull_rows(self) -> tuple[ListRow, ...]:
-        """``other_pulls`` as rows: each one's number, author and age, and
-        whether it is a draft."""
+        """``other_pulls`` as rows: each one's number, author, whether it is a
+        draft, its failing checks and why, the code scanning alerts open on its
+        merge ref, its age, and how its checks stand."""
 
-        return tuple(
-            _pull_row(
-                pull,
-                str(pull.get("author") or ""),
-                meta=_age(pull.get("updated_at")),
-                state=Badge("Draft") if pull.get("draft") else None,
+        rows = []
+        for pull in self.other_pulls:
+            checks = pull_checks(pull)
+            alerts = sum((pull.get("alerts") or {}).get("code_scanning", {}).values())
+            rows.append(
+                _pull_row(
+                    pull,
+                    str(pull.get("author") or ""),
+                    "draft" if pull.get("draft") else "",
+                    checks.failing,
+                    checks.why,
+                    counted(alerts, "code scanning alert", "code scanning alerts") if alerts else None,
+                    meta=_age(pull.get("updated_at")),
+                    state=Badge(checks.badge, checks.tone),
+                )
             )
-            for pull in self.other_pulls
-        )
+        return tuple(rows)
 
     @property
     def update_rows(self) -> tuple[ListRow, ...]:

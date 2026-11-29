@@ -188,3 +188,7 @@ def stamp(age=timedelta(0)):
 
 def iso(age=timedelta(0)):
     return (timezone.now() - age).isoformat()
+
+
+# The login HQ's dependency update run opens its pull requests as.
+UPDATER = "example-hq[bot]"

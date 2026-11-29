@@ -51,6 +51,7 @@ from .names import (
     NEWER,
     OWNER_NAME,
     SOURCES,
+    UPDATER,
     back,
     digest,
     hexed,
@@ -58,6 +59,7 @@ from .names import (
     share,
     stamp,
 )
+from .open_work import open_work
 from .sweep import store
 from .testing import as_production
 
@@ -194,7 +196,7 @@ def repositories():
             record["pull_request_checks"] = [*required, "CodeQL", "Analyze (python)", "browser (webkit)"]
             record["runners"] = [{"name": "docker-host-01", "status": "online", "busy": False}]
         if name == UPDATED:
-            record.update(_updates(name))
+            record.update(open_work(name))
         if name == FAILING:
             # Its weekly scan failed on an older commit, and no run of it has
             # passed since.
@@ -360,7 +362,6 @@ def _watched():
 
 
 # The login the example estate's update run opens its pull requests as.
-UPDATER = "example-hq[bot]"
 
 
 def readings_aged():
@@ -470,122 +471,6 @@ def check_run(name, conclusion, age, *, seconds=0):
         return {**run, "completed_at": None}
     done = iso(age - timedelta(seconds=seconds))
     return {**run, "status": "completed", "conclusion": conclusion, "completed_at": done}
-
-
-def _updates(name):
-    """One update open with its checks passing and one failing, an alert no update answers
-    yet, and a serious one no version fixes yet, which the queue leaves out."""
-
-    url = f"https://github.com/example/{name}"
-    return {
-        "pull_requests": [
-            {
-                "number": 41,
-                "title": "Update dependency example-thumbnailer to v3.2.1",
-                "url": f"{url}/pull/41",
-                "author": UPDATER,
-                "draft": False,
-                "created_at": iso(timedelta(days=3)),
-                "updated_at": iso(timedelta(days=1)),
-                "head": hexed("update", name, length=40),
-                "branch": "renovate/example-thumbnailer-3.x",
-                "labels": ["dependencies"],
-                "checks": {"state": "success", "total": 4, "failing": [], "running": 0, "names": ["lint", "test"]},
-            },
-            {
-                "number": 42,
-                "title": "Update dependency example-uploader to v2",
-                "url": f"{url}/pull/42",
-                "author": UPDATER,
-                "draft": False,
-                "created_at": iso(timedelta(days=2)),
-                "updated_at": iso(timedelta(days=1)),
-                "head": hexed("uploader", name, length=40),
-                "branch": "renovate/example-uploader-2.x",
-                "labels": ["dependencies"],
-                # Its lock did not move with it, as the update run said.
-                "checks": {
-                    "state": "failure",
-                    "total": 4,
-                    "failing": ["test"],
-                    "running": 0,
-                    "names": ["lint", "test"],
-                    "failures": {
-                        "test": {
-                            "step": "Install tools",
-                            "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
-                            "log": ["mise ERROR Failed to install example-uploader@2.0.0: not in the lockfile"],
-                        }
-                    },
-                },
-                "artifact_problem": ["mise ERROR cannot lock example-uploader: not configured in this project"],
-            },
-            {
-                "number": 43,
-                "title": "Read the thumbnail size from the library's settings",
-                "url": f"{url}/pull/43",
-                "author": "example",
-                "draft": True,
-                "created_at": iso(timedelta(days=2)),
-                "updated_at": iso(timedelta(hours=6)),
-                "head": hexed("draft", name, length=40),
-                "branch": "thumbnail-size",
-                "labels": [],
-            },
-        ],
-        # Each workflow's newest run: the default branch's build passing, a
-        # release still going, and a nightly check that passed on an older commit.
-        "runs": [
-            {
-                "name": "CI",
-                "url": f"{url}/actions/runs/101",
-                "status": "completed",
-                "conclusion": "success",
-                "branch": "main",
-                "sha": hexed("head", name, length=40),
-                "created_at": iso(timedelta(days=4)),
-            },
-            {
-                "name": "Release",
-                "url": f"{url}/actions/runs/102",
-                "status": "in_progress",
-                "conclusion": "",
-                "branch": "main",
-                "sha": hexed("head", name, length=40),
-                "created_at": iso(timedelta(minutes=20)),
-            },
-            {
-                "name": "Nightly checks",
-                "url": f"{url}/actions/runs/99",
-                "status": "completed",
-                "conclusion": "success",
-                "branch": "main",
-                "sha": hexed("older", name, length=40),
-                "created_at": iso(timedelta(days=5)),
-            },
-        ],
-        "alerts": {"dependabot": {"high": 1, "medium": 1}},
-        "dependabot_alerts": [
-            {
-                "number": 7,
-                "package": "example-exif",
-                "ecosystem": "pip",
-                "manifest_path": "uv.lock",
-                "severity": "medium",
-                "first_patched_version": "1.8.2",
-                "url": f"{url}/security/dependabot/7",
-            },
-            {
-                "number": 8,
-                "package": "example-tiff",
-                "ecosystem": "pip",
-                "manifest_path": "uv.lock",
-                "severity": "high",
-                "first_patched_version": None,
-                "url": f"{url}/security/dependabot/8",
-            },
-        ],
-    }
 
 
 def jobs():
