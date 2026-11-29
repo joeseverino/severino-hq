@@ -277,7 +277,7 @@ def _row(table: DataTable, row: Row, context: Any, width: int) -> DrawnRow:
             Moved(
                 "below", ask.label, Below(ask.label, (Cell(f"{said.label}: {said.note}", data={"ask-why": ask.url}),))
             )
-            for ask in row.asks
+            for ask in (*row.asks, *(action.asked for action in row.actions if action.asked))
             if (said := ask.standing).state != IDLE and said.note
         ]
     if row.evidence and drawn_row.facts.cells:
