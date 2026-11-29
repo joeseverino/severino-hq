@@ -856,17 +856,19 @@ on the default branch, and the newest of each on the ten other branches that
 ran most recently, with its head commit, status, conclusion, link and each
 job's conclusion. `github.open_pull_request` is an open pull request: its head
 and base, its author, the repository its head lives in, its head's checks,
-and the files it changes with the app directory each lies in, how many GitHub
-says it changes, and, while its checks fail, what the update run's artifact
-problem comment says it could not update. Its `pull_states` part, one GraphQL
+and the open code scanning alerts on its merge ref by severity. An update's
+also holds the files it changes with the app directory each lies in, how many
+GitHub says it changes, and, while its checks fail, what the update run's
+artifact problem comment says it could not update. Its `pull_states` part, one GraphQL
 query a repository, adds GitHub's mergeable state, its review state and each
 check's conclusion; a token without Checks, Commit statuses or Actions read refuses
 that part alone. The three kinds are asked for, read and carried together
 (`ObservationSpec.read_with`), so a repository and its runs and pull requests
 always come from one read.
 
-Each failing job of a workflow run, on the default branch or an update's pull
-request, says why it failed: the step it failed at, the error GitHub's log of
+Each failing job of a workflow run, on the default branch, an open pull
+request's head or another branch's newest run, says why it failed, each job
+read once a pass: the step it failed at, the error GitHub's log of
 that step marks, and the step's last lines of output before it
 (`github_failures.go`). Only a failing step's log is read, one call each,
 through the signed link GitHub hands out, which is sent no credential; the

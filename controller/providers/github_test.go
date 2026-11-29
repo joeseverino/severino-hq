@@ -536,6 +536,10 @@ func githubRepositoryRoutes() map[string]string {
 				"created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-04T00:00:00Z","head":{"sha":"eeee","ref":"renovate/example-lib-2.x","repo":{"full_name":"example/app"}},"base":{"sha":"dddd","ref":"main"},"labels":[{"name":"dependencies"},{"name":"security"}]},
 			{"number":5,"title":"Bump","html_url":"https://github.com/example/app/pull/5","user":{"login":"octo"},"draft":true,"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":{"sha":"bbbb","ref":"bump"},"labels":[]}]`,
 		api("/commits/eeee/check-runs?per_page=100"): `{"check_runs":[{"id":9,"name":"build","status":"completed","conclusion":"success"},{"id":10,"name":"test","status":"completed","conclusion":"failure"}]}`,
+		api("/commits/bbbb/check-runs?per_page=100"): `{"check_runs":[{"id":61,"name":"test","status":"completed","conclusion":"failure","check_suite":{"id":60}}]}`,
+		// Each pull request's merge ref: the update's holds none open.
+		api("/code-scanning/alerts?ref=refs/pull/6/merge&state=open&per_page=100"): `[]`,
+		api("/code-scanning/alerts?ref=refs/pull/5/merge&state=open&per_page=100"): `[{"rule":{"security_severity_level":"high","severity":"error"}}]`,
 		api("/pulls/6"):         `{"number":6,"changed_files":4}`,
 		githubFakeAPI + " /app": `{"slug":"hq-example"}`,
 		api("/pulls/6/files?per_page=100"): `[{"sha":"c1","filename":"compose/example/compose.yml","status":"modified","additions":1,"deletions":1,"changes":2,"blob_url":"","raw_url":"","contents_url":"","patch":"@@ -1 +1 @@\\n-image: example/app:1\\n+image: example/app:2"},
@@ -658,6 +662,7 @@ func TestGitHubRepositoryReading(t *testing.T) {
 		{"id":2,"name":"test","status":"completed","conclusion":"success","started_at":"2030-01-01T01:00:00Z","check_suite":{"id":30}},
 		{"id":3,"name":"lint","status":"in_progress","conclusion":null,"started_at":"2030-01-01T00:00:00Z","check_suite":{"id":30}}]}`
 	routes[api("/check-suites/60/check-runs?per_page=100")] = `{"check_runs":[{"id":61,"name":"test","status":"completed","conclusion":"failure","check_suite":{"id":60}}]}`
+	routes[api("/actions/jobs/61")] = `{"id":61,"steps":[{"name":"Set up job","conclusion":"success","number":1},{"name":"Test","conclusion":"failure","number":2}]}`
 	// As GitHub's GraphQL answers it: an Actions job, a job of GitHub's own
 	// dynamic run, a job of a run dispatched to check another commit, a
 	// rerun, and a commit status.
@@ -672,6 +677,7 @@ func TestGitHubRepositoryReading(t *testing.T) {
 		{"number":5,"mergeStateStatus":"DRAFT","reviewDecision":null,"statusCheckRollup":null}]}}}}`
 	h := newGitHubHarness(t, routes, runtime.Environment{})
 	h.refuse(githubFakeAPI, "/repos/example/app/secret-scanning/alerts?state=open&per_page=100", 403)
+	h.stepLog(61, 2, githubLog("FAIL example.test", "##[error]Process completed with exit code 1."))
 	record, runs, pulls, refused := readPass(t, h)
 
 	got, _ := json.Marshal(record)
@@ -685,18 +691,21 @@ func TestGitHubRepositoryReading(t *testing.T) {
 		{"head", record.Head, `{"sha":"aaaa000000000000000000000000000000000000","message":"Ship it","author":"octo","date":"2030-01-02T00:00:00Z","url":"https://github.com/example/app/commit/aaaa"}`},
 		{"a check stands as its last run did", record.Checks, `{"state":"pending","total":2,"failing":[],"running":1,"names":["lint","test"]}`},
 		{"the checks the newest pull request runs", record.PullRequestChecks, `["build","test"]`},
-		{"each open pull request, with its checks and files read only for an update's", pulls, `[{"connection_ref":"hq-app","repository":"example/app","number":6,"title":"Update example-lib to v2","url":"https://github.com/example/app/pull/6","author":"hq-example[bot]","draft":false,"created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-04T00:00:00Z","head":"eeee","base":"dddd","branch":"renovate/example-lib-2.x","base_branch":"main","labels":["dependencies","security"],"head_repository":"example/app","checks":{"state":"failure","total":2,"failing":["test"],"running":0,"names":["build","test"]},` +
+		{"each open pull request with its head's checks and merge ref's alerts, its files read only for an update's", pulls, `[{"connection_ref":"hq-app","repository":"example/app","number":6,"title":"Update example-lib to v2","url":"https://github.com/example/app/pull/6","author":"hq-example[bot]","draft":false,"created_at":"2030-01-03T00:00:00Z","updated_at":"2030-01-04T00:00:00Z","head":"eeee","base":"dddd","branch":"renovate/example-lib-2.x","base_branch":"main","labels":["dependencies","security"],"head_repository":"example/app","checks":{"state":"failure","total":2,"failing":["test"],"running":0,"names":["build","test"]},` +
 			`"files":[{"path":"compose/example/compose.yml","status":"modified","additions":1,"deletions":1,"app":"example"},{"path":"README.md","status":"modified","additions":3,"deletions":0,"app":""},` +
 			`{"path":"compose/large/compose.yml","status":"added","additions":900,"deletions":0,"app":"large"},{"path":"compose/moved.yml","status":"renamed","additions":0,"deletions":0,"app":""}],"changed_files":4,"apps":null,` +
-			`"artifact_problem":["mise ERROR cannot lock jdx/mise: not configured in this project"],` +
+			`"artifact_problem":["mise ERROR cannot lock jdx/mise: not configured in this project"],"alerts":{"code_scanning":{}},` +
 			`"mergeable_state":"blocked","review_state":"review_required","check_runs":[{"name":"build","status":"completed","conclusion":"success","started_at":"2030-01-03T00:00:00Z","completed_at":"2030-01-03T00:04:00Z","url":"https://github.com/example/app/runs/41"},` +
 			`{"name":"test","status":"in_progress","conclusion":"","started_at":"2030-01-03T01:00:00Z"},{"name":"example/scan","status":"completed","conclusion":"failure","started_at":"2030-01-03T00:02:00Z","url":"https://scan.example.com/42"}],"carried":false},` +
-			`{"connection_ref":"hq-app","repository":"example/app","number":5,"title":"Bump","url":"https://github.com/example/app/pull/5","author":"octo","draft":true,"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":"bbbb","base":"","branch":"bump","base_branch":"","labels":[],"head_repository":"","checks":null,"files":null,"changed_files":0,"apps":null,"mergeable_state":"draft","review_state":"","check_runs":[],"carried":false}]`},
+			`{"connection_ref":"hq-app","repository":"example/app","number":5,"title":"Bump","url":"https://github.com/example/app/pull/5","author":"octo","draft":true,"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":"bbbb","base":"","branch":"bump","base_branch":"","labels":[],"head_repository":"",` +
+			`"checks":{"state":"failure","total":1,"failing":["test"],"running":0,"names":["test"],"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"]}}},` +
+			`"files":null,"changed_files":0,"apps":null,"alerts":{"code_scanning":{"high":1}},"mergeable_state":"draft","review_state":"","check_runs":[],"carried":false}]`},
 		{"each open Dependabot alert, its package from the dependency or the vulnerability", record.DependabotAlerts, `[{"number":3,"package":"example-lib","ecosystem":"npm","manifest_path":"web/package.json","severity":"critical","first_patched_version":"2.0.1","url":"https://github.com/example/app/security/dependabot/3"},` +
 			`{"number":2,"package":"example.com/unfixed","ecosystem":"go","manifest_path":"go.mod","severity":"high","first_patched_version":null,"url":"https://github.com/example/app/security/dependabot/2"}]`},
-		{"each workflow's newest run on each branch, under its name now, with its jobs", runs, `[{"connection_ref":"hq-app","repository":"example/app","id":3,"name":"CI","status":"waiting","conclusion":"","event":"push","branch":"main","sha":"aaaa000000000000000000000000000000000000","url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z",` +
+		{"each workflow's newest run on each branch, under its name now, with its jobs and why each failing one failed", runs, `[{"connection_ref":"hq-app","repository":"example/app","id":3,"name":"CI","status":"waiting","conclusion":"","event":"push","branch":"main","sha":"aaaa000000000000000000000000000000000000","url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z",` +
 			`"jobs":[{"name":"test","status":"completed","conclusion":"success"},{"name":"lint","status":"in_progress","conclusion":""}],"carried":false},` +
-			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],"carried":false}]`},
+			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],` +
+			`"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"]}},"carried":false}]`},
 		{"waiting", record.Waiting[0].Environments, `["production"]`},
 		{"release", record.Release, `{"tag":"v1.2.0","url":"https://github.com/example/app/releases/v1.2.0","published_at":"2030-01-01T00:00:00Z"}`},
 		{"production's releases, newest first, each with what its job verified, the outcome its deploy reported, who approved its run, its commit's subject and the pull request that merged it", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","verified":[{"name":"Verify signature","conclusion":"success"}],"check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example","subject":"Show what changed in a release","pull_request":{"number":7,"title":"Show what changed in a release","url":"https://github.com/example/app/pull/7"}},` +
@@ -743,6 +752,16 @@ func TestGitHubRepositoryReading(t *testing.T) {
 	}
 	if resolved != 1 {
 		t.Errorf("a tag is resolved once per repository, resolved %d times", resolved)
+	}
+	// The job a pull request's head and its branch's run share is read once.
+	jobs := 0
+	for _, call := range h.recorded() {
+		if call.path == "/repos/example/app/actions/jobs/61" {
+			jobs++
+		}
+	}
+	if jobs != 1 {
+		t.Errorf("a shared job's failure is read once per repository, read %d times", jobs)
 	}
 }
 

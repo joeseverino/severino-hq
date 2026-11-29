@@ -4460,7 +4460,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). For one Renovate opened (its branch under ``renovate/``), ``checks`` is the head's with why each failing job failed, ``files`` each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is its head's with why each failing job failed, None for no head, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4554,6 +4554,24 @@
               }
             ],
             "default": null
+          },
+          "alerts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "default": {},
+            "propertyNames": {
+              "enum": [
+                "code_scanning",
+                "dependabot",
+                "leaked_credentials"
+              ]
+            },
+            "type": "object"
           },
           "files": {
             "items": {
@@ -5336,8 +5354,29 @@
         },
         "type": "object"
       },
+      "GitHubWorkflowRunJobFailure": {
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, and the step's last lines\nof output before it; for any other check, no step, its output's title as\nthe error and its summary as the log. Each is the check's own words,\nbounded (``github_failures.go``, ``github_checks.go``).",
+        "properties": {
+          "step": {
+            "default": "",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWorkflowRunRecord": {
-        "description": "A workflow's newest run on one branch, under the workflow's name now, and each of its jobs. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
+        "description": "A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -5390,6 +5429,14 @@
               "$ref": "#/components/schemas/GitHubWorkflowRunCheckRun"
             },
             "type": "array"
+          },
+          "failures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunJobFailure"
+            },
+            "default": {},
+            "maxProperties": 4,
+            "type": "object"
           },
           "carried": {
             "default": false,

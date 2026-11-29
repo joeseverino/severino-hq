@@ -142,11 +142,11 @@ type GitHubOpenPullRequestRecord struct {
 	// HeadRepository is the repository its head branch lives in, as
 	// owner/name: another repository's for a fork, "" once the fork is gone.
 	HeadRepository string `json:"head_repository"`
-	// Checks is the head commit's checks, Files what it changes (one page of
-	// githubPullFilesPage) and ChangedFiles how many files GitHub says it
-	// changes, and Apps the images it moves, read for an update's pull
-	// request (its branch under githubUpdateBranch) and nil or 0 for any
-	// other; Apps is read in a repository opted in to updates.
+	// Checks is the head commit's checks, nil for no head. Files is what it
+	// changes (one page of githubPullFilesPage), ChangedFiles how many files
+	// GitHub says it changes, and Apps the images it moves, read for an
+	// update's pull request (its branch under githubUpdateBranch) and nil or
+	// 0 for any other; Apps is read in a repository opted in to updates.
 	Checks       *GitHubChecks     `json:"checks"`
 	Files        []GitHubPullFile  `json:"files"`
 	ChangedFiles int               `json:"changed_files"`
@@ -155,6 +155,9 @@ type GitHubOpenPullRequestRecord struct {
 	// (githubArtifactProblem), read for an update's pull request whose
 	// checks fail.
 	ArtifactProblem []string `json:"artifact_problem,omitempty"`
+	// Alerts is the open code scanning alerts on its merge ref by severity
+	// (pullAlerts), nil where they were not read.
+	Alerts map[runtime.ReadingPartName]map[string]int `json:"alerts,omitempty"`
 	// MergeableState, ReviewState and CheckRuns are what GitHub's GraphQL
 	// says of it (github_pulls.go), left empty where that part is refused.
 	MergeableState string           `json:"mergeable_state"`
@@ -184,8 +187,10 @@ type GitHubWorkflowRunRecord struct {
 	ConnectionRef string `json:"connection_ref"`
 	Repository    string `json:"repository"`
 	GitHubRun
-	Jobs    []GitHubCheckRun `json:"jobs"`
-	Carried bool             `json:"carried"`
+	Jobs []GitHubCheckRun `json:"jobs"`
+	// Failures is why each failing job failed, by its name (githubFailure).
+	Failures map[string]GitHubFailure `json:"failures,omitempty"`
+	Carried  bool                     `json:"carried"`
 }
 
 // githubRunBranchesKept is the most branches besides the default one whose
@@ -425,6 +430,10 @@ type githubRepository struct {
 	// read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
 	suitesAt map[int][]githubapi.CheckRun
+	// failed is why each failing check run failed, by its id, read once in a
+	// repository's read: a pull request's head and its branch's runs share
+	// their jobs.
+	failed map[int]GitHubFailure
 }
 
 // githubRepositoryRead is what one repository's read reports: its record, its
@@ -562,6 +571,9 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	record.Alerts, record.DependabotAlerts = g.alerts(ctx)
+	if err := g.pullAlerts(ctx, pulls, record.Alerts); err != nil {
+		return record, runs, pulls, err
+	}
 	artifacts, err := json200(g.api.ActionsListArtifactsForRepoWithResponse(ctx, g.owner, g.repo, &githubapi.ActionsListArtifactsForRepoParams{PerPage: new(githubRunsPage)}))
 	if err != nil {
 		return record, runs, pulls, err
@@ -732,11 +744,11 @@ func (g *githubRepository) workflowRuns(ctx context.Context, branch string, onBr
 	}
 	found := []GitHubWorkflowRunRecord{}
 	for _, run := range chosen {
-		jobs, err := g.jobsOf(ctx, run)
+		jobs, failures, err := g.jobsOf(ctx, run)
 		if err != nil {
 			return nil, err
 		}
-		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs})
+		found = append(found, GitHubWorkflowRunRecord{ConnectionRef: g.c.ref, Repository: g.name, GitHubRun: githubRunOf(run), Jobs: jobs, Failures: failures})
 	}
 	return found, nil
 }

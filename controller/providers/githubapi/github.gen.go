@@ -2737,6 +2737,9 @@ type ChecksListForSuiteParams struct {
 
 // CodeScanningListAlertsForRepoParams defines parameters for CodeScanningListAlertsForRepo.
 type CodeScanningListAlertsForRepoParams struct {
+	// Ref The Git reference for the results you want to list. The `ref` for a branch can be formatted either as `refs/heads/<branch name>` or simply `<branch name>`. To reference a pull request use `refs/pull/<number>/merge`.
+	Ref *string `form:"ref,omitempty" json:"ref,omitempty"`
+
 	// State If specified, only code scanning alerts with this state will be returned.
 	State *CodeScanningListAlertsForRepoParamsState `form:"state,omitempty" json:"state,omitempty"`
 
@@ -5719,6 +5722,18 @@ func NewCodeScanningListAlertsForRepoRequest(server string, owner string, repo s
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Ref != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "ref", *params.Ref, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.State != nil {
 

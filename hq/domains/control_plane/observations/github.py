@@ -200,11 +200,13 @@ class CheckRun(ObservationRecord):
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it
-    can merge and where its review stands (``github_pulls.go``). For one
-    Renovate opened (its branch under ``renovate/``), ``checks`` is the head's
-    with why each failing job failed, ``files`` each file it changes, one page
-    of them, and ``changed_files`` how many GitHub says it changes; they are
-    None and 0 for any other. ``apps`` is
+    can merge and where its review stands (``github_pulls.go``). ``checks`` is
+    its head's with why each failing job failed, None for no head, and
+    ``alerts`` the open code scanning alerts on its merge ref, absent where
+    they were not read. For one Renovate opened (its branch under
+    ``renovate/``), ``files`` is each file it changes, one page of them, and
+    ``changed_files`` how many GitHub says it changes; they are None and 0
+    for any other. ``apps`` is
     ``{app, read, images: [{service, before, after}]}`` per app whose
     directory it changes, each service whose image differs at its head, in a
     repository opted in to updates, and None otherwise (``github_compose.go``).
@@ -237,6 +239,7 @@ class PullRequestRecord(ObservationRecord):
     review_state: str = ""
     check_runs: list[CheckRun] = []
     checks: Checks | None = None
+    alerts: dict[AlertPart, AlertCounts] = {}
     files: list[PullFile] | None = None
     changed_files: int = 0
     apps: list[dict[str, Any]] | None = None
@@ -250,8 +253,9 @@ class PullRequestRecord(ObservationRecord):
 
 class WorkflowRunRecord(ObservationRecord):
     """A workflow's newest run on one branch, under the workflow's name now,
-    and each of its jobs. On the default branch a pull request's run is not
-    the branch's; on any other the newest run of either is."""
+    each of its jobs, and why each failing job failed. On the default branch
+    a pull request's run is not the branch's; on any other the newest run of
+    either is."""
 
     connection_ref: str
     repository: str
@@ -265,6 +269,7 @@ class WorkflowRunRecord(ObservationRecord):
     url: str = ""
     created_at: Stamp = None
     jobs: list[CheckRun] = []
+    failures: dict[str, JobFailure] = Field(default={}, max_length=FAILURES_KEPT)
     carried: bool = False
 
 

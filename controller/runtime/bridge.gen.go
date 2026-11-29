@@ -2156,8 +2156,9 @@ type GitHubOpenPullRequestPullFile struct {
 	Status    string `json:"status,omitempty"`
 }
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). For one Renovate opened (its branch under “renovate/“), “checks“ is the head's with why each failing job failed, “files“ each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is its head's with why each failing job failed, None for no head, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
+	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
 	Apps            []map[string]any                `json:"apps,omitempty"`
 	ArtifactProblem []string                        `json:"artifact_problem,omitempty"`
 	Author          string                          `json:"author,omitempty"`
@@ -2412,21 +2413,33 @@ type GitHubWorkflowRunCheckRun struct {
 	URL         string `json:"url,omitempty"`
 }
 
-// GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, and each of its jobs. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
+// GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
+// at, the error GitHub's log of that step marks, and the step's last lines
+// of output before it; for any other check, no step, its output's title as
+// the error and its summary as the log. Each is the check's own words,
+// bounded (“github_failures.go“, “github_checks.go“).
+type GitHubWorkflowRunJobFailure struct {
+	Error string   `json:"error,omitempty"`
+	Log   []string `json:"log,omitempty"`
+	Step  string   `json:"step,omitempty"`
+}
+
+// GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
 type GitHubWorkflowRunRecord struct {
-	Branch        string                      `json:"branch,omitempty"`
-	Carried       bool                        `json:"carried,omitempty"`
-	Conclusion    string                      `json:"conclusion,omitempty"`
-	ConnectionRef string                      `json:"connection_ref"`
-	CreatedAt     string                      `json:"created_at,omitempty"`
-	Event         string                      `json:"event,omitempty"`
-	ID            int                         `json:"id,omitempty"`
-	Jobs          []GitHubWorkflowRunCheckRun `json:"jobs,omitempty"`
-	Name          string                      `json:"name,omitempty"`
-	Repository    string                      `json:"repository"`
-	Sha           string                      `json:"sha,omitempty"`
-	Status        string                      `json:"status,omitempty"`
-	URL           string                      `json:"url,omitempty"`
+	Branch        string                                 `json:"branch,omitempty"`
+	Carried       bool                                   `json:"carried,omitempty"`
+	Conclusion    string                                 `json:"conclusion,omitempty"`
+	ConnectionRef string                                 `json:"connection_ref"`
+	CreatedAt     string                                 `json:"created_at,omitempty"`
+	Event         string                                 `json:"event,omitempty"`
+	Failures      map[string]GitHubWorkflowRunJobFailure `json:"failures,omitempty"`
+	ID            int                                    `json:"id,omitempty"`
+	Jobs          []GitHubWorkflowRunCheckRun            `json:"jobs,omitempty"`
+	Name          string                                 `json:"name,omitempty"`
+	Repository    string                                 `json:"repository"`
+	Sha           string                                 `json:"sha,omitempty"`
+	Status        string                                 `json:"status,omitempty"`
+	URL           string                                 `json:"url,omitempty"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.

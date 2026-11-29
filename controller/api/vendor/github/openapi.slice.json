@@ -1515,6 +1515,17 @@
       }
      },
      {
+      "name": "ref",
+      "description": "The Git reference for the results you want to list. The `ref` for a branch can be formatted either as `refs/heads/<branch name>` or simply `<branch name>`. To reference a pull request use `refs/pull/<number>/merge`.",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "description": "The Git reference, formatted as `refs/pull/<number>/merge`, `refs/pull/<number>/head`,\n`refs/heads/<branch name>` or simply `<branch name>`.",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
       "name": "state",
       "description": "If specified, only code scanning alerts with this state will be returned.",
       "in": "query",

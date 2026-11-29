@@ -12,8 +12,8 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// How a repository's checks stand: the default branch's, each update pull
-// request's, and what each failing check says of why.
+// How a repository's checks stand: the default branch's, each open pull
+// request's, each workflow run's jobs, and what each failing check says of why.
 
 type GitHubChecks struct {
 	State   string   `json:"state"`
@@ -153,9 +153,16 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 			found[run.Name] = githubCheckOutput(run)
 			continue
 		}
-		failure, err := g.failure(ctx, run.ID)
-		if err != nil {
-			return err
+		failure, read := g.failed[run.ID]
+		if !read {
+			var err error
+			if failure, err = g.failure(ctx, run.ID); err != nil {
+				return err
+			}
+			if g.failed == nil {
+				g.failed = map[int]GitHubFailure{}
+			}
+			g.failed[run.ID] = failure
 		}
 		found[run.Name] = failure
 	}
@@ -241,26 +248,33 @@ func (g *githubRepository) suiteChecks(ctx context.Context, suite int) ([]github
 	return found.CheckRuns, nil
 }
 
-// jobsOf is a workflow run's jobs: the check runs of its suite, from its
-// commit's where those were read, else from the suite's own.
-func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]GitHubCheckRun, error) {
+// jobsOf is a workflow run's jobs, and why each that failed did: the check
+// runs of its suite, from its commit's where those were read, else from the
+// suite's own.
+func (g *githubRepository) jobsOf(ctx context.Context, run githubapi.WorkflowRun) ([]GitHubCheckRun, map[string]GitHubFailure, error) {
 	jobs := []GitHubCheckRun{}
 	if run.CheckSuiteID == 0 {
-		return jobs, nil
+		return jobs, nil, nil
 	}
 	checks, read := g.checksAt[run.HeadSha]
 	if !read {
 		var err error
 		if checks, err = g.suiteChecks(ctx, run.CheckSuiteID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
+	own := []githubapi.CheckRun{}
 	for _, check := range latestChecks(checks, nil) {
 		if check.CheckSuite.ID == run.CheckSuiteID {
+			own = append(own, check)
 			jobs = append(jobs, GitHubCheckRun{Name: check.Name, Status: string(check.Status), Conclusion: string(check.Conclusion)})
 		}
 	}
-	return jobs, nil
+	failures := map[string]GitHubFailure{}
+	if err := g.failures(ctx, own, nil, map[int]bool{run.CheckSuiteID: true}, failures); err != nil {
+		return nil, nil, err
+	}
+	return jobs, stated(failures), nil
 }
 
 // latestChecks is the last run of each check by name, in the order each name
@@ -315,14 +329,15 @@ func summarizeChecks(runs []githubapi.CheckRun, aside map[int]bool) GitHubChecks
 	return GitHubChecks{State: state, Total: len(latest), Failing: sortedKeys(failing), Running: running, Names: sortedKeys(names)}
 }
 
-// pullChecks reads the checks and files of every update's pull request onto
-// it, why each of its failing jobs failed and what its updater's run could
-// not update, and the images it moves where compose holds the repository's
-// Compose files, and answers the check names the newest pull request runs:
-// what a pull request is checked by, for the rules to require.
+// pullChecks reads each open pull request's head checks onto it, why each of
+// its failing jobs failed, and, for an update's, the files it changes, what
+// its updater's run could not update and the images it moves where compose
+// holds the repository's Compose files; it answers the check names the newest
+// pull request runs: what a pull request is checked by, for the rules to
+// require.
 func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPullRequestRecord, aside, workflows map[int]bool, compose []string) ([]string, error) {
 	for i := range pulls {
-		if pulls[i].Head == "" || !strings.HasPrefix(pulls[i].Branch, githubUpdateBranch) {
+		if pulls[i].Head == "" {
 			continue
 		}
 		checks, err := g.checks(ctx, pulls[i].Head, aside, workflows)
@@ -330,6 +345,9 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPul
 			return nil, err
 		}
 		pulls[i].Checks = &checks
+		if !strings.HasPrefix(pulls[i].Branch, githubUpdateBranch) {
+			continue
+		}
 		if checks.State == "failure" {
 			if pulls[i].ArtifactProblem, err = g.artifactProblem(ctx, pulls[i]); err != nil {
 				return nil, err
@@ -349,14 +367,10 @@ func (g *githubRepository) pullChecks(ctx context.Context, pulls []GitHubOpenPul
 			pulls[i].Apps = g.appChanges(ctx, pulls[i], compose)
 		}
 	}
-	if len(pulls) == 0 || pulls[0].Head == "" {
+	if len(pulls) == 0 || pulls[0].Checks == nil {
 		return []string{}, nil
 	}
-	if pulls[0].Checks != nil {
-		return pulls[0].Checks.Names, nil
-	}
-	checks, err := g.checks(ctx, pulls[0].Head, aside, nil)
-	return checks.Names, err
+	return pulls[0].Checks.Names, nil
 }
 
 func pullFiles(entries []githubapi.DiffEntry) []GitHubPullFile {

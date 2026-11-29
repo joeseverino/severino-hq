@@ -426,6 +426,11 @@
       "artifact_problem": [
         "example"
       ],
+      "alerts": {
+        "code_scanning": {
+          "high": 1
+        }
+      },
       "mergeable_state": "example",
       "review_state": "example",
       "check_runs": [
@@ -759,6 +764,15 @@
           "url": "example"
         }
       ],
+      "failures": {
+        "example": {
+          "step": "example",
+          "error": "example",
+          "log": [
+            "example"
+          ]
+        }
+      },
       "carried": true
     },
     {
