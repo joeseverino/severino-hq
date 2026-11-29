@@ -156,6 +156,12 @@ document.addEventListener("click", (event) => {
       if (familyCount) counts.add(familyCount);
       if (dismissing) row.querySelector(".row-expand[aria-expanded=true]")?.click();
       counts.forEach((count) => { count.textContent = String(Math.max(0, Number(count.textContent) + step)); });
+      // A family with nothing left to do folds away, as the server draws it,
+      // and leaves each of its rows standing on its quiet line.
+      if (family) {
+        family.hidden = familyCount?.textContent === "0";
+        if (family.hidden) document.querySelectorAll(`tr[data-folded="${CSS.escape(family.id)}"]`).forEach((each) => each.toggleAttribute("data-open", true));
+      }
       if (!row.closest("[data-set-aside]")) {
         document.querySelectorAll("[data-action-count]").forEach((badge) => {
           const next = Math.max(0, Number(badge.textContent || 0) + step);

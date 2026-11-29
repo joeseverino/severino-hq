@@ -55,6 +55,7 @@
   inline-size: 100%;
   & > :is(thead, tbody, tfoot) { display: contents; }
   & > * > tr { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+  & > * > tr[hidden] { display: none; }
   /* Every span is a row of one cell across the table, or its open line, as wide as the columns make it and adding no width to them, so a long one wraps rather than spread itself over the tracks no column stands in. */
   & > * > tr > [colspan] { grid-column: 1 / -1; contain: inline-size; }
 }
