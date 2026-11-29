@@ -477,20 +477,19 @@ func part[T any](ctx context.Context, g *githubRepository, name runtime.ReadingP
 // so a 403 is a feature the repository does not offer, never a permission to grant.
 // A part is read from a repository the token already reached, so its 404 is the
 // same: GitHub answers a feature that is off (code scanning never set up) as not found.
-// GitHub's own words say which (a plan without it, a setting left off); an
-// answer with none is said as either.
+// GitHub's own words say which (a plan without it, a setting left off), kept
+// as its cause.
 func asRepositoryRefusal(err error) error {
 	failure, _, _ := runtime.Classify(err)
 	answered, _ := errors.AsType[*ProviderError](err)
 	if failure != runtime.FailureClassPermission && (answered == nil || answered.HTTPStatus != http.StatusNotFound) {
 		return err
 	}
+	off := &ProviderError{Message: "not available on this repository (its plan or settings leave it off)"}
 	if answered != nil {
-		if said := githubSaid(answered.Body); said != "" {
-			return &ProviderError{Message: said}
-		}
+		return off.Told(githubSaid(answered.Body))
 	}
-	return &ProviderError{Message: "not available on this repository (its plan or settings leave it off)"}
+	return off
 }
 
 func (g *githubRepository) read(ctx context.Context) (githubRepositoryRead, error) {

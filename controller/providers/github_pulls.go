@@ -118,7 +118,7 @@ func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPu
 		} `json:"errors"`
 	}](raw, "GitHub pull request states")
 	if err == nil && (len(answer.Errors) > 0 || answer.Data.Repository == nil) {
-		err = &ProviderError{Message: fmt.Sprintf("GitHub refused the pull request states query: %+v", answer.Errors)}
+		err = (&ProviderError{Message: "GitHub refused the pull request states query"}).Told(fmt.Sprintf("%+v", answer.Errors))
 	}
 	if err != nil {
 		return nil, err

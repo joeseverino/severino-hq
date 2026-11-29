@@ -25,8 +25,8 @@ open problems whose fix is read here (`problems`).
     {% for route in worker.routes %}
     {% fact route.label|add:", 24 h" value=route.said %}
     {% endfor %}
-    {% fact "Reading" %}{% if standing.read %}{% include "partials/_reading_age.html" with reading=standing.age at=standing.age.observed_at only %}{% else %}{% status standing.label tone=standing.tone %}{% endif %}
-    {% detail %}{% if standing.sight.remedy %}<small>{{ standing.sight.remedy }}</small>{% endif %}
+    {% fact "Reading" %}{% if standing.read and standing.state != "partial" %}{% include "partials/_reading_age.html" with reading=standing.age at=standing.age.observed_at only %}{% else %}{% status standing.label tone=standing.tone %}{% endif %}
+    {% detail %}{% if standing.state == "partial" %}<small>{{ standing.age.observed_at|last_read }}</small>{% endif %}{% for line, cause in standing.sight.why %}<small>{% muted tip=cause %}{{ line|capfirst }}{% endmuted %}</small>{% endfor %}
     {% endfact %}
   {% endfacts %}
 {% endsection %}

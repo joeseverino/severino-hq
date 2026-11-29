@@ -51,9 +51,9 @@ type cfEnvelope struct {
 }
 
 // cloudflareDecode decodes one answer into T; an answer of another shape is an
-// error that names what was being read.
+// error that names what was being read, the decoder's own words its cause.
 func cloudflareDecode[T any](raw json.RawMessage, what string) (T, error) {
-	return decodeAs[T](raw, "cloudflare returned an invalid "+what)
+	return decodeAs[T](raw, "Cloudflare's "+what+" could not be read")
 }
 
 // cloudflareItems decodes each list entry into T.

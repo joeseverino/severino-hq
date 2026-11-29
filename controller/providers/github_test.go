@@ -1398,17 +1398,17 @@ func leaveOff(t *testing.T, routes map[string]string) *githubHarness {
 	return h
 }
 
-// A part GitHub leaves off is refused in GitHub's own words, so a plan without
-// the feature or a setting that leaves it off is never read as a permission
-// HQ's App lacks.
-func TestARepositoryPartLeftOffSaysWhyInGitHubsWords(t *testing.T) {
+// A part GitHub leaves off is refused in HQ's words with GitHub's own behind
+// them, so a plan without the feature or a setting that leaves it off is never
+// read as a permission HQ's App lacks, and GitHub's text never stands as HQ's.
+func TestARepositoryPartLeftOffSaysWhyInHQsWordsGitHubsBehind(t *testing.T) {
 	_, refused := readRepository(t, leaveOff(t, githubRepositoryRoutes()))
 	said := map[runtime.ReadingPartName]runtime.RefusedPart{}
 	for _, part := range refused {
 		said[part.Part] = part
 	}
 	for _, off := range githubLeftOff {
-		if got := said[off.part]; got.Reason != off.message || got.Refusal == runtime.FailureClassPermission || got.Scope != "example/app" {
+		if got := said[off.part]; !strings.HasPrefix(got.Reason, "not available on this repository") || got.Detail != off.message || got.Refusal == runtime.FailureClassPermission || got.Scope != "example/app" {
 			t.Errorf("%s refused %+v, want GitHub's %q", off.part, got, off.message)
 		}
 	}

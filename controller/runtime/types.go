@@ -57,6 +57,17 @@ func (e *ProviderError) Error() string {
 
 func (e *ProviderError) Unwrap() error { return e.Err }
 
+// Told is the refusal with the provider's own words for it as its cause, so
+// a page says HQ's Message and keeps the provider's a click deeper (Said):
+// what a provider says never stands as HQ's sentence. No words keep it as it is.
+func (e *ProviderError) Told(words string) *ProviderError {
+	told := *e
+	if words != "" {
+		told.Err = errors.New(words)
+	}
+	return &told
+}
+
 // Refusal is the failure as a refusal, or unclassified when it is not one.
 func (e *ProviderError) Refusal() Refusal {
 	switch e.Failure {

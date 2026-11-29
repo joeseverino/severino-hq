@@ -8,6 +8,7 @@ from django.utils import timezone
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
@@ -367,7 +368,8 @@ def _watched():
 def readings_aged():
     """The update run's reading past its tolerance, the hourly allowance
     failing on its last try, and code scanning closed to the App on every
-    repository but HQ's: each standing the Controller page lists a reading in.
+    repository but HQ's, and the events Worker's answers by route: each
+    standing the Controller page lists a reading in.
     Each image's registry reading past its tolerance too, so the containers
     page says its Updates are out of date, and the certificate's last reading,
     so it could not be checked."""
@@ -391,13 +393,25 @@ def readings_aged():
         {
             "part": CODE_SCANNING.name,
             "refusal": "",
-            "reason": f"GitHub 403 for /repos/example/{name}/code-scanning/alerts",
+            # As the controller words GitHub's answer for a feature left off:
+            # HQ's words, GitHub's own behind them.
+            "reason": "not available on this repository (its plan or settings leave it off)",
+            "detail": "Code scanning is not enabled for this repository.",
             "scope": f"example/{name}",
             "connection_ref": GITHUB,
         }
         for name in REPOSITORIES[1:]
     ]
     ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(refused_parts=closed)
+    # The events Worker's answers refused as the controller words an answer
+    # it could not decode: HQ's words, the decoder's own behind them.
+    unread = {
+        "part": "answers",
+        "refusal": "",
+        "reason": "Cloudflare's Analytics Engine rows could not be read",
+        "detail": "json: cannot unmarshal string into Go struct field .0.requests of type int",
+    }
+    ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=[unread])
 
 
 def _store_repositories(records: list[dict]) -> None:

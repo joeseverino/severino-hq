@@ -69,6 +69,8 @@ class Sight:
     # at the last read that answered, or unset where none has.
     tried_at: datetime | None = None
     error: str = ""
+    # The cause's own text behind ``error``, a click deeper.
+    detail: str = ""
     requires: str = ""
     # One of REFUSALS when the provider refused the read.
     refusal: str = ""
@@ -127,22 +129,40 @@ class Sight:
         return ""
 
     @property
+    def why(self) -> tuple[tuple[str, str], ...]:
+        """What keeps it from being read whole, each line in HQ's words with
+        the cause's own text behind it, which a page keeps a click deeper:
+        the permissions to add, else each refused part's reason, then the
+        error that stopped the read."""
+
+        if self.missing:
+            return ((self.remedy, ""),)
+        return (*self.part_refusals, *(((self.error, self.detail),) if self.error else ()))
+
+    @property
     def part_reasons(self) -> tuple[str, ...]:
+        return tuple(line for line, _cause in self.part_refusals)
+
+    @property
+    def part_refusals(self) -> tuple[tuple[str, str], ...]:
         """Why the refused parts were not read, where no permission opens them:
         one line per reason, naming every part and everything it was refused
-        on ("Code scanning alerts, Branch rules not read on app, site: ...")."""
+        on ("Code scanning alerts, Branch rules not read on app, site: ..."),
+        each with the provider's own words behind it."""
 
         if self.missing:
             return ()
-        grouped: dict[str, tuple[dict[str, None], dict[str, None]]] = {}
+        grouped: dict[str, tuple[dict[str, None], dict[str, None], dict[str, None]]] = {}
         for part in self.parts:
-            labels, scopes = grouped.setdefault(part.said, ({}, {}))
+            labels, scopes, causes = grouped.setdefault(part.said, ({}, {}, {}))
             labels[part.part.label] = None
             if part.scope:
                 scopes[part.scope.rsplit("/", 1)[-1]] = None
+            if part.detail:
+                causes[part.detail] = None
         return tuple(
-            f"{', '.join(labels)} not read{' on ' + ', '.join(scopes) if scopes else ''}: {reason}"
-            for reason, (labels, scopes) in grouped.items()
+            (f"{', '.join(labels)} not read{' on ' + ', '.join(scopes) if scopes else ''}: {reason}", "; ".join(causes))
+            for reason, (labels, scopes, causes) in grouped.items()
         )
 
     @property
@@ -278,6 +298,7 @@ def sight(
             tried_at=row.read_at,
             # A refused credential is said once for the provider, not per kind.
             error="" if refusal == CREDENTIAL_REFUSAL else row.error,
+            detail="" if refusal == CREDENTIAL_REFUSAL else row.detail,
             requires=requires,
             refusal=refusal,
             permissions=permissions,

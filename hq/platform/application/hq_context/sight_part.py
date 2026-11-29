@@ -120,13 +120,13 @@ def _rows(standing: Standing) -> tuple[Row, ...]:
     were not read for."""
 
     cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.cell)
-    reasons = standing.sight.part_reasons
+    reasons = standing.sight.part_refusals
     if not reasons:
         return (Row(cells),)
     fold = f"reading-{standing.sight.kind.replace('.', '-')}"
     return (
         Row(cells, folds=fold),
-        *(Row((Cell(reason, muted=True),), folded=fold, across=True) for reason in reasons),
+        *(Row((Cell(reason, muted=True, tip=cause),), folded=fold, across=True) for reason, cause in reasons),
     )
 
 
@@ -138,13 +138,14 @@ def _reading(row: Standing) -> Cell:
     seen = row.sight
     if seen.part_reasons:
         unread = {part.part.label for part in seen.parts}
-        said: tuple[str, ...] = (f"{counted(len(unread), 'part')} not read",)
-    elif seen.remedy:
-        said = (seen.remedy,)
+        said: tuple[tuple[str, str], ...] = ((f"{counted(len(unread), 'part')} not read", ""),)
     else:
-        said = (seen.error,) if seen.error and not row.read else ()
+        said = seen.why if seen.missing or not row.read else ()
     return Cell(
-        seen.label, title=seen.kind, fold=bool(seen.part_reasons), lines=tuple(Cell(line, muted=True) for line in said)
+        seen.label,
+        title=seen.kind,
+        fold=bool(seen.part_reasons),
+        lines=tuple(Cell(line, muted=True, tip=cause) for line, cause in said),
     )
 
 

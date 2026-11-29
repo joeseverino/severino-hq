@@ -86,7 +86,7 @@ func (g *githubRepository) usesFiles(ctx context.Context, branch string) ([][2]s
 		} `json:"errors"`
 	}](raw, "GitHub workflow files")
 	if err == nil && (len(answer.Errors) > 0 || answer.Data.Repository == nil) {
-		err = &ProviderError{Message: fmt.Sprintf("GitHub refused the workflow files query: %+v", answer.Errors)}
+		err = (&ProviderError{Message: "GitHub refused the workflow files query"}).Told(fmt.Sprintf("%+v", answer.Errors))
 	}
 	if err != nil {
 		return nil, err

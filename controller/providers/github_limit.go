@@ -225,9 +225,9 @@ func githubSaid(body []byte) string {
 	return strings.TrimSpace(said.Message)
 }
 
-// githubRefusal is a refusal GitHub gave, in its own words: a plan that lacks
-// a feature or a setting that leaves one off is GitHub's to say, never a
-// status for HQ to guess at. One for an allowance, primary or secondary, is
+// githubRefusal is a refusal GitHub gave, its own words kept as the cause
+// behind HQ's (Told): a plan that lacks a feature or a setting that leaves one
+// off is GitHub's to say, a click deeper. One for an allowance, primary or secondary, is
 // the limit and when it lifts. GitHub answers a spent allowance with 403 or
 // 429, and says which by an allowance left at zero, a wait to keep, or its
 // message.
@@ -243,9 +243,7 @@ func githubRefusal(header http.Header, err error, now time.Time) error {
 		if said == "" {
 			return err
 		}
-		worded := *answered
-		worded.Message = said
-		return &worded
+		return answered.Told(said)
 	}
 	why := "GitHub refused the request for a secondary rate limit"
 	if spent {
