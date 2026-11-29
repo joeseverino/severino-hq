@@ -516,6 +516,12 @@ nothing. `hq-host deploy`:
    - The image's web process boots on the copy with no network. It is checked
      for readiness, its bridge socket, the copy's integrity, scheduled work
      over the socket and memory kills.
+   - Every stored value the migrated copy holds is loaded through the shape
+     its column declares (`manage.py stored_json`, over each
+     `StoredJSONField`), within two minutes. A value the release's code
+     refuses fails it, as `stored=<n>-refused`, and a check that cannot say
+     as `stored=failed`. The private log names each one's table, row, field
+     and the shape's errors, never the value.
    - The image's controller plans on copies of the connections, identities and
      certificate state.
    - The web process then renders every page the navigation and the header
