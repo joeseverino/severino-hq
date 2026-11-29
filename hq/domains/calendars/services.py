@@ -312,9 +312,6 @@ def calendar_choices(user: Any) -> dict[str, bool]:
     return {str(key): bool(value) for key, value in (found or {}).items()}
 
 
-CHOOSE_SOURCE = "calendar.source.choose"
-
-
 @dataclass(frozen=True, slots=True)
 class SourceChoiceCommand:
     """One calendar source, and whether the month shows it."""

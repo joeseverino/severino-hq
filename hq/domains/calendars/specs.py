@@ -11,14 +11,13 @@ from pydantic import Field
 from hq.domains.calendars import services as calendar_entries
 from hq.domains.calendars.models import Entry
 from hq.domains.calendars.services import (
-    CHOOSE_SOURCE,
     EntryCommand,
     EntryRecord,
     SourceChoiceCommand,
     choose_source,
     save_entry,
 )
-from hq.platform.application.calendar import EVENT_STATES
+from hq.platform.application.calendar import CHOOSE_SOURCE, EVENT_STATES
 from hq.platform.application.command_fields import Day
 from hq.platform.application.contracts import Effect
 from hq.platform.application.deletion import DeleteCommand, delete_calendar_entry

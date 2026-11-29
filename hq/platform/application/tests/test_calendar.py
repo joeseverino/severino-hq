@@ -10,7 +10,6 @@ from django.utils import timezone
 
 from hq.domains.calendars.models import Entry
 from hq.domains.calendars.services import (
-    CHOOSE_SOURCE,
     EntryCommand,
     calendar_choices,
     list_agenda,
@@ -25,6 +24,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import SignedInTestCase, operator
 
 from ..calendar import (
+    CHOOSE_SOURCE,
     CalendarEvent,
     CalendarSource,
     calendar_day,

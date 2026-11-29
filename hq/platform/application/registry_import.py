@@ -13,9 +13,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from pydantic import ValidationError as PydanticValidationError
 
-from hq.domains.assets.services import AssetCommand
 from hq.domains.projects.models import Project
-from hq.domains.projects.services import ProjectCommand
 from hq.platform.core.audit import record_event
 from hq.platform.core.models import AuditLog
 
@@ -42,20 +40,22 @@ DERIVED_FIELDS: dict[str, tuple[str, ...]] = {
     "asset": (),
 }
 
-REQUIRED_CAPABILITIES = (records_of("projects").write, records_of("assets").write)
+_PROJECT = records_of("projects")
+_ASSET = records_of("assets")
+REQUIRED_CAPABILITIES = (_PROJECT.write, _ASSET.write)
 
 
 # A record of the document is laid over the one stored under its slug, so
 # every field but the slug may be left out.
 ImportedProject = laid_over(
-    ProjectCommand,
+    load(_PROJECT.command),
     name="ImportedProject",
     doc="A project to import: its slug, and the fields to lay over the project stored under it.",
     key="slug",
     key_type=RecordSlug,
 )
 ImportedAsset = laid_over(
-    AssetCommand,
+    load(_ASSET.command),
     name="ImportedAsset",
     doc="An asset to import: its slug, and the fields to lay over the asset stored under it.",
     key="slug",
@@ -72,10 +72,6 @@ class HQImportCommand:
         default_factory=list
     )
     check_only: Annotated[bool, Describe("Check the import without saving anything.")] = False
-
-
-_PROJECT = records_of("projects")
-_ASSET = records_of("assets")
 
 
 @dataclass
