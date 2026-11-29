@@ -201,7 +201,7 @@
       note.replaceChildren(offered);
       retone(note, "");
       note.hidden = false;
-      note.closest(".visually-hidden")?.classList.remove("visually-hidden");
+      note.closest("[data-heard]")?.removeAttribute("data-heard");
       control.dataset.askState = "idle";
       echo(control, "");
     };
