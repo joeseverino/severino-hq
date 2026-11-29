@@ -20,7 +20,7 @@ from hq.domains.control_plane.providers import PROVIDERS, operator_label, read_s
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 lazy from hq.platform.core.network import split_host_port
 
-from .entity_links import EntityLink, entity_link, kind_label, web_url
+from .entity_links import EntityLink, entity_link, kind_label, record_name, web_url
 from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import dotted, lower_first
@@ -716,16 +716,17 @@ def _declared_served(name: str, role: str) -> Certificate | None:
         ),
         None,
     )
+    named = record_name(resource.kind, resource.spec or {}, resource.key)
     if checked is not None and checked.get("matches_expected") is False:
         return Certificate(
             role,
             source=source,
-            unread=f"not verified: {name} serves a certificate other than {resource.key}",
+            unread=f"not verified: {name} serves a certificate other than {named}",
             record=resource.key,
         )
     return Certificate(
         role,
-        name=resource.key,
+        name=named,
         issuer=str(status.get("issuer", "") or ""),
         expiry=expiry_phrase(str(status.get("not_after", "") or "")),
         source=source,

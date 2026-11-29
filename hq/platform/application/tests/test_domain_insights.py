@@ -52,7 +52,8 @@ class ZoneInsightTests(TestCase):
 
         card = self._insight("example.com", "Certificates")
 
-        self.assertEqual(card.value, "wildcard")
+        # Named by the names it covers.
+        self.assertEqual(card.value, "example.com and *.example.com")
         self.assertTrue(card.url)
         # The expiry and nothing else. Listing what it covered and confirming
         # CAA allowed it took four lines to say "this is fine", which a card

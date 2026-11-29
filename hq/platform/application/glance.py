@@ -37,6 +37,7 @@ from .record_errors import PolicyError, RecordNotFound
 from .security import Capability, Principal
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
+lazy from .entity_links import record_name
 lazy from .facts import kept_by, record_read_at
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
@@ -260,11 +261,11 @@ def select_dashboard_machine(
     if command.selected:
         last = DashboardMachine.objects.aggregate(value=Max("position"))["value"]
         placement = DashboardMachine(machine=resource, position=(last + 1) if last is not None else 0)
-        placement.audit_said = f"{resource.key} shown on the dashboard"
+        placement.audit_said = f"{record_name(resource.kind, resource.spec, resource.key)} shown on the dashboard"
         placement.save()
     else:
         placement = DashboardMachine.objects.select_related("machine").get(machine=resource)
-        placement.audit_gone = f"{resource.key} taken off the dashboard"
+        placement.audit_gone = f"{record_name(resource.kind, resource.spec, resource.key)} taken off the dashboard"
         placement.delete()
     return {"ok": True, "machine": resource.key if command.selected else ""}
 

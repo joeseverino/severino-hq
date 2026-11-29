@@ -151,11 +151,12 @@ def certificates(zone) -> ZoneInsight | None:
     extra = f" and {len(covered) - 1} more" if len(covered) > 1 else ""
 
     # Just the expiry. What it covers is on the certificate's own page.
+    link = entity_link("resource", resource.key)
     return ZoneInsight(
         label="Certificates",
-        value=f"{resource.key}{extra}",
+        value=f"{link.label}{extra}",
         detail=ended(f"Expires {expires}") if expires else "",
-        url=entity_link("resource", resource.key).url,
+        url=link.url,
         note=_edge_certificates(edge).detail if edge else "",
     )
 

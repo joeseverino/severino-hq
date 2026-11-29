@@ -36,6 +36,7 @@ lazy from .connections.catalog import EVIDENCE_DETAILS, PROVEN_EVIDENCE, grant_e
 lazy from .connections.contracts import ConnectionAbility, ConnectionInstance
 lazy from .connections.rows import connection_rows
 lazy from .connections.setup import MANAGES_FIELD
+lazy from .entity_links import record_name
 lazy from .facts import every_snapshot
 lazy from .infrastructure import (
     save_adopted,
@@ -613,7 +614,8 @@ def _take_on(command: AdoptCommand, *, principal: Principal, enabled: bool) -> R
     _record_as_observed(key, found)
     # Adopting is the operator managing it again.
     let_in(found.kind, found.token)
-    return {**result, "message": f"HQ now manages “{key}”. {NOTHING_LIVE_CHANGED}"}
+    named = record_name(found.kind, result.get("resource", {}).get("spec") or {}, key)
+    return {**result, "message": f"HQ now manages “{named}”. {NOTHING_LIVE_CHANGED}"}
 
 
 def _record_as_observed(key: str, found: Unmanaged) -> None:

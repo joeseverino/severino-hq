@@ -66,6 +66,7 @@ from .ui import counted, ended
 lazy from . import tailnet, uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .containers.running import Running
+lazy from .entity_links import record_name
 lazy from .history import asked_by
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
@@ -542,6 +543,7 @@ def _forget_declaration(
     ManagedResource.objects.filter(key__in=contained).delete()
     key = resource.key
     kind = resource.kind
+    named = record_name(kind, resource.spec, key)
     # The next sweep would adopt it again. The operator's choice is kept
     # until they manage it again.
     keep_out_declaration(kind, resource.spec, principal=principal)
@@ -558,7 +560,7 @@ def _forget_declaration(
         "forgotten": key,
         "released": contained,
         "reason": command.reason,
-        "message": f"{ended(f'Stopped tracking “{key}”{inside}')} {NOTHING_LIVE_CHANGED}",
+        "message": f"{ended(f'Stopped tracking “{named}”{inside}')} {NOTHING_LIVE_CHANGED}",
     }
 
 

@@ -1,7 +1,7 @@
 {% comment %}What a removal does: delete at the provider, or forget the declaration.{% endcomment %}
 {% if forget %}
   <p>
-    HQ stops tracking {{ resource.key }}{% if holds_records %} and the records in it{% endif %}.
+    HQ stops tracking {{ named }}{% if holds_records %} and the records in it{% endif %}.
     Nothing live is deleted.
     HQ leaves it alone until you manage it again.
   </p>

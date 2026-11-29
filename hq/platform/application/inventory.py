@@ -48,6 +48,7 @@ from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
+lazy from .entity_links import record_name
 lazy from .facts import inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso
@@ -440,7 +441,7 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
         return False
     operations.delete()
-    resource.audit_gone = f"Forgot {resource.key}: {why}"
+    resource.audit_gone = f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}"
     resource.delete()
     return True
 

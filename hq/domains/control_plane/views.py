@@ -208,11 +208,13 @@ class ResourceRemoveView(View):
         capabilities = resource_capabilities(resource)
         forget = capabilities.removal == "forget"
         removal = PageAction.post(REMOVAL_CAPABILITY, key, confirms=True, variant=capabilities.removal_variant)
+        named = record_name(resource.kind, resource.spec, resource.key)
         return render(
             request,
             self.template_name,
             {
                 "resource": resource,
+                "named": named,
                 "label": kind_label(resource.kind),
                 "removal_allowed": capabilities.removal != "unavailable",
                 "removal_explanation": capabilities.removal_reason,
@@ -231,7 +233,7 @@ class ResourceRemoveView(View):
                     "cancel_url": resource.get_absolute_url(),
                 },
                 **page_context(
-                    f"{capabilities.removal_words}: {record_name(resource.kind, resource.spec, resource.key)}?",
+                    f"{capabilities.removal_words}: {named}?",
                     kind_label(resource.kind),
                 ),
             },
