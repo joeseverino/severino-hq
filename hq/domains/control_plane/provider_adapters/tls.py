@@ -106,7 +106,7 @@ class TLSCertificateSpec(ProviderModel):
             "HQ can edit, for the Let's Encrypt DNS challenge."
         ),
     )
-    install_on: Annotated[list[str], NonEmpty()] = Field(
+    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
         title="Install it on",
         description=("Where the certificate is deployed. Delivery settings are on each target."),
     )
@@ -183,7 +183,7 @@ class UploadedCertificateSpec(ProviderModel):
         title="Name",
         description="The certificate's name where it is installed.",
     )
-    install_on: Annotated[list[str], NonEmpty()] = Field(
+    install_on: Annotated[list[ConnectionRef], NonEmpty()] = Field(
         title="Install it on",
         description="Where to deploy it. You can add more later.",
     )
@@ -196,7 +196,7 @@ class UploadedCertificateSpec(ProviderModel):
 
 class ResolvedUploadedCertificateSpec(ProviderModel):
     certificate_name: RequiredText = Field(max_length=160)
-    install_on: Annotated[list[str], NonEmpty()]
+    install_on: Annotated[list[ConnectionRef], NonEmpty()]
     consumers: Annotated[list[TLSConsumer], NonEmpty()]
     domains: list[str] = Field(default_factory=list)
 

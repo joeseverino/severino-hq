@@ -382,7 +382,9 @@ class GlobalSearchTests(TestCase):
 
         group = next(item for item in outcome["groups"] if item["scope"] == "infrastructure")
         (item,) = group["items"]
-        self.assertEqual(item["title"], resource.key)
+        # Titled by the name it stands for, and still found by its key.
+        self.assertEqual(item["title"], "Example node")
+        self.assertEqual(hits("infrastructure", resource.key), [resource.key])
         self.assertEqual(item["badge"], resource.kind_label)
         self.assertNotEqual(item["badge"], "tailscale.device")
         self.assertEqual(item["url"], resource.get_absolute_url())
@@ -406,6 +408,17 @@ class GlobalSearchTests(TestCase):
         self.assertIn("Type: Ready", body)
         for python in ("{", "}", "[", "]", "'", "False"):
             self.assertNotIn(python, body)
+
+    def test_a_record_says_each_field_once_and_names_its_connection_only_to_be_found(self):
+        spec = {"zone": "example.com", "connection_ref": "example-dns"}
+        declare("example-zone", "cloudflare.zone", spec, status={**spec, "zone_id": "example-id"})
+
+        lines = SearchDocument.objects.get(scope="infrastructure", object_id="example-zone").body.splitlines()
+
+        self.assertEqual(lines.count("Domain: example.com"), 1)
+        self.assertIn("Zone ID: example-id", lines)
+        self.assertNotIn("example-dns", " ".join(lines))
+        self.assertEqual(hits("infrastructure", "example-dns"), ["example-zone"])
 
     def test_a_multi_line_value_is_indexed_on_one_line(self):
         """A snippet window is a fixed number of characters around the match.

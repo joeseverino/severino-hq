@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal, get_args
 from django.conf import settings
 from pydantic import Field
 
+from hq.platform.application.command_fields import Names
 from hq.platform.application.contracts import DOTTED_NAME
 
 from .provider_spec import ConnectionShape, Setting, SharedValue
@@ -92,11 +93,12 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
 )
 
 # A connection's name, as its vault item gives it and the renderer files it: a
-# file name, since an SSH transport's ref names its identity's file.
+# file name, since an SSH transport's ref names its identity's file. It names
+# a connection, so a page says the connection's name in its place.
 _REF = r"[a-zA-Z0-9][a-zA-Z0-9_.-]*"
-ConnectionRef = Annotated[str, Field(max_length=160, pattern=rf"^{_REF}$")]
+ConnectionRef = Annotated[str, Field(max_length=160, pattern=rf"^{_REF}$"), Names("connections")]
 # A declaration's connection, or blank where it may name none.
-BlankOrConnectionRef = Annotated[str, Field(max_length=160, pattern=rf"^(?:{_REF})?$")]
+BlankOrConnectionRef = Annotated[str, Field(max_length=160, pattern=rf"^(?:{_REF})?$"), Names("connections")]
 # The role of an SSH transport HQ's automation worker reaches a machine
 # through. Its account takes a shell, so the controller never dials it.
 RunnerRole = Literal["runner"]

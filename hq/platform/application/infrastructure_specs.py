@@ -3,7 +3,6 @@
 from functools import cache, partial
 from typing import Any, override
 
-from django.db.models import Model
 from django.utils.text import capfirst, get_text_list
 from pydantic import Field, create_model
 
@@ -24,7 +23,9 @@ from .adoption import ADOPT_SERVICE, AdoptServiceCommand, adopt_service
 from .answers.managed import ManagedResourceListed, ManagedResourceRecord, ManagedResourceRow
 from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
+from .command_fields import named_records
 from .contracts import Effect
+from .entity_links import record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
 from .policy_fixes import request_empty_groups_removal
@@ -343,27 +344,53 @@ class ResourceSearchDefinition(SearchDefinition):
         return provider is None or not provider.retired(instance)
 
     @override
-    def body(self, instance: Model) -> str:
-        """The indexed text; a withheld kind's spec is left out (``ProviderSpec.withheld``)."""
+    def title(self, instance: Any) -> str:
+        return record_name(instance.kind, instance.spec or {}, instance.key)
 
-        # Each name is a field the definition declares on its model.
-        kind = str(instance.serializable_value("kind"))
-        withheld = spec_withheld(kind)
-        fields = tuple(field for field in self.fields if field != "spec" or not withheld)
+    @override
+    def columns(self, instance: Any) -> dict[str, str]:
+        # A field that names another record holds HQ's filing of it, so it
+        # is found and never shown.
+        columns = super().columns(instance)
+        filed = {name: value for name, value in _declared(instance).items() if name in _spec_fields(instance.kind)[1]}
+        return {**columns, "identifiers": "\n".join((columns["identifiers"], *search_lines(filed)))}
+
+    @override
+    def body(self, instance: Any) -> str:
+        """The indexed text: each declared field once, as its record's form
+        labels it. The status says only what it adds to the spec it
+        reproduces."""
+
+        titles, filed = _spec_fields(instance.kind)
+        status = instance.status if isinstance(instance.status, dict) else {}
+        spec = instance.spec if isinstance(instance.spec, dict) else {}
+        fields = {**_declared(instance), **{name: value for name, value in status.items() if name not in spec}}
         return "\n".join(
-            line
-            for field in fields
-            for line in search_lines(instance.serializable_value(field), _spec_titles(kind) if field == "spec" else {})
+            (
+                *search_lines({name: value for name, value in fields.items() if name not in filed}, titles),
+                *search_lines(instance.conditions),
+            )
         )
 
 
+def _declared(instance: Any) -> dict[str, Any]:
+    """The spec a record's index may hold; none for a withheld kind's (``ProviderSpec.withheld``)."""
+
+    return instance.spec if isinstance(instance.spec, dict) and not spec_withheld(instance.kind) else {}
+
+
 @cache
-def _spec_titles(kind: str) -> dict[str, str]:
-    """The titles a kind's spec gives its fields, which its record's form labels them by."""
+def _spec_fields(kind: str) -> tuple[dict[str, str], frozenset[str]]:
+    """The titles a kind's spec gives its fields, which its record's form
+    labels them by, and the fields that name other records (``Names``)."""
 
     provider = PROVIDERS.get(kind)
     said = provider.schema().get("properties", {}) if provider is not None else {}
-    return {name: field["title"] for name, field in said.items() if "title" in field}
+    titles = {name: field["title"] for name, field in said.items() if "title" in field}
+    filed = frozenset(
+        name for name, field in said.items() if named_records(field) or named_records(field.get("items", {}))
+    )
+    return titles, filed
 
 
 InfrastructureResourceQuery = create_model(
@@ -379,8 +406,8 @@ SEARCH = ResourceSearchDefinition.of(
     ManagedResource,
     "key",
     ("spec", "status", "conditions"),
-    identifiers=("kind",),
-    title_field="key",
+    # Found by its key, and titled by the name it stands for.
+    identifiers=("kind", "key"),
     badge_field="kind_label",
 )
 FIELDS = typed_keys(ManagedResourceRow)

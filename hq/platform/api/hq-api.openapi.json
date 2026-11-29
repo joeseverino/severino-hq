@@ -8022,7 +8022,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Caddy",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "domain": {
             "description": "The name this route answers for.",
@@ -9485,7 +9488,10 @@
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Served by",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "zone": {
             "description": "The domain itself, e.g. example.com.",
@@ -24151,7 +24157,10 @@
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Portainer",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "hidden": {
             "default": false,
@@ -32350,7 +32359,12 @@
           "install_on": {
             "description": "Where the certificate is deployed. Delivery settings are on each target.",
             "items": {
-              "type": "string"
+              "maxLength": 160,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "type": "string",
+              "x-hq-records": {
+                "resource": "connections"
+              }
             },
             "minItems": 1,
             "title": "Install it on",
@@ -32497,7 +32511,10 @@
             "maxLength": 160,
             "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
             "title": "Connection",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "discover_covered_hosts": {
             "default": false,
@@ -32772,7 +32789,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Tailscale",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "key_expiry_disabled": {
             "default": false,
@@ -32947,7 +32967,10 @@
             "maxLength": 160,
             "pattern": "^(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*)?$",
             "title": "Tailscale",
-            "type": "string"
+            "type": "string",
+            "x-hq-records": {
+              "resource": "connections"
+            }
           },
           "document": {
             "contentMediaType": "application/hujson",
@@ -34472,7 +34495,12 @@
           "install_on": {
             "description": "Where to deploy it. You can add more later.",
             "items": {
-              "type": "string"
+              "maxLength": 160,
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+              "type": "string",
+              "x-hq-records": {
+                "resource": "connections"
+              }
             },
             "minItems": 1,
             "title": "Install it on",

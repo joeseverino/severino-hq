@@ -4088,6 +4088,9 @@
         "maxLength": 160,
         "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
         "type": "string",
+        "x-hq-records": {
+          "resource": "connections"
+        },
         "description": "A connection's name: a file name in the renderer's directories."
       },
       "ConnectionsDocument": {
