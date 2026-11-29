@@ -55,8 +55,14 @@ class RecordNameTests(TestCase):
             ),
             ("cloudflare.zone", {"zone": "example.com"}, "example.com"),
             ("portainer.container", {"host": "lab-1", "name": "web"}, "web"),
-            # A certificate covers many names and is known by its own.
-            ("tls.certificate", {"certificate_name": "example", "domains": ["*.example.com"]}, "the-key"),
+            # A certificate is known by the names it covers.
+            (
+                "tls.certificate",
+                {"certificate_name": "example", "domains": ["*.example.com", "example.com"]},
+                "*.example.com and example.com",
+            ),
+            # A unit named for a path is said with its escapes read back.
+            ("host.unit", {"unit": "run-example\\x2dsecrets.mount"}, "run-example-secrets.mount"),
         ):
             with self.subTest(kind=kind):
                 self.assertEqual(record_name(kind, spec, "the-key"), name)

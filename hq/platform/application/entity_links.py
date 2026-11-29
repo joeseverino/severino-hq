@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-lazy from django.utils.text import capfirst, slugify
+lazy from django.utils.text import capfirst, get_text_list, slugify
 
 from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -127,8 +127,9 @@ def page_url(kind: str, identity: str) -> str:
 def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: bool = True) -> str:
     """The name a record stands for, from its settings; its key when it has none.
 
-    A key is HQ's filing; a person knows a record by the name it answers for. A
-    certificate keeps its key, since it covers many names. ``leads=False``
+    A key is HQ's filing; a person knows a record by the name it answers for:
+    its provider's declared ``name``, else its first hostname and where that
+    leads, else every name it covers, else its own ``name``. ``leads=False``
     leaves out where the name leads.
     """
 
@@ -139,18 +140,15 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
     def named(spec: dict[str, Any]) -> str:
         if provider.name is not None:
             return str(provider.name(spec) or key)
-        names = provider.hostnames(spec) if provider.hostnames and not provider.covers else ()
+        names = [str(name) for name in provider.hostnames(spec)] if provider.hostnames else []
+        if names and provider.covers:
+            return get_text_list(names, "and")
         if names:
             leads_to = provider.origin(spec) if provider.origin and leads else ""
-            return f"{names[0]}{LEADS_TO}{leads_to}" if leads_to else str(names[0])
-        return ""
+            return f"{names[0]}{LEADS_TO}{leads_to}" if leads_to else names[0]
+        return str(spec.get("name") or "")
 
-    found = read_spec(kind, spec, named)
-    if found is None:
-        return key
-    if found:
-        return found
-    return key if provider.covers else str(spec.get("name") or key)
+    return read_spec(kind, spec, named) or key
 
 
 def record_names() -> Mapping[str, str]:

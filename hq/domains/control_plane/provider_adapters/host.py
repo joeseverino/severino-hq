@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import Field
 
 from ..observations import host as readings
-from ..observations.host import UnitName
+from ..observations.host import SystemdName, UnitName
 from ..provider_spec import ProviderModel, ProviderSpec, applies, key_from, locked
 
 
@@ -26,6 +26,10 @@ class HostUnitSpec(ProviderModel):
 
 def _unit_from_record(record: dict[str, Any]) -> dict[str, Any]:
     return {"unit": record.get("unit", "")}
+
+
+def _said(fields: dict[str, Any]) -> str:
+    return SystemdName(fields.get("unit", "")).said
 
 
 def _unit_identity(spec: dict[str, Any]) -> tuple[str, ...]:
@@ -46,7 +50,9 @@ UNIT = ProviderSpec(
         "enable": applies(),
     },
     label="HQ unit",
-    readout=lambda spec, status: (("Unit", spec.get("unit", ""), status.get("unit", "")),),
+    # Said as a person reads it; the name systemd files it under is the spec's.
+    readout=lambda spec, status: (("Unit", _said(spec), _said(status)),),
+    name=_said,
     _from_record=_unit_from_record,
     # A service of the machine's own, read because systemd restarted it, is
     # not HQ's to act on.
