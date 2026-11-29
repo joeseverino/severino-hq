@@ -10,7 +10,9 @@ The tables written are the ones whose revisions moved (``core.revisions``),
 which every writer moves, in any process. The keeper of derived answers reads
 them in each pass and tells this hub after it has stored what they change
 (``core.ahead``), so a burst of commits is one change and a page asking again
-finds its answer stored.
+finds its answer stored. The hub has two subscribers: the pages' streams
+here, and the agents' listen streams (``mcp.listen``), which hear the tables
+written through ``HUB.hear`` and read each resource they watch again.
 
 Security:
 
@@ -30,7 +32,7 @@ import contextlib
 import secrets
 import threading
 from collections import Counter, deque
-from collections.abc import AsyncIterator, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from functools import cache
 from typing import Any
 
@@ -81,11 +83,28 @@ class _Hub:
         self._kept: deque[tuple[int, frozenset[str]]] = deque(maxlen=KEPT)
         self._waiting: dict[asyncio.Event, asyncio.AbstractEventLoop] = {}
         self._open: Counter[Any] = Counter()
+        self._hearing: list[Callable[[frozenset[str]], None]] = []
+
+    def hear(self, heard: Callable[[frozenset[str]], None]) -> None:
+        """Call ``heard`` with the tables of each change, on the keeper's thread, after the pages are told."""
+
+        with self._lock:
+            self._hearing.append(heard)
 
     def told(self, tables: Iterable[str]) -> None:
         """The tables one pass of the keeper found written: one change, for
-        every set that reads any of them."""
+        every set that reads any of them, and for each subscriber that hears."""
 
+        written = frozenset(tables)
+        if not written:
+            return
+        self._pulse(written)
+        with self._lock:
+            hearing = list(self._hearing)
+        for heard in hearing:
+            heard(written)
+
+    def _pulse(self, tables: frozenset[str]) -> None:
         sets_of = _sets_of()
         names = frozenset(name for table in tables for name in sets_of.get(table, ()))
         if not names:

@@ -27,7 +27,7 @@ from pydantic import TypeAdapter
 from starlette.applications import Starlette
 
 from hq.platform.application import agent_admission, uploads
-from hq.platform.application.agent_limits import Limited, Slot
+from hq.platform.application.agent_limits import Limited, StreamSlot
 from hq.platform.application.capabilities import adapter_refusal
 from hq.platform.application.refusal_codes import LATER_CODES, Code
 from hq.platform.application.refusal_status import Refusal, refusal_of
@@ -219,10 +219,10 @@ async def _read[T](name: str, read: Callable[[Principal], T], *, braked: bool = 
     return await sync_to_async(on_a_pooled_thread, thread_sensitive=False)()
 
 
-def _stream_slot(principal: Principal) -> Slot:
+def _stream_slot(principal: Principal, watching: tuple[str, ...] = ()) -> StreamSlot:
     """One of ``principal``'s listen streams, or the protocol error that says it has them all open."""
 
-    held = agent_admission.stream_opened(principal, source=caller_address())
+    held = agent_admission.stream_opened(principal, source=caller_address(), watching=watching)
     if isinstance(held, Limited):
         raise _as_protocol_error(held.refusal)
     return held
@@ -372,11 +372,22 @@ class ToolServer:
         within its agent's streams, carrying only what HQ publishes, until its
         token expires."""
 
-        slot = await _read("subscriptions/listen", _stream_slot, pooled=True)
-        # The tools list_changed is all HQ publishes, so the ack says only it.
-        honored = types.SubscriptionFilter(tools_list_changed=params.notifications.tools_list_changed)
+        asked = params.notifications
+        watching = tuple(dict.fromkeys(asked.resource_subscriptions or ()))
+
+        def opened(principal: Principal) -> tuple[StreamSlot, dict[str, str]]:
+            # Every resource is read before a slot is taken, so a refused one holds none.
+            watched = listen.digests(watching, principal)
+            return _stream_slot(principal, watching), watched
+
+        slot, watched = await _read("subscriptions/listen", opened, pooled=True)
+        # What HQ publishes, so the ack says only it: the tools' list_changed
+        # and each resource the caller may read.
+        honored = types.SubscriptionFilter(
+            tools_list_changed=asked.tools_list_changed, resource_subscriptions=list(watching) or None
+        )
         deadline = asyncio.timeout_at(listen.ends_at())
-        with slot:
+        with slot, listen.opening(slot, watched):
             try:
                 async with deadline:
                     return await self._listener(context, params.model_copy(update={"notifications": honored}))

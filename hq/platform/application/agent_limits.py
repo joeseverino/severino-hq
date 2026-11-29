@@ -11,10 +11,11 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from types import TracebackType
 
 from django.conf import settings
+from django.utils import timezone
 
 from .moments import Span
 from .refusal_codes import Code
@@ -44,10 +45,9 @@ class Limited:
 class Slot:
     """One call at once, or one open stream, held for a ``with`` block and given back once, however the block ends."""
 
-    def __init__(self, limits: Limits, actor: str, *, stream: bool = False) -> None:
+    def __init__(self, limits: Limits, actor: str) -> None:
         self._limits = limits
         self.actor = actor
-        self.stream = stream
         self._held = True
 
     def __enter__(self) -> Slot:
@@ -63,6 +63,24 @@ class Slot:
         return held
 
 
+class StreamSlot(Slot):
+    """One open listen stream: the resources it watches, and when each last changed."""
+
+    def __init__(self, limits: Limits, actor: str, watching: tuple[str, ...] = ()) -> None:
+        super().__init__(limits, actor)
+        self.watching = watching
+        self.opened_at = timezone.now()
+        self._changed: dict[str, datetime] = {}
+
+    def changed(self, resource: str) -> None:
+        """``resource`` changed, and its stream was told."""
+
+        self._changed[resource] = timezone.now()
+
+    def last_changed(self, resource: str) -> datetime | None:
+        return self._changed.get(resource)
+
+
 class Limits:
     """The counts and rates of the agents calling now."""
 
@@ -71,7 +89,7 @@ class Limits:
         self._lock = threading.Lock()
         self._full_again: dict[str, float] = {}
         self._running: dict[str, int] = {}
-        self._listening: dict[str, int] = {}
+        self._listening: dict[str, list[StreamSlot]] = {}
         self._overall = 0
 
     def take(self, actor: str) -> Limited | None:
@@ -106,40 +124,53 @@ class Limits:
             self._overall += 1
         return Slot(self, actor)
 
-    def listen(self, actor: str) -> Slot | Limited:
-        """One of ``actor``'s listen streams, or the refusal when it has them all open.
+    def listen(self, actor: str, watching: tuple[str, ...] = ()) -> StreamSlot | Limited:
+        """One of ``actor``'s listen streams, watching the resources ``watching``
+        names, or the refusal when it has them all open.
 
         A stream is not a call: it waits on events for as long as its token
         lasts and holds no thread, so it takes none of the calls at once.
         """
 
         with self._lock:
-            listening = self._listening.get(actor, 0)
-            if listening >= settings.SEVERINO_AGENT_STREAMS_AT_ONCE:
+            listening = self._listening.setdefault(actor, [])
+            if len(listening) >= settings.SEVERINO_AGENT_STREAMS_AT_ONCE:
+                if not listening:
+                    del self._listening[actor]
                 return Limited(
                     Code.TOO_MANY_CALLS,
-                    f"This agent already has {listening} listen streams open. Retry when one closes.",
+                    f"This agent already has {len(listening)} listen streams open. Retry when one closes.",
                     STREAM_RETRY_AFTER,
                 )
-            self._listening[actor] = listening + 1
-        return Slot(self, actor, stream=True)
+            slot = StreamSlot(self, actor, watching)
+            listening.append(slot)
+        return slot
 
     def listening(self, actor: str) -> int:
         """How many listen streams ``actor`` has open now."""
 
+        return len(self.streams(actor))
+
+    def streams(self, actor: str) -> tuple[StreamSlot, ...]:
+        """The listen streams ``actor`` has open now, oldest first."""
+
         with self._lock:
-            return self._listening.get(actor, 0)
+            return tuple(self._listening.get(actor, ()))
 
     def release(self, slot: Slot) -> None:
         with self._lock:
             if not slot.given_back():
                 return
-            counts = self._listening if slot.stream else self._running
-            if not slot.stream:
-                self._overall -= 1
-            left = counts.pop(slot.actor) - 1
+            if isinstance(slot, StreamSlot):
+                streams = self._listening[slot.actor]
+                streams.remove(slot)
+                if not streams:
+                    del self._listening[slot.actor]
+                return
+            self._overall -= 1
+            left = self._running.pop(slot.actor) - 1
             if left:
-                counts[slot.actor] = left
+                self._running[slot.actor] = left
 
     def held(self) -> int:
         """How many agents this holds anything for: none once no agent is calling, listening or recovering."""

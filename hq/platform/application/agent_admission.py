@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 from . import agent_access, agent_devices, agent_limits
 from .agent_access import AgentRefusal
-from .agent_limits import Limited, Slot
+from .agent_limits import Limited, StreamSlot
 from .agent_registry import observe
 from .denials import record_denial, record_limited, settle
 from .refusal_codes import Code
@@ -162,11 +162,12 @@ def at_once(principal: Principal, *, source: str = "") -> Iterator[Limited | Non
         yield None
 
 
-def stream_opened(principal: Principal, *, source: str = "") -> Slot | Limited:
-    """One of ``principal``'s listen streams, held until the slot is given back,
-    or the refusal, recorded, when the agent has all of them open."""
+def stream_opened(principal: Principal, *, source: str = "", watching: tuple[str, ...] = ()) -> StreamSlot | Limited:
+    """One of ``principal``'s listen streams, watching the resources
+    ``watching`` names, held until the slot is given back, or the refusal,
+    recorded, when the agent has all of them open."""
 
-    held = agent_limits.limits().listen(agent_subject(principal))
+    held = agent_limits.limits().listen(agent_subject(principal), watching)
     if isinstance(held, Limited):
         record_limited(
             interface=principal.interface,

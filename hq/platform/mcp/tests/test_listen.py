@@ -1,7 +1,7 @@
 """A listen stream (``subscriptions/listen``) through the door: opened under
-the brake a tool call is under, told when its agent's tools change, carrying
-only what HQ publishes, holding no thread, and ended by its token's expiry and
-its agent's limit. What the brakes hold back once it is open is
+the brake a tool call is under, told when its agent's tools change and when a
+resource it watches changes, carrying only what HQ publishes, holding no
+thread, and ended by its token's expiry and its agent's limit. What the brakes hold back once it is open is
 ``test_listen_bus``'s.
 """
 
@@ -18,10 +18,12 @@ import jwt
 from asgiref.sync import async_to_sync
 from django.test import TransactionTestCase, override_settings
 
+from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import _token
 from hq.platform.application import agent_limits, agent_registry, linked_accounts, roles
 from hq.platform.application.agent_access import AGENTS_PAUSED
 from hq.platform.application.security import Capability, Principal
+from hq.platform.core import ahead
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.testing import operator
 
@@ -40,6 +42,7 @@ AGENTS = {AGENT.actor: AGENT, OTHER.actor: OTHER, SIGNED_IN.actor: SIGNED_IN}
 MODERN = "2026-07-28"
 LISTEN = "subscriptions/listen"
 LIST_CHANGED = "notifications/tools/list_changed"
+UPDATED = "notifications/resources/updated"
 ACKNOWLEDGED = "notifications/subscriptions/acknowledged"
 SUBSCRIPTION_ID = "io.modelcontextprotocol/subscriptionId"
 
@@ -120,6 +123,14 @@ def _grant_changes(principal):
 
     with connections_of_its_own():
         agent_registry.observe(replace(principal, granted=principal.granted | {"write_projects"}))
+
+
+def _stored(keeper, write):
+    """``write`` committed, and the keeper's pass that finds it, on a thread of its own as the keeper runs."""
+
+    with connections_of_its_own():
+        write()
+        keeper.turn()
 
 
 def _role_changes(user, role):
@@ -301,7 +312,50 @@ class ListenStreamTests(TransactionTestCase):
 
         ack = _run(steps)
 
-        self.assertEqual(ack["params"]["notifications"], {"toolsListChanged": True})
+        self.assertEqual(
+            ack["params"]["notifications"], {"toolsListChanged": True, "resourceSubscriptions": ["hq://approvals"]}
+        )
+
+    def test_a_stored_change_reaches_the_stream_watching_what_it_changed(self):
+        Project.objects.create(name="Example", slug="example")
+        Project.objects.create(name="Other", slug="other")
+        keeper = ahead.Keeper()
+        keeper.turn()
+        watched = {"resourceSubscriptions": ["hq://projects/example"]}
+        untouched = {"resourceSubscriptions": ["hq://projects/other"]}
+
+        async def steps(application):
+            async with (
+                listening(application, AGENT, _listen(1, **watched)) as watching,
+                listening(application, OTHER, _listen(2, **untouched)) as other,
+            ):
+                await watching.message(), await other.message()
+                rename = lambda: Project.objects.filter(slug="example").update(name="Renamed")  # noqa: E731
+                await asyncio.to_thread(_stored, keeper, rename)
+                updated = await watching.message()
+                (slot,) = agent_limits.limits().streams(AGENT.actor)
+            return updated, other.sent_before_leaving(), slot
+
+        updated, other, slot = _run(steps)
+
+        self.assertEqual(updated["method"], UPDATED)
+        self.assertEqual(updated["params"]["uri"], "hq://projects/example")
+        self.assertEqual(updated["params"]["_meta"][SUBSCRIPTION_ID], 1)
+        self.assertNotIn(UPDATED, [message.get("method") for message in other], "its answer did not move")
+        self.assertEqual(slot.watching, ("hq://projects/example",))
+        self.assertIsNotNone(slot.last_changed("hq://projects/example"), "the Agents page says when it last changed")
+
+    def test_a_resource_the_caller_may_not_read_refuses_the_listen(self):
+        async def steps(application):
+            asked = _listen(1, resourceSubscriptions=["hq://audit/1"])
+            async with listening(application, AGENT, asked) as reply:
+                return reply, await reply.message()
+
+        reply, refused = _run(steps)
+
+        self.assertIn("error", refused)
+        self.assertFalse(reply.headers.get(b"content-type", b"").startswith(b"text/event-stream"), "no stream opened")
+        self.assertEqual(agent_limits.limits().held(), 0, "a refused listen holds no stream")
 
     def test_a_paused_agent_is_refused_at_open_as_a_tool_call_is(self):
         async def steps(application):

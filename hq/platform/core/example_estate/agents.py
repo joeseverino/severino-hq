@@ -95,6 +95,8 @@ RUNNER = "example-runner"
 RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read sync_documentation"}
 # The owner's phone, registered as their own device.
 PHONE = "example-phone"
+# What the agent's update stream watches.
+WATCHED = "hq://projects/hq"
 # How many days ago the assistant and the runner first called, and the phone was registered.
 FIRST_SEEN = 40
 REGISTERED = 30
@@ -124,7 +126,8 @@ def seen(owner=None):
             idempotency_key="example-update",
         ).answer
     _expect(update, is_held(update), "held for the operator")
-    _listen(token_principal(CLAIMS, MCP_INTERFACE), 1)
+    # Watching HQ's own project, which changed as it opened.
+    _listen(token_principal(CLAIMS, MCP_INTERFACE), 1, watching=(WATCHED,))
     # Its last call, a few minutes ago, from the server.
     AgentIdentity.objects.filter(client_id=AGENT).update(last_seen=now() - timedelta(minutes=4))
     AgentDevice.objects.filter(identity__client_id=AGENT).update(last_seen=now() - timedelta(minutes=4))
@@ -246,8 +249,10 @@ def _assistant_claims(person=PERSON, client=ASSISTANT):
     return {"client_id": client, "sub": person, "scope": " ".join(granted)}
 
 
-def _listen(principal, streams):
-    """``principal`` holding ``streams`` update streams open, each opened as the MCP door opens one.
+def _listen(principal, streams, watching=()):
+    """``principal`` holding ``streams`` update streams open, each opened as
+    the MCP door opens one, watching the resources ``watching`` names, each
+    changed as it opened.
 
     A stream lives in the serving process's memory, so these last as long as
     the process that builds the estate, and a rebuild opens only those it
@@ -256,8 +261,10 @@ def _listen(principal, streams):
 
     with doors.mcp():
         for _ in range(streams - agent_limits.limits().listening(agent_subject(principal))):
-            held = agent_admission.stream_opened(principal)
+            held = agent_admission.stream_opened(principal, watching=watching)
             _expect(held, isinstance(held, Slot), "opened")
+            for resource in watching:
+                held.changed(resource)
 
 
 def _from(principal, device_name):

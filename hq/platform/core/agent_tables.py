@@ -108,6 +108,9 @@ def _held(standing: AgentStanding) -> tuple[Below, ...]:
     if streams.open and not streams.full:
         said = f"{streams.open} of {counted(streams.cap, 'live update stream,live update streams')} open."
         lines.append(Cell(said, data={"streams": "open"}))
+    for watched in streams.watching:
+        changed = (Cell("changed"), Cell(moment=watched.changed_at)) if watched.changed_at else ()
+        lines.append(Cell("Watching", parts=(_code(watched.resource), *changed), data={"watching": watched.resource}))
     if standing.in_force:
         lines.append(Cell("Permissions:", parts=_codes(standing.in_force)))
     if standing.beyond_role:

@@ -1038,9 +1038,18 @@ resources/list change with a release or the caller's grant, so a client may
 keep them for ten minutes, privately, since only a caller that signed in
 reaches them. A client that holds a `subscriptions/listen` stream hears sooner:
 HQ sends it `notifications/tools/list_changed` when its tools change, through a
-grant change at its admission or its person's role change. The ack honors only
-`toolsListChanged`, since prompts and resources change only with a release. A
-stream opens under the brakes a tool call is under. Its events are held back
+grant change at its admission or its person's role change. A stream that names
+resources (`resourceSubscriptions`, each an `hq://` address below) is sent
+`notifications/resources/updated` for each whose answer moved, as soon as the
+change that moved it is stored: HQ reads each again, as the caller, on every
+change the pages hear (`hq/platform/mcp/listen.py`). Each is read once as the
+stream opens, so one the caller may not read refuses the listen with that
+read's refusal, and one it can no longer read later is dropped from its stream.
+The ack honors `toolsListChanged` and those resources, since prompts and the
+resource list change only with a release. `mise run watch <address>` holds
+such a stream from a shell, one line per change
+([Development](Development.md#watching-a-resource)). A stream opens under the
+brakes a tool call is under. Its events are held back
 while its agent is paused, blocked or on an unapproved device, and sent once
 the brake lifts. It ends when its token expires, and counts against its agent's
 open streams ([How much an agent may ask](AI.md#how-much-an-agent-may-ask)). A
