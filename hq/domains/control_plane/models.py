@@ -30,6 +30,7 @@ lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.security import subject_parts
 
+lazy from .observations.contract import stored_records
 lazy from .providers import observed_spec, registry_label, resource_home, validate_spec
 
 
@@ -160,7 +161,10 @@ class ProviderInventory(TimestampedModel):
     """
 
     kind = models.CharField(primary_key=True, max_length=64)
-    records = models.JSONField(default=list, blank=True)
+    # Read through its kind's schema, as every write holds it.
+    records = StoredJSONField(
+        default=list, blank=True, load=lambda snapshot: stored_records(snapshot.kind, snapshot.records)
+    )
     reachable = models.BooleanField(default=True)
     # False when the controller holds no connection that could read the kind.
     connected = models.BooleanField(default=True)

@@ -3,9 +3,10 @@
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import Annotated, Any, Literal, get_args, override
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer, ValidationError, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, PlainSerializer, TypeAdapter, ValidationError, WithJsonSchema
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.moments import moment
@@ -343,6 +344,21 @@ def registry(specs: tuple[ObservationSpec, ...]) -> Mapping[str, ObservationSpec
         if root is None or root.read_with or root.provider != spec.provider:
             raise ValueError(f"{spec.kind!r} is read with a kind of its provider that is read on its own.")
     return frozendict(found)
+
+
+def stored_records(kind: str, records: Iterable[Any]) -> tuple[ObservationRecord, ...]:
+    """A snapshot's records as its kind's schema reads them, refusing one it
+    does not admit; none for a kind no reading declares."""
+
+    observation = OBSERVATIONS.get(kind)
+    return () if observation is None else _records(observation.record).validate_python(records)
+
+
+@cache
+def _records(record: type[ObservationRecord]) -> TypeAdapter[Any]:
+    # Built at runtime: a type held in a variable is no static type.
+    shape: Any = tuple.__class_getitem__((record, ...))
+    return TypeAdapter(shape)
 
 
 def read_together(kinds: Iterable[str]) -> set[str]:
