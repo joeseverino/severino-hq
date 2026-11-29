@@ -112,7 +112,7 @@ def is_testdata(path: str) -> bool:
 
 
 def is_python_test_file(path: str) -> bool:
-    """A file the Python suite runs or reads: one under a ``tests/`` folder, or any tree's testdata."""
+    """A file the Python suite runs or reads: a test file (``is_test_file``), or any tree's testdata."""
 
     return is_test_file(path) or is_testdata(path)
 

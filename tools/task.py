@@ -458,10 +458,14 @@ def commit_of(ref: str, root: Path = ROOT) -> str:
         raise RefError(f"{ref!r} names no commit") from None
 
 
+# The browser suite lives outside any tests/ folder, since no image ships it; its modules and probes are cases.
+BROWSER_SUITE = Path("tools", "browser")
+
+
 def is_test_file(path: str) -> bool:
     """A file the suite runs or builds its cases from, rather than the code under test."""
 
-    return "tests" in Path(path).parts[:-1]
+    return "tests" in Path(path).parts[:-1] or Path(path).is_relative_to(BROWSER_SUITE)
 
 
 def changed_paths(commit: str, root: Path = ROOT) -> tuple[list[str], list[str]]:
