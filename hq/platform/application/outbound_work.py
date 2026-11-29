@@ -8,6 +8,7 @@ and audit entries derive from that one declaration (docs/Plugins.md#outbound-wor
 """
 
 import inspect
+import logging
 from annotationlib import Format
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ lazy from django.utils import timezone
 
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due as is_due, run, start
+lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
 from .contracts import DOTTED_NAME, Effect
@@ -43,6 +45,8 @@ LABEL_LIMIT = 60
 # The field a control posts its subject in.
 SUBJECT_FIELD = "subject"
 ANOTHER_RUNNING = "Busy with another one. Try again when it ends."
+
+logger = logging.getLogger("severino.outbound_work")
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +95,9 @@ class OutboundWork:
     # to read, so an ask that would not starts no job and an event that asks
     # only that is not stored (``inbound``); None: it always might.
     reads_due: Callable[[str], bool] | None = None
+    # For the host's own work HQ starts once it serves, where this says it is
+    # due then: derived work a boot leaves, which no boot waits on.
+    due_at_start: Callable[[], bool] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
@@ -426,6 +433,22 @@ def start_for_host(name: str) -> bool:
     except RecordConflict:
         return False
     return True
+
+
+def start_due_at_start() -> tuple[str, ...]:
+    """Start the host's own work due as HQ starts serving, each on a job of its
+    own; the names started. Best effort: HQ serves without it, and its next
+    start asks again."""
+
+    started = []
+    with connections_of_its_own():
+        for work in host_work():
+            try:
+                if work.due_at_start is not None and work.due_at_start() and start_for_host(work.name):
+                    started.append(work.name)
+            except Exception:  # serving never waits on derived work
+                logger.exception("outbound_work.not_started name=%s", work.name)
+    return tuple(started)
 
 
 def due(now: datetime | None = None) -> tuple[OutboundWork, ...]:

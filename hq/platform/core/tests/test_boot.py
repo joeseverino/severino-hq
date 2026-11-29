@@ -104,3 +104,29 @@ class BootTests(TransactionTestCase):
         rest = {key: value for key, value in applied.items() if key != latest}
         with patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=rest):
             self.assertTrue(boot.pending())
+
+
+class BootReprojectionTests(TransactionTestCase):
+    """A boot that migrates the search index draws none of its rows; HQ does
+    once it serves, on a job of its own, while search reads them as they stand."""
+
+    def test_a_boot_that_migrates_the_index_leaves_its_rows_to_a_job(self):
+        from hq.domains.jobs.testing import held_jobs
+        from hq.domains.projects.models import Project
+        from hq.platform.application import outbound_work
+        from hq.platform.search_index.models import SearchDocument
+
+        project = Project.objects.create(name="Lighthouse")
+        row = SearchDocument.objects.filter(scope="projects", object_id=project.slug)
+        call_command("migrate", "search_index", "0008", verbosity=0)
+        row.update(body="harbor")
+
+        with patch.object(boot, "request_boot_reads", return_value=()):
+            call_command("boot", stdout=StringIO(), stderr=StringIO())
+
+        self.assertEqual(row.get().body, "harbor")
+        with held_jobs() as jobs:
+            self.assertEqual(outbound_work.start_due_at_start(), ("search.reproject",))
+            jobs.run()
+        self.assertIn("Lighthouse", row.get().body + row.get().title)
+        self.assertEqual(outbound_work.start_due_at_start(), ())

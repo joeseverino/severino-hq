@@ -21,10 +21,11 @@ LETS_GO = RETRIES_EVERY * 1.5
 
 # Every table is checked, not only those this connection queried: the runs
 # that call this (a migration, the nightly prune) touch few tables themselves.
-# SQLite bounds the work with its own analysis limit and re-analyzes a table
-# only when it has no statistics or its size moved tenfold, so a run with
-# nothing to do is close to free.
-OPTIMIZE = "PRAGMA optimize=0x10002"
+# SQLite re-analyzes a table only when it has no statistics or its size moved
+# tenfold, and the 0x10 bit, which a mask given in full must name, bounds each
+# ANALYZE with a temporary analysis limit (sqlite.org/pragma.html#pragma_optimize),
+# so a boot's run never reads a table whole.
+OPTIMIZE = "PRAGMA optimize=0x10012"
 
 
 def optimize(using: str = DEFAULT_DB_ALIAS) -> None:

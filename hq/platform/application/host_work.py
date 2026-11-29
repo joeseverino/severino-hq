@@ -3,7 +3,8 @@
 Nobody is offered it as a capability: the hourly ``due`` timer does each piece
 whose cadence has come round, a unit asks for the rest by name over the bridge
 socket (``outbound_work.run_for_host``), and HQ starts one itself when it
-learns something is due sooner. A test holds the shipped units to this list.
+learns something is due sooner or, for work a boot leaves, once it serves
+(``due_at_start``). A test holds the shipped units to this list.
 """
 
 from datetime import timedelta
@@ -13,16 +14,21 @@ from django.conf import settings
 from django.utils import timezone
 lazy from django.contrib.sessions.models import Session
 lazy from django.core.management import call_command
+lazy from django.db.migrations.recorder import MigrationRecorder
+lazy from django.db.models import Max
 
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import InboundSource
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.host import UNIT_FAILED
 lazy from hq.domains.jobs import runner
+lazy from hq.domains.jobs.models import JobState
 lazy from hq.domains.jobs.runner import Failed
 lazy from hq.platform.core.audit import prune_routine, record_operation
 lazy from hq.platform.core.database import optimize
 lazy from hq.platform.core.models import AuditLog
+lazy from hq.platform.search_index.models import SearchDocument
+lazy from hq.platform.search_index.services import reproject
 
 from .moments import Span
 from .outbound_work import OutboundWork
@@ -105,6 +111,30 @@ def _unit_state(progress: Any, *, subject: str, principal: Any) -> dict[str, Any
     return apply_events({"source": InboundSource.HOST, "events": [event]})
 
 
+# The search index drawn again from its records (``search_index.services.reproject``).
+REPROJECT = "search.reproject"
+
+
+def _reproject(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+    del subject, principal
+    return reproject(progress)
+
+
+def _reproject_due() -> bool:
+    """A migration of the search index changes what its rows hold, and drawing
+    them again grows with every record HQ holds, so no boot waits on it: it is
+    due from when the latest one was applied until a reprojection asked for
+    after it succeeds."""
+
+    applied = MigrationRecorder.Migration.objects.filter(app=SearchDocument._meta.app_label).aggregate(
+        latest=Max("applied")
+    )["latest"]
+    job = outbound_work.last_job(REPROJECT)
+    return applied is not None and not (
+        job is not None and job.created_at >= applied and job.state == JobState.SUCCEEDED
+    )
+
+
 def _due(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
     """Settle what ran out unanswered, then do the host's and the extensions'
     work whose cadence has come round, each as its own job, so each says how
@@ -145,8 +175,9 @@ def _read_here() -> tuple[str, ...]:
 def outbound() -> tuple[OutboundWork, ...]:
     """Work with ``every`` is done on that cadence by ``due``, which the one
     hourly timer asks for. Work without one is asked for by a unit of its own
-    (``units.read``, through ``OnFailure=``), or by HQ when it learns something
-    is due sooner than the timer would find it."""
+    (``units.read``, through ``OnFailure=``), by HQ when it learns something
+    is due sooner than the timer would find it, or by HQ's start
+    (``due_at_start``)."""
 
     return (
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
@@ -154,6 +185,7 @@ def outbound() -> tuple[OutboundWork, ...]:
         _own("due", "Scheduled work", _due),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         _own(public_registry.REFRESH, "Registry refresh", _public_registry, every=DAILY, reads=_read_here()),
+        _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own("sessions.clear", "Session cleanup", _clear_sessions, every=DAILY),
         _own("units.read", "Service check", _unit_state),
     )

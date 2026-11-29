@@ -661,9 +661,14 @@ external-content table indexes it with Unicode tokenization and 2-, 3- and
 words (`SearchDefinition.fields`) as three columns. A query matches any of
 them, and a hit's snippet is cut from its words alone, so an identifier is
 found and never shown as the passage that matched. A migration of
-`search_index` draws every row again from its record once every app has
-migrated (`search_index.apps.reproject`), since a migration's own models know
-only the schema of their moment. Triggers keep the FTS structure atomic with
+`search_index` leaves every row to be drawn again from its record, since a
+migration's own models know only the schema of their moment. That work grows
+with every record HQ holds, so no boot waits on it: once HQ serves, the host's
+own `search.reproject` job draws the rows in batches, each in a transaction of
+its own, as Discourse rebakes its posts, while search answers from the rows as
+they stand (`search_index.services.reproject`). It is due from the latest
+`search_index` migration's apply until a reprojection asked for after it
+succeeds (`OutboundWork.due_at_start`). Triggers keep the FTS structure atomic with
 projection writes, and domain-model signals keep the projection atomic with the
 record, so a rollback removes all three changes. The backend is replaceable
 without changing table views, query parameters, CLI output or models.
