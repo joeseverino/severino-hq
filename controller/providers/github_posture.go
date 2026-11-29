@@ -172,12 +172,19 @@ func severityCounts(severities []string) map[string]int {
 // its merge ref by severity, where the repository's own were read: a pull
 // request GitHub holds no merge ref of (one that conflicts, answered 404) is
 // left unread, any other failure refuses the part on that pull request, and a
-// spent allowance ends the reads.
+// spent allowance ends the reads. One whose head and checks are as HQ holds
+// them, every check ended, keeps the alerts HQ holds: an analysis is a check.
 func (g *githubRepository) pullAlerts(ctx context.Context, pulls []GitHubOpenPullRequestRecord, read map[runtime.ReadingPartName]map[string]int) error {
 	if _, ok := read[runtime.PartCodeScanning]; !ok {
 		return nil
 	}
 	for i := range pulls {
+		if held, ok := g.alerted[pulls[i].Number]; ok && held.Head == pulls[i].Head && pulls[i].Checks != nil && pulls[i].Checks.Running == 0 {
+			if checks, err := recast[[]GitHubCheckRun](held.CheckRuns); err == nil && slices.Equal(checks, pulls[i].CheckRuns) {
+				pulls[i].Alerts = map[runtime.ReadingPartName]map[string]int{runtime.PartCodeScanning: held.CodeScanning}
+				continue
+			}
+		}
 		alerts, err := g.codeScanning(ctx, new(fmt.Sprintf("refs/pull/%d/merge", pulls[i].Number)))
 		answered, _ := errors.AsType[*ProviderError](err)
 		if answered != nil && answered.Limited {

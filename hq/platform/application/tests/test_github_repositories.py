@@ -6,7 +6,12 @@ from datetime import UTC, datetime, timedelta
 from django.test import SimpleTestCase, TestCase
 
 from hq.domains.control_plane.models import ProviderInventory
-from hq.domains.control_plane.observations.github import FULL_READ_EVERY, REPOSITORY_KIND
+from hq.domains.control_plane.observations.github import (
+    FULL_READ_EVERY,
+    PULL_REQUEST_KIND,
+    REPOSITORY_KIND,
+    WORKFLOW_RUN_KIND,
+)
 
 from ..github_repositories import due, plan
 from ..inventory import record_inventory
@@ -38,6 +43,47 @@ class PlanTests(TestCase):
         held = {entry["repository"]: entry for entry in plan(READ_AT + timedelta(minutes=1))["held"]}
 
         self.assertEqual((held["example/alpha"]["fingerprint"], held["example/beta"]["fingerprint"]), ("f1", ""))
+
+    def test_the_plan_hands_back_what_a_read_need_not_ask_again(self):
+        failure = {"step": "Test", "error": "exit 1", "log": [], "job": 61}
+        check = {"name": "test", "status": "completed", "conclusion": "failure"}
+        sweep(read("example/alpha"))
+        record_inventory(
+            {
+                WORKFLOW_RUN_KIND: {
+                    "ok": True,
+                    "records": [
+                        {
+                            "connection_ref": "github",
+                            "repository": "example/alpha",
+                            "failures": {"test": failure, "lint": {"error": "no workflow's", "job": 0}},
+                        }
+                    ],
+                },
+                PULL_REQUEST_KIND: {
+                    "ok": True,
+                    "records": [
+                        {
+                            "connection_ref": "github",
+                            "repository": "example/alpha",
+                            "number": 5,
+                            "head": "bbbb",
+                            "check_runs": [check],
+                            "checks": {"failures": {"test": failure}},
+                            "alerts": {"code_scanning": {"high": 1}},
+                        },
+                        {"connection_ref": "github", "repository": "example/alpha", "number": 6, "head": "eeee"},
+                    ],
+                },
+            }
+        )
+
+        (held,) = plan(READ_AT + timedelta(minutes=1))["held"]
+
+        self.assertEqual([failure["job"] for failure in held["failures"]], [61])
+        self.assertEqual(
+            held["pulls"], [{"number": 5, "head": "bbbb", "check_runs": [check], "code_scanning": {"high": 1}}]
+        )
 
     def test_the_plan_is_empty_before_the_first_read(self):
         self.assertEqual(plan(), {"held": []})

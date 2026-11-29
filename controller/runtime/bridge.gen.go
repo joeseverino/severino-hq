@@ -2161,6 +2161,7 @@ type GitHubOpenPullRequestChecks struct {
 type GitHubOpenPullRequestJobFailure struct {
 	Annotations []GitHubOpenPullRequestAnnotation `json:"annotations,omitempty"`
 	Error       string                            `json:"error,omitempty"`
+	Job         int                               `json:"job,omitempty"`
 	Log         []string                          `json:"log,omitempty"`
 	Step        string                            `json:"step,omitempty"`
 }
@@ -2174,7 +2175,7 @@ type GitHubOpenPullRequestPullFile struct {
 	Status    string `json:"status,omitempty"`
 }
 
-// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is its head's with why each failing job failed, None for no head, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
+// GitHubOpenPullRequestRecord One open pull request. “check_runs“ is every check on its head, and “mergeable_state“ and “review_state“ GitHub's own words for whether it can merge and where its review stands (“github_pulls.go“). “checks“ is the same checks with why each failing job failed, None for no head or where “pull_states“ is refused, and “alerts“ the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under “renovate/“), “files“ is each file it changes, one page of them, and “changed_files“ how many GitHub says it changes; they are None and 0 for any other. “apps“ is “{app, read, images: [{service, before, after}]}“ per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (“github_compose.go“).
 type GitHubOpenPullRequestRecord struct {
 	Alerts          map[string]map[string]int       `json:"alerts,omitempty"`
 	Apps            []map[string]any                `json:"apps,omitempty"`
@@ -2229,6 +2230,14 @@ type GitHubProfileRecord struct {
 	URL         string           `json:"url,omitempty"`
 	Watched     []map[string]any `json:"watched,omitempty"`
 	Website     string           `json:"website,omitempty"`
+}
+
+// GitHubPullHeld One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.
+type GitHubPullHeld struct {
+	CheckRuns    []GitHubOpenPullRequestCheckRun `json:"check_runs"`
+	CodeScanning map[string]int                  `json:"code_scanning"`
+	Head         string                          `json:"head"`
+	Number       int                             `json:"number"`
 }
 
 // GitHubPullRequestSpec A github.pull_request declaration: what a merge merges.
@@ -2286,10 +2295,12 @@ type GitHubRepositoryDeployKey struct {
 	Title     string `json:"title,omitempty"`
 }
 
-// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), and whether a full read is due.
+// GitHubRepositoryHeld One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.
 type GitHubRepositoryHeld struct {
-	Due         bool   `json:"due"`
-	Fingerprint string `json:"fingerprint"`
+	Due         bool                              `json:"due"`
+	Failures    []GitHubOpenPullRequestJobFailure `json:"failures"`
+	Fingerprint string                            `json:"fingerprint"`
+	Pulls       []GitHubPullHeld                  `json:"pulls"`
 
 	// Repository owner/name, as GitHubRepositoryRecord's repository.
 	Repository string `json:"repository"`
@@ -2304,6 +2315,7 @@ type GitHubRepositoryHeld struct {
 type GitHubRepositoryJobFailure struct {
 	Annotations []GitHubRepositoryAnnotation `json:"annotations,omitempty"`
 	Error       string                       `json:"error,omitempty"`
+	Job         int                          `json:"job,omitempty"`
 	Log         []string                     `json:"log,omitempty"`
 	Step        string                       `json:"step,omitempty"`
 }
@@ -2462,6 +2474,7 @@ type GitHubWorkflowRunCheckRun struct {
 type GitHubWorkflowRunJobFailure struct {
 	Annotations []GitHubWorkflowRunAnnotation `json:"annotations,omitempty"`
 	Error       string                        `json:"error,omitempty"`
+	Job         int                           `json:"job,omitempty"`
 	Log         []string                      `json:"log,omitempty"`
 	Step        string                        `json:"step,omitempty"`
 }

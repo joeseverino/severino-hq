@@ -2578,7 +2578,7 @@
       },
       "GitHubRepositoryHeld": {
         "type": "object",
-        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), and whether a full read is due.",
+        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.",
         "properties": {
           "repository": {
             "type": "string",
@@ -2589,13 +2589,58 @@
           },
           "due": {
             "type": "boolean"
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
+            }
+          },
+          "pulls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubPullHeld"
+            }
           }
         },
         "additionalProperties": false,
         "required": [
           "repository",
           "fingerprint",
-          "due"
+          "due",
+          "failures",
+          "pulls"
+        ]
+      },
+      "GitHubPullHeld": {
+        "type": "object",
+        "description": "One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          },
+          "check_runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+            }
+          },
+          "code_scanning": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "head",
+          "check_runs",
+          "code_scanning"
         ]
       },
       "DependencyUpdatesPlan": {
@@ -4478,6 +4523,10 @@
             },
             "maxItems": 50,
             "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -4509,7 +4558,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestRecord": {
-        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is its head's with why each failing job failed, None for no head, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
+        "description": "One open pull request. ``check_runs`` is every check on its head, and ``mergeable_state`` and ``review_state`` GitHub's own words for whether it can merge and where its review stands (``github_pulls.go``). ``checks`` is the same checks with why each failing job failed, None for no head or where ``pull_states`` is refused, and ``alerts`` the open code scanning alerts on its merge ref, absent where they were not read. For one Renovate opened (its branch under ``renovate/``), ``files`` is each file it changes, one page of them, and ``changed_files`` how many GitHub says it changes; they are None and 0 for any other. ``apps`` is ``{app, read, images: [{service, before, after}]}`` per app whose directory it changes, each service whose image differs at its head, in a repository opted in to updates, and None otherwise (``github_compose.go``).",
         "properties": {
           "connection_ref": {
             "type": "string"
@@ -4908,6 +4957,10 @@
             },
             "maxItems": 50,
             "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
           }
         },
         "type": "object"
@@ -5480,6 +5533,10 @@
             },
             "maxItems": 50,
             "type": "array"
+          },
+          "job": {
+            "default": 0,
+            "type": "integer"
           }
         },
         "type": "object"

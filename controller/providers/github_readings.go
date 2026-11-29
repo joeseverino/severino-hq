@@ -3,6 +3,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -330,12 +331,15 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
-	read := func(i int) {
+	// A read takes from HQ's plan what it holds that cannot have moved; one
+	// only HQ's clock asked for reads every pull request's alerts afresh.
+	read := func(i int, due bool) {
 		if failures[i] = ctx.Err(); failures[i] != nil {
 			return
 		}
 		g := r.githubRepository(ctx, c, names[i])
 		g.updater = updater
+		g.holding(held[names[i]], due)
 		found, err := g.read(ctx)
 		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], r.Now().UTC().Format(time.RFC3339)
 		records[i], failures[i] = &found, err
@@ -346,13 +350,13 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	for i, name := range names {
 		if told != nil {
 			if reads(name) {
-				group.Go(func() error { read(i); return nil })
+				group.Go(func() error { read(i, false); return nil })
 			}
 			continue
 		}
 		standing, isHeld := held[name]
 		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
-			group.Go(func() error { read(i); return nil })
+			group.Go(func() error { read(i, false); return nil })
 			continue
 		}
 		if standing.Due {
@@ -368,7 +372,7 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		if r.GitHubSpent() >= githubSweepCeiling/2 {
 			break
 		}
-		read(i)
+		read(i, true)
 	}
 	if err := ctx.Err(); err != nil {
 		return githubPass{err: err}
@@ -433,10 +437,44 @@ type githubRepository struct {
 	// read once in a repository's read.
 	checksAt map[string][]githubapi.CheckRun
 	suitesAt map[int][]githubapi.CheckRun
-	// failed is why each failing check run failed, by its id, read once in a
-	// repository's read: a pull request's head and its branch's runs share
-	// their jobs.
+	// failed is why each failing check run failed, by its id, read once: a
+	// pull request's head and its branch's runs share their jobs, and what
+	// HQ holds is never read again.
 	failed map[int]GitHubFailure
+	// alerted is each open pull request HQ holds the code scanning alerts of,
+	// by its number.
+	alerted map[int]runtime.GitHubPullHeld
+}
+
+// holding takes what HQ holds of the repository that a read need not ask
+// again: every failure of a job, and, for a read that was not only due, each
+// pull request's alerts. GitHub ties a conditional request's ETag to the
+// token that was answered (https://github.com/orgs/community/discussions/75228,
+// https://github.com/github/docs/issues/34689), and each pass mints its own,
+// so HQ's own record is what spares a second request.
+func (g *githubRepository) holding(held runtime.GitHubRepositoryHeld, due bool) {
+	failures, _ := recast[[]GitHubFailure](held.Failures)
+	g.failed = map[int]GitHubFailure{}
+	for _, failure := range failures {
+		g.failed[failure.Job] = failure
+	}
+	if !due {
+		g.alerted = map[int]runtime.GitHubPullHeld{}
+		for _, pull := range held.Pulls {
+			g.alerted[pull.Number] = pull
+		}
+	}
+}
+
+// recast is a value of a type the bridge contract generates as the reading's
+// own type that names the same JSON.
+func recast[T any](from any) (T, error) {
+	var found T
+	data, err := json.Marshal(from)
+	if err == nil {
+		err = json.Unmarshal(data, &found)
+	}
+	return found, err
 }
 
 // githubRepositoryRead is what one repository's read reports: its record, its

@@ -189,6 +189,9 @@ class JobFailure(ObservationRecord):
     error: str = ""
     log: list[str] = []
     annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
+    # The job's id, 0 for a check no workflow owns: a job that ended never
+    # changes, so a later read takes its failure from HQ's plan by this id.
+    job: int = 0
 
 
 class Checks(ObservationRecord):
@@ -220,7 +223,8 @@ class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it
     can merge and where its review stands (``github_pulls.go``). ``checks`` is
-    its head's with why each failing job failed, None for no head, and
+    the same checks with why each failing job failed, None for no head or
+    where ``pull_states`` is refused, and
     ``alerts`` the open code scanning alerts on its merge ref, absent where
     they were not read. For one Renovate opened (its branch under
     ``renovate/``), ``files`` is each file it changes, one page of them, and

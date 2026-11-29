@@ -244,10 +244,10 @@ func (f *githubFake) refuse(host, key string, code int) {
 	f.status[host+" "+key] = code
 }
 
-func (f *githubFake) answer(host, key, body string) {
+func (f *githubFake) answer(key, body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.routes[host+" "+key] = body
+	f.routes[githubFakeAPI+" "+key] = body
 }
 
 func (f *githubFake) recorded() []githubFakeCall {
@@ -448,7 +448,7 @@ func TestGitHubProbe(t *testing.T) {
 		}
 	}
 
-	h.answer(githubFakeAPI, "/app", `{}`)
+	h.answer("/app", `{}`)
 	if _, err := h.r.githubProbe(t.Context(), "hq-app"); func() runtime.FailureClass { f, _, _ := runtime.Classify(err); return f }() != runtime.FailureClassCredential {
 		t.Fatalf("an app GitHub does not name is a refused credential: %v", err)
 	}
@@ -706,14 +706,14 @@ func TestGitHubRepositoryReading(t *testing.T) {
 			`"mergeable_state":"blocked","review_state":"review_required","check_runs":[{"name":"build","status":"completed","conclusion":"success","started_at":"2030-01-03T00:00:00Z","completed_at":"2030-01-03T00:04:00Z","url":"https://github.com/example/app/runs/41"},` +
 			`{"name":"test","status":"in_progress","conclusion":"","started_at":"2030-01-03T01:00:00Z"},{"name":"example/scan","status":"completed","conclusion":"failure","started_at":"2030-01-03T00:02:00Z","url":"https://scan.example.com/42"}],"carried":false},` +
 			`{"connection_ref":"hq-app","repository":"example/app","number":5,"title":"Bump","url":"https://github.com/example/app/pull/5","author":"octo","draft":true,"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":"bbbb","base":"","branch":"bump","base_branch":"","labels":[],"head_repository":"",` +
-			`"checks":{"state":"failure","total":1,"failing":["test"],"running":0,"names":["test"],"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"]}}},` +
+			`"checks":{"state":"failure","total":1,"failing":["test"],"running":0,"names":["test"],"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"],"job":61}}},` +
 			`"files":null,"changed_files":0,"apps":null,"alerts":{"code_scanning":{"high":1}},"mergeable_state":"draft","review_state":"","check_runs":[{"name":"test","status":"completed","conclusion":"failure"}],"carried":false}]`},
 		{"each open Dependabot alert, its package from the dependency or the vulnerability", record.DependabotAlerts, `[{"number":3,"package":"example-lib","ecosystem":"npm","manifest_path":"web/package.json","severity":"critical","first_patched_version":"2.0.1","url":"https://github.com/example/app/security/dependabot/3"},` +
 			`{"number":2,"package":"example.com/unfixed","ecosystem":"go","manifest_path":"go.mod","severity":"high","first_patched_version":null,"url":"https://github.com/example/app/security/dependabot/2"}]`},
 		{"each workflow's newest run on each branch, under its name now, with its jobs and why each failing one failed", runs, `[{"connection_ref":"hq-app","repository":"example/app","id":3,"name":"CI","status":"waiting","conclusion":"","event":"push","branch":"main","sha":"aaaa000000000000000000000000000000000000","url":"https://github.com/example/app/actions/runs/3","created_at":"2030-01-03T00:00:00Z",` +
 			`"jobs":[{"name":"test","status":"completed","conclusion":"success"},{"name":"lint","status":"in_progress","conclusion":""}],"carried":false},` +
 			`{"connection_ref":"hq-app","repository":"example/app","id":6,"name":"CI","status":"completed","conclusion":"failure","event":"pull_request","branch":"bump","sha":"bbbb","url":"https://github.com/example/app/actions/runs/6","created_at":"2030-01-05T00:00:00Z","jobs":[{"name":"test","status":"completed","conclusion":"failure"}],` +
-			`"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"]}},"carried":false}]`},
+			`"failures":{"test":{"step":"Test","error":"Process completed with exit code 1.","log":["FAIL example.test"],"job":61}},"carried":false}]`},
 		{"waiting", record.Waiting[0].Environments, `["production"]`},
 		{"release", record.Release, `{"tag":"v1.2.0","url":"https://github.com/example/app/releases/v1.2.0","published_at":"2030-01-01T00:00:00Z"}`},
 		{"production's releases, newest first, each with what its job verified, the outcome its deploy reported, who approved its run, its commit's subject and the pull request that merged it", record.Deployments, `[{"environment":"production","sha":"aaaa","created_at":"2030-01-02T00:00:00Z","state":"success","url":"https://github.com/example/app/actions/runs/3/job/77?pr=1","verified":[{"name":"Verify signature","conclusion":"success"}],"check_failed":false,"image":"ghcr.io/example/app/composition@sha256:aaaa","approved_by":"example","subject":"Show what changed in a release","pull_request":{"number":7,"title":"Show what changed in a release","url":"https://github.com/example/app/pull/7"}},` +

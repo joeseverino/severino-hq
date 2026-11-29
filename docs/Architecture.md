@@ -965,7 +965,7 @@ its machine no longer lists (`inventory.retire_departed`).
 
 **GitHub's hourly allowance is shared**, so the controller keeps its own reads
 far from it. The installation's allowance (5,000 requests an hour) also pays for
-the deploy pipeline's reports and the dependency update run. Three promises
+the deploy pipeline's reports and the dependency update run. Four promises
 follow, each held by `controller/providers/github_spend_test.go`:
 
 - A sweep where no repository changed spends next to nothing.
@@ -981,6 +981,11 @@ follow, each held by `controller/providers/github_spend_test.go`:
   other repository is sent carried, and HQ keeps its record
   (`ObservationSpec.from_last`). A conditional request would not do this job:
   GitHub's ETag follows the token's text, and every sweep mints a new token.
+- A full read spends on what moved, not on how many pull requests are open.
+  Every open pull request's head checks come from one GraphQL query. HQ's
+  plan hands back each job failure it holds by the job's id, and each pull
+  request's code scanning counts with the head and checks they were read at,
+  so a job's log is read once and a settled head's alerts once.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
   counts, and stops reads under that installation for the rest of the sweep at

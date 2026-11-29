@@ -106,7 +106,8 @@ def _record(pull: Mapping[str, Any]) -> dict[str, Any]:
             {field: str(run.get(field) or "") for field in typed_keys(JobRow)} for run in pull.get("check_runs") or ()
         ],
         "failures": {
-            name: JobFailure.model_validate(failure).model_dump(mode="json") for name, failure in failures.items()
+            name: JobFailure.model_validate(failure).model_dump(mode="json", include=set(typed_keys(FailureRow)))
+            for name, failure in failures.items()
         },
     }
 

@@ -28,12 +28,15 @@ import (
 // GitHubFailure is why one job failed: the step it failed at, the error
 // GitHub's log marks there, the step's last lines of output before it, and
 // the annotations its check run carries. A log GitHub would not hand out
-// leaves the error and lines unsaid, and is a refused job_logs part.
+// leaves the error and lines unsaid, and is a refused job_logs part. Job is
+// the job's id once its log was read: a job that ended never changes, so HQ's
+// plan hands the failure back by it and no later read asks again.
 type GitHubFailure struct {
 	Step        string             `json:"step"`
 	Error       string             `json:"error"`
 	Log         []string           `json:"log"`
 	Annotations []GitHubAnnotation `json:"annotations,omitempty"`
+	Job         int                `json:"job,omitempty"`
 }
 
 // GitHubAnnotation is one annotation of a failing job's check run, in
@@ -89,7 +92,7 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
 			return found, nil
 		}
-		found.Error, found.Log = said, lines
+		found.Error, found.Log, found.Job = said, lines, job
 		return found, nil
 	}
 	return GitHubFailure{}, nil

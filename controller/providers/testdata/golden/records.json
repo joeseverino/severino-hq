@@ -404,7 +404,8 @@
                 "level": "example",
                 "message": "example"
               }
-            ]
+            ],
+            "job": 1
           }
         }
       },
@@ -543,7 +544,8 @@
                 "level": "example",
                 "message": "example"
               }
-            ]
+            ],
+            "job": 1
           }
         }
       },
@@ -794,7 +796,8 @@
               "level": "example",
               "message": "example"
             }
-          ]
+          ],
+          "job": 1
         }
       },
       "carried": true

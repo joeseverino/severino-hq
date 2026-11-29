@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -298,5 +299,134 @@ func TestEveryStopForAnAllowanceIsMarkedLimited(t *testing.T) {
 	refused := githubRefusal(http.Header{}, &ProviderError{HTTPStatus: http.StatusForbidden, Failure: runtime.FailureClassPermission}, now)
 	if limited(refused) {
 		t.Errorf("a refusal of permission is no limit: %#v", refused)
+	}
+}
+
+// What one read of a repository spends of the installation's allowance as its
+// open pull requests and their failing jobs grow, and what a second read
+// spends once HQ holds the first: a pull request's checks are GraphQL's, and
+// what HQ holds of a job that failed or of a settled head is not asked again.
+
+// githubBudgetPulls is example/app with pulls open pull requests, each head
+// failing failing jobs of one workflow's run, as GitHub's REST and GraphQL
+// APIs answer them.
+func githubBudgetPulls(h *githubHarness, pulls, failing int) {
+	api := func(path string) string { return githubFakeAPI + " /repos/example/app" + path }
+	listed, states := []string{}, []string{}
+	h.mu.Lock()
+	h.routes[api("/actions/runs?per_page=50")] = `{"workflow_runs":[{"id":2,"name":"CI","workflow_id":11,"status":"completed","conclusion":"success","event":"push","head_branch":"main","head_sha":"aaaa","created_at":"2030-01-02T00:00:00Z"},
+		{"id":90,"name":"CI","workflow_id":11,"status":"completed","conclusion":"failure","event":"pull_request","head_branch":"feature","head_sha":"ffff","check_suite_id":900,"created_at":"2030-01-02T00:00:00Z"}]}`
+	h.routes[api("/check-suites/900/check-runs?per_page=100")] = `{"check_runs":[]}`
+	h.mu.Unlock()
+	for i := range pulls {
+		number, head := 100+i, fmt.Sprintf("%040x", 0xf000+i)
+		listed = append(listed, fmt.Sprintf(`{"number":%d,"title":"Change %d","html_url":"https://github.com/example/app/pull/%d","user":{"login":"octo"},"draft":false,
+			"created_at":"2030-01-01T00:00:00Z","updated_at":"2030-01-02T00:00:00Z","head":{"sha":"%s","ref":"change-%d","repo":{"full_name":"example/app"}},"base":{"sha":"dddd","ref":"main"},"labels":[]}`, number, i, number, head, i))
+		runs := []string{`{"id":` + strconv.Itoa(9000+i) + `,"name":"build","status":"completed","conclusion":"success","started_at":"2030-01-01T00:00:00Z","check_suite":{"id":900}}`}
+		contexts := []string{`{"__typename":"CheckRun","databaseId":` + strconv.Itoa(9000+i) + `,"name":"build","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2030-01-01T00:00:00Z","checkSuite":{"databaseId":900,"workflowRun":{"event":"pull_request","displayTitle":"Change"}}}`}
+		for j := range failing {
+			job := 10000 + 10*i + j
+			runs = append(runs, fmt.Sprintf(`{"id":%d,"name":"test-%d","status":"completed","conclusion":"failure","started_at":"2030-01-01T00:00:00Z","check_suite":{"id":900}}`, job, j))
+			contexts = append(contexts, fmt.Sprintf(`{"__typename":"CheckRun","databaseId":%d,"name":"test-%d","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2030-01-01T00:00:00Z","checkSuite":{"databaseId":900,"workflowRun":{"event":"pull_request","displayTitle":"Change"}}}`, job, j))
+			h.answer("/repos/example/app/actions/jobs/"+strconv.Itoa(job), fmt.Sprintf(`{"id":%d,"steps":[{"name":"Test","number":2,"conclusion":"failure"}]}`, job))
+			h.stepLog(job, 2, githubLog("go test ./...", "##[error]Process completed with exit code 1."))
+		}
+		h.answer("/repos/example/app/commits/"+head+"/check-runs?per_page=100", `{"check_runs":[`+strings.Join(runs, ",")+`]}`)
+		h.answer(fmt.Sprintf("/repos/example/app/code-scanning/alerts?ref=refs/pull/%d/merge&state=open&per_page=100", number), `[]`)
+		states = append(states, fmt.Sprintf(`{"number":%d,"mergeStateStatus":"BLOCKED","reviewDecision":null,"statusCheckRollup":{"contexts":{"nodes":[%s]}}}`, number, strings.Join(contexts, ",")))
+	}
+	h.answer("/repos/example/app/pulls?state=open&per_page=30", `[`+strings.Join(listed, ",")+`]`)
+	h.answer("/repos/example/app/pull_states", `{"data":{"repository":{"pullRequests":{"nodes":[`+strings.Join(states, ",")+`]}}}}`)
+}
+
+// githubBudgetRead is one pass that reads example/app in full, as an event
+// about it asks, under the plan HQ sends, and what GitHub counted for it.
+func githubBudgetRead(t *testing.T, h *githubHarness, plan string) (githubPass, int) {
+	t.Helper()
+	h.r.told = []runtime.ForcedRead{{Kind: runtime.ResourceKindGitHubRepository, Subject: "example/app", Kinds: []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}}}
+	if err := json.Unmarshal([]byte(plan), &h.r.Repositories); err != nil {
+		t.Fatal(err)
+	}
+	ctx, done := h.r.BeginSnapshot(t.Context())
+	defer done()
+	h.mu.Lock()
+	before := h.counted
+	h.mu.Unlock()
+	pass := h.r.githubRepositories(ctx)
+	if pass.err != nil || len(pass.repositories) != 1 {
+		t.Fatalf("pass %+v", pass)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return pass, h.counted - before
+}
+
+// githubBudgetPlan is the plan HQ sends once it holds a pass's records, as
+// github_repositories.plan derives it: each held pull request whose checks
+// had settled with its head and code scanning counts, and each failure a job
+// id names.
+func githubBudgetPlan(t *testing.T, pass githubPass) string {
+	t.Helper()
+	records := func(of []any) []map[string]any {
+		data, _ := json.Marshal(of)
+		var found []map[string]any
+		if err := json.Unmarshal(data, &found); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	failures := []any{}
+	held := func(checks any) {
+		named, _ := checks.(map[string]any)
+		said, _ := named["failures"].(map[string]any)
+		for _, failure := range said {
+			if job, _ := failure.(map[string]any)["job"].(float64); job > 0 {
+				failures = append(failures, failure)
+			}
+		}
+	}
+	repository := records(pass.repositories)[0]
+	held(repository["checks"])
+	for _, run := range records(pass.runs) {
+		held(map[string]any{"failures": run["failures"]})
+	}
+	pulls := []any{}
+	for _, pull := range records(pass.pulls) {
+		held(pull["checks"])
+		checks, _ := pull["checks"].(map[string]any)
+		alerts, _ := pull["alerts"].(map[string]any)
+		if counts, read := alerts[string(runtime.PartCodeScanning)]; read && checks != nil && checks["running"] == float64(0) {
+			pulls = append(pulls, map[string]any{"number": pull["number"], "head": pull["head"], "check_runs": pull["check_runs"], "code_scanning": counts})
+		}
+	}
+	plan, _ := json.Marshal(map[string]any{"held": []any{map[string]any{
+		"repository": "example/app", "fingerprint": repository["fingerprint"], "due": false, "pulls": pulls, "failures": failures,
+	}}})
+	return string(plan)
+}
+
+// One read spends the same whatever its open pull requests and their failing
+// jobs number, past the jobs' failures read once; a second read of what HQ
+// already holds spends nothing on either.
+func TestARepositoryReadSpendsInProportionToWhatChanged(t *testing.T) {
+	spent := map[[2]int][2]int{}
+	for _, size := range [][2]int{{0, 0}, {10, 0}, {10, 1}, {30, 0}, {30, 1}} {
+		h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
+		githubBudgetPulls(h, size[0], size[1])
+		first, full := githubBudgetRead(t, h, `{"held":[]}`)
+		_, again := githubBudgetRead(t, h, githubBudgetPlan(t, first))
+		spent[size] = [2]int{full, again}
+		t.Logf("%d open pull requests, %d failing jobs each: a first read spent %d, a second %d", size[0], size[1], full, again)
+	}
+	empty := spent[[2]int{0, 0}]
+	for size, read := range spent {
+		// A first read pays once for each pull request's code scanning and
+		// three times for each failing job's why; a second pays for neither.
+		if want := empty[0] + size[0]*(1+3*size[1]); read[0] > want {
+			t.Errorf("%v: a first read spent %d, more than %d", size, read[0], want)
+		}
+		if read[1] > empty[1] {
+			t.Errorf("%v: a second read spent %d, more than the %d of a repository with no pull requests", size, read[1], empty[1])
+		}
 	}
 }
