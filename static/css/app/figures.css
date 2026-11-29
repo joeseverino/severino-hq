@@ -287,7 +287,9 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
 /* A chip in a cell is a box of its own, which would leave a break after it, so its link lays chip and arrow out as one row: the chip gives way, the arrow stays. */
 td .external-link:has(> code:only-child) { display: inline-flex; align-items: baseline; max-width: 100%; }
 td .external-link:has(> code:only-child) > * { min-width: 0; }
-/* A box that wraps is as wide as its line, so the arrow after it would stand alone at the line's end. In a link a name (its sole token) and a chip run inline instead, their parts set on each line, and the arrow follows the last word. */
+/* A box that wraps is as wide as its line, so the arrow after it would stand alone at the line's end. In a link a name (its sole token) and a chip run inline instead, their parts set on each line, and the arrow follows the last word. The link is then the box a name is: it moves to the next line whole, its arrow with it, and wraps at the name's seams only where it alone is longer than its line. A fact's value lays its chips out on its own lines (below), and a band's sets each link as a target of its own. */
+.external-link:not(td *, th *):has(> :is(code, .token[data-sole])) { display: inline-block; max-width: 100%; baseline-source: first; }
+.fact-value:not(.facts-band *) .external-link:has(> :is(code, .token[data-sole])) { display: inline; }
 .external-link:not(td *, th *) > :is(code, .token[data-sole]),
 .external-link:not(td *, th *) > code > .token { display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 /* Each line of such a chip draws its padding, so a part on a line of its own takes the line less the chip's two sides. A part longer than that wraps inside its own box, which the chip's ground reaches only if the box paints it too. */
