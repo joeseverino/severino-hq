@@ -20,7 +20,6 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
 lazy from hq.domains.projects.models import Project
-lazy from hq.domains.projects.services import last_push
 lazy from hq.platform.core.network import split_host_port
 
 from .absence import Absent, Unreadable
@@ -34,7 +33,7 @@ lazy from . import history, machines
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
 lazy from .containers import standings_on
-lazy from .github_estate import repository_for
+lazy from .github_estate import last_push, repository_for
 lazy from .history import HistoryGroup
 lazy from .infrastructure import ResourceState
 lazy from .npm_sections import access

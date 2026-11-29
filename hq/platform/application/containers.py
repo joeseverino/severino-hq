@@ -28,7 +28,6 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
-lazy from hq.domains.projects.services import projects_by_repository
 
 from .container_state import ContainerState, HealthCheck, uptime_of
 from .container_words import UP_TO_DATE, ImageStandingWords
@@ -41,7 +40,7 @@ from .moments import Span, moment
 from .projection import projection_scope, read_once
 from .tone import Tone
 from .ui import counted
-lazy from . import connections
+lazy from . import connections, domains
 lazy from .app_updates import builds
 lazy from .attestations import github_source, module_repository
 lazy from .container_hardening import hardening_of
@@ -549,7 +548,7 @@ class Container:
     def project(self) -> Any:
         """The project that tracks the repository its image is built from."""
 
-        return projects_by_repository().get(repository_key(self.standing.source))
+        return domains.by_repository().get(repository_key(self.standing.source))
 
     @property
     def url(self) -> str:

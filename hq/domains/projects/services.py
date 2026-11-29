@@ -30,10 +30,10 @@ from hq.platform.application.answer_fields import (
     UpdatedAt,
 )
 from hq.platform.application.command_fields import Describe
-from hq.platform.application.domains import records_of
+from hq.platform.application.domains import by_repository, records_of
 from hq.platform.application.github_public import repository_key
 from hq.platform.application.outbound_work import OutboundWork
-from hq.platform.application.projection import addressable, iso, listing, projection_scope, read_once
+from hq.platform.application.projection import addressable, iso, listing, projection_scope
 from hq.platform.application.record_errors import RecordConflict, RecordNotFound
 from hq.platform.application.record_fields import Notes, PublishedUrl, Slug, one_of
 from hq.platform.application.record_links import linked
@@ -49,7 +49,7 @@ lazy from hq.platform.application import capabilities
 lazy from hq.platform.application.action_links import READ_NOW_CAPABILITY
 lazy from hq.platform.application.dependency_updates import last_run
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
-lazy from hq.platform.application.github_estate import Repository, repositories, repository_for
+lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.plugins import installed_plugins
@@ -76,23 +76,6 @@ type DependencyUpdates = Annotated[
 ]
 
 _PROJECT = Held("That project was not found.", "That project changed after it was read.")
-
-
-def projects_by_repository() -> dict[str, Project]:
-    """Every project that names a GitHub repository, by its ``repository_key``.
-
-    Read once per projection. Look one up with ``repository_key`` of the other
-    side's URL or name.
-    """
-
-    def load() -> dict[str, Project]:
-        found = {}
-        for project in Project.objects.exclude(repository_url=""):
-            if key := repository_key(project.repository_url):
-                found[key] = project
-        return found
-
-    return read_once("projects.by_repository", load)
 
 
 def hq_sections(repository_url: str) -> tuple[tuple[str, str], ...]:
@@ -126,7 +109,7 @@ def built_from(plugin_id: str) -> EntityLink | None:
         (repository_key(manifest.source_repository) for manifest in installed_plugins() if manifest.id == plugin_id),
         "",
     )
-    project = projects_by_repository().get(wanted) if wanted else None
+    project = by_repository().get(wanted) if wanted else None
     return entity_link("project", project.slug, label=project.name) if project else None
 
 
@@ -147,14 +130,6 @@ class ProjectCommand:
     deployment_notes: DeploymentNotes = ""
     security_notes: SecurityNotes = ""
     notes: Notes = ""
-
-
-def last_push(project: Project) -> datetime | None:
-    """When the project's repository last moved: GitHub's reading of it where
-    the App reads it, else the public read a refresh stored."""
-
-    repository = repository_for(project.repository_url)
-    return (moment(repository.pushed_at) if repository is not None else None) or project.last_push_at
 
 
 def serialize_project(project: Project, *, relationships: bool = False) -> dict[str, Any]:
@@ -467,7 +442,7 @@ def sync_repositories(*, principal: Principal) -> dict[str, Any]:
     writes nothing.
     """
 
-    known = set(projects_by_repository())
+    known = set(by_repository())
     unattached = {project.slug.lower(): project for project in Project.objects.filter(repository_url="")}
     attached: list[str] = []
     created: list[str] = []

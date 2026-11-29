@@ -19,7 +19,6 @@ from hq.domains.projects.services import (
     DEPENDENCY_UPDATES,
     REFRESH,
     hq_sections,
-    projects_by_repository,
 )
 from hq.platform.application import related
 from hq.platform.application.absence import NoneHeld, NotRead
@@ -27,6 +26,7 @@ from hq.platform.application.action_links import capability_action_link
 from hq.platform.application.asks import Ask, AskMixin, Standing, read_standing
 from hq.platform.application.capabilities import capability_words
 from hq.platform.application.dependency_updates import KIND as RUN_KIND, RUN_NOW, asked_at, last_run
+from hq.platform.application.domains import by_repository
 from hq.platform.application.entity_links import entity_link, page_url, record_link, web_url
 from hq.platform.application.github_profile import READ_NOW, profile, standing
 from hq.platform.application.github_public import github_repository, repository_key
@@ -406,7 +406,7 @@ class WatchingView(PageMixin, TemplateView):
 
         owner = self.login.lower()
         # The HQ project each repository is, when one names it, so a row links there.
-        projects = projects_by_repository()
+        projects = by_repository()
         return [
             {"repo": repo, "project": projects.get(repository_key(repo.name))}
             for repo in sorted(
@@ -520,7 +520,7 @@ class PostureView(PageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         found = sorted(postures(), key=lambda item: (not item.unmet, item.subject.private, item.subject.name))
-        projects = projects_by_repository()
+        projects = by_repository()
         context["repositories"] = [
             {"posture": item, "project": projects.get(repository_key(item.subject.name))} for item in found
         ]

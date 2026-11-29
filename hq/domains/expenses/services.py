@@ -5,7 +5,7 @@ from decimal import Decimal
 from functools import partial
 from typing import Annotated, Any, TypedDict
 
-from django.db.models import Count, QuerySet, Sum
+from django.db.models import QuerySet
 from pydantic import Field
 
 from hq.domains.assets.services import PaymentMethod
@@ -14,6 +14,7 @@ from hq.platform.application.answer_fields import DeductibleAmount, PageUrl, Tot
 from hq.platform.application.business_use import BusinessUseShare
 from hq.platform.application.card_items import Kpi
 from hq.platform.application.command_fields import Day, Describe, Names, Refers
+from hq.platform.application.cost_sums import CostTotals, cost_totals, costs_by_category
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.money import money
 from hq.platform.application.projection import listing
@@ -66,50 +67,6 @@ type ExpenseAbout = Annotated[
         api="A `type:key` reference; empty for none.",
     ),
 ]
-
-
-ZERO = Decimal("0.00")
-
-
-@dataclass(frozen=True, slots=True)
-class CostTotals:
-    """What a list of costs adds up to, over every row its filters leave."""
-
-    total: Decimal = ZERO
-    deductible: Decimal = ZERO
-    count: int = 0
-    # A search or a filter is on, so the sums are of what matches.
-    narrowed: bool = False
-
-    def __bool__(self) -> bool:
-        return bool(self.total or self.deductible)
-
-
-# Each sum in the database, in the whole cents each row already holds.
-_SUMS = {"count": Count("pk"), "total": Sum("total_cost"), "deductible": Sum("estimated_deductible_amount")}
-
-
-def _summed(sums: dict[str, Any]) -> CostTotals:
-    return CostTotals(sums["total"] or ZERO, sums["deductible"] or ZERO, sums["count"])
-
-
-def _each_once(rows: QuerySet) -> QuerySet:
-    # A filter that joins (a search) can repeat a row,
-    # so the sums read each row of ``rows`` once.
-    return rows.model.objects.filter(pk__in=rows.order_by().values("pk")).order_by()
-
-
-def cost_totals(rows: QuerySet) -> CostTotals:
-    """What ``rows``, expenses or assets as their filters leave them, add up to."""
-
-    return _summed(_each_once(rows).aggregate(**_SUMS))
-
-
-def costs_by_category(rows: QuerySet) -> tuple[tuple[str, CostTotals], ...]:
-    """What each category of ``rows`` (as ``cost_totals`` reads them) adds up to, the costliest first."""
-
-    grouped = _each_once(rows).values("category").annotate(**_SUMS).order_by("-total", "category")
-    return tuple((row["category"], _summed(row)) for row in grouped)
 
 
 class CostSums(TypedDict):

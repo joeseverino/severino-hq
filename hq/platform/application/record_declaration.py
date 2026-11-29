@@ -38,6 +38,9 @@ class Records:
     wording: tuple[tuple[str, str, str], ...] = ()
     # (verb, variant, words): a mode a page offers its command in (``CapabilitySpec.variants``).
     variants: tuple[tuple[str, str, str], ...] = ()
+    # The field naming the GitHub repository a record is, which joins it to
+    # what HQ reads of that repository (``domains.by_repository``).
+    repository: str = ""
 
     @property
     def called(self) -> str:

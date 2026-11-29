@@ -607,6 +607,14 @@ def repository_for(url: str) -> Repository | None:
     return read_once("github_estate.by_key", load).get(key) if key else None
 
 
+def last_push(record: Any) -> datetime | None:
+    """When a record's repository last moved: GitHub's reading of it where the
+    App reads it, else the public read a refresh stored as its ``last_push_at``."""
+
+    repository = repository_for(record.repository_url)
+    return (moment(repository.pushed_at) if repository is not None else None) or record.last_push_at
+
+
 def build_of(image: str) -> dict[str, Any] | None:
     """What GitHub says about a running image reference: the repository it is
     built from, and whether its digest carries a cosign signature.

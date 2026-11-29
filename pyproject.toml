@@ -222,13 +222,8 @@ allow_indirect_imports = true
 # registry import of projects and assets. The tests drive a domain's commands.
 ignore_imports = [
   "hq.platform.application.tests.** -> hq.**",
-  "hq.platform.application.containers -> hq.domains.projects.services",
   "hq.platform.application.machine_context -> hq.domains.analytics.services",
-  "hq.platform.application.repository_findings -> hq.domains.projects.services",
-  "hq.platform.application.sections -> hq.domains.expenses.services",
-  "hq.platform.application.sections -> hq.domains.projects.services",
   "hq.platform.application.service_context -> hq.domains.analytics.services",
-  "hq.platform.application.service_context -> hq.domains.projects.services",
   "hq.platform.application.sweep -> hq.domains.projects.services",
   "hq.platform.application.topology -> hq.domains.analytics.services",
 ]

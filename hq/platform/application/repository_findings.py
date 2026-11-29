@@ -13,7 +13,6 @@ from typing import Any
 
 from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
-lazy from hq.domains.projects.services import projects_by_repository
 
 from .action_links import read_link
 from .derivations import reached, whole
@@ -39,6 +38,7 @@ from .standard_findings import Help, Measured, Per, Standard
 from .standards import Check
 from .tone import Tone
 from .ui import counted, ended
+lazy from . import domains
 lazy from .plugins import installed_plugins
 
 PROJECTS = "hq.projects"
@@ -208,7 +208,7 @@ def _alerts_said(repo: Repository) -> tuple[str, str, str]:
 def _updates_url(repo: Repository) -> str:
     """The Updates section of the project the repository is, when one is."""
 
-    project = projects_by_repository().get(repository_key(repo.name))
+    project = domains.by_repository().get(repository_key(repo.name))
     return f"{project.get_absolute_url()}#updates" if project else ""
 
 

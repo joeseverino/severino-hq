@@ -33,6 +33,8 @@ from .plugins import (
 from .record_declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
+lazy from .github_public import repository_key
+lazy from .projection import read_once
 lazy from .security import Capability, Principal, could_hold
 
 
@@ -130,6 +132,25 @@ def records_of(resource: str) -> Records:
         if records.resource == resource:
             return records
     raise LookupError(f"No host domain declares records for {resource!r}.")
+
+
+def by_repository() -> dict[str, Any]:
+    """Every record that names a GitHub repository, by its ``repository_key``.
+
+    Read once per projection. Look one up with ``repository_key`` of the other
+    side's URL or name.
+    """
+
+    def found() -> dict[str, Any]:
+        named = {}
+        for records in host_records():
+            if field := records.repository:
+                for record in host_sections.load(records.model).objects.exclude(**{field: ""}):
+                    if key := repository_key(getattr(record, field)):
+                        named[key] = record
+        return named
+
+    return read_once("records.by_repository", found)
 
 
 def extension_domains() -> tuple[Domain, ...]:

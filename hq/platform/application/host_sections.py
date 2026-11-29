@@ -180,6 +180,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             lookup="slug",
             command="hq.domains.projects.services:ProjectCommand",
             save="hq.domains.projects.services:save_project",
+            repository="repository_url",
         ),
     ),
     DomainDescriptor(
