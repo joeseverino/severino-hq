@@ -22,15 +22,19 @@ from .answer_fields import CallMessage
 from .command_fields import Describe, RequiredText
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
-from .record_errors import PolicyError
+from .record_errors import InputError, PolicyError, RecordNotFound
 from .records.saves import Created
 from .release_reports import Kind, NotAReport, parse
 from .release_snapshots import ReleaseReadings, UnitRun, keep
 from .releases import RELEASES, held
 from .security import Capability, Principal
+from .stored_columns import Between
 lazy from .moments import moment
 
 IMPORT = "release.import"
+# What the report field holds, beyond any string: a file ``parse`` reads, which
+# the schema names as its format, so a valid call is drawn from ``EXAMPLES``.
+REPORT_FORMAT = "hq-release-report"
 # The longest report the Mac wrote is under 20 KB.
 MOST_BYTES = 256 * 1024
 NOT_A_REPORT: Final = "The file is not a release report the Mac wrote."
@@ -48,14 +52,21 @@ UNPLACED: Final = (
 
 @dataclass(frozen=True, slots=True)
 class ImportReportCommand:
-    markdown: Annotated[RequiredText, Field(max_length=MOST_BYTES), Describe("The report's file, as the Mac wrote it.")]
+    markdown: Annotated[
+        RequiredText,
+        Field(max_length=MOST_BYTES, json_schema_extra={"contentMediaType": "text/markdown", "format": REPORT_FORMAT}),
+        Describe("The report's file, as the Mac wrote it."),
+    ]
     commit: Annotated[
         str,
         Field(pattern=r"^([0-9a-f]{40})?$"),
+        Between((ANOTHER, UNTIMED)),
         Describe("Its release's whole commit, for one GitHub's reading of the releases no longer holds."),
     ] = ""
     committed_at: Annotated[
-        datetime | None, Describe("That commit's time, an ISO 8601 date-time, where it names the commit.")
+        datetime | None,
+        Between((UNTIMED,)),
+        Describe("That commit's time, an ISO 8601 date-time, where it names the commit."),
     ] = None
     subject: Annotated[str, Field(max_length=200), Describe("That commit's subject line.")] = ""
 
@@ -82,7 +93,7 @@ def _placed(command: ImportReportCommand, release: str) -> tuple[str, datetime, 
     deployment = held().find(release)
     went = moment(deployment.get("ended_at")) or moment(deployment.get("created_at")) if deployment else None
     if deployment is None or went is None:
-        raise PolicyError(UNPLACED, details={"commit": [release]})
+        raise RecordNotFound(UNPLACED, details={"commit": [release]})
     return str(deployment["sha"]), went, command.subject or str(deployment.get("subject") or "")
 
 
@@ -94,7 +105,7 @@ def import_report(command: ImportReportCommand, *, principal: Principal) -> Repo
     try:
         report = parse(command.markdown)
     except NotAReport as refused:
-        raise PolicyError(NOT_A_REPORT, details={"markdown": [str(refused)]}) from refused
+        raise InputError(NOT_A_REPORT, details={"markdown": [str(refused)]}) from refused
     commit, went, subject = _placed(command, report.release)
     production = report.kind == Kind.HISTORY
     taken = ReleaseReadings(
