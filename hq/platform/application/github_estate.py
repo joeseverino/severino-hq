@@ -21,6 +21,7 @@ from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
+    FAILING_CONCLUSIONS,
     LEAKED_CREDENTIALS,
     PROVIDER,
     PULL_REQUEST_KIND,
@@ -78,20 +79,21 @@ class CheckState(NamedTuple):
 
 # Each word GitHub says a check in: its conclusion once it completed, else its
 # status, or the head's combined state; one it adds stands idle in its own words.
+_FAILED_WORDS = {
+    "failure": "Failed",
+    "timed_out": "Timed out",
+    "action_required": "Action required",
+    "startup_failure": "Failed to start",
+}
 CHECK_STATES = {
     "success": CheckState("Passed", asks.DONE),
-    "failure": CheckState("Failed", asks.FAILED),
-    "timed_out": CheckState("Timed out", asks.FAILED),
-    "action_required": CheckState("Action required", asks.FAILED),
-    "startup_failure": CheckState("Failed to start", asks.FAILED),
+    **{name: CheckState(_FAILED_WORDS[name], asks.FAILED) for name in sorted(FAILING_CONCLUSIONS)},
     "pending": CheckState("Running", asks.RUNNING),
     "in_progress": CheckState("Running", asks.RUNNING),
     "queued": CheckState("Queued", asks.QUEUED),
     "waiting": CheckState("Waiting", asks.QUEUED),
     "requested": CheckState("Queued", asks.QUEUED),
 }
-# A run's conclusions that fail it, as the reading's checks count them.
-FAILED = frozenset(name for name, each in CHECK_STATES.items() if each.state == asks.FAILED)
 
 
 def check_state(said: str) -> CheckState:
@@ -126,7 +128,9 @@ def workflow_run(run: Mapping[str, Any]) -> ListRow:
 
     said = str(run.get("conclusion") or run.get("status") or "")
     state = check_state(said) if said else None
-    failing = [str(job.get("name") or "") for job in run.get("jobs") or () if job.get("conclusion") in FAILED]
+    failing = [
+        str(job.get("name") or "") for job in run.get("jobs") or () if job.get("conclusion") in FAILING_CONCLUSIONS
+    ]
     return ListRow(
         RowTitle(str(run.get("name") or "Workflow"), web_url(run.get("url")), external=True),
         detail=dotted(*failing_said(failing, run.get("failures") or {})),
@@ -309,7 +313,7 @@ class Repository:
 
         found = []
         for run in self.runs:
-            if run.get("branch") != self.default_branch or run.get("conclusion") not in FAILED:
+            if run.get("branch") != self.default_branch or run.get("conclusion") not in FAILING_CONCLUSIONS:
                 continue
             if url := web_url(run.get("url")):
                 name = run.get("name") or "Workflow"
