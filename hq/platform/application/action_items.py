@@ -8,7 +8,7 @@ again after clearing. Setting one aside never touches another.
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, TypedDict
@@ -318,8 +318,20 @@ def about_urls(item: Mapping[str, Any]) -> tuple[str, ...]:
     """The pages an item is about: its subject's, and each of what follows
     from it, so it stands on the page of each and is counted there."""
 
+    return tuple(_about(item))
+
+
+def about_choices(items: Iterable[Mapping[str, Any]]) -> tuple[tuple[str, str], ...]:
+    """``(url, name)`` of each page any of ``items`` is about, what the
+    ``about`` filter narrows to, by name."""
+
+    named = {url: label for item in items for url, label in _about(item).items()}
+    return tuple(sorted(named.items(), key=lambda choice: choice[1].casefold()))
+
+
+def _about(item: Mapping[str, Any]) -> dict[str, str]:
     subjects = (item.get("subject"), *(each.get("subject") for each in item.get("consequences", ())))
-    return tuple(dict.fromkeys(subject["url"] for subject in subjects if subject and subject.get("url")))
+    return {subject["url"]: subject["label"] for subject in subjects if subject and subject.get("url")}
 
 
 def _audit(user, message: str, count: int) -> None:
