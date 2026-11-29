@@ -331,8 +331,10 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	updater := sync.OnceValues(func() (string, error) { return r.githubBot(ctx, c) })
 	records := make([]*githubRepositoryRead, len(names))
 	failures := make([]error, len(names))
-	// A read takes from HQ's plan what it holds that cannot have moved; one
-	// only HQ's clock asked for reads every pull request's alerts afresh.
+	// A read takes from HQ's plan what it holds that cannot have moved, the
+	// plan leaving out what an event told of since; one only HQ's clock asked
+	// for reads every pull request's alerts afresh. It is stamped as it
+	// starts, so an event that arrives during it is one HQ's next plan takes.
 	read := func(i int, due bool) {
 		if failures[i] = ctx.Err(); failures[i] != nil {
 			return
@@ -340,8 +342,9 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		g := r.githubRepository(ctx, c, names[i])
 		g.updater = updater
 		g.holding(held[names[i]], due)
+		readAt := r.Now().UTC().Format(time.RFC3339)
 		found, err := g.read(ctx)
-		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], r.Now().UTC().Format(time.RFC3339)
+		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], readAt
 		records[i], failures[i] = &found, err
 	}
 	var group errgroup.Group

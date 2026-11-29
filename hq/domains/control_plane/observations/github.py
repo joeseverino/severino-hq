@@ -35,6 +35,9 @@ FULL_READ_EVERY = timedelta(hours=1)
 # The conclusions that fail a check, a job or a run, as GitHub words them,
 # which the controller reads from the bridge contract (GitHubFailingConclusion).
 FAILING_CONCLUSIONS: frozenset[str] = frozenset({"failure", "timed_out", "action_required", "startup_failure"})
+# The event GitHub sends as a code scanning alert is raised, fixed, dismissed
+# or reopened, whose ref names the pull request whose merge it was found on.
+CODE_SCANNING_ALERT_EVENT = "code_scanning_alert"
 
 # Refusable one at a time: a private repository on a free plan has no code
 # scanning, and that should not hide its pull requests.
@@ -216,6 +219,14 @@ class CheckRun(ObservationRecord):
     conclusion: str = ""
     started_at: Stamp = None
     completed_at: Stamp = None
+    url: str = ""
+
+
+class CodeScanningAlert(ObservationRecord):
+    """One code scanning alert as its event says it stands, in GitHub's words,
+    with its page."""
+
+    state: str = ""
     url: str = ""
 
 

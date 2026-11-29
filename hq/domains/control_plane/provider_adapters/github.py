@@ -265,7 +265,7 @@ _REPOSITORY_EVENTS = {
     "deployment_review": "Deployment review",
     "merge_group": "Merge queue",
     "dependabot_alert": "Dependabot alert",
-    "code_scanning_alert": "Code scanning alert",
+    readings.CODE_SCANNING_ALERT_EVENT: "Code scanning alert",
     "secret_scanning_alert": "Secret scanning alert",
     "workflow_run.completed": "Workflow run completed",
 }
@@ -301,6 +301,34 @@ INBOUND = {
             GitHub.SECRET_SCANNING_ALERTS_READ,
         ),
         facts={
+            # An alert's change, as GitHub's webhook payload says it
+            # (docs.github.com, webhook events and payloads,
+            # code_scanning_alert): its ref names the pull request whose merge
+            # it was found on, so a read takes that pull request's alerts
+            # afresh; a person's dismissal or reopening sends an empty ref, and
+            # the alert stands on every ref, so a read takes them all.
+            readings.CODE_SCANNING_ALERT_EVENT: EventFact(
+                readings.CodeScanningAlert,
+                {"state": "/alert/state", "url": "/alert/html_url"},
+                about="/ref",
+                said_at=("/alert/dismissed_at", "/alert/fixed_at", "/alert/created_at"),
+                narrows=True,
+                example={
+                    "action": "fixed",
+                    "alert": {
+                        "number": 10,
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "html_url": "https://github.com/example/app/security/code-scanning/10",
+                        "state": "fixed",
+                        "dismissed_at": None,
+                        "rule": {"id": "py/sql-injection", "severity": "error", "description": "SQL injection"},
+                        "most_recent_instance": {"ref": "refs/pull/11/merge", "state": "fixed"},
+                    },
+                    "ref": "refs/pull/11/merge",
+                    "commit_oid": "0123456789abcdef0123456789abcdef01234567",
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
             # A job's lifecycle, as GitHub's job object says it
             # (docs.github.com, REST workflow jobs): the one event that says a
             # check started.

@@ -2,6 +2,43 @@
   {
     "path": "/github",
     "event_header": "X-GitHub-Event",
+    "event": "code_scanning_alert",
+    "body": {
+      "action": "fixed",
+      "alert": {
+        "number": 10,
+        "created_at": "2026-01-15T12:00:00Z",
+        "html_url": "https://github.com/example/app/security/code-scanning/10",
+        "state": "fixed",
+        "dismissed_at": null,
+        "rule": {
+          "id": "py/sql-injection",
+          "severity": "error",
+          "description": "SQL injection"
+        },
+        "most_recent_instance": {
+          "ref": "refs/pull/11/merge",
+          "state": "fixed"
+        }
+      },
+      "ref": "refs/pull/11/merge",
+      "commit_oid": "0123456789abcdef0123456789abcdef01234567",
+      "repository": {
+        "full_name": "example/app"
+      }
+    },
+    "told": {
+      "about": "refs/pull/11/merge",
+      "said_at": "2026-01-15T12:00:00Z",
+      "fact": {
+        "state": "fixed",
+        "url": "https://github.com/example/app/security/code-scanning/10"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
     "event": "workflow_job",
     "body": {
       "action": "completed",

@@ -6,10 +6,14 @@ whose answer moved from the fingerprint HQ holds, or whose full read HQ's clock
 or an alert's event makes due. HQ owns that state: the fingerprint rides in each record, and the
 clock is ``observations.github.FULL_READ_EVERY``. A repository read in full
 spends only on what moved since: the plan sends each failure HQ holds by its
-job's id, and each open pull request's head, checks and code scanning counts.
+job's id, and each open pull request's head, checks and code scanning counts,
+but for one a code scanning alert's event told of since, which a read takes
+afresh.
 """
 
 import hashlib
+import re
+from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -18,13 +22,19 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import (
+    CODE_SCANNING_ALERT_EVENT,
     FULL_READ_EVERY,
+    PROVIDER,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
 )
 
+lazy from .inbound_events import told_of
 lazy from .moments import moment
+
+# The refs GitHub analyzes a pull request on.
+_PULL_REF = re.compile(r"refs/pull/(\d+)/(?:merge|head)")
 
 
 def _phase(repository: str, period: int) -> int:
@@ -67,6 +77,18 @@ def _failures(*holders: Any) -> list[dict[str, Any]]:
     return list(found.values())
 
 
+def _rescanned(read_at: Mapping[str, datetime | None]) -> dict[str, set[int] | None]:
+    """Each repository's pull requests a code scanning alert's event told of
+    since its read, by number; None where one named no pull request's ref,
+    which leaves none of its held alerts standing."""
+
+    found: dict[str, set[int] | None] = {}
+    for subject, refs in told_of(PROVIDER, CODE_SCANNING_ALERT_EVENT, read_at).items():
+        pulls = [_PULL_REF.fullmatch(ref) for ref in refs]
+        found[subject] = None if None in pulls else {int(pull[1]) for pull in pulls if pull}
+    return found
+
+
 def plan(now: datetime | None = None) -> dict[str, Any]:
     """Each repository HQ holds a record of, with its fingerprint, whether
     its full read is due, each failure it holds by its job's id, and each open
@@ -81,14 +103,14 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     reading = OBSERVATIONS[REPOSITORY_KIND]
     runs, pulls = _records(WORKFLOW_RUN_KIND), _records(PULL_REQUEST_KIND)
+    # One App connection reads each repository, so one record holds it.
+    repositories = {name: records[0] for name, records in _records(REPOSITORY_KIND).items() if name}
+    rescanned = _rescanned({name: moment(record.get("read_at")) for name, record in repositories.items()})
     held = []
-    for name, records in _records(REPOSITORY_KIND).items():
-        if not name:
-            continue
-        # One App connection reads each repository, so one record holds it.
-        record = records[0]
+    for name, record in repositories.items():
         read_at = moment(record.get("read_at"))
         open_pulls = pulls.get(name, [])
+        told = rescanned.get(name, set())
         held.append(
             {
                 "repository": name,
@@ -107,7 +129,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
                         "code_scanning": pull["alerts"]["code_scanning"],
                     }
                     for pull in open_pulls
-                    if "code_scanning" in (pull.get("alerts") or {})
+                    if "code_scanning" in (pull.get("alerts") or {}) and told is not None and pull["number"] not in told
                 ],
                 "read_at": read_at or datetime.min.replace(tzinfo=now.tzinfo),
             }

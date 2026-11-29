@@ -5,6 +5,7 @@ The reading side of ``inbound``, which alone writes them, so a page or a
 finding reads here without being able to say an event happened.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final
@@ -325,3 +326,21 @@ def told(provider: str, subject: str, since: datetime | None) -> dict[str, tuple
         if (fact := told_fact(event)) is not None:
             found.setdefault(event.about, []).append(Told(event.said_at, fact))
     return {about: tuple(facts) for about, facts in found.items()}
+
+
+def told_of(provider: str, event: str, read_at: Mapping[str, datetime | None]) -> dict[str, set[str]]:
+    """What each of ``provider``'s ``event`` arrivals since its subject's read
+    at ``read_at`` was about, by subject, "" for one that named nothing:
+    what a read of each subject takes afresh. HQ's own clock orders them,
+    since what moved is what arrived after the read began, whenever its
+    sender says it was said."""
+
+    events = InboundEvent.objects.filter(provider=provider, subject__in=read_at, event__startswith=event)
+    found: dict[str, set[str]] = {}
+    for subject, name, about, applied_at in events.values_list("subject", "event", "about", "applied_at"):
+        # Stored with its action after a dot.
+        if name.partition(".")[0] != event:
+            continue
+        if (since := read_at[subject]) is None or applied_at > since:
+            found.setdefault(subject, set()).add(about)
+    return found
