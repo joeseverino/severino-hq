@@ -13,6 +13,7 @@ from typing import Any
 
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 
+from .containers.findings import ADVISORY, UPDATE
 from .standards import Check, Examples, Measurement, Reading, measure
 from .ui import counted
 lazy from .containers.running import example
@@ -25,10 +26,6 @@ def _pulled(container: Any) -> bool:
     apply to it: an image built on its host has none."""
 
     return not container.standing.built_here
-
-
-def _pinned(container: Any) -> Reading:
-    return Reading.judged(container.standing.pinned)
 
 
 def _source_known(container: Any) -> Reading:
@@ -71,16 +68,6 @@ def _tag_current(container: Any) -> Reading:
 
 STANDARD: tuple[Check, ...] = (
     Check(
-        "pinned",
-        "Pinned by digest",
-        _pinned,
-        "A tag can later point at a different image. A digest always names the same build.",
-        "Pin the image by digest in the compose file.",
-        applies=_pulled,
-        unmet="Not pinned by digest",
-        breaks=({"pinned": False},),
-    ),
-    Check(
         "source-known",
         "Source repository known",
         _source_known,
@@ -97,6 +84,7 @@ STANDARD: tuple[Check, ...] = (
         "It has a critical or high vulnerability that its newest release fixes.",
         "Upgrade to its newest release.",
         serious=True,
+        raised_by=UPDATE,
         unmet="Has a serious vulnerability its newest release fixes",
         breaks=(
             {
@@ -124,6 +112,7 @@ STANDARD: tuple[Check, ...] = (
         "Its own project says this version is affected.",
         "Upgrade past the patched version.",
         serious=True,
+        raised_by=ADVISORY,
         unmet="An advisory names its version",
         breaks=({"advisories": ({"id": "GHSA-4"},)},),
     ),

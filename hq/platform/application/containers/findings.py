@@ -41,7 +41,7 @@ from ..ui import agreed, ended
 from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
-from .standard import STANDARD
+from .standard import HARDENING, STANDARD
 lazy from ..app_updates import UpdateKind, UpdateState, plan_for, update_state
 lazy from ..asks import FAILED
 lazy from ..topology_estate import machine_nodes
@@ -60,7 +60,6 @@ BY_HAND = "No repository HQ reads holds its Compose files."
 ADVISORY = "container-image-advisory"
 UPDATE = "container-image-update"
 UNPINNED = "container-image-unpinned"
-HARDENING = "container-hardening"
 
 
 def _images(rule: str) -> Callable[[FindingEstate], tuple[Finding, ...]]:
@@ -440,12 +439,12 @@ def _posture_help(check: Check, subjects: tuple[Measured, ...]) -> Help:
     return Help(fixes=tuple(fix for help in helps for fix in help.fixes))
 
 
-# Only its serious checks are raised; the rest wait on the container's page.
+# Only the checks it raises; the rest are notes on the container's page.
 HARDENING_STANDARD = Standard(
     name=HARDENING,
     title="Container hardening",
     severity=Tone.SERIOUS,
-    checks=tuple(check for check in STANDARD if check.serious),
+    checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
     operator_action="Make the compose change on the container's page.",

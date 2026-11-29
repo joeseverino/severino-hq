@@ -30,6 +30,8 @@ DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 POWERFUL_CAPABILITIES = frozenset(
     {"ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_RAWIO", "DAC_READ_SEARCH", "NET_ADMIN", "BPF"}
 )
+# The rule that raises each serious check on the queue, one finding per container.
+HARDENING = "container-hardening"
 ROOT_USERS = frozenset({"", "0", "root", "0:0", "root:root"})
 _ANY_ADDRESS = frozenset({"", "0.0.0.0", "::"})  # noqa: S104 - addresses a binding is held against, never bound
 
@@ -154,6 +156,7 @@ STANDARD: tuple[Check, ...] = (
         "A privileged container is root on its machine: every device and every kernel capability.",
         "Remove privileged mode and add only the capability it needs.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Runs privileged",
         breaks=({"privileged": True},),
     ),
@@ -164,6 +167,7 @@ STANDARD: tuple[Check, ...] = (
         "The Docker socket can start a root container with any mount, even mounted read-only.",
         "Put a socket proxy that allows only the calls it needs between it and the socket.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Holds the Docker socket",
         breaks=({"mounts": [_bind(DOCKER_SOCKETS[0], read_only=True)]},),
     ),
@@ -174,6 +178,7 @@ STANDARD: tuple[Check, ...] = (
         "Sharing the host's process namespace lets it see and signal every process on the machine.",
         "Remove the host PID mode.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Shares the host's process list",
         breaks=({"pid_mode": "host"},),
     ),
@@ -184,6 +189,7 @@ STANDARD: tuple[Check, ...] = (
         "An unconfined container can make any system call the kernel offers.",
         "Remove the unconfined security option.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Not confined by seccomp and AppArmor",
         breaks=({"security_opt": ["seccomp=unconfined", "no-new-privileges:true"]},),
     ),
@@ -194,6 +200,7 @@ STANDARD: tuple[Check, ...] = (
         "A writable mount of a system path is a way to change the machine from inside the container.",
         "Mount it read-only, or mount only the one file it needs.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Can write a system path",
         breaks=(
             {"mounts": [_bind("/etc")]},
@@ -212,6 +219,7 @@ STANDARD: tuple[Check, ...] = (
         "Some capabilities (SYS_ADMIN, NET_ADMIN, SYS_PTRACE and the like) give it nearly everything root on the machine has.",
         "Drop the capability, or narrow it to the one operation it needs.",
         serious=True,
+        raised_by=HARDENING,
         unmet="Has an extra kernel capability",
         breaks=({"cap_add": ["SYS_ADMIN"]},),
     ),

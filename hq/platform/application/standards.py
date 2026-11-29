@@ -6,7 +6,7 @@ to fix it. "Cannot read" is never "not met", and a check a subject's job
 requires it to fail, declared or derived with the reason, is "by design" and never a gap.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Self
 
@@ -104,6 +104,9 @@ class Check:
     fix: str
     # Someone or something gaining reach, rather than a setting drifting.
     serious: bool = False
+    # The rule that raises it on the queue, where one does: its subject's
+    # page draws that rule's row in its place (``Measurement.notes``).
+    raised_by: str = field(default="", kw_only=True)
     # Which group of a standard it belongs to, for a page that groups them.
     scope: str = ""
     # Whether it applies to a given subject; every subject when None.
@@ -316,14 +319,18 @@ class Measurement:
 
         return "\n".join(result.check.unmet for result in self.unmet if result.check.serious)
 
-    @property
-    def findings(self) -> tuple[Finding, ...]:
-        """What it does not meet, serious first, then the rest, then each it
-        fails by design with why."""
+    def notes(self, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
+        """The rows its subject's page draws beside the queue's own, whose
+        rules are ``drawn``: each check it does not meet that none of them
+        raises (``Check.raised_by``), serious first, as a note, since only the
+        queue's row asks someone to act; then each it fails by design, with why."""
 
-        unmet = sorted(self.unmet, key=lambda result: not result.check.serious)
+        unmet = sorted(
+            (result for result in self.unmet if not result.check.raised_by or result.check.raised_by not in drawn),
+            key=lambda result: not result.check.serious,
+        )
         read = ControllerSweepCommand(kinds=(self.reads,)) if self.reads else None
-        return tuple(
+        noted = tuple(
             replace(
                 worded(
                     _rule(result.check),
@@ -331,6 +338,7 @@ class Measurement:
                     [(None, result)],
                     said=[self.helps(result.check)] if self.helps else None,
                 ),
+                severity=Tone.NEUTRAL,
                 read_now=read,
             )
             for result in unmet
@@ -344,12 +352,7 @@ class Measurement:
             )
             for result in self.intended
         )
-
-    @property
-    def finding_rows(self) -> tuple[dict[str, Any], ...]:
-        """Its findings as the queue's rows, for the page about its subject."""
-
-        return dashboard.finding_rows("standards", "Standards", self.findings)
+        return dashboard.finding_rows("standards", "Standards", noted)
 
     def state_of(self, check_id: str) -> str:
         """``met``, ``unmet``, ``intended``, ``unavailable``, or blank for a check that does not apply."""

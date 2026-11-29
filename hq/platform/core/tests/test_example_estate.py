@@ -32,11 +32,9 @@ from hq.platform.core.example_estate.testing import sign_in, throwaway_media
 from hq.platform.core.models import AgentIdentity, AuditLog, OwnDevice
 from hq.platform.core.tests.browser.answers import answered
 from hq.platform.core.tests.browser.estate_pages import (
-    ask_as_production,
     estate_pages,
     fragments_of,
     landings,
-    owner_client,
 )
 
 
@@ -415,16 +413,3 @@ class WalkedStatesTests(TestCase):
 
 def in_days(days):
     return (timezone.now() + timedelta(days=days, hours=1)).isoformat()
-
-
-class PinnedWordsTests(TestCase):
-    def test_a_pinned_image_is_said_in_the_words_of_the_standard_s_check(self):
-        from hq.platform.application.supply_chain import STANDARD
-
-        (pinned,) = (check.label for check in STANDARD if check.id == "pinned")
-        with owner_client() as client:
-            container = ask_as_production(client, reverse("control_plane:detail", args=["home-automation-container"]))
-            hq = ask_as_production(client, reverse("hq_self"))
-
-        self.assertContains(container, pinned)
-        self.assertContains(hq, pinned.lower())

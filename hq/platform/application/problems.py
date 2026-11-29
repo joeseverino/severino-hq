@@ -41,16 +41,14 @@ def _by_subject() -> dict[str, tuple[dict[str, Any], ...]]:
     return {url: tuple(items) for url, items in found.items()}
 
 
-def problems_about(url: str, principal: Principal, drawn: Iterable[str] = ()) -> tuple[dict[str, Any], ...]:
-    """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first,
-    but those the page's own ``drawn`` cards hold (``FindingRule.card``).
+def problems_about(url: str, principal: Principal) -> tuple[dict[str, Any], ...]:
+    """The open problems whose subject is the page at ``url`` that ``principal`` may read, worst first.
 
     ``url`` is the page as ``entity_link`` addresses it, so a caller passes the
     link it already shows for the thing.
     """
 
-    found = readable_by(principal, list(_by_subject().get(url, ()))) if url else ()
-    return tuple(item for item in found if not _in_card(item, frozenset(drawn)))
+    return tuple(readable_by(principal, list(_by_subject().get(url, ())))) if url else ()
 
 
 def _in_card(item: Mapping[str, Any], cards: frozenset[str]) -> bool:

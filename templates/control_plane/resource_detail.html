@@ -25,7 +25,7 @@ held request writes nothing and queues nothing by design.
   {% endnotice %}
 {% endif %}
 
-{% problems_about drawn=problems_drawn as problems %}{% include "partials/_problems.html" %}
+{% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% problems_about as problems %}{% include "partials/_problems.html" %}{% endif %}
 
 {% comment %}
 A running container is summarized by what it runs rather than by the
@@ -37,7 +37,7 @@ declaration's machinery: the controller's actions are the buttons above, and
   {% if container.running.unit %}{% muted element="p" data_run_by_unit=container.running.unit %}The systemd unit <code>{{ container.running.unit }}</code> runs it, and Start, Stop and Restart go through that unit.{% endmuted %}{% endif %}
   {% if container.item %}
   {% partialdef upgrade inline %}{% include "control_plane/_container_upgrade.html" with item=container.item plan=container.plan update=container.state.update state=container.state act=container.act %}{% endpartialdef %}
-  {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit %}
+  {% include "control_plane/_container_detail.html" with item=container.item managed=container.managed edit=container.edit problems=container.problems %}
   {% endif %}
 {% endif %}
 

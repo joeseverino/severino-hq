@@ -57,7 +57,7 @@ class MeasureTests(SimpleTestCase):
 
 
 class GapTests(SimpleTestCase):
-    def test_gaps_are_the_queues_rows_serious_first_and_by_design_last(self):
+    def test_a_page_notes_each_gap_no_row_of_the_queue_drawn_beside_it_raises(self):
         from dataclasses import replace
 
         measurement = Measurement(
@@ -66,21 +66,23 @@ class GapTests(SimpleTestCase):
                 CheckResult(_check("Alerts on", "Alerts are off"), Reading.unmet()),
                 CheckResult(_check("Port kept", "A host port is open"), Reading.unmet(), "It answers DNS."),
                 CheckResult(replace(_check("Only you", "Others have access"), serious=True), Reading.unmet()),
+                CheckResult(replace(_check("Pinned", "Run by tag"), raised_by="example-unpinned"), Reading.unmet()),
                 CheckResult(_check("Main protected", "Main is unprotected"), Reading.met()),
             ),
         )
 
-        rows = measurement.finding_rows
+        rows = measurement.notes({"example-unpinned"})
 
         self.assertEqual(
             [(row["label"], row["status"]) for row in rows],
             [
-                ("Others have access", "serious"),
-                ("Alerts are off", "attention"),
+                ("Others have access", "neutral"),
+                ("Alerts are off", "neutral"),
                 ("A host port is open by design", "good"),
             ],
         )
         self.assertEqual(rows[2]["detail"], "It answers DNS.")
+        self.assertIn(("Run by tag", "neutral"), [(row["label"], row["status"]) for row in measurement.notes()])
 
 
 class RaisesTests(SimpleTestCase):
@@ -219,7 +221,7 @@ class UnmetCheckRowTests(SimpleTestCase):
         check = replace(_check("Alerts on", "Alerts are off"), fix="Turn the alerts on.")
         measurement = Measurement(subject=None, results=(CheckResult(check, Reading.unmet()),))
 
-        (row,) = measurement.finding_rows
+        (row,) = measurement.notes()
 
         self.assertIn("Turn the alerts on.", str(row["steps"]))
         self.assertEqual(row["action"], "")
