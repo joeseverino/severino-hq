@@ -130,7 +130,8 @@ var githubFailuresKept = api.MustLimit("GitHubRepositoryChecks", "properties", "
 
 // failures adds why each failing check of runs failed, by its name, until
 // githubFailuresKept are read: each check run in one of the workflows' suites
-// is that run's job, whose log says; any other says in its own output.
+// is that run's job, whose log says, read while the round has not spent
+// githubWaitsPast; any other says in its own output.
 func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckRun, aside, workflows map[int]bool, found map[string]GitHubFailure) error {
 	for _, run := range latestChecks(runs, aside) {
 		_, read := found[run.Name]
@@ -142,6 +143,9 @@ func (g *githubRepository) failures(ctx context.Context, runs []githubapi.CheckR
 			continue
 		}
 		failure, read := g.failed[run.ID]
+		if !read && g.r.GitHubSpent() >= githubWaitsPast {
+			continue
+		}
 		if !read {
 			var err error
 			if failure, err = g.failure(ctx, run.ID); err != nil {

@@ -369,7 +369,7 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	// stay carried and due, leaving room for the reconciles after the sweep.
 	slices.SortFunc(due, func(a, b int) int { return cmp.Compare(order[names[a]], order[names[b]]) })
 	for _, i := range due {
-		if r.GitHubSpent() >= githubSweepCeiling/2 {
+		if r.GitHubSpent() >= githubWaitsPast {
 			break
 		}
 		read(i, true)
@@ -593,9 +593,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		return record, runs, pulls, err
 	}
 	pulls = githubPulls(g.c.ref, g.name, listed)
-	if err := g.pullStates(ctx, pulls); err != nil {
-		return record, runs, pulls, err
-	}
+	heads := g.pullStates(ctx, pulls)
 	if record.PullRequestChecks, err = g.pullChecks(ctx, pulls, layout); err != nil {
 		return record, runs, pulls, err
 	}
@@ -661,7 +659,7 @@ func (g *githubRepository) readAll(ctx context.Context) (GitHubRepositoryRecord,
 		}
 		return names, err
 	})
-	return record, runs, pulls, nil
+	return record, runs, pulls, g.pullFailures(ctx, pulls, heads)
 }
 
 func githubHead(commit githubapi.Commit) GitHubHead {

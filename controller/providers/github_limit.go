@@ -31,9 +31,13 @@ import (
 // pipeline's report of a deploy waits on.
 
 const (
-	// githubSweepCeiling is the most a round spends; repositories read only
-	// because they are due stop at half of it, so a round that reaches it is a bug.
+	// githubSweepCeiling is the most a round spends; what can wait for a later
+	// round stops at githubWaitsPast, so a round that reaches it is a bug.
 	githubSweepCeiling = 150
+	// githubWaitsPast is what a round spends before it leaves what can wait to
+	// a later one: a repository read only because it is due, and why a job
+	// failed, which no record holds yet and so the next read asks again.
+	githubWaitsPast = githubSweepCeiling / 2
 	// githubFloor is what the controller leaves an installation's other users:
 	// the deploy pipeline needs a few requests a deploy, the dependency update
 	// run some hundreds a day.

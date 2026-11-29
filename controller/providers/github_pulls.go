@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
@@ -85,15 +87,16 @@ type githubRollupContext struct {
 }
 
 // pullStates fills each pull request's merge state, review decision and
-// checks from one query, with why each failing check failed, or refuses that
-// part for the repository and leaves its checks unsaid.
-func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPullRequestRecord) error {
+// checks from one query, or refuses that part for the repository and leaves
+// its checks unsaid; it answers each head's check runs, for pullFailures.
+func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPullRequestRecord) map[int]githubHeadRuns {
+	heads := map[int]githubHeadRuns{}
 	if len(pulls) == 0 {
-		return nil
+		return heads
 	}
 	states, ok := part(ctx, g, runtime.PartPullStates, func() (map[int]githubPullState, error) { return g.readPullStates(ctx) })
 	if !ok {
-		return nil
+		return heads
 	}
 	for i := range pulls {
 		state, found := states[pulls[i].Number]
@@ -110,15 +113,33 @@ func (g *githubRepository) pullStates(ctx context.Context, pulls []GitHubOpenPul
 			pulls[i].CheckRuns = append(pulls[i].CheckRuns, said[run.ID])
 		}
 		checks := summarizeChecks(runs, nil)
+		pulls[i].Checks, heads[i] = &checks, githubHeadRuns{runs, workflows}
+	}
+	return heads
+}
+
+// githubHeadRuns is one head's check runs and which of their suites are
+// workflow runs, whose check runs are their jobs.
+type githubHeadRuns struct {
+	runs      []githubapi.CheckRun
+	workflows map[int]bool
+}
+
+// pullFailures says why each pull request's failing checks failed, read last
+// in a repository's read: what a later round can ask (githubWaitsPast) waits
+// behind everything else the read holds.
+func (g *githubRepository) pullFailures(ctx context.Context, pulls []GitHubOpenPullRequestRecord, heads map[int]githubHeadRuns) error {
+	for _, i := range slices.Sorted(maps.Keys(heads)) {
+		head := heads[i]
 		failures := map[string]GitHubFailure{}
-		if err := g.failures(ctx, runs, nil, workflows, failures); err != nil {
+		if err := g.failures(ctx, head.runs, nil, head.workflows, failures); err != nil {
 			return err
 		}
-		checks.Failures = stated(failures)
-		pulls[i].Checks = &checks
+		pulls[i].Checks.Failures = stated(failures)
 	}
 	return nil
 }
+
 func (g *githubRepository) readPullStates(ctx context.Context) (map[int]githubPullState, error) {
 	token, err := g.r.githubToken(ctx, g.c, []string{g.name}, githubPullStatesRead)
 	if err != nil {

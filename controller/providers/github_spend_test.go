@@ -405,28 +405,32 @@ func githubBudgetPlan(t *testing.T, pass githubPass) string {
 	return string(plan)
 }
 
-// One read spends the same whatever its open pull requests and their failing
-// jobs number, past the jobs' failures read once; a second read of what HQ
-// already holds spends nothing on either.
+// A read spends on what moved, not on how many pull requests are open: each
+// stays under the round's ceiling, whatever its open pull requests and their
+// failing jobs number, a job's why is asked once, and once HQ holds what
+// the reads saw, a read spends what a repository with none does.
 func TestARepositoryReadSpendsInProportionToWhatChanged(t *testing.T) {
-	spent := map[[2]int][2]int{}
-	for _, size := range [][2]int{{0, 0}, {10, 0}, {10, 1}, {30, 0}, {30, 1}} {
+	settled := map[[2]int]int{}
+	for _, size := range [][2]int{{0, 0}, {10, 0}, {10, 1}, {30, 0}, {30, 1}, {30, 4}} {
 		h := newGitHubHarness(t, githubRepositoryRoutes(), runtime.Environment{})
 		githubBudgetPulls(h, size[0], size[1])
-		first, full := githubBudgetRead(t, h, `{"held":[]}`)
-		_, again := githubBudgetRead(t, h, githubBudgetPlan(t, first))
-		spent[size] = [2]int{full, again}
-		t.Logf("%d open pull requests, %d failing jobs each: a first read spent %d, a second %d", size[0], size[1], full, again)
-	}
-	empty := spent[[2]int{0, 0}]
-	for size, read := range spent {
-		// A first read pays once for each pull request's code scanning and
-		// three times for each failing job's why; a second pays for neither.
-		if want := empty[0] + size[0]*(1+3*size[1]); read[0] > want {
-			t.Errorf("%v: a first read spent %d, more than %d", size, read[0], want)
+		plan, reads := `{"held":[]}`, []int{}
+		for range 12 {
+			pass, spent := githubBudgetRead(t, h, plan)
+			if spent >= githubSweepCeiling {
+				t.Errorf("%v: a read spent %d, the round's ceiling", size, spent)
+			}
+			reads, plan = append(reads, spent), githubBudgetPlan(t, pass)
 		}
-		if read[1] > empty[1] {
-			t.Errorf("%v: a second read spent %d, more than the %d of a repository with no pull requests", size, read[1], empty[1])
+		settled[size] = reads[len(reads)-1]
+		t.Logf("%d open pull requests, %d failing jobs each: reads spent %v", size[0], size[1], reads)
+		if first := reads[0]; size[1] == 0 && first > settled[[2]int{0, 0}]+size[0] {
+			t.Errorf("%v: a first read spent %d, more than a request for each pull request's alerts", size, first)
+		}
+	}
+	for size, spent := range settled {
+		if spent != settled[[2]int{0, 0}] {
+			t.Errorf("%v: once HQ holds what was read, a read spent %d, a repository with no pull requests %d", size, spent, settled[[2]int{0, 0}])
 		}
 	}
 }

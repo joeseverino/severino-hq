@@ -985,7 +985,9 @@ follow, each held by `controller/providers/github_spend_test.go`:
   Every open pull request's head checks come from one GraphQL query. HQ's
   plan hands back each job failure it holds by the job's id, and each pull
   request's code scanning counts with the head and checks they were read at,
-  so a job's log is read once and a settled head's alerts once.
+  so a job's log is read once and a settled head's alerts once. Why a job
+  failed is read last, and waits for a later read once the round has spent
+  half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
   counts, and stops reads under that installation for the rest of the sweep at
