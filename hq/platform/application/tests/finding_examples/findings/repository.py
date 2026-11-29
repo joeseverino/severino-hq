@@ -183,6 +183,22 @@ EXAMPLES = (
                 alerts={"leaked_credentials": {"leaked": 1}},
                 raises=(Raised("alpha: 1 leaked credential", severity=SERIOUS),),
             ),
+            # One no released version fixes yet stands as a finding, and asks no one to act.
+            alpha(
+                alerts={"dependabot": {"high": 1}},
+                dependabot_alerts=[
+                    {
+                        "number": 8,
+                        "package": "example-tiff",
+                        "ecosystem": "pip",
+                        "manifest_path": "uv.lock",
+                        "severity": "high",
+                        "first_patched_version": None,
+                        "url": "https://github.com/example/alpha/security/dependabot/8",
+                    }
+                ],
+                raises=("alpha: 1 serious alert",),
+            ),
         ),
         quiet=(QUIET, alpha(alerts={"leaked_credentials": {"leaked": 0}, "dependabot": {}})),
     ),

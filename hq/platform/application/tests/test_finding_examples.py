@@ -18,7 +18,7 @@ from hq.platform.core.testing import connection
 from .. import hq_self
 from ..action_items import item_key
 from ..attention import finding_why
-from ..dashboard import work_queue
+from ..dashboard import estate_rows, work_queue
 from ..derivation_testing import frozen, uncached
 from ..findings import rules
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
@@ -278,10 +278,16 @@ class EveryRuleTests(TestCase):
                     (finding.scope,),
                     "a claim about a kind asks to read it again",
                 )
-            # One that follows from another is queued as its cause's item.
+            # One that follows from another is queued as its cause's item, and
+            # queued exactly when every page draws it as asking someone to act.
             item = causes.get(finding_key(finding), finding)
-            if item.severity.acted_on and not item.awaiting_fix and _confirmed(item):
-                self.assertIn(item_key(_section(item), finding_key(item)), walked.queued)
+            if _confirmed(item):
+                status = Tone(estate_rows((item,))[0]["status"])
+                self.assertEqual(
+                    item_key(_section(item), finding_key(item)) in walked.queued,
+                    status.acted_on,
+                    f"queued exactly when its row, drawn {status}, asks someone to act",
+                )
 
 
 def _others(rule: FindingRule, every: Iterable[Finding]) -> set[str]:

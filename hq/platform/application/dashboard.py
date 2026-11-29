@@ -229,7 +229,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "claim": finding.said_here,
         "detail": finding.explanation,
         "count": finding.count or 1,
-        "status": finding.severity,
+        "status": finding.tone,
         "action": lead.label if lead else "",
         # A finding of a page's own (an unmet check, a step a request contradicts) has no rule the findings page lists.
         "url": primary.url if primary else with_query(findings_url, {"rule": finding.rule}) if rule else "",

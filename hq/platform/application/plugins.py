@@ -562,7 +562,7 @@ def checked_attention(source_id: str, items: tuple[Any, ...]) -> tuple[Finding, 
         # the page the work is done on, the reason HQ cannot help, or a held
         # request's decision.
         helped = item.steps or item.fixes or item.primary or item.no_help_reason.strip() or item.held
-        if item.severity.acted_on and not helped:
+        if item.asks and not helped:
             raise ImproperlyConfigured(f"{source_id!r} produced an attention item with no help: {item.said!r}.")
     return items
 
@@ -755,9 +755,7 @@ def gather_attention(
         if provider is None:
             continue
         for item in source_attention(source_id, label, provider, read_capabilities):
-            # Only what someone can act on now: never context, and never what
-            # waits on a fix that does not exist yet.
-            if not item.severity.acted_on or item.awaiting_fix:
+            if not item.asks:
                 continue
             gathered.append({"finding": item, "source": label, "source_id": source_id})
     return ordered_attention(gathered)

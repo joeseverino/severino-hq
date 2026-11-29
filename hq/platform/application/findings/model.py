@@ -226,10 +226,24 @@ class Finding:
             in_words(value if isinstance(value, str) else value.label, "Finding.evidence")
 
     @property
+    def tone(self) -> Tone:
+        """The tone every page draws it in: its severity while someone can act
+        on it now, and a note while its only remedy does not exist yet."""
+
+        return Tone.NEUTRAL if self.awaiting_fix else self.severity
+
+    @property
+    def asks(self) -> bool:
+        """Whether someone has to act on it now: what the queue admits, and
+        what a page draws as needing attention."""
+
+        return self.tone.acted_on
+
+    @property
     def urgency(self) -> Urgency:
         """How urgent its row reads, the state a list of findings counts it under."""
 
-        return Urgency.of(self.severity, notice=self.notice is not None)
+        return Urgency.of(self.tone, notice=self.notice is not None)
 
     @property
     def said(self) -> str:
