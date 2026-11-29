@@ -38,6 +38,7 @@ from hq.platform.application.moments import (
 )
 from hq.platform.application.money import money as _money
 from hq.platform.application.printable import admitted
+from hq.platform.application.tone import Tone
 from hq.platform.application.ui import (
     agreed as _agreed,
     counted as _counted,
@@ -51,6 +52,7 @@ from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads, one_of, reading
 from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
+from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import references, security
 lazy from hq.platform.application.derivations import this_year
@@ -718,13 +720,13 @@ def problems_about(context, url="", drawn=()):
 @register.filter
 def urgent(problems):
     """The urgent ones of ``problems``: the only ones framed above a page."""
-    return [item for item in problems or () if item.get("status") == "serious"]
+    return [item for item in problems or () if urgency_tone(item) == Tone.SERIOUS]
 
 
 @register.filter
 def not_urgent(problems):
     """The rest of ``problems``, each drawn as a line."""
-    return [item for item in problems or () if item.get("status") != "serious"]
+    return [item for item in problems or () if urgency_tone(item) != Tone.SERIOUS]
 
 
 @answers(register)

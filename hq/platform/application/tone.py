@@ -115,6 +115,12 @@ class Urgency(Toned):
     NOTE = "Note", Tone.NEUTRAL
     FINE = "Fine", Tone.GOOD
 
+    @classmethod
+    def of(cls, tone: str, *, notice: bool) -> Urgency:
+        """How urgent a thing of ``tone`` reads: a notice as news, whatever its tone."""
+
+        return cls.NOTICE if notice else Tone(tone).urgency
+
 
 class Severity(Toned):
     """How severe an advisory or an alert says it is, in its source's word."""

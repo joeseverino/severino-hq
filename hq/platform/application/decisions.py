@@ -10,7 +10,7 @@ import hashlib
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
-from .tone import Tone, Urgency
+from .tone import Urgency
 lazy from .entity_links import EntityLink, web_url
 lazy from .findings.rules import rule_origin
 lazy from .freshness import Freshness, freshness
@@ -153,7 +153,7 @@ def decision(item: dict[str, Any]) -> dict[str, Any]:
         "href": subject.get("url") or item.get("url") or "",
         "anchor": anchor,
         "page": _own_page(item, subject, anchor),
-        "urgency": Urgency.NOTICE if item.get("notice") else Tone(item["status"]).urgency,
+        "urgency": Urgency.of(item["status"], notice=bool(item.get("notice"))),
         "actions": _one_primary(actions + links, links),
         "late": _late(item),
         "facts": _facts(item.get("facts", ())),

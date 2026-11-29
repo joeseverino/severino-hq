@@ -12,7 +12,7 @@ from django import template
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.status_pill import Ink, refuse_mixed, status_pill, tone_class
-from hq.platform.application.tone import Tone, Toned, Urgency, tone_of
+from hq.platform.application.tone import Toned, Urgency, tone_of
 from hq.platform.core.template_literals import Reads
 from hq.platform.core.template_parts import Example, Part, slotted
 from hq.platform.core.templatetags.icon_tags import drawn
@@ -35,7 +35,8 @@ def _field(thing, name: str) -> str:
 def urgency_tone(item):
     """A queue item's tone: a notice reads as news, the rest as how urgent."""
 
-    return Tone.NEUTRAL if _field(item, "notice") not in ("", "False") else _field(item, "status")
+    notice, status = _field(item, "notice") not in ("", "False"), _field(item, "status")
+    return Urgency.of(status, notice=notice).tone if notice or status else ""
 
 
 @register.filter
