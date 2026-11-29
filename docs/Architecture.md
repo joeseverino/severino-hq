@@ -186,10 +186,11 @@ finding's is worded once, by `attention.finding_why`: its first readings, then
 the bar its rule declares for its severity (`FindingRule.bars`, worded from the
 detector's own constants and refused at import when the rule's own severity
 has none), as in "Free on /: 400 MB of 30 GB (1.3%); urgent once free space is
-under 512 MB and 3% of the disk." The ast-grep rule `attention-item-says-why`
-fails on an extension's `Finding` built without one, and `attention-why-restates-rating`
-on a why that closes on its rating or names its rule, in host source and,
-through the plugin check, in an extension's.
+under 512 MB and 3% of the disk." A why never closes on its rating ("which
+needs attention") or names its rule, which the badge beside it already says.
+The ast-grep rule `attention-item-says-why` fails on an extension's `Finding`
+built without one, in host source and, through the plugin check, in an
+extension's.
 
 An item a threshold raises also says what clears it (`FindingRule.clears`,
 or `Finding.clears` for one no host rule words), worded from the same constant as its

@@ -58,9 +58,8 @@ ASK = _part(
 
     A job's panel (`_job_progress.html`) and the readings a page asks for when it opens
     (`_visit_refresh.html`, answered alone by `control_plane:visit`) are the same ask drawn
-    differently; one behavior in `ask.js` lands all three. *Gates:* `lint:ast-grep`
-    (`ask-answered-by-ask-mixin.yml`); `FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`;
-    `PressedRefreshBrowserTests`;
+    differently; one behavior in `ask.js` lands all three. *Gates:*
+    `FragmentBrowserTests.test_a_pages_ask_outlives_the_swap`; `PressedRefreshBrowserTests`;
     `ComponentLayoutTests.test_a_rows_ask_says_its_sentence_on_the_line_its_row_opens_to`;
     `hq/platform/core/tests/test_action_budgets.py`.
     """,

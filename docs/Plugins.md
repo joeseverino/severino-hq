@@ -684,7 +684,7 @@ Supply the help the shared card shows (`partials/_work_queue.html` in
 | `Finding.no_help_reason` | why HQ can offer no command for it |
 | `Finding.read_now` | the read its check rests on, which the queue's one Refresh asks for (derivation sets it) |
 | `Finding.since` | the moment it began, when that is known |
-| `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it, and `attention-why-restates-rating` one that closes on "which needs attention" or "which is urgent" |
+| `Finding.why` | why it is as urgent as its severity says: what was read and what makes that this urgent, in one sentence. Required of every item the queue may show, never a restatement of its rating; the plugin check's `attention-item-says-why` fails a `Finding` built without it |
 | `Finding.clears` | what clears an item a threshold raises, worded from that same threshold as a clause after "Clears once" ("a balance newer than 3 days arrives"); the panel says it after the why. The plugin check's `threshold-says-what-clears-it` fails a why that names a constant without it |
 
 An item the queue shows with none of a remedy, a step, a page, a reason or a
@@ -981,7 +981,8 @@ A page may fill `{% block print_footer %}` with the date and provenance its prin
 Where the page sits is declared too. `page_trail` is every crumb above it, from
 the top, as (label, url) pairs, `(("Notes", reverse_lazy("notes:list")),)`. A
 record's page adds its own crumb after them by naming it in
-`trail_label(record)`. One crumb written bare is refused where the view is
+`trail_label(record)`, never a `get_page_trail` that returns a fixed trail.
+One crumb written bare is refused where the view is
 declared. `page_trail` holds the trail's crumbs from `PLUGIN_API_VERSION` 7.
 
 A block a frame does not list is the host's. An override of it is refused,

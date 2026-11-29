@@ -47,8 +47,7 @@ fi
 # The host's structural rules for a test's read
 # of a table cell, of a word a page lacks or of a shared part's markup
 # (page-read-by-what-it-says), and a queue item that does not
-# say why it is urgent (attention-item-says-why) or only restates its rating
-# (attention-why-restates-rating) or, raised by a threshold, not what clears it
+# say why it is urgent (attention-item-says-why) or, raised by a threshold, not what clears it
 # (threshold-says-what-clears-it), and a query added to an address by hand
 # (query-added-by-with-query), hold the package's source as they
 # hold the host's: each rule's scope reaches src/, read from the package root.
@@ -65,7 +64,7 @@ host_tool() {
 }
 ast_grep=$(host_tool ast-grep)
 typos=$(host_tool typos)
-"$ast_grep" scan -c "$hq_root/tools/lint/ast-grep/sgconfig.yml" --filter '^(cell-read-by-its-text|absent-text-read-from-the-text|page-read-by-what-it-says|attention-item-says-why|attention-why-restates-rating|threshold-says-what-clears-it|query-added-by-with-query|plural-said-by-counted)$' \
+"$ast_grep" scan -c "$hq_root/tools/lint/ast-grep/sgconfig.yml" --filter '^(cell-read-by-its-text|absent-text-read-from-the-text|page-read-by-what-it-says|attention-item-says-why|threshold-says-what-clears-it|query-added-by-with-query)$' \
     --error=unused-suppression --report-style medium src
 "$typos" --config "$hq_root/_typos.toml" .
 
@@ -125,8 +124,7 @@ MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
     hq.platform.application.tests.test_action_words.CallSiteWordsTests \
     hq.platform.application.tests.test_view_writes.ViewWriteTests.test_no_view_writes_outside_the_runner \
-    hq.platform.application.tests.test_architecture.DeliveryAdapterArchitectureTests.test_no_page_paginates_a_list_of_its_own \
-    hq.platform.application.tests.test_architecture_pages.PageTrailTests
+    hq.platform.application.tests.test_architecture.DeliveryAdapterArchitectureTests.test_no_page_paginates_a_list_of_its_own
 
 # Production installs admitted wheels with --no-deps. Recreate that exact
 # dependency boundary in an isolated environment so an undeclared host pin

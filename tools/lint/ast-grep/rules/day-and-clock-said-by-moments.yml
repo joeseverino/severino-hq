@@ -1,9 +1,9 @@
 # hq/platform/application/moments writes a day and a time of day one way
 # (when_day, clock, when_at, when_exact), read in the timezone HQ is read in.
 # A format of a person's day or clock written elsewhere ("{day:%b %-d}",
-# strftime("%I:%M %p")) says the same moment a second way, in a zone and a
-# layout of its own. A machine's layout (ISO's %Y-%m-%d %H:%M, a path's
-# %Y/%m) is neither.
+# strftime("%I:%M %p")) reads the moment in the zone it was stored in, so a
+# UTC timestamp shows a clock hours off, and near midnight the wrong day. A
+# machine's layout (ISO's %Y-%m-%d %H:%M, a path's %Y/%m) is neither.
 id: day-and-clock-said-by-moments
 language: python
 severity: error

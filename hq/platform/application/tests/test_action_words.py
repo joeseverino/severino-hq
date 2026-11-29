@@ -152,11 +152,7 @@ def pressed_words(text: str, words: set[str]) -> list[str]:
 
 @tag("source", "tree")
 class CallSiteWordsTests(SimpleTestCase):
-    """No button, link or toast for a command brings text of its own.
-
-    The checks with one fixed answer are ast-grep rules (lint:ast-grep):
-    command-control-says-declared-words and requested-said-by-integration-specs.
-    """
+    """No button, link or toast for a command brings text of its own."""
 
     def test_no_control_restates_a_declared_word(self):
         words = _declared_words()

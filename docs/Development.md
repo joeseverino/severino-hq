@@ -632,9 +632,7 @@ worker, which would hold every tree it parsed for the rest of the run, and the
 outside the modules run through `apart`:
 
 - A check that is one match is a rule in `tools/lint/ast-grep/rules`, with its
-  cases in `rule-tests/`. A test that holds paths the rule's `files:` leave
-  out, an installed extension's, scans the same rule over them
-  (`PageTrailTests`).
+  cases in `rule-tests/`.
 - A check that judges facts across files reads them through `scan(rules,
   *paths)` in `hq/platform/application/tests/facts.py`, one ast-grep run that
   streams back only the nodes its rules match. It serves only a test tagged

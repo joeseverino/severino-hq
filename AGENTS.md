@@ -221,8 +221,25 @@ than styling a page.
   whole (`from . import idempotency`), so it re-exports none of its names.
 - Python says a thing the one way HQ already has for it, never by hand:
   - a text cut to a length with an ellipsis is `Truncator(text).chars(n)`;
-  - a raised first letter is `capfirst(text)`;
+  - a raised first letter is `capfirst(text)`, a lowered one
+    `labels.lower_first(text)`, which leaves an acronym whole;
   - a list in words is `get_text_list(items, "and")`;
+  - a count's words are `ui.counted(n, one, many)` or `ui.agreed`, which
+    agree the verb too, never a plural chosen by `n != 1`;
+  - an amount is `money(value)`, and a figure with its unit or a share as a
+    percent `ui.measured` (`|measured` in a template, never `floatformat`);
+  - a moment is `moments.when`, a length of time `moments.Span`, and the
+    days to an expiry `expiry.days_until`;
+  - a tally is `collections.Counter`;
+  - a hostname compared is `names.normalized_hostname(name)`, and an
+    entity's page is addressed through `entity_links`;
+  - a control that reaches a command says its declared words
+    (`capability_words`), a toast that work was asked for says
+    `integration_specs.requested`, and when a reading was taken is
+    `freshness.LAST_READ` or `freshness.last_read(at)`;
+  - a principal's own write binds through
+    `audit_operation(operation=..., principal=...)`, and an ask's post is
+    answered by `asks.AskMixin`;
   - a value that must hold something is `RequiredText` or
     `Annotated[<type>, NonEmpty()]` from `command_fields`, never
     `min_length=1`;
