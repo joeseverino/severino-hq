@@ -30,7 +30,7 @@ EXAMPLES = (
                 1,
                 raises=(
                     Raised(
-                        on("example-proxy", "Refuses uploads over 1 MB"),
+                        on("hq.example.com at 192.0.2.10:8000", "Refuses uploads over 1 MB"),
                         presses=("infrastructure.resource.uploads.allow",),
                     ),
                 ),

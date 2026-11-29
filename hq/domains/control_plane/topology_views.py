@@ -230,7 +230,7 @@ class TopologyView(PageMixin, TemplateView):
                 region={"pane": True},
             ),
             "focus_node": trace.focus,
-            "topology_trace_focus": by_id.get(trace.focus),
+            "topology_trace_focus": node_link(by_id[trace.focus]) if trace.focus in by_id else None,
             "topology_trace_label": dict(_TRACE_DIRECTIONS).get(trace.direction, ""),
             "trace_direction_links": tuple(
                 {

@@ -33,16 +33,16 @@ def connected(readings=READ, raises: tuple[Says, ...] = (), expires_in: int | No
 EXAMPLES = (
     Examples(
         "credential-missing-permissions",
-        fires=(connected(SOME_REFUSED, raises=(on("example-api", "Its token is missing 12 permissions"),)),),
+        fires=(connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 12 permissions"),)),),
         # Refused outright is a credential refused, said by connection-not-answering.
         quiet=(connected(), connected({PAGES: REFUSED})),
     ),
     Examples(
         "credential-expiring",
         fires=(
-            connected(expires_in=10, raises=(on("example-api", "Its token expires in 10\xa0days"),)),
+            connected(expires_in=10, raises=(on("Cloudflare API", "Its token expires in 10\xa0days"),)),
             connected(
-                expires_in=-1, raises=(Raised(on("example-api", "Its token expired today"), severity=Tone.SERIOUS),)
+                expires_in=-1, raises=(Raised(on("Cloudflare API", "Its token expired today"), severity=Tone.SERIOUS),)
             ),
         ),
         quiet=(connected(), connected(expires_in=60)),

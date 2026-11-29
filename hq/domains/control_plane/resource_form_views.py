@@ -12,7 +12,7 @@ from hq.platform.application.adoption import ADOPT, ADOPT_SERVICE
 from hq.platform.application.asks import APPLIES_SHORTLY
 from hq.platform.application.card_items import Badge, ListRow, RowTitle
 from hq.platform.application.certificates import UPLOAD
-from hq.platform.application.entity_links import kind_label, page_url
+from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.infrastructure import resolved_spec, suggest_key
 from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
@@ -243,7 +243,10 @@ def _form_page(request, kind: str, resource) -> dict:
 
     verb = SAVE_CHANGES if resource else adding(lower_first(kind_label(kind)))
     return {
-        **page_context(f"Edit {resource.key}" if resource else verb, PROVIDERS[kind].summary),
+        **page_context(
+            f"Edit {record_name(resource.kind, resource.spec, resource.key)}" if resource else verb,
+            PROVIDERS[kind].summary,
+        ),
         "form_verb": verb,
         "cancel_url": _cancel_url(request, kind, resource),
         "apply_note": _apply_note(kind),
@@ -270,16 +273,11 @@ def _form_facts(resource, form) -> tuple[tuple[str, str, str], ...]:
 
     A certificate's edit page asks which target it installs on, not the names it
     covers or what is served with it, which is what a person comes to check. A row
-    stays only when no form field has its label, and the identifier leads, which
-    is why a machine's panel is not empty. Here rather than in the readout, which
-    every list and detail surface shares and already identifies the resource by.
+    stays only when no form field has its label.
     """
 
     asked = {str(field.label).strip().casefold() for field in form}
-    return (
-        ("Identifier", "", resource.key),
-        *(row for row in readout_rows(resource) if str(row[0]).strip().casefold() not in asked),
-    )
+    return tuple(row for row in readout_rows(resource) if str(row[0]).strip().casefold() not in asked)
 
 
 def _after_save(request, kind: str, resource, saved: str) -> str:

@@ -32,6 +32,7 @@ from hq.platform.application.labels import dotted
 from .absence import NOT_MANAGED
 from .connections.lifecycle import WORKING, connection_standing
 from .connections.reachable import connections_for, reachable_through
+from .entity_links import record_name
 lazy from .tailnet_presence import observed_addresses
 
 
@@ -55,15 +56,19 @@ def proxy_choices(context: NameContext) -> dict[str, tuple[tuple[str, str], ...]
     # to a certificate that does not cover its names is a browser warning
     # rather than an error anything reports.
     options = [
-        (resource.key, dotted(resource.key, f"covers {context.hostname}"))
+        (resource.key, dotted(_named(resource), f"covers {context.hostname}"))
         for resource in managed
         if resource.key in covering
     ]
-    options.extend((resource.key, resource.key) for resource in managed if resource.key not in covering)
+    options.extend((resource.key, _named(resource)) for resource in managed if resource.key not in covering)
     # No blank option here. Whether "leave it as it is" is even a coherent
     # answer depends on whether the thing exists yet, and only the form knows
     # that: on a create page there is no existing certificate to keep.
     return {"certificate_resource": tuple(options)}
+
+
+def _named(resource: ManagedResource) -> str:
+    return record_name(resource.kind, resource.spec or {}, resource.key)
 
 
 def certificate_choices(_context: NameContext) -> dict[str, tuple[tuple[str, str], ...]]:
@@ -121,10 +126,11 @@ def delivery_target(_context: NameContext) -> dict[str, tuple[tuple[str, str], .
         "certificate_resource": (
             ("", "None"),
             *sorted(
-                (key, key)
-                for key in ManagedResource.objects.filter(kind=CERTIFICATE_KIND, enabled=True).values_list(
-                    "key", flat=True
-                )
+                (
+                    (resource.key, _named(resource))
+                    for resource in ManagedResource.objects.filter(kind=CERTIFICATE_KIND, enabled=True)
+                ),
+                key=lambda option: option[1].casefold(),
             ),
         ),
     }

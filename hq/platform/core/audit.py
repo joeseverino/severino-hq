@@ -741,7 +741,7 @@ def last_activity(connections: Iterable[str]) -> dict[str, AuditLog]:
     return {
         event.connection: event
         for event in AuditLog.objects.filter(pk__in=latest).only(
-            "pk", "action", "object_type", "object_repr", "message", "connection", "created_at"
+            "pk", "action", "object_type", "object_repr", "message", "metadata", "connection", "created_at"
         )
     }
 

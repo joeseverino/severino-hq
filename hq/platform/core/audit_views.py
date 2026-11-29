@@ -10,12 +10,14 @@ from django.views.generic import DetailView, TemplateView
 from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
 from hq.platform.application.doors import door_words
+from hq.platform.application.entity_links import entity_link
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import day_span, projection_scope
+from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
@@ -80,7 +82,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
 
     @override
     def get_page_lede(self) -> str:
-        about = self._about()
+        about = self._about_name
         return f"Events about {about}." if about else self.page_lede
 
     @override
@@ -136,7 +138,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
     @override
     def table(self):
         if self._about():
-            empty = f"Nothing has been recorded about {self._about()}."
+            empty = f"Nothing has been recorded about {self._about_name}."
         else:
             empty = "Nothing is waiting for your approval." if self._awaiting() else "Nothing has been recorded yet."
         return {**super().table(), "empty": empty}
@@ -175,6 +177,13 @@ class AuditLogListView(ListPageMixin, TemplateView):
         """``?about=<key>``: the record whose whole story the log is narrowed to."""
 
         return self.request.GET.get(ABOUT, "").strip()
+
+    @cached_property
+    def _about_name(self) -> str:
+        """The record the log is narrowed to, by the name it stands for; "" for none."""
+
+        about = self._about()
+        return entity_link(Kind.RESOURCE, about).label if about else ""
 
     def _awaiting(self) -> bool:
         """The log narrowed to requests still waiting for a person."""
@@ -279,7 +288,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         # A row about the operation itself has its id as its object's, already said there.
         context["operation_id"] = event.operation_id if event.operation_id != event.object_id else ""
         if subject := _subject(event):
-            context["about"] = (subject, about_url(subject))
+            context["about"] = (entity_link(Kind.RESOURCE, subject).label, about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
         context["extra"] = {
             path_words((key,)): value_words(value)

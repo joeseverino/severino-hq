@@ -56,12 +56,12 @@ HEALTHY = resolver(dns(), queries=(looked_up("app.example.com", 3),))
 EXAMPLES = (
     Examples(
         "dns-protection-off",
-        fires=(resolver(dns(protection_enabled=False), raises=(on("example-adguard", "Protection is off"),)),),
+        fires=(resolver(dns(protection_enabled=False), raises=(on("AdGuard Home", "Protection is off"),)),),
         quiet=(HEALTHY, resolver(dns(filtering_enabled=False))),
     ),
     Examples(
         "dns-filtering-off",
-        fires=(resolver(dns(filtering_enabled=False), raises=(on("example-adguard", "Filtering is off"),)),),
+        fires=(resolver(dns(filtering_enabled=False), raises=(on("AdGuard Home", "Filtering is off"),)),),
         quiet=(
             HEALTHY,
             # Protection off is said as protection off, not as each thing it stops.
@@ -73,22 +73,22 @@ EXAMPLES = (
         fires=(
             resolver(
                 dns(upstreams=plain("198.51.100.53")),
-                raises=(on("example-adguard", "Sends lookups to 198.51.100.53 unencrypted"),),
+                raises=(on("AdGuard Home", "Sends lookups to 198.51.100.53 unencrypted"),),
             ),
             # Two servers are named, and more are counted.
             resolver(
                 dns(upstreams=plain("192.0.2.1", "192.0.2.2")),
-                raises=(on("example-adguard", "Sends lookups to 192.0.2.1, 192.0.2.2 unencrypted"),),
+                raises=(on("AdGuard Home", "Sends lookups to 192.0.2.1, 192.0.2.2 unencrypted"),),
             ),
             resolver(
                 dns(upstreams=plain("192.0.2.1", "192.0.2.2", "192.0.2.3")),
-                raises=(on("example-adguard", "Sends lookups to 3 servers unencrypted"),),
+                raises=(on("AdGuard Home", "Sends lookups to 3 servers unencrypted"),),
             ),
             # A resolver with nothing unencrypted does not end the search, and each is its own, in title order.
             Example(
                 readings={DNS: (dns("example-adguard-a"), dns("example-adguard-b", upstreams=plain("192.0.2.9")))},
                 given=two_resolvers,
-                raises=(on("example-adguard-b", "Sends lookups to 192.0.2.9 unencrypted"),),
+                raises=(on("AdGuard Home (example-adguard-b)", "Sends lookups to 192.0.2.9 unencrypted"),),
             ),
         ),
         quiet=(HEALTHY,),

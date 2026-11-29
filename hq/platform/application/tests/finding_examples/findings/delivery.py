@@ -59,7 +59,7 @@ def raising(example: Example, *raised: Says) -> Example:
 def on_its_way(claim: str) -> Raised:
     """A deploy's notice, told of by the commit on its way."""
 
-    return Raised((f"delivery: {claim}", claim), notice="b" * 40)
+    return Raised((f"HQ deploys: {claim}", claim), notice="b" * 40)
 
 
 RUNNING = delivery("Compose run 9 is running", "running")

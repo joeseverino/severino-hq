@@ -28,7 +28,7 @@ class TraceLinkTests(TestCase):
     def test_a_trace_s_links_keep_its_focus_and_its_view(self):
         context = self.page(lens="unobserved-resources", focus="resource:internal-name", direction="inbound").context
 
-        self.assertEqual(context["topology_trace_focus"].id, "resource:internal-name")
+        self.assertEqual(context["topology_trace_focus"].identity, "internal-name")
         self.assertEqual(context["topology_trace_label"], "Dependents")
         directions = [asks(link["url"]) for link in context["trace_direction_links"]]
         depths = [asks(link["url"]) for link in context["trace_depth_links"]]

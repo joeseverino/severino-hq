@@ -34,6 +34,7 @@ from ..contracts import Effect
 from ..derivations import derivation, present
 from ..derived_inputs import FINDINGS_READS, estate_variant
 from ..describe import Describe, listed
+from ..entity_links import node_name
 from ..first_seen import recorded
 from ..integration_validation import required_capability_names
 from ..integrations import held_graph
@@ -283,7 +284,7 @@ def _resolved(
         investigations=investigations,
         steps=_steps(finding, adopted, principal, subject),
         no_help_reason=_no_help_reason(finding),
-        subject_link=read_link("subject", about.label, about.url) if about and about.url else finding.subject_link,
+        subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,
         # Where no one reading dates it, its subject's last read does.

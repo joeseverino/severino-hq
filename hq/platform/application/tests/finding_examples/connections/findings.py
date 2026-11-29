@@ -71,7 +71,7 @@ EXAMPLES = (
                 reachable=False,
                 raises=(
                     Raised(
-                        on("example-ssh", "Not answering"),
+                        on("SSH", "Not answering"),
                         steps=(Do("Check that 192.0.2.9 is up and the controller can reach it"),),
                     ),
                 ),
@@ -80,7 +80,7 @@ EXAMPLES = (
                 given=lambda: npm("Provider request failed: URLError.", "network"),
                 raises=(
                     Raised(
-                        on("example-npm", "Not answering"),
+                        on("Nginx Proxy Manager", "Not answering"),
                         steps=(Do("Check that proxy.example.com is up and the controller can reach it"),),
                     ),
                 ),
@@ -89,10 +89,12 @@ EXAMPLES = (
             Example(
                 readings={"cloudflare.pages_project": stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="x")},
                 given=lambda: connection("cloudflare_api", "example-cf"),
-                raises=(on("example-cf", "Credential refused"),),
+                raises=(on("Cloudflare API", "Credential refused"),),
             ),
             # An address that is not the API is said to be one.
-            Example(given=signed_in, raises=(on("example-npm", "The address is not Nginx Proxy Manager's API"),)),
+            Example(
+                given=signed_in, raises=(on("Nginx Proxy Manager", "The address is not Nginx Proxy Manager's API"),)
+            ),
         ),
         quiet=(ssh(reachable=True),),
     ),

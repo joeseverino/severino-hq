@@ -90,7 +90,7 @@ HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
 # A certificate found as declared, on a reading older than its kind's cadence allows.
 OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}))
-SKIPPED = on("skipped", "Missing from HQ's last read")
+SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 
 EXAMPLES = (
@@ -121,7 +121,7 @@ EXAMPLES = (
         fires=(
             Example(
                 given=lambda: connection("ssh", "example-ssh", failing_steps=[{"step": "Deploy", "reason": "exit 1"}]),
-                raises=(on("example-ssh", "Work through it keeps failing"),),
+                raises=(on("SSH", "Work through it keeps failing"),),
             ),
         ),
         quiet=(Example(given=lambda: connection("ssh", "example-ssh")),),
@@ -165,7 +165,7 @@ EXAMPLES = (
             estate(
                 held("delivery", DELIVERY, seen=ago(hours=6), spec=DELIVERED),
                 lambda: kind_read(DELIVERY, AT),
-                raises=(on("delivery", "Missing from HQ's last read"),),
+                raises=(on("HQ deploys", "Missing from HQ's last read"),),
             ),
         ),
         quiet=(
@@ -199,14 +199,14 @@ EXAMPLES = (
         fires=(
             estate(
                 held("broken", generation=2, conditions=DEGRADED),
-                raises=offering(on("broken", "The provider refused it")),
+                raises=offering(on("broken.example.com at 10.0.0.10", "The provider refused it")),
             ),
             # What it reports of itself, applied or not, which no config of HQ's differs from.
             estate(
                 held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF),
                 raises=(
                     Raised(
-                        (f"delivery: {UNCONFIRMED}", UNCONFIRMED),
+                        (f"HQ deploys: {UNCONFIRMED}", UNCONFIRMED),
                         evidence=(("What", "HQ deploys"), ("Status", "Has a problem")),
                     ),
                 ),
@@ -217,7 +217,12 @@ EXAMPLES = (
     ),
     Examples(
         "reconciled-but-still-wrong",
-        fires=(estate(held("broken", conditions=DEGRADED), raises=(on("broken", "The provider refused it"),)),),
+        fires=(
+            estate(
+                held("broken", conditions=DEGRADED),
+                raises=(on("broken.example.com at 10.0.0.10", "The provider refused it"),),
+            ),
+        ),
         # A reading out of date is one that could not be checked, never one that differs.
         quiet=(HEALTHY, estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF)), OUT_OF_DATE),
     ),
@@ -226,17 +231,23 @@ EXAMPLES = (
         fires=(
             estate(
                 held("half", status={"domain": "half.example.com"}),
-                raises=offering(on("half", "HQ could not confirm 1 setting")),
+                raises=offering(on("half.example.com at 10.0.0.10", "HQ could not confirm 1 setting")),
             ),
             # Zero is a value.
-            estate(dns("mail", "MX", 0), raises=offering(on("mail", "HQ could not confirm 1 setting"))),
+            estate(dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))),
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),
     ),
     Examples(
         "never-observed",
-        fires=(estate(held("missing", seen=None), held("seen"), raises=offering(on("missing", "Never found"))),),
+        fires=(
+            estate(
+                held("missing", seen=None),
+                held("seen"),
+                raises=offering(on("missing.example.com at 10.0.0.10", "Never found")),
+            ),
+        ),
         quiet=(
             HEALTHY,
             # Without a sibling read, the gap is the kind's, said once.
@@ -248,8 +259,11 @@ EXAMPLES = (
     Examples(
         "resource-unchecked",
         fires=(
-            estate(held("silent", conditions=[]), raises=offering(on("silent", "Could not be checked"))),
-            replace(OUT_OF_DATE, raises=offering(on("wildcard", "Could not be checked"))),
+            estate(
+                held("silent", conditions=[]),
+                raises=offering(on("silent.example.com at 10.0.0.10", "Could not be checked")),
+            ),
+            replace(OUT_OF_DATE, raises=offering(on("*.example.com", "Could not be checked"))),
         ),
         quiet=(HEALTHY,),
     ),

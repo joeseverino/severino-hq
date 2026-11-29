@@ -78,22 +78,22 @@ def reaching(*hosts: str, measured: tuple[str, ...] = (), raises: tuple[Says, ..
 EXAMPLES = (
     Examples(
         "perimeter-open",
-        fires=(perimeter(answered_publicly=[443], raises=(on("example-edge", "Open to the internet on port 443"),)),),
+        fires=(perimeter(answered_publicly=[443], raises=(on("SSH", "Open to the internet on port 443"),)),),
         quiet=(perimeter(),),
     ),
     Examples(
         "perimeter-unchecked",
         fires=(
             # An empty probe set is not a pass.
-            perimeter(ports_checked=[], raises=(on("example-edge", "Not tested for open ports"),)),
+            perimeter(ports_checked=[], raises=(on("SSH", "Not tested for open ports"),)),
             # No public address checked nothing either.
-            perimeter(public_addresses=[], raises=(on("example-edge", "Not tested for open ports"),)),
+            perimeter(public_addresses=[], raises=(on("SSH", "Not tested for open ports"),)),
         ),
         quiet=(perimeter(), perimeter(answered_publicly=[443])),
     ),
     Examples(
         "firewall-stopped",
-        fires=(perimeter(firewall_unit="inactive", raises=(on("example-edge", "Its firewall is not running"),)),),
+        fires=(perimeter(firewall_unit="inactive", raises=(on("SSH", "Its firewall is not running"),)),),
         quiet=(perimeter(),),
     ),
     Examples(

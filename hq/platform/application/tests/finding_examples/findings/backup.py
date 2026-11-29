@@ -34,8 +34,8 @@ EXAMPLES = (
     Examples(
         "offsite-backup-late",
         fires=(
-            bucket(timedelta(days=3), raises=(on(REF, "Off-site backup is late"),)),
-            bucket(None, raises=(on(REF, "No off-site backup yet"),)),
+            bucket(timedelta(days=3), raises=(on("Cloudflare R2 backups", "Off-site backup is late"),)),
+            bucket(None, raises=(on("Cloudflare R2 backups", "No off-site backup yet"),)),
         ),
         # Last night's copy, and a connection set up today whose first copy is still to come.
         quiet=(bucket(timedelta(hours=9)), bucket(None, set_up=timedelta(hours=6))),

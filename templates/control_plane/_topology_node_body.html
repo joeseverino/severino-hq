@@ -2,7 +2,7 @@
 The selected node in the details pane: its name, what kind of thing it is,
 how many links it has, how it stands and the way to its own page.
 {% endcomment %}
-{% section item.node.label counts=item.relations lede=item.node.subtitle data_topology_body_of=item.node.id %}
+{% section item.link.label counts=item.relations lede=item.node.subtitle data_topology_body_of=item.node.id %}
   {% if item.node.detail %}{% muted element="p" %}{{ item.node.detail }}{% endmuted %}{% endif %}
 
   {% comment %}
@@ -35,7 +35,7 @@ how many links it has, how it stands and the way to its own page.
   {% if item.node.actions %}
     <div><span class="row-actions">{% include "partials/_action_links.html" with actions=item.node.actions only %}</span></div>
   {% endif %}
-  <div><span class="row-actions" role="group" aria-label="Follow links from {{ item.node.label }}">
+  <div><span class="row-actions" role="group" aria-label="Follow links from {{ item.link.label }}">
     {% button "Dependents" item.inbound_url look="compact" %}
     {% button "Dependencies" item.outbound_url look="compact" %}
   </span></div>
