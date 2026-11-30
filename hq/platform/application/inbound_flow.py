@@ -5,23 +5,26 @@ landed once it was read after HQ stored the event (``ReadMoments.answered``),
 so the way keeps no state of its own, and its last step opens the audit chain
 the event arrived in, which the read's ask and its answer join."""
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
-from django.utils import timezone
+from django.db import connection
+from django.db.models import BooleanField
+from django.db.models.expressions import RawSQL
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import InboundEvent
-from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
-lazy from hq.domains.control_plane.provider_adapters import OBSERVATIONS
+lazy from hq.domains.control_plane.provider_adapters import INBOUND, OBSERVATIONS
 
 from .asks import DONE, FAILED, QUEUED, Standing
 from .derivations import reached
 from .entity_links import kind_label
-from .inbound_reads import item_of, subject_words
-from .moments import moment, when
+from .inbound_reads import event_title, item_of
+from .moments import moment
 from .projection import read_once
 from .read_requests import ReadMoments, read_request_lifetime
 from .sequences import Example, Read, SequenceSpec, Step, StepSpec
@@ -30,10 +33,11 @@ from .sequences import Example, Read, SequenceSpec, Step, StepSpec
 @dataclass(frozen=True, slots=True)
 class Arrived:
     """An event as its way reads it, from the item every list of events
-    answers (``inbound_reads.item_of``): who sent it, what it is, when HQ
-    stored it, the kinds it made due and the audit chain it arrived in."""
+    answers (``inbound_reads.item_of``): the provider that sent it, where HQ
+    still admits one (else ""), what it is, when HQ stored it, the kinds it
+    made due and the audit chain it arrived in."""
 
-    provider: str
+    by: str
     about: str
     applied_at: datetime
     reads: tuple[str, ...]
@@ -41,20 +45,21 @@ class Arrived:
 
     @classmethod
     def of(cls, item: Mapping[str, Any]) -> Arrived:
-        on = subject_words(item["provider"], item["subject"])
-        about = f"{item['provider_label']} {item['event']}" + (f" on {on}" if on else "")
-        applied_at = moment(item["applied_at"]) or timezone.now()
-        return cls(item["provider"], about, applied_at, tuple(item["reads"]), item["audit"])
+        by = item["provider"] if item["provider"] in INBOUND else ""
+        about = event_title(item["provider"], item["event"], item["subject"])
+        # ``item_of`` writes every event's instant.
+        applied_at = cast("datetime", moment(item["applied_at"]))
+        return cls(by, about, applied_at, tuple(item["reads"]), item["audit"])
 
 
 def _received(arrived: Arrived) -> Read:
-    return Read(Standing(DONE, when(arrived.applied_at), word="Received"), by=arrived.provider)
+    return Read(Standing(DONE, since=arrived.applied_at, word="Received"), by=arrived.by)
 
 
 def _asked(arrived: Arrived) -> Read | None:
     if not arrived.reads:
         return None
-    return Read(Standing(DONE, ", ".join(map(kind_label, arrived.reads)), word="Asked"))
+    return Read(Standing(DONE, get_text_list([kind_label(kind) for kind in arrived.reads], "and"), word="Asked"))
 
 
 def _landed(arrived: Arrived) -> Read | None:
@@ -63,7 +68,7 @@ def _landed(arrived: Arrived) -> Read | None:
 
     if not arrived.reads:
         return None
-    moments = read_once("inbound_flow.moments", ReadMoments.now)
+    moments = _moments()
     lapsed = reached(arrived.applied_at + read_request_lifetime())
     parts = tuple(_part(kind, arrived.applied_at, moments, lapsed) for kind in arrived.reads)
     url = arrived.audit
@@ -80,30 +85,39 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     spec = OBSERVATIONS.get(kind)
     by = spec.provider if spec is not None else HOST
     if moments.answered(asked, (kind,)):
-        return Step(kind_label(kind), Standing(DONE, when(moments.read[kind]), word="Read"), by=by)
+        return Step(kind_label(kind), Standing(DONE, word="Read"), by=by)
     return Step(
         kind_label(kind), Standing(FAILED if lapsed else QUEUED, word="Not read" if lapsed else "Waiting"), by=by
     )
 
 
-def _subjects() -> dict[str, Arrived]:
-    """Each event kept that made a reading due, newest first, by ``provider/delivery``."""
+def _moments() -> ReadMoments:
+    return read_once("inbound_flow.moments", ReadMoments.now)
 
-    events = InboundEvent.objects.exclude(reads=[])
-    return {f"{event.provider}/{event.delivery_id}": Arrived.of(item_of(event)) for event in events}
+
+def _subjects() -> dict[str, Arrived]:
+    """Each event kept with a kind it made due not read since it arrived
+    (``ReadMoments.answered``), newest first, by its id; one whose every kind
+    was read is done, as the events list says, and on its way no longer."""
+
+    adapt = connection.ops.adapt_datetimefield_value
+    read = json.dumps({kind: adapt(at) for kind, at in _moments().read.items()})
+    unread = RawSQL(
+        "EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
+        " WHERE seen.value IS NULL OR seen.value <= applied_at)",
+        (read,),
+        output_field=BooleanField(),
+    )
+    return {str(event.pk): Arrived.of(item_of(event)) for event in InboundEvent.objects.filter(unread)}
 
 
 RECEIVED = StepSpec("Received", _received, HOST)
 ASKED = StepSpec("Read asked", _asked, HOST)
 LANDED = StepSpec("Read landed", _landed, HOST, waiting="Once it is asked")
 
-# The example estate's events (``example_estate.events``): two kinds read
-# since the edge's alert, a push read since, a push not yet, and a unit's
-# failure never.
-_EDGE, _PUSH, _WAITING, _LAPSED = (
-    f"{provider}/00000000-0000-4000-8000-{number:012d}"
-    for provider, number in (("cloudflare_api", 2), (GITHUB, 3), (GITHUB, 6), (HOST, 7))
-)
+# The example estate's events by id (``example_estate.events.unread``): a
+# push not read yet, and a unit's failure never.
+_WAITING, _LAPSED = "6", "7"
 
 EVENT = SequenceSpec(
     "inbound_event",
@@ -111,8 +125,6 @@ EVENT = SequenceSpec(
     about=lambda arrived: arrived.about,
     subjects=_subjects,
     examples={
-        "landed": Example("standard", _EDGE),
-        "pushed": Example("standard", _PUSH),
         "waiting": Example("events-unread", _WAITING, LANDED, QUEUED),
         "not-read": Example("events-unread", _LAPSED, LANDED, FAILED),
     },

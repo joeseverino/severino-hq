@@ -64,14 +64,20 @@ def subject_words(provider: str, subject: str) -> str:
     return spec.worded(subject) if spec is not None else subject
 
 
+def event_title(provider: str, event: str, subject: str) -> str:
+    """An event named as its page names it: by its provider's label, its
+    name, and its subject in its provider's words."""
+
+    about = subject_words(provider, subject)
+    return f"{provider_label(provider)} {event}" + (f" on {about}" if about else "")
+
+
 class EventSearchDefinition(SearchDefinition):
-    """An event found by search is named as its page names it: by its
-    provider's label, its name, and its subject in its provider's words."""
+    """An event found by search, named as its page names it."""
 
     @override
     def title(self, instance: Any) -> str:
-        about = subject_words(instance.provider, instance.subject)
-        return f"{provider_label(instance.provider)} {instance.event}" + (f" on {about}" if about else "")
+        return event_title(instance.provider, instance.event, instance.subject)
 
 
 def item_of(event: InboundEvent) -> dict[str, Any]:
