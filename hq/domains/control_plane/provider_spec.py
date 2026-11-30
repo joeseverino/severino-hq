@@ -81,7 +81,7 @@ class Setting:
 
     Exactly one of ``item_field`` (a built-in field's stable id), ``label`` (a
     custom field's label) and ``url`` (the item's URL at that index) says
-    where.
+    where. ``concealed`` marks a custom field that holds a key.
     """
 
     name: str
@@ -89,13 +89,13 @@ class Setting:
     label: str = ""
     url: int | None = None
     optional: bool = False
+    concealed: bool = False
 
     @property
     def secret(self) -> bool:
-        """A value no log, report or page may carry: what an item's own
-        credential or password field holds."""
+        """A value no log, report or page may carry: a credential, password or concealed field's."""
 
-        return self.item_field in {"credential", "password"}
+        return self.concealed or self.item_field in {"credential", "password"}
 
     def __post_init__(self) -> None:
         if not re.fullmatch(SETTING_NAME, self.name):

@@ -233,14 +233,16 @@ _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECA
 
 
 def failure_cause(said: JobFailure) -> str:
-    """Why a job failed, in its own words: the error GitHub's log marks,
-    where it says more than an exit code; else the first line of output
-    before it that says what failed, else the last; empty where the reading
-    read no log (``JobFailure``)."""
+    """Why a job failed, in its own words: where its sealed failure logs were
+    opened, what they say, since the public log only points at them; else the
+    error GitHub's log marks, where it says more than an exit code; else the
+    first line of output before it that says what failed, else the last;
+    empty where the reading read no log (``JobFailure``)."""
 
-    if said.error and not _EXITED.fullmatch(said.error):
+    withheld = [line.strip() for each in said.withheld for line in each.log]
+    if not withheld and said.error and not _EXITED.fullmatch(said.error):
         return said.error
-    log = [line.strip() for line in said.log]
+    log = withheld or [line.strip() for line in said.log]
     return next(
         (line for line in log if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)),
         log[-1] if log else said.error,

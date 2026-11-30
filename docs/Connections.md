@@ -195,6 +195,7 @@ Store it as an item of any type:
 | `projection` | `github_app` | The shape HQ reads the item as. |
 | `env_prefix` | `GITHUB_APP` | Says which service it is for. |
 | `app_id` | yours | A field labeled app_id. |
+| `failure_log_identity` | the secret | A field labeled failure_log_identity. Optional. |
 | `signing_key` | yours | A field labeled signing_key. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 

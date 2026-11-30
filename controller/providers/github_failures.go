@@ -26,16 +26,18 @@ import (
 // and HQ shows it as text.
 
 // GitHubFailure is why one job failed: the step it failed at, the error
-// GitHub's log marks there, the step's last lines of output before it, and
-// the annotations its check run carries. A log GitHub would not hand out
-// leaves the error and lines unsaid, and is a refused job_logs part. Job is
-// the job's id once its log was read: a job that ended never changes, so HQ's
-// plan hands the failure back by it and no later read asks again.
+// GitHub's log marks there, the step's last lines of output before it, the
+// annotations its check run carries, and what it sealed (github_sealed.go).
+// A log GitHub would not hand out leaves the error and lines unsaid, and is a
+// refused job_logs part. Job is the job's id once its log was read: a job that
+// ended never changes, so HQ's plan hands the failure back by it and no later
+// read asks again.
 type GitHubFailure struct {
 	Step        string             `json:"step"`
 	Error       string             `json:"error"`
 	Log         []string           `json:"log"`
 	Annotations []GitHubAnnotation `json:"annotations,omitempty"`
+	Withheld    []GitHubWithheld   `json:"withheld,omitempty"`
 	Job         int                `json:"job,omitempty"`
 }
 
@@ -93,6 +95,14 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 			return found, nil
 		}
 		found.Error, found.Log, found.Job = said, lines, job
+		withheld, err := g.withheld(ctx, job)
+		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
+			return found, err
+		}
+		if err != nil {
+			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
+		}
+		found.Withheld = withheld
 		return found, nil
 	}
 	return GitHubFailure{}, nil

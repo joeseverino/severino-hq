@@ -94,6 +94,8 @@ FAILURES_KEPT = 4
 # The most annotations one failing job's check run says it with, as GitHub
 # lists them, its first page (``github_failures.go``).
 ANNOTATIONS_KEPT = 50
+# The most logs a failed job's sealed failure logs are read for.
+WITHHELD_KEPT = 8
 
 
 # The parts a record counts open alerts of, by their part names.
@@ -180,18 +182,28 @@ class Annotation(ObservationRecord):
     message: str = ""
 
 
+class WithheldLog(ObservationRecord):
+    """One log a failed job withheld from its public log and sealed: its file
+    name and its last lines."""
+
+    name: str = ""
+    log: list[str] = []
+
+
 class JobFailure(ObservationRecord):
     """Why one failing check failed: for a workflow's job, the step it failed
     at, the error GitHub's log of that step marks, the step's last lines of
-    output before it, and the annotations its check run carries; for any
-    other check, no step, its output's title as the error and its summary as
-    the log. Each is the check's own words, bounded (``github_failures.go``,
+    output before it, the annotations its check run carries, and what its
+    sealed failure logs say where the controller holds their identity; for
+    any other check, no step, its output's title as the error and its summary
+    as the log. Each is the check's own words, bounded (``github_failures.go``,
     ``github_checks.go``)."""
 
     step: str = ""
     error: str = ""
     log: list[str] = []
     annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
+    withheld: list[WithheldLog] = Field(default=[], max_length=WITHHELD_KEPT)
     # The job's id, 0 for a check no workflow owns: a job that ended never
     # changes, so a later read takes its failure from HQ's plan by this id.
     job: int = 0

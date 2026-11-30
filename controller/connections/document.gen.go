@@ -60,8 +60,9 @@ type Document struct {
 
 // GitHubApp The settings a connection of the github_app shape arrives with.
 type GitHubApp struct {
-	AppID      string `json:"app_id" setting:"APP_ID"`
-	SigningKey string `json:"signing_key" setting:"SIGNING_KEY"`
+	AppID              string       `json:"app_id" setting:"APP_ID"`
+	FailureLogIdentity secret.Value `json:"failure_log_identity,omitempty" setting:"FAILURE_LOG_IDENTITY"`
+	SigningKey         string       `json:"signing_key" setting:"SIGNING_KEY"`
 }
 
 // Login The settings a connection of the login shape arrives with.

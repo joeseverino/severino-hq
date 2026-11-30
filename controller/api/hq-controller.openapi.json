@@ -4438,7 +4438,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4461,6 +4461,14 @@
               "$ref": "#/components/schemas/GitHubOpenPullRequestAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -4650,6 +4658,23 @@
           "connection_ref",
           "repository"
         ],
+        "type": "object"
+      },
+      "GitHubOpenPullRequestWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "GitHubProfileRecord": {
@@ -4872,7 +4897,7 @@
         "type": "object"
       },
       "GitHubRepositoryJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4895,6 +4920,14 @@
               "$ref": "#/components/schemas/GitHubRepositoryAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubRepositoryWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -5308,6 +5341,23 @@
         },
         "type": "object"
       },
+      "GitHubRepositoryWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWebhookDelivery": {
         "description": "One delivery of the App's webhook, as GitHub's delivery log says it.",
         "properties": {
@@ -5448,7 +5498,7 @@
         "type": "object"
       },
       "GitHubWorkflowRunJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -5471,6 +5521,14 @@
               "$ref": "#/components/schemas/GitHubWorkflowRunAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -5552,6 +5610,23 @@
           "connection_ref",
           "repository"
         ],
+        "type": "object"
+      },
+      "GitHubWorkflowRunWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "GlanceObservation": {

@@ -236,7 +236,36 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
-            record["runs"] = [scan]
+            # Its composition failed where the public log only points at the
+            # sealed failure logs, which the controller opened.
+            compose = {
+                "name": "Compose",
+                "url": f"https://github.com/example/{name}/actions/runs/202",
+                "status": "completed",
+                "conclusion": "failure",
+                "event": "pull_request",
+                "branch": "renovate/example-uploader-2.x",
+                "sha": hexed("compose", name, length=40),
+                "created_at": iso(timedelta(hours=3)),
+                "jobs": [{"name": "Build HQ", "status": "completed", "conclusion": "failure"}],
+                "failures": {
+                    "Build HQ": {
+                        "step": "Run the composed suite",
+                        "error": "The admitted set does not compose. The reason is in this run's sealed failure logs.",
+                        "withheld": [
+                            {
+                                "name": "composed-suite.log",
+                                "log": [
+                                    "Ran 812 tests in 41.2s",
+                                    "ERROR: test_routes (example.alpha.tests.RouteTests)",
+                                    "FAILED (errors=1)",
+                                ],
+                            }
+                        ],
+                    }
+                },
+            }
+            record["runs"] = [scan, compose]
         if name == APPS:
             record["pull_requests"] = [app_update(name)]
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]

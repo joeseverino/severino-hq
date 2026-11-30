@@ -2229,16 +2229,18 @@ type GitHubOpenPullRequestChecks struct {
 
 // GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubOpenPullRequestJobFailure struct {
-	Annotations []GitHubOpenPullRequestAnnotation `json:"annotations,omitempty"`
-	Error       string                            `json:"error,omitempty"`
-	Job         int                               `json:"job,omitempty"`
-	Log         []string                          `json:"log,omitempty"`
-	Step        string                            `json:"step,omitempty"`
+	Annotations []GitHubOpenPullRequestAnnotation  `json:"annotations,omitempty"`
+	Error       string                             `json:"error,omitempty"`
+	Job         int                                `json:"job,omitempty"`
+	Log         []string                           `json:"log,omitempty"`
+	Step        string                             `json:"step,omitempty"`
+	Withheld    []GitHubOpenPullRequestWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubOpenPullRequestPullFile One file a pull request changes.
@@ -2277,6 +2279,13 @@ type GitHubOpenPullRequestRecord struct {
 	Title           string                          `json:"title,omitempty"`
 	UpdatedAt       string                          `json:"updated_at,omitempty"`
 	URL             string                          `json:"url,omitempty"`
+}
+
+// GitHubOpenPullRequestWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubOpenPullRequestWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
 }
 
 // GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
@@ -2383,16 +2392,18 @@ type GitHubRepositoryHeld struct {
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubRepositoryJobFailure struct {
-	Annotations []GitHubRepositoryAnnotation `json:"annotations,omitempty"`
-	Error       string                       `json:"error,omitempty"`
-	Job         int                          `json:"job,omitempty"`
-	Log         []string                     `json:"log,omitempty"`
-	Step        string                       `json:"step,omitempty"`
+	Annotations []GitHubRepositoryAnnotation  `json:"annotations,omitempty"`
+	Error       string                        `json:"error,omitempty"`
+	Job         int                           `json:"job,omitempty"`
+	Log         []string                      `json:"log,omitempty"`
+	Step        string                        `json:"step,omitempty"`
+	Withheld    []GitHubRepositoryWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
@@ -2497,6 +2508,13 @@ type GitHubRepositorySecuritySecretScanningPushProtection string
 // GitHubRepositorySecuritySecretScanningValidityChecks defines model for GitHubRepositorySecurity.SecretScanningValidityChecks.
 type GitHubRepositorySecuritySecretScanningValidityChecks string
 
+// GitHubRepositoryWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubRepositoryWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
+}
+
 // GitHubWebhookDelivery One delivery of the App's webhook, as GitHub's delivery log says it.
 type GitHubWebhookDelivery struct {
 	Action      string `json:"action,omitempty"`
@@ -2542,16 +2560,18 @@ type GitHubWorkflowRunCheckRun struct {
 
 // GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubWorkflowRunJobFailure struct {
-	Annotations []GitHubWorkflowRunAnnotation `json:"annotations,omitempty"`
-	Error       string                        `json:"error,omitempty"`
-	Job         int                           `json:"job,omitempty"`
-	Log         []string                      `json:"log,omitempty"`
-	Step        string                        `json:"step,omitempty"`
+	Annotations []GitHubWorkflowRunAnnotation  `json:"annotations,omitempty"`
+	Error       string                         `json:"error,omitempty"`
+	Job         int                            `json:"job,omitempty"`
+	Log         []string                       `json:"log,omitempty"`
+	Step        string                         `json:"step,omitempty"`
+	Withheld    []GitHubWorkflowRunWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
@@ -2570,6 +2590,13 @@ type GitHubWorkflowRunRecord struct {
 	Sha           string                                 `json:"sha,omitempty"`
 	Status        string                                 `json:"status,omitempty"`
 	URL           string                                 `json:"url,omitempty"`
+}
+
+// GitHubWorkflowRunWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubWorkflowRunWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.

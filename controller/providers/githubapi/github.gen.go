@@ -1538,9 +1538,13 @@ type Artifact struct {
 	// Expired Whether or not the artifact has expired.
 	Expired   bool   `json:"expired"`
 	ExpiresAt string `json:"expires_at"`
+	ID        int    `json:"id"`
 
 	// Name The name of the artifact.
-	Name        string `json:"name"`
+	Name string `json:"name"`
+
+	// SizeInBytes The size in bytes of the artifact.
+	SizeInBytes int `json:"size_in_bytes"`
 	WorkflowRun struct {
 		HeadBranch       string `json:"head_branch,omitempty"`
 		HeadRepositoryID int    `json:"head_repository_id,omitempty"`
@@ -2491,6 +2495,9 @@ type AppsListReposAccessibleToInstallationParams struct {
 
 // ActionsListArtifactsForRepoParams defines parameters for ActionsListArtifactsForRepo.
 type ActionsListArtifactsForRepoParams struct {
+	// Name The name field of an artifact. When specified, only artifacts with this name will be returned.
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
+
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
@@ -4900,6 +4907,18 @@ func NewActionsListArtifactsForRepoRequest(server string, owner string, repo str
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Name != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.PerPage != nil {
 

@@ -74,6 +74,23 @@ VULNERABLE = {
 }
 # An error the tool marks itself says why on its own.
 MARKED = {"step": "Lint", "error": "main.go:3:1: undefined: example", "log": ["golangci-lint run"]}
+# A job whose public log only points at its sealed failure logs, which the
+# controller opened: what they say is why.
+SEALED = {
+    "step": "Run the composed suite",
+    "error": "The admitted set does not compose. The reason is in this run's sealed failure logs.",
+    "log": [],
+    "withheld": [
+        {
+            "name": "composed-suite.log",
+            "log": [
+                "Ran 812 tests in 41.2s",
+                "ERROR: test_routes (example.alpha.tests.RouteTests)",
+                "FAILED (errors=1)",
+            ],
+        }
+    ],
+}
 # A check no workflow owns, as its output says why: its title and summary.
 DENIED = {"error": "1 dependency has a denied license", "log": ["example-lib 1.2.0: GPL-3.0 is denied"]}
 
@@ -120,6 +137,16 @@ EXAMPLES = (
                         "alpha: Failing on main",
                         explanation="Failing job: ci (at Install tools). mise ERROR Failed to install"
                         " aqua:astral-sh/uv@0.13.10: uv@0.13.10 is not in the lockfile",
+                    ),
+                ),
+            ),
+            alpha(
+                **failed(build=SEALED),
+                raises=(
+                    Raised(
+                        "alpha: Failing on main",
+                        explanation="Failing job: build (at Run the composed suite)."
+                        " ERROR: test_routes (example.alpha.tests.RouteTests)",
                     ),
                 ),
             ),

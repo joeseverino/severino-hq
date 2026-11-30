@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -44,10 +45,12 @@ const (
 )
 
 // githubConnection is one GitHub App connection: the ref its signing key is
-// rendered under and the app it signs for.
+// rendered under, the app it signs for, and the identity that opens a failed
+// run's sealed failure logs, where the connection holds one.
 type githubConnection struct {
-	ref   string
-	appID string
+	ref         string
+	appID       string
+	failureLogs secret.Value
 }
 
 func (r *Registry) admitGitHub() {
@@ -72,7 +75,7 @@ func (r *Registry) githubConnection(ref string) (githubConnection, error) {
 	if _, err := strconv.ParseUint(app.AppID, 10, 64); err != nil {
 		return githubConnection{}, &ProviderError{Message: "GitHub App app_id is not a number"}
 	}
-	return githubConnection{ref: connection.Ref, appID: app.AppID}, nil
+	return githubConnection{ref: connection.Ref, appID: app.AppID, failureLogs: app.FailureLogIdentity}, nil
 }
 
 // signingKey is the path a connection's key is rendered at, reachable only
