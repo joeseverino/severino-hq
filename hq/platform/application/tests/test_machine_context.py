@@ -173,19 +173,7 @@ class NamesTests(TestCase):
 
 
 class IdentityTests(TestCase):
-    """One machine is declared twice, and the page says so rather than hiding it."""
-
-    def test_both_declarations_of_one_machine_are_named(self):
-        declare("box", "machine", {"name": "box"})
-        declare("box-2", "tailscale.device", {"name": "box"})
-
-        rows = by_id(a_machine(name="box"))["identity"].records
-
-        self.assertEqual([row[0].url.rstrip("/").rsplit("/", 1)[-1] for row in rows], ["box", "box-2"])
-        self.assertEqual([row[0].lines[0].text for row in rows], ["Machine", "Tailnet device"])
-
-    def test_a_machine_with_no_declaration_grows_no_band(self):
-        self.assertNotIn("identity", by_id(a_machine(name="box")))
+    """The records a machine's node holds (test_topology's OneNodePerThingTests) are a band once there are two."""
 
     def test_a_machine_declared_once_is_its_own_page_and_grows_no_band(self):
         declare("box", "machine", {"name": "box"})
