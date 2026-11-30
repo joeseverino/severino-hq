@@ -401,8 +401,9 @@ FACTS_STATES = {
         {"sign_in": "https://auth.example.com/application/o/example-hq-agent/.well-known/openid-configuration"},
     ),
     # Identifiers that wrap in a list held narrow, code, a bare path, an
-    # entity's name and one linked outside, each under a fact of one line:
-    # every value stands on its label's line, clear of the fact above it.
+    # entity's name, one linked outside and a digest the value opens on with
+    # words after it, each under a fact of one line: every value stands on
+    # its label's line, clear of the fact above it.
     "list-identifiers": Example(
         '<div style="max-inline-size: 300px">{% facts %}'
         '{% fact "Example name" value="example-01" %}'
@@ -413,8 +414,11 @@ FACTS_STATES = {
         '{% fact "Example serves" %}{% entity service %}{% endfact %}'
         '{% fact "Example state" value="Running" %}'
         '{% fact "Example update" %}{% entity url|outside label=tag code=True %}{% endfact %}'
+        '{% fact "Example source" value="Example" %}'
+        '{% fact "Example account" value=account %}'
         "{% endfacts %}</div>",
         lambda: {
+            "account": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef on example",
             "image": "registry.example.com/example-team/example-image:2024.11.3-example-build",
             "path": "example-vault/renewals/example-renewal-with-a-long-name.md",
             "service": EntityLink(
