@@ -643,8 +643,7 @@ class ApproveUpdateTests(TestCase):
         )
         asked(later, "success")
 
-        (part,) = deployed(first)
-        self.assertEqual((part.title, part.standing.state), (APP, "done"))
+        self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
 
     def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
         from django.test import override_settings
@@ -656,9 +655,10 @@ class ApproveUpdateTests(TestCase):
         with override_settings(SEVERINO_SITE_HOST="example.com/" + "x" * 2000):
             run = self.started()
 
-        (part,) = deployed(run)
         said = "HQ cannot name the apply's deployment on GitHub."
-        self.assertEqual((part.title, part.standing.state, part.standing.note), (APP, "failed", said))
+        self.assertEqual(
+            [(part.title, part.standing.state, part.standing.note) for part in deployed(run)], [(APP, "failed", said)]
+        )
 
     def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
         from ..app_updates import app_updates, update_state
