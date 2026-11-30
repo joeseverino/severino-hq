@@ -84,9 +84,8 @@ container run them. Every start of the web unit (a deploy's restart, a boot,
 the first start on an empty volume) runs `manage.py release` in a one-shot
 container of the release's image on the web's own mounts, with no network,
 within three minutes (`ReleaseBound`), its output in the unit's journal. Only
-once it exits 0 does the web container start, and the web serves only a
-schema it migrated: `hq/config/serve.py` runs `migrate --check` before it
-binds anything, and exits on unapplied migrations. A release phase still
+once it exits 0 does the web container start, so the web serves only a schema
+its release phase migrated, and never loads a migration itself. A release phase still
 running at its bound prints every process's stacks (`PYTHONFAULTHANDLER`)
 before it is removed, and fails the start.
 
