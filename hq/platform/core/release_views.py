@@ -6,7 +6,6 @@ from dataclasses import replace
 from typing import override
 
 from django.urls import reverse_lazy
-from django.utils.text import capfirst
 from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
@@ -14,10 +13,10 @@ from hq.platform.application.images import ImageRef
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
-from hq.platform.application.release_snapshots import TIMED
+from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn
-from hq.platform.application.tone import Phrase, Tone
+from hq.platform.application.tone import Phrase
 lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
@@ -90,14 +89,15 @@ class ReleaseListView(ListPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["charts"] = release_trend.charts(releases.history())
+        context["charts"] = release_trend.charts(releases.history(), (Testbed.REHEARSAL, Testbed.PRODUCTION))
         return context
 
 
 class ReleaseView(RecordPageMixin, TemplateView):
     """One release: what changed since the release production ran before it,
-    its findings, its readings across releases, the server errors while it
-    was live, and what each page cost in its rehearsal."""
+    its findings, its figures beside the previous release's and across
+    releases on each testbed it was measured on, what each page cost in its
+    rehearsal, and the server errors while it was live."""
 
     resource = RELEASES
     context_object_name = "release"
@@ -106,7 +106,7 @@ class ReleaseView(RecordPageMixin, TemplateView):
 
     @override
     def get_page_title(self) -> str:
-        return self.record["subject"] or f"Release {self.record['commit'][:7]}"
+        return f"Release {self.record['commit'][:7]}"
 
     @override
     def get_context_data(self, **kwargs):
@@ -119,13 +119,11 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context["pull"] = f"#{pull['number']}" if pull else ""
         # What a release's readings and pages wait on before any is taken.
         context["unread"] = unswept()
-        context["charts"] = release_trend.charts(self.record["history"], self.record["commit"])
-        context["runs"] = [
-            {**run, "label": TIMED[run["unit"]], "failed": Phrase(capfirst(run["result"] or ""), Tone.SERIOUS)}
-            for run in self.record["runs"]
-        ]
-        readings = self.record["readings"] or {}
-        context["extensions"] = [f"{each['id']} {each['version']}" for each in readings.get("extensions", ())]
+        testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in self.record["figures"]))
+        context["charts"] = release_trend.charts(self.record["history"], testbeds, self.record["commit"])
+        context["figures"] = release_trend.figures_table(self.record)
+        context["verdict"] = Phrase(self.record["verdict"]["said"], self.record["verdict"]["tone"])
+        context["extensions"] = [f"{each['id']} {each['version']}" for each in self.record["extensions"]]
         context["moved"] = release_pages.moved_table(self.record)
         context["pages"] = release_pages.table(self.record)
         context["problems"] = problems_of(About(urls=(url,), under=(url,), parts=(self.record["commit"],)), principal)

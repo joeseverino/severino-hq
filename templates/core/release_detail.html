@@ -1,30 +1,25 @@
 {% extends "page.html" %}
 {% comment %}
-One release of HQ (`releases.ReleaseRecord`): its findings, its own
-readings and unit runs since it went live, each measure's trend across the
-releases HQ kept, the pages whose costs moved in its rehearsal on a copy of production's
-data and, a click deeper, the ones that did not (`release_pages`), the
-server errors while it was live, and GitHub's record of its deployment. A
-release imported from the Mac's report draws no rehearsal's pages, and the
-report as written a click deeper.
+One release of HQ (`releases.ReleaseRecord`): how it ended and what moved
+since the release before, its findings, each figure it kept beside the
+previous release's and across releases on each testbed it was measured on
+(`release_trend`), the pages whose costs moved in its rehearsal on a copy of
+production's data and, a click deeper, the ones that did not
+(`release_pages`), the server errors while it was live, and GitHub's record
+of its deployment.
 {% endcomment %}
 {% block page %}
-{% layout %}
+{% card element="div" %}{% facts layout="band" label="Release" %}
+  {% fact "Outcome" %}{% status outcome %}{% endfact %}
+  {% fact "Deployed" %}{{ release.ended_at|default:release.created_at|when }}{% endfact %}
+  {% if release.verdict.said %}{% fact "Since the release before" %}{% status verdict %}{% detail %}{% if release.verdict.compared_with %}<small><a href="{{ release.previous.url }}"><code>{{ release.verdict.compared_with|slice:":7" }}</code></a></small>{% endif %}{% endfact %}{% endif %}
+{% endfacts %}{% endcard %}
 {% include "partials/_problems.html" %}
-{% if release.live_from %}
-{% section "Readings" %}
-  {% if release.readings or release.runs %}
-  {% facts label="Readings" %}
-    {% with taken=release.readings %}
-    {% if taken.memory %}{% fact "Memory" %}{{ taken.memory|bytes }}{% detail %}<small>{{ taken.memory_basis|capfirst }}</small><small>{% include "partials/_reading_age.html" with at=taken.runtime_read_at only %}</small>{% endfact %}{% endif %}
-    {% if taken.memory_peak %}{% fact "Peak memory" %}{{ taken.memory_peak|bytes }}{% endfact %}{% endif %}
-    {% if taken.cpu_percent is not None %}{% fact "CPU" %}{{ taken.cpu_percent|measured:"%,-1" }} of one core{% detail %}<small>Since its container started</small>{% endfact %}{% endif %}
-    {% endwith %}
-    {% for run in runs %}
-    {% if run.ended_at %}{% fact run.label %}{% if run.result == "success" %}Ran{% else %}{% status run.failed %}{% endif %}{% if run.seconds is not None %} in {{ run.seconds|span:"seconds" }}{% endif %}{% detail %}{% if run.status %}<small>{{ run.status }}</small>{% endif %}<small>{{ run.ended_at|when }}</small>{% endfact %}{% else %}{% fact run.label %}{% if run.next_at %}Runs {{ run.next_at|when }}{% else %}Not run since it went live{% endif %}{% endfact %}{% endif %}
-    {% endfor %}
-  {% endfacts %}
-  {% elif release.replaced %}
+{% if figures.groups %}
+{% section "Measures" %}{% data_table figures %}{% endsection %}
+{% elif release.live_from %}
+{% section "Measures" %}
+  {% if release.replaced %}
   {% include "partials/_empty_state.html" with message="Not read while it ran" only %}
   {% else %}
   {% include "partials/_empty_state.html" with absent=unread only %}
@@ -32,40 +27,27 @@ report as written a click deeper.
 {% endsection %}
 {% endif %}
 {% for group, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group %}{% endfor %}
-{% if release.live_from and not release.imported %}
+{% if release.pages %}
 {% section "Pages" %}
-  {% if release.pages %}
   {% if moved.rows %}{% data_table moved %}{% endif %}
   {% if pages.rows %}{% section pages.label fold=True counts=pages.rows %}{% data_table pages %}{% endsection %}{% endif %}
-  {% elif release.pages_unread %}
-  {% include "partials/_empty_state.html" with message=release.pages_unread|capfirst only %}
-  {% elif release.replaced %}
-  {% include "partials/_empty_state.html" with message="Not read while it ran" only %}
-  {% else %}
-  {% include "partials/_empty_state.html" with absent=unread only %}
-  {% endif %}
 {% endsection %}
+{% elif release.pages_unread %}
+{% section "Pages" %}{% include "partials/_empty_state.html" with message=release.pages_unread|capfirst only %}{% endsection %}
 {% endif %}
 {% if errors.rows %}
 {% section errors.label id="errors" counts=errors.rows %}{% data_table errors %}{% endsection %}
 {% endif %}
-{% section "Release" %}
-  {% facts label="Release" %}
-    {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|slice:":7" code=True %}{% else %}<code>{{ release.commit|slice:":7" }}</code>{% endif %}{% endfact %}
+{% section "Deployment" %}
+  {% facts label="Deployment" %}
+    {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|slice:":7" code=True %}{% else %}<code>{{ release.commit|slice:":7" }}</code>{% endif %}{% detail %}{% if release.subject %}<small>{{ release.subject }}</small>{% endif %}{% endfact %}
     {% if release.pull_request %}{% fact "Pull request" %}{% entity release.pull_request.url|outside label=pull %}{% endfact %}{% endif %}
-    {% fact "Outcome" %}{% status outcome %}{% endfact %}
-    {% fact "Deployed" %}{{ release.ended_at|default:release.created_at|when }}{% endfact %}
     {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="Deploy" %}{% endfact %}{% endif %}
     {% if release.approved_by %}{% fact "Approved by" value=release.approved_by %}{% endif %}
     {% if release.previous %}{% fact "Previous release" %}<a href="{{ release.previous.url }}"><code>{{ release.previous.short }}</code></a>{% endfact %}{% endif %}
-    {% if release.readings.failed %}{% fact "Failed units" %}{% listed release.readings.failed kind="codes" %}{% endfact %}{% endif %}
+    {% if release.failed %}{% fact "Failed units" %}{% listed release.failed kind="codes" %}{% endfact %}{% endif %}
     {% if extensions %}{% fact "Extensions" %}{% listed extensions kind="codes" %}{% endfact %}{% endif %}
-    {% if release.imported %}{% fact "Measured by" value="The Mac's report" %}{% if release.imported.marks %}{% fact "Marked" %}{% listed release.imported.marks %}{% endfact %}{% endif %}{% endif %}
     {% if image %}{% fact "Image" value=image.short cut=image.digest|truncatechars:20 cut_whole=image.exact %}{% endif %}
   {% endfacts %}
 {% endsection %}
-{% if release.imported %}
-{% section "Report as written" fold=True %}<pre tabindex="0">{{ release.imported.markdown }}</pre>{% endsection %}
-{% endif %}
-{% endlayout %}
 {% endblock %}

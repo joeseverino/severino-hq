@@ -13,7 +13,7 @@ read since the ask without it, writes the snapshot.
 """
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +29,31 @@ from hq.domains.control_plane.observations.host import (
     ComposedExtension,
     RehearsedPage,
 )
-from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, MEMORY_BASES, RUNTIME_KIND
+from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.platform.core.models import ReleaseSnapshot
 
 from . import deploy_outcomes, readings
 from .moments import moment
-from .release_reports import ImportedReport
+from .page_measures import bytes_per_row, page_bytes, page_queries
+from .release_measures import (
+    ANONYMOUS,
+    CPU,
+    MEMORY,
+    PAGE_HTML,
+    PAGES,
+    PEAK,
+    QUERIES,
+    READY,
+    REPEATED,
+    ROW_HTML,
+    ROWS,
+    STATUS,
+    UNIT_RUN,
+    WORKING_SET,
+    Measure,
+    Measurement,
+    Testbed,
+)
 from .titled import Titled
 lazy from . import hq_self
 lazy from .cadence import ask
@@ -48,97 +67,58 @@ TAKE = Titled("hq.release.snapshot", "Kept what HQ read of a release")
 TIMED = {CONTROLLER_UNIT: "Controller", GLANCE_UNIT: "Glance", DRIFT_UNIT: "Drift check"}
 # The release whose readings were last asked for, so they are asked once.
 ASKED = "release-snapshot-asked"
+# The measure a container's memory is, by how the controller counted it
+# (``portainer.MEMORY_BASES``); any other count is its usage whole.
+BASES = {"anon": ANONYMOUS, "usage less inactive file": WORKING_SET}
+# The moment the rehearsal's memory is read at.
+BEFORE_WALK = "before the walk"
 
 
-class UnitRun(BaseModel):
-    """One unit's last finished run as systemd last said it. A unit read while
-    it runs (the controller always is, since its own pass reads it) keeps how
-    its run before ended and when, and no start: systemd's start is the
-    running one's."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    unit: str
-    # systemd's word for how it ended ("success", "exit-code"); "" while it has not run.
-    result: str = ""
-    # None where it was read running.
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-    # What it last told systemd of itself (StatusText): the drift check's verdict.
-    status: str = ""
-
-    @property
-    def took(self) -> timedelta | None:
-        if self.started_at is None or self.ended_at is None:
-            return None
-        return self.ended_at - self.started_at
-
-
-class ReleaseReadings(BaseModel):
-    """HQ's own container and units, as read once its release went live, and
-    what each page cost in its rehearsal on a copy of production's data; or
-    the Mac's report of it, imported."""
+class KeptRelease(BaseModel):
+    """What a release keeps of itself: a header of what it was, and every
+    figure taken of it, on each testbed (``release_measures``)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    # When it went live, an imported report's commit's time, and its commit's
-    # subject, so a release past what GitHub's reading holds keeps its place.
+    # When it went live, or a commit the Mac's report measured was made, and
+    # its subject, so a release past what GitHub's reading holds keeps its place.
     went_live_at: datetime | None = None
     subject: str = ""
-
-    # Bytes, counted as ``memory_basis`` says (``MEMORY_BASES``' words); None unread.
-    memory: int | None = None
-    memory_basis: str = ""
-    # Nanoseconds of CPU since the container started, and when it started.
-    cpu_time: int | None = None
-    started_at: datetime | None = None
-    runtime_read_at: datetime | None = None
-    # Bytes its cgroup held at most since its container started; None unread.
-    memory_peak: int | None = None
-    # Every unit of HQ's that systemd held as failed.
+    # False for a release the Mac's report measured that never went live.
+    deployed: bool = True
+    # Every unit of HQ's that systemd held as failed once it went live.
     failed: tuple[str, ...] = ()
-    units: tuple[UnitRun, ...] = ()
-    units_read_at: datetime | None = None
-    # Each page its rehearsal walked, or why none was measured or read.
-    pages: tuple[RehearsedPage, ...] = ()
-    pages_unread: str = ""
-    # The rehearsal's web container: its cgroup's bytes before the walk and
-    # at most since it started, and seconds from its start to ready.
-    rehearsal_memory: int | None = None
-    rehearsal_peak: int | None = None
-    ready_seconds: float | None = None
     extensions: tuple[ComposedExtension, ...] = ()
-    # The Mac's report this was imported from; None for one HQ took.
-    imported: ImportedReport | None = None
+    # Why its rehearsal measured no page; empty where one did.
+    pages_unread: str = ""
+    measurements: tuple[Measurement, ...] = ()
 
     @property
-    def cpu_percent(self) -> float | None:
-        """Its CPU since it started as a share of one core, to a tenth."""
+    def testbeds(self) -> tuple[Testbed, ...]:
+        return tuple(dict.fromkeys(each.testbed for each in self.measurements))
 
-        if self.cpu_time is None:
-            return None
-        if self.started_at is not None and self.runtime_read_at is not None:
-            seconds = (self.runtime_read_at - self.started_at).total_seconds()
-        else:
-            seconds = self.imported.uptime if self.imported is not None and self.imported.uptime else 0
-        return round(self.cpu_time / (seconds * 1e9) * 100, 1) if seconds > 0 else None
+    def pages(self, testbed: Testbed) -> dict[str, dict[str, float]]:
+        """Each page's figures on ``testbed``, by its path, then by measure."""
 
-    def run_of(self, unit: str) -> UnitRun | None:
-        return next((run for run in self.units if run.unit == unit), None)
+        found: dict[str, dict[str, float]] = {}
+        for each in self.measurements:
+            if each.testbed == testbed and each.of.per_page and each.subject:
+                found.setdefault(each.subject, {})[each.measure] = each.value
+        return found
 
 
-def loaded(snapshot: ReleaseSnapshot) -> ReleaseReadings:
-    """A stored snapshot's readings, through their declared shape."""
+def loaded(snapshot: ReleaseSnapshot) -> KeptRelease:
+    """A stored snapshot, through its declared shape."""
 
-    return ReleaseReadings.model_validate(snapshot.readings)
+    return KeptRelease.model_validate(snapshot.readings)
 
 
-def keep(commit: str, taken: ReleaseReadings) -> ReleaseSnapshot:
+def keep(commit: str, taken: KeptRelease) -> ReleaseSnapshot:
     """Store what HQ read of the release ``commit``, once: a release already
     kept stays as it was first read. The caller binds who took it."""
 
     snapshot, _ = ReleaseSnapshot.objects.get_or_create(
-        commit=commit, defaults={"readings": taken.model_dump(mode="json")}
+        commit=commit, defaults={"readings": taken.model_dump(mode="json", exclude_defaults=True)}
     )
     return snapshot
 
@@ -167,15 +147,18 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     if fresh and running.runs_deployed:
         rehearsal = _rehearsal(running.revision, asked_at)
         if rehearsal is not None:
-            taken = _readings(runtime, units, rehearsal)
+            states = [unit_state(record) for record in units.records or () if isinstance(record, dict)]
             return keep(
                 commit,
-                taken.model_copy(
-                    update={
-                        "went_live_at": since,
-                        "subject": str(production.get("subject") or ""),
-                        "memory_peak": own_peak(),
-                    }
+                KeptRelease(
+                    went_live_at=since,
+                    subject=str(production.get("subject") or ""),
+                    failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
+                    extensions=tuple(
+                        ComposedExtension.model_validate(each) for each in rehearsal.get("extensions") or ()
+                    ),
+                    pages_unread=str(rehearsal.get("reason") or ""),
+                    measurements=(*rehearsed(rehearsal), *_production(runtime, states)),
                 ),
             )
     # Asked once a release: a container read older than the release still
@@ -214,46 +197,64 @@ def _rehearsal(revision: str, asked_at: datetime | None) -> Mapping[str, Any] | 
     return {"reason": f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"}
 
 
-def _readings(runtime: Mapping[str, Any], units: Any, rehearsal: Mapping[str, Any]) -> ReleaseReadings:
-    states = [unit_state(record) for record in units.records or () if isinstance(record, dict)]
-    basis = str(runtime.get("memory_usage_basis") or "")
-    return ReleaseReadings(
-        memory=int(runtime["memory_usage"]) if runtime.get("memory_usage") else None,
-        memory_basis=MEMORY_BASES.get(basis, basis),
-        cpu_time=int(runtime["cpu_time"]) if runtime.get("cpu_time") else None,
-        started_at=moment(runtime.get("started_at")),
-        runtime_read_at=moment(runtime.get("usage_read_at")),
-        failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
-        units=_runs(states),
-        units_read_at=units.observed_at,
-        pages=tuple(RehearsedPage.model_validate(page) for page in rehearsal.get("pages") or ()),
-        pages_unread=str(rehearsal.get("reason") or ""),
-        rehearsal_memory=rehearsal.get("memory_before"),
-        rehearsal_peak=rehearsal.get("memory_peak"),
-        ready_seconds=rehearsal["ready_ms"] / 1000 if rehearsal.get("ready_ms") else None,
-        extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsal.get("extensions") or ()),
+def rehearsed(rehearsal: Mapping[str, Any]) -> tuple[Measurement, ...]:
+    """What a release's rehearsal on production's copy measured: each page
+    the walk drew, and its web container's memory and time to ready."""
+
+    def taken(measure: Measure, value: float | None, subject: str = "") -> tuple[Measurement, ...]:
+        if value is None:
+            return ()
+        return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.REHEARSAL),)
+
+    pages = [RehearsedPage.model_validate(page).model_dump() for page in rehearsal.get("pages") or ()]
+    ready = rehearsal.get("ready_ms")
+    return (
+        *(
+            figure
+            for page in pages
+            for measure, value in (
+                (QUERIES, page_queries(page)),
+                (REPEATED, page["repeated_queries"]),
+                (ROWS, page["rows"]),
+                (PAGE_HTML, page_bytes(page)),
+                (ROW_HTML, bytes_per_row(page)),
+                (STATUS, page["status"]),
+            )
+            for figure in taken(measure, value, page["page"])
+        ),
+        *taken(PAGES, len(pages) or None),
+        *taken(MEMORY, rehearsal.get("memory_before"), BEFORE_WALK),
+        *taken(PEAK, rehearsal.get("memory_peak")),
+        *taken(READY, ready / 1000 if ready else None),
     )
 
 
-def _runs(states: Any) -> tuple[UnitRun, ...]:
-    return tuple(
-        UnitRun(
-            unit=str(state.unit),
-            result=state.result,
-            started_at=moment(state.started_at) if state.rests else None,
-            ended_at=moment(state.ended_at),
-            status=state.status,
-        )
-        for state in states
-        if state.unit in TIMED
+def _production(runtime: Mapping[str, Any], states: list[Any]) -> tuple[Measurement, ...]:
+    """What HQ read of its own container and timed units once the release
+    went live: its memory, counted as its basis says, its peak, its CPU since
+    it started, and how long each timed unit's last run took."""
+
+    def taken(measure: Measure, value: float | None, subject: str = "") -> tuple[Measurement, ...]:
+        if value is None:
+            return ()
+        return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION),)
+
+    started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
+    up = (read - started).total_seconds() if started is not None and read is not None else 0
+    cpu = runtime.get("cpu_time")
+    return (
+        *taken(BASES.get(str(runtime.get("memory_usage_basis") or ""), MEMORY), runtime.get("memory_usage") or None),
+        *taken(PEAK, own_peak()),
+        *taken(CPU, round(cpu / (up * 1e9), 4) if cpu and up > 0 else None),
+        *(
+            figure
+            for state in states
+            if state.unit in TIMED and state.rests
+            for figure in taken(UNIT_RUN, _took(state.started_at, state.ended_at), str(state.unit))
+        ),
     )
 
 
-def runs_now() -> tuple[tuple[UnitRun, datetime | None], ...]:
-    """Each timed unit's last run as HQ last read its units, beside when its
-    timer next starts it (None where no timer does)."""
-
-    units = next(iter(stored_snapshots().get(UNIT_KIND, ())), None)
-    states = [unit_state(record) for record in (units.records or ()) if isinstance(record, dict)] if units else []
-    timers = {state.activates: moment(state.next_elapse_at) for state in states if state.next_elapse_at}
-    return tuple((run, timers.get(run.unit)) for run in _runs(states))
+def _took(started_at: str, ended_at: str) -> float | None:
+    started, ended = moment(started_at), moment(ended_at)
+    return (ended - started).total_seconds() if started is not None and ended is not None else None

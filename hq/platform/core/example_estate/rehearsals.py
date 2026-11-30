@@ -15,8 +15,19 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.host import DRIFT_UNIT, REHEARSAL_KIND, RehearsedPage
 from hq.platform.core.page_costs import listed_pages
-lazy from hq.platform.application.release_reports import ImportedReport, MacRun
-lazy from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
+lazy from hq.platform.application.release_measures import (
+    ANONYMOUS,
+    CPU,
+    PAGE_HTML,
+    PAGES,
+    PEAK,
+    QUERIES as PAGE_QUERIES,
+    READY,
+    REPEATED,
+    Measurement,
+    Testbed,
+)
+lazy from hq.platform.application.release_snapshots import KeptRelease
 
 from .names import HQ_REVISION, hexed
 from .sweep import store
@@ -177,54 +188,31 @@ def held(release: Release) -> dict[str, int]:
     }
 
 
-def reported(at: int) -> tuple[str, ReleaseReadings]:
+def reported(at: int) -> tuple[str, KeptRelease]:
     """The ``at``th of ``MEASURED_ON_THE_MAC`` by its commit, as the Mac's report
-    of it was imported, each a few queries more than the release before it."""
+    of it keeps it: each a few queries more than the release before it, on
+    its showcase seed, one page more from the second, and production as the
+    Mac read it."""
 
     release = MEASURED_ON_THE_MAC[at]
-    before = MEASURED_ON_THE_MAC[at + 1] if at + 1 < len(MEASURED_ON_THE_MAC) else None
-    short, base = mac_sha(release)[:12], mac_sha(before)[:12] if before else "ba9876543210"
-    queries = 480 - 4 * at
-
-    def run(page_queries: int, row_queries: int, idle_mb: float, html_kb: float) -> MacRun:
-        return MacRun(
-            pages=43,
-            memory_idle=round(idle_mb * 1_048_576),
-            queries=page_queries + row_queries,
-            repeated_queries=row_queries,
-            html_bytes=round(html_kb * 1024),
-        )
-
-    report = ImportedReport(
-        release=short,
-        base=base,
-        pull=release.pull,
-        mac=run(queries, 79, 87.1, 3547.7),
-        mac_base=run(queries - 4, 78, 87.2, 3506.0),
-        memory=round(150.8 * 1_048_576),
-        memory_peak=round(164.6 * 1_048_576),
-        cpu_time=15_700_000_000,
-        uptime=8.1 * 60,
-        drift_said="The host is its release",
-        markdown=f"""# Release {short}
-
-release {short} beside {base}: 1 of 43 pages moved past their spread (/design/); every reading taken
-
-| measure | {base} | {short} | moved |
-| --- | --- | --- | --- |
-| page q, every page summed | {queries - 4} | {queries} | +4 |
-| row q, every page summed | 78 | 79 | +1 |
-""",
+    figures = (
+        (PAGES, "", 43 if at >= 3 else 44),
+        (PAGE_QUERIES, "", 480 - 4 * at),
+        (REPEATED, "", 79 - at % 2),
+        (PAGE_HTML, "", round((3547.7 - 6 * at) * 1024)),
+        (ANONYMOUS, "when idle", round((87.1 + at % 3 * 0.4) * 1_048_576)),
+        (ANONYMOUS, "in production", round((150.8 - at) * 1_048_576)),
+        (PEAK, "in production", round(164.6 * 1_048_576)),
+        (CPU, "in production", round(15.7 / (8.1 * 60), 4)),
+        (READY, "", 1.4 + at % 2 * 0.2),
     )
-    return mac_sha(release), ReleaseReadings(
+    return mac_sha(release), KeptRelease(
         went_live_at=timezone.now() - ended(release),
         subject=release.subject,
-        imported=report,
-        memory=report.memory,
-        memory_basis="anon",
-        memory_peak=report.memory_peak,
-        cpu_time=report.cpu_time,
-        units=(UnitRun(unit=DRIFT_UNIT, status=report.drift_said),),
+        measurements=tuple(
+            Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.MAC)
+            for measure, subject, value in figures
+        ),
     )
 
 

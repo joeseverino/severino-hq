@@ -2,10 +2,9 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.host import RehearsedPage
 from hq.platform.core.models import ServerError
 
-from ...release_snapshots import ReleaseReadings, keep
+from ...release_snapshots import KeptRelease, keep, rehearsed as walked
 from . import Ago, Example, Examples, Raised, ago, on
 
 KIND = "github.repository"
@@ -64,7 +63,7 @@ def rehearsed(kept: dict[str, tuple[dict, ...]]) -> None:
     """Each release's snapshot, keeping the pages its rehearsal drew."""
 
     for commit, pages in kept.items():
-        keep(commit, ReleaseReadings(pages=tuple(RehearsedPage.model_validate(page) for page in pages)))
+        keep(commit, KeptRelease(measurements=walked({"pages": pages})))
 
 
 def hq(

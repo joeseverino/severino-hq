@@ -2,10 +2,11 @@
 
 import math
 import re
-from collections.abc import Sized
-from dataclasses import dataclass
+from collections.abc import Mapping, Sized
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from functools import cached_property
 from itertools import pairwise
 from numbers import Number
 from typing import ClassVar
@@ -536,20 +537,20 @@ def line_chart(
     trend: bool = False,
     minimum: float | None = None,
     maximum: float | None = None,
-    in_order: bool = False,
+    steps: Mapping[date, str] | None = None,
 ) -> LineChart:
     """Dated readings as lines, on an axis fitted to what they actually are.
 
     Each series is `(label, ((date, value), ...), slot)`. Dates rather than
     positions: readings are not evenly spaced, and plotting against index
-    silently restates a month's gap as one step. `in_order` places each
-    reading one step after the one before, labeled by its date, for events
-    whose sequence is the question (releases, two on one day among them);
-    their readings are dated by instant, each its own.
+    silently restates a month's gap as one step. `steps` names the events
+    whose sequence is the question (releases, two on one day among them),
+    each by the instant its readings are dated by: each is one step after
+    the one before, and the axis, a point and the data say its name.
     """
-    if in_order and trend:
+    if steps and trend:
         # A line fitted against steps would claim a rate per event, not per day.
-        raise ValueError("A chart in order draws no trend.")
+        raise ValueError("A chart of steps draws no trend.")
     cleaned = tuple((label, tuple(sorted(points)), slot) for label, points, slot in series if points)
     _check_line_slots([slot for _, _, slot in cleaned])
     every = [value for _, points, _ in cleaned for _, value in points]
@@ -569,9 +570,7 @@ def line_chart(
     # Fitted to the data's own range, so the variation is the drawing. A fitted
     # axis exaggerates small movements, which is why the range is printed on
     # the axis and the numbers stay in the table underneath.
-    plot = DatePlot(
-        min(days), max(days), fitted_range(every, minimum, maximum), order=tuple(sorted(set(days))) if in_order else ()
-    )
+    plot = DatePlot(min(days), max(days), fitted_range(every, minimum, maximum), names=steps or {})
     return LineChart(
         title=title,
         description=description,
@@ -580,7 +579,7 @@ def line_chart(
         ticks=plot.axis.ticks(unit, plot.y),
         categories=plot.categories(),
         marks=tuple(LineMark(plot.x(day), label) for day, label in marks if plot.holds(day)),
-        rows=_dated_rows(cleaned),
+        rows=_dated_rows(cleaned, plot),
         empty=False,
     )
 
@@ -599,13 +598,22 @@ def _check_line_slots(slots: list[int]) -> None:
 
 @dataclass(frozen=True)
 class DatePlot:
-    """Where a dated reading lands in the plot: days across, or with ``order``
-    its place among those readings, and the fitted range up."""
+    """Where a dated reading lands in the plot: days across, or with
+    ``names`` its place among the named steps, and the fitted range up."""
 
     first_day: date
     last_day: date
     axis: Axis
-    order: tuple[date, ...] = ()
+    names: Mapping[date, str] = field(default_factory=dict)
+
+    @cached_property
+    def order(self) -> tuple[date, ...]:
+        return tuple(sorted(self.names))
+
+    def said(self, day: date) -> str:
+        """A reading's step by its name, else its day."""
+
+        return self.names.get(day) or date_format(day)
 
     @property
     def span(self) -> int:
@@ -653,7 +661,7 @@ class DatePlot:
         # single year, which hides the thing the chart is for.
         stamp = "%b %Y" if (self.last_day - self.first_day).days > 400 else "%b %-d"
         # Readings timed within one day stamp it twice; the later stamp stands.
-        labeled = {f"{day:{stamp}}": day for day in self.stamps()}
+        labeled = {self.names.get(day) or f"{day:{stamp}}": day for day in self.stamps()}
         return tuple(ChartCategory(self.x(day), label) for label, day in labeled.items())
 
 
@@ -665,8 +673,8 @@ def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool)
             x=plot.x(day),
             y=plot.y(value),
             value=value,
-            label=date_format(day),
-            tooltip=dotted(date_format(day), f"{label}: {_format_reading(value, unit)}"),
+            label=plot.said(day),
+            tooltip=dotted(plot.said(day), f"{label}: {_format_reading(value, unit)}"),
         )
         for day, value in points
     )
@@ -680,7 +688,7 @@ def _placed_line(series: DatedSeries, plot: DatePlot, *, unit: str, trend: bool)
     )
 
 
-def _dated_rows(series: tuple[DatedSeries, ...]) -> tuple[ChartRow, ...]:
+def _dated_rows(series: tuple[DatedSeries, ...], plot: DatePlot) -> tuple[ChartRow, ...]:
     """The data table: one row per day any series has a reading, zero where one has none."""
     dated: dict[date, dict[str, float]] = {}
     for label, points, _ in series:
@@ -688,7 +696,7 @@ def _dated_rows(series: tuple[DatedSeries, ...]) -> tuple[ChartRow, ...]:
             dated.setdefault(day, {})[label] = value
     return tuple(
         ChartRow(
-            date_format(day),
+            plot.said(day),
             tuple(dated[day].get(label, 0.0) for label, _, _ in series),
         )
         for day in sorted(dated)

@@ -2379,42 +2379,21 @@
               "verdict.better",
               "verdict.server_errors",
               "verdict.redeploy",
-              "readings",
-              "readings.memory",
-              "readings.memory_basis",
-              "readings.cpu_percent",
-              "readings.started_at",
-              "readings.runtime_read_at",
-              "readings.failed",
-              "readings.units",
-              "readings.units.unit",
-              "readings.units.result",
-              "readings.units.started_at",
-              "readings.units.ended_at",
-              "readings.units.seconds",
-              "readings.units.status",
-              "readings.units_read_at",
-              "readings.memory_peak",
-              "readings.rehearsal_memory",
-              "readings.rehearsal_peak",
-              "readings.ready_seconds",
-              "readings.extensions",
-              "readings.extensions.id",
-              "readings.extensions.version",
+              "figures",
+              "figures.measure",
+              "figures.subject",
+              "figures.value",
+              "figures.unit",
+              "figures.testbed",
+              "figures.previous",
+              "failed",
+              "extensions",
+              "extensions.id",
+              "extensions.version",
               "pages",
-              "pages.page_queries",
-              "pages.row_queries",
-              "pages.bytes_per_row",
-              "pages.page_bytes",
               "pages.page",
-              "pages.status",
-              "pages.rows",
-              "pages.html_bytes",
+              "pages.figures",
               "pages.previous",
-              "pages.previous.page_queries",
-              "pages.previous.row_queries",
-              "pages.previous.bytes_per_row",
-              "pages.previous.page_bytes",
               "pages.moved",
               "pages.moved.said",
               "pages.moved.worse",
@@ -2424,49 +2403,19 @@
               "previous.commit",
               "previous.short",
               "previous.url",
-              "previous.readings",
-              "previous.readings.memory",
-              "previous.readings.memory_basis",
-              "previous.readings.cpu_percent",
-              "previous.readings.started_at",
-              "previous.readings.runtime_read_at",
-              "previous.readings.failed",
-              "previous.readings.units",
-              "previous.readings.units.unit",
-              "previous.readings.units.result",
-              "previous.readings.units.started_at",
-              "previous.readings.units.ended_at",
-              "previous.readings.units.seconds",
-              "previous.readings.units.status",
-              "previous.readings.units_read_at",
-              "previous.readings.memory_peak",
-              "previous.readings.rehearsal_memory",
-              "previous.readings.rehearsal_peak",
-              "previous.readings.ready_seconds",
-              "previous.readings.extensions",
-              "previous.readings.extensions.id",
-              "previous.readings.extensions.version",
               "live_from",
               "live_until",
-              "runs",
-              "runs.unit",
-              "runs.result",
-              "runs.started_at",
-              "runs.ended_at",
-              "runs.seconds",
-              "runs.status",
-              "runs.next_at",
-              "imported",
-              "imported.kind",
-              "imported.marks",
-              "imported.markdown",
               "history",
               "history.commit",
               "history.short",
               "history.url",
               "history.went_live_at",
-              "history.pages",
-              "history.measures",
+              "history.measurements",
+              "history.measurements.measure",
+              "history.measurements.subject",
+              "history.measurements.value",
+              "history.measurements.unit",
+              "history.measurements.testbed",
               "*"
             ],
             "type": "string"
@@ -11965,18 +11914,6 @@
         ],
         "type": "object"
       },
-      "CpuShare": {
-        "anyOf": [
-          {
-            "type": "number"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "Its CPU since it started, as a share of one core.",
-        "title": "Cpu share"
-      },
       "Created": {
         "description": "Whether the call created the record, rather than changing one HQ held.",
         "type": "boolean"
@@ -15892,6 +15829,72 @@
         },
         "type": "object"
       },
+      "FigureRecord": {
+        "additionalProperties": false,
+        "description": "One figure of a release whole, beside the previous release's on its testbed.",
+        "properties": {
+          "measure": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/measure"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The previous release's, where it took the figure alike; null else."
+          },
+          "subject": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/subject"
+          },
+          "testbed": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/testbed"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/unit"
+          },
+          "value": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/value"
+          }
+        },
+        "required": [
+          "measure",
+          "subject",
+          "value",
+          "unit",
+          "testbed",
+          "previous"
+        ],
+        "type": "object"
+      },
+      "FigureRecordPartial": {
+        "additionalProperties": false,
+        "description": "One figure of a release whole, beside the previous release's on its testbed.",
+        "properties": {
+          "measure": {
+            "$ref": "#/components/schemas/MeasurementRecordPartial/properties/measure"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/FigureRecord/properties/previous"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/MeasurementRecordPartial/properties/subject"
+          },
+          "testbed": {
+            "$ref": "#/components/schemas/MeasurementRecordPartial/properties/testbed"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MeasurementRecordPartial/properties/unit"
+          },
+          "value": {
+            "$ref": "#/components/schemas/MeasurementRecordPartial/properties/value"
+          }
+        },
+        "type": "object"
+      },
       "FindingEvidence": {
         "additionalProperties": false,
         "description": "One line of what a finding rests on.",
@@ -16900,23 +16903,12 @@
           "commit": {
             "$ref": "#/components/schemas/ReleaseLink/properties/commit"
           },
-          "measures": {
-            "additionalProperties": {
-              "type": "number"
+          "measurements": {
+            "description": "Each figure of it whole, every page summed.",
+            "items": {
+              "$ref": "#/components/schemas/MeasurementRecord"
             },
-            "description": "Each measure it kept, by its key (`release_trend.TRENDS`).",
-            "type": "object"
-          },
-          "pages": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The pages its rehearsal, or the Mac's report, walked; null for none."
+            "type": "array"
           },
           "short": {
             "$ref": "#/components/schemas/ReleaseLink/properties/short"
@@ -16925,7 +16917,7 @@
             "$ref": "#/components/schemas/ReleaseLink/properties/url"
           },
           "went_live_at": {
-            "description": "When it went live, an imported report's commit's time; an ISO 8601 date-time.",
+            "description": "When it went live, or a commit the Mac measured was made; an ISO 8601 date-time.",
             "format": "date-time",
             "type": "string"
           }
@@ -16935,8 +16927,7 @@
           "short",
           "url",
           "went_live_at",
-          "pages",
-          "measures"
+          "measurements"
         ],
         "type": "object"
       },
@@ -16947,11 +16938,12 @@
           "commit": {
             "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
           },
-          "measures": {
-            "$ref": "#/components/schemas/HistoryRecord/properties/measures"
-          },
-          "pages": {
-            "$ref": "#/components/schemas/HistoryRecord/properties/pages"
+          "measurements": {
+            "description": "Each figure of it whole, every page summed.",
+            "items": {
+              "$ref": "#/components/schemas/MeasurementRecordPartial"
+            },
+            "type": "array"
           },
           "short": {
             "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
@@ -19285,49 +19277,6 @@
         ],
         "type": "object"
       },
-      "MacReportRecord": {
-        "additionalProperties": false,
-        "description": "The Mac's report a release's readings were imported from.",
-        "properties": {
-          "kind": {
-            "description": "history, raw for a release never deployed, or record for another commit's measure.",
-            "type": "string"
-          },
-          "markdown": {
-            "description": "The report as the Mac wrote it.",
-            "type": "string"
-          },
-          "marks": {
-            "description": "What makes it unlike its neighbors, in words.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "kind",
-          "marks",
-          "markdown"
-        ],
-        "type": "object"
-      },
-      "MacReportRecordPartial": {
-        "additionalProperties": false,
-        "description": "The Mac's report a release's readings were imported from.",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/MacReportRecord/properties/kind"
-          },
-          "markdown": {
-            "$ref": "#/components/schemas/MacReportRecord/properties/markdown"
-          },
-          "marks": {
-            "$ref": "#/components/schemas/MacReportRecord/properties/marks"
-          }
-        },
-        "type": "object"
-      },
       "MachineContainerPart": {
         "additionalProperties": false,
         "properties": {
@@ -21489,6 +21438,62 @@
         },
         "type": "object"
       },
+      "MeasurementRecord": {
+        "additionalProperties": false,
+        "description": "One figure of a release, as continuous-benchmarking stores keep one.",
+        "properties": {
+          "measure": {
+            "description": "What it measures, by its name (`release_measures.MEASURES`).",
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it is of: a page's path, a unit, a moment; empty for the release whole.",
+            "type": "string"
+          },
+          "testbed": {
+            "description": "Where and how it was taken: rehearsal, production or mac-showcase; compared only within one.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "Its unit, in UCUM: By, s, {query}.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Its value, in its unit.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "measure",
+          "subject",
+          "value",
+          "unit",
+          "testbed"
+        ],
+        "type": "object"
+      },
+      "MeasurementRecordPartial": {
+        "additionalProperties": false,
+        "description": "One figure of a release, as continuous-benchmarking stores keep one.",
+        "properties": {
+          "measure": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/measure"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/subject"
+          },
+          "testbed": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/testbed"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/unit"
+          },
+          "value": {
+            "$ref": "#/components/schemas/MeasurementRecord/properties/value"
+          }
+        },
+        "type": "object"
+      },
       "MethodNotAllowedRefusal": {
         "additionalProperties": false,
         "properties": {
@@ -22831,61 +22836,6 @@
         },
         "type": "object"
       },
-      "PageCostRecord": {
-        "additionalProperties": false,
-        "description": "What a page costs once, apart from what it costs per record it draws.",
-        "properties": {
-          "bytes_per_row": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The HTML each record's rows take; null where it drew none."
-          },
-          "page_bytes": {
-            "description": "Its HTML outside its records' rows, in bytes.",
-            "type": "integer"
-          },
-          "page_queries": {
-            "description": "The first of each SQL statement it sent.",
-            "type": "integer"
-          },
-          "row_queries": {
-            "description": "Each repeat of a statement it had sent, which grows with its rows.",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "page_queries",
-          "row_queries",
-          "bytes_per_row",
-          "page_bytes"
-        ],
-        "type": "object"
-      },
-      "PageCostRecordPartial": {
-        "additionalProperties": false,
-        "description": "What a page costs once, apart from what it costs per record it draws.",
-        "properties": {
-          "bytes_per_row": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/bytes_per_row"
-          },
-          "page_bytes": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/page_bytes"
-          },
-          "page_queries": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/page_queries"
-          },
-          "row_queries": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/row_queries"
-          }
-        },
-        "type": "object"
-      },
       "PageLimit": {
         "description": "How many records a page holds, 1 to 100; `page` reads the ones after.",
         "maximum": 100,
@@ -22952,15 +22902,15 @@
         "additionalProperties": false,
         "description": "One page as the release's rehearsal drew it on a copy of production's data.",
         "properties": {
-          "bytes_per_row": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/bytes_per_row"
-          },
-          "html_bytes": {
-            "description": "The bytes of HTML it answered.",
-            "type": "integer"
+          "figures": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Each measure of the page, by its name (`release_measures`).",
+            "type": "object"
           },
           "moved": {
-            "description": "Each measure that moved past its bar from the previous release's.",
+            "description": "Each judged measure that moved past its bar.",
             "items": {
               "$ref": "#/components/schemas/MovedRecord"
             },
@@ -22970,45 +22920,24 @@
             "description": "The page's path.",
             "type": "string"
           },
-          "page_bytes": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/page_bytes"
-          },
-          "page_queries": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/page_queries"
-          },
           "previous": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PageCostRecord",
-                "title": "Page cost record"
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The previous release's, where its rehearsal drew the page; null else."
-          },
-          "row_queries": {
-            "$ref": "#/components/schemas/PageCostRecord/properties/row_queries"
-          },
-          "rows": {
-            "description": "The records its tables drew.",
-            "type": "integer"
-          },
-          "status": {
-            "description": "The HTTP status it answered.",
-            "type": "integer"
+            "description": "The previous release's figures, where its rehearsal drew the page."
           }
         },
         "required": [
-          "page_queries",
-          "row_queries",
-          "bytes_per_row",
-          "page_bytes",
           "page",
-          "status",
-          "rows",
-          "html_bytes",
+          "figures",
           "previous",
           "moved"
         ],
@@ -23018,14 +22947,11 @@
         "additionalProperties": false,
         "description": "One page as the release's rehearsal drew it on a copy of production's data.",
         "properties": {
-          "bytes_per_row": {
-            "$ref": "#/components/schemas/PageCostRecordPartial/properties/bytes_per_row"
-          },
-          "html_bytes": {
-            "$ref": "#/components/schemas/PageRecord/properties/html_bytes"
+          "figures": {
+            "$ref": "#/components/schemas/PageRecord/properties/figures"
           },
           "moved": {
-            "description": "Each measure that moved past its bar from the previous release's.",
+            "description": "Each judged measure that moved past its bar.",
             "items": {
               "$ref": "#/components/schemas/MovedRecordPartial"
             },
@@ -23034,32 +22960,8 @@
           "page": {
             "$ref": "#/components/schemas/PageRecord/properties/page"
           },
-          "page_bytes": {
-            "$ref": "#/components/schemas/PageCostRecordPartial/properties/page_bytes"
-          },
-          "page_queries": {
-            "$ref": "#/components/schemas/PageCostRecordPartial/properties/page_queries"
-          },
           "previous": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PageCostRecordPartial",
-                "title": "Page cost record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The previous release's, where its rehearsal drew the page; null else."
-          },
-          "row_queries": {
-            "$ref": "#/components/schemas/PageCostRecordPartial/properties/row_queries"
-          },
-          "rows": {
-            "$ref": "#/components/schemas/PageRecord/properties/rows"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PageRecord/properties/status"
+            "$ref": "#/components/schemas/PageRecord/properties/previous"
           }
         },
         "type": "object"
@@ -24544,66 +24446,6 @@
           },
           "link": {
             "$ref": "#/components/schemas/ActionLinkPartial"
-          }
-        },
-        "type": "object"
-      },
-      "PreviousRecord": {
-        "additionalProperties": false,
-        "properties": {
-          "commit": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/commit"
-          },
-          "readings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadingsRecord",
-                "title": "Readings record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What HQ read of it; null where nothing was kept."
-          },
-          "short": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/short"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ReleaseLink/properties/url"
-          }
-        },
-        "required": [
-          "commit",
-          "short",
-          "url",
-          "readings"
-        ],
-        "type": "object"
-      },
-      "PreviousRecordPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "commit": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/commit"
-          },
-          "readings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadingsRecordPartial",
-                "title": "Readings record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What HQ read of it; null where nothing was kept."
-          },
-          "short": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/short"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ReleaseLinkPartial/properties/url"
           }
         },
         "type": "object"
@@ -26901,198 +26743,6 @@
         },
         "type": "object"
       },
-      "ReadingsRecord": {
-        "additionalProperties": false,
-        "description": "What HQ read of its own container and units once the release went live.",
-        "properties": {
-          "cpu_percent": {
-            "$ref": "#/components/schemas/CpuShare"
-          },
-          "extensions": {
-            "description": "Each extension its image composed.",
-            "items": {
-              "$ref": "#/components/schemas/ExtensionRecord"
-            },
-            "type": "array"
-          },
-          "failed": {
-            "description": "Every unit of HQ's that systemd held as failed.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "memory": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes its container used, as memory_basis counts them; null unread."
-          },
-          "memory_basis": {
-            "description": "How memory was counted.",
-            "type": "string"
-          },
-          "memory_peak": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes its container's cgroup held at most since it started."
-          },
-          "ready_seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Seconds from its rehearsal's web container's start to ready."
-          },
-          "rehearsal_memory": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes its rehearsal's web container held before the walk of every page."
-          },
-          "rehearsal_peak": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Bytes its rehearsal's web container held at most, the walk included."
-          },
-          "runtime_read_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its container was read."
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its container started."
-          },
-          "units": {
-            "description": "The controller, glance and drift units' last runs.",
-            "items": {
-              "$ref": "#/components/schemas/UnitRunRecord"
-            },
-            "type": "array"
-          },
-          "units_read_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the units were read."
-          }
-        },
-        "required": [
-          "memory",
-          "memory_basis",
-          "cpu_percent",
-          "started_at",
-          "runtime_read_at",
-          "failed",
-          "units",
-          "units_read_at",
-          "memory_peak",
-          "rehearsal_memory",
-          "rehearsal_peak",
-          "ready_seconds",
-          "extensions"
-        ],
-        "type": "object"
-      },
-      "ReadingsRecordPartial": {
-        "additionalProperties": false,
-        "description": "What HQ read of its own container and units once the release went live.",
-        "properties": {
-          "cpu_percent": {
-            "$ref": "#/components/schemas/CpuShare"
-          },
-          "extensions": {
-            "description": "Each extension its image composed.",
-            "items": {
-              "$ref": "#/components/schemas/ExtensionRecordPartial"
-            },
-            "type": "array"
-          },
-          "failed": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/failed"
-          },
-          "memory": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/memory"
-          },
-          "memory_basis": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/memory_basis"
-          },
-          "memory_peak": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/memory_peak"
-          },
-          "ready_seconds": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/ready_seconds"
-          },
-          "rehearsal_memory": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/rehearsal_memory"
-          },
-          "rehearsal_peak": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/rehearsal_peak"
-          },
-          "runtime_read_at": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/runtime_read_at"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/started_at"
-          },
-          "units": {
-            "description": "The controller, glance and drift units' last runs.",
-            "items": {
-              "$ref": "#/components/schemas/UnitRunRecordPartial"
-            },
-            "type": "array"
-          },
-          "units_read_at": {
-            "$ref": "#/components/schemas/ReadingsRecord/properties/units_read_at"
-          }
-        },
-        "type": "object"
-      },
       "ReadoutPart": {
         "additionalProperties": false,
         "properties": {
@@ -28609,6 +28259,27 @@
           "ended_at": {
             "$ref": "#/components/schemas/ReleaseItem/properties/ended_at"
           },
+          "extensions": {
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionRecord"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "description": "Every unit of HQ's that systemd held as failed once it went live.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "figures": {
+            "description": "Each figure of it whole, every page summed; empty where nothing was kept.",
+            "items": {
+              "$ref": "#/components/schemas/FigureRecord"
+            },
+            "type": "array"
+          },
           "history": {
             "description": "Each release production ran whose readings HQ kept, newest first.",
             "items": {
@@ -28618,18 +28289,6 @@
           },
           "image": {
             "$ref": "#/components/schemas/ReleaseItem/properties/image"
-          },
-          "imported": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MacReportRecord",
-                "title": "Mac report record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Mac's report it was imported from; null for none."
           },
           "live_from": {
             "anyOf": [
@@ -28675,8 +28334,8 @@
           "previous": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PreviousRecord",
-                "title": "Previous record"
+                "$ref": "#/components/schemas/ReleaseLink",
+                "title": "Release link"
               },
               {
                 "type": "null"
@@ -28686,18 +28345,6 @@
           },
           "pull_request": {
             "$ref": "#/components/schemas/ReleaseItem/properties/pull_request"
-          },
-          "readings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadingsRecord",
-                "title": "Readings record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What HQ read of itself; null where nothing was kept."
           },
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItem/properties/readings_kept"
@@ -28710,13 +28357,6 @@
           },
           "run_url": {
             "$ref": "#/components/schemas/ReleaseItem/properties/run_url"
-          },
-          "runs": {
-            "description": "Each timed unit's last run since it went live; while it runs, each unit yet to run with when it will.",
-            "items": {
-              "$ref": "#/components/schemas/RunSinceRecord"
-            },
-            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseItem/properties/state"
@@ -28760,15 +28400,15 @@
           "replaced",
           "retry",
           "verdict",
-          "readings",
+          "figures",
+          "failed",
+          "extensions",
           "pages",
           "pages_unread",
           "verified",
           "previous",
           "live_from",
           "live_until",
-          "runs",
-          "imported",
           "history"
         ],
         "type": "object"
@@ -28795,6 +28435,23 @@
           "ended_at": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/ended_at"
           },
+          "extensions": {
+            "description": "Each extension its image composed.",
+            "items": {
+              "$ref": "#/components/schemas/ExtensionRecordPartial"
+            },
+            "type": "array"
+          },
+          "failed": {
+            "$ref": "#/components/schemas/ReleaseRecord/properties/failed"
+          },
+          "figures": {
+            "description": "Each figure of it whole, every page summed; empty where nothing was kept.",
+            "items": {
+              "$ref": "#/components/schemas/FigureRecordPartial"
+            },
+            "type": "array"
+          },
           "history": {
             "description": "Each release production ran whose readings HQ kept, newest first.",
             "items": {
@@ -28804,18 +28461,6 @@
           },
           "image": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/image"
-          },
-          "imported": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MacReportRecordPartial",
-                "title": "Mac report record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The Mac's report it was imported from; null for none."
           },
           "live_from": {
             "$ref": "#/components/schemas/ReleaseRecord/properties/live_from"
@@ -28842,8 +28487,8 @@
           "previous": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PreviousRecordPartial",
-                "title": "Previous record"
+                "$ref": "#/components/schemas/ReleaseLinkPartial",
+                "title": "Release link"
               },
               {
                 "type": "null"
@@ -28853,18 +28498,6 @@
           },
           "pull_request": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/pull_request"
-          },
-          "readings": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadingsRecordPartial",
-                "title": "Readings record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What HQ read of itself; null where nothing was kept."
           },
           "readings_kept": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/readings_kept"
@@ -28877,13 +28510,6 @@
           },
           "run_url": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/run_url"
-          },
-          "runs": {
-            "description": "Each timed unit's last run since it went live; while it runs, each unit yet to run with when it will.",
-            "items": {
-              "$ref": "#/components/schemas/RunSinceRecordPartial"
-            },
-            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/ReleaseItemPartial/properties/state"
@@ -29919,79 +29545,6 @@
           "ok",
           "data"
         ],
-        "type": "object"
-      },
-      "RunSinceRecord": {
-        "additionalProperties": false,
-        "description": "A timed unit's last run since its release went live, or, while it\nruns, when the unit runs next.",
-        "properties": {
-          "ended_at": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/ended_at"
-          },
-          "next_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its timer next starts it, where it has not run since; null otherwise."
-          },
-          "result": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/result"
-          },
-          "seconds": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/seconds"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/started_at"
-          },
-          "status": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/status"
-          },
-          "unit": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/unit"
-          }
-        },
-        "required": [
-          "unit",
-          "result",
-          "started_at",
-          "ended_at",
-          "seconds",
-          "status",
-          "next_at"
-        ],
-        "type": "object"
-      },
-      "RunSinceRecordPartial": {
-        "additionalProperties": false,
-        "description": "A timed unit's last run since its release went live, or, while it\nruns, when the unit runs next.",
-        "properties": {
-          "ended_at": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/ended_at"
-          },
-          "next_at": {
-            "$ref": "#/components/schemas/RunSinceRecord/properties/next_at"
-          },
-          "result": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/result"
-          },
-          "seconds": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/seconds"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/started_at"
-          },
-          "status": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/status"
-          },
-          "unit": {
-            "$ref": "#/components/schemas/UnitRunRecordPartial/properties/unit"
-          }
-        },
         "type": "object"
       },
       "RunTask": {
@@ -33558,89 +33111,6 @@
           "ok",
           "error"
         ],
-        "type": "object"
-      },
-      "UnitRunRecord": {
-        "additionalProperties": false,
-        "properties": {
-          "ended_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its last run ended; null where it has not run."
-          },
-          "result": {
-            "description": "How its last run ended, in systemd's word; empty while it had not run.",
-            "type": "string"
-          },
-          "seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How long its last run took; null without both ends."
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When its last run started; null where it was read running, or unread."
-          },
-          "status": {
-            "description": "What it last told systemd of itself: the drift check's verdict line.",
-            "type": "string"
-          },
-          "unit": {
-            "description": "The unit's name, as systemd has it.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "unit",
-          "result",
-          "started_at",
-          "ended_at",
-          "seconds",
-          "status"
-        ],
-        "type": "object"
-      },
-      "UnitRunRecordPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "ended_at": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/ended_at"
-          },
-          "result": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/result"
-          },
-          "seconds": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/seconds"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/started_at"
-          },
-          "status": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/status"
-          },
-          "unit": {
-            "$ref": "#/components/schemas/UnitRunRecord/properties/unit"
-          }
-        },
         "type": "object"
       },
       "UnknownResourceRefusal": {

@@ -25,7 +25,6 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
     ComposedExtension,
 )
-from hq.domains.control_plane.observations.portainer import MEMORY_BASES
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -37,7 +36,8 @@ from hq.platform.application.conditions import READY
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
-from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
+from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
+from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
@@ -620,42 +620,29 @@ def releases() -> None:
             release_snapshots.keep(*rehearsals.reported(at))
 
 
-def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
-    """What HQ read of itself forty minutes after ``release`` went live."""
+def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
+    """What HQ read of itself forty minutes after ``release`` went live, and
+    what its rehearsal measured."""
 
-    ago = rehearsals.ended(release)
-    read = rehearsals.kept_at(release.sha)
-    return ReleaseReadings(
-        memory=release.memory_mb * 1_048_576,
-        memory_basis=MEMORY_BASES["anon"],
-        cpu_time=int(timedelta(minutes=40).total_seconds() * 1e9 * (0.015 + at % 3 * 0.003)),
-        started_at=timezone.now() - ago,
-        runtime_read_at=read,
+    def production(measure: Measure, value: float, subject: str = "") -> Measurement:
+        return Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION)
+
+    return KeptRelease(
+        went_live_at=timezone.now() - rehearsals.ended(release),
+        subject=release.subject,
         failed=release.failed,
-        units=(
-            # Read by its own pass, as it always is: its run before ended, and how.
-            UnitRun(unit=CONTROLLER_UNIT, result="success", ended_at=timezone.now() - ago + timedelta(minutes=39)),
-            _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2 + at % 2)),
-            _unit_run(
-                DRIFT_UNIT,
-                "exit-code" if DRIFT_UNIT in release.failed else "success",
-                ago - timedelta(minutes=5),
-                timedelta(seconds=3),
-            ),
-        ),
-        units_read_at=read,
-        pages=rehearsals.pages(release),
-        memory_peak=(release.memory_mb + 24) * 1_048_576,
-        rehearsal_memory=(held := rehearsals.held(release))["memory_before"],
-        rehearsal_peak=held["memory_peak"],
-        ready_seconds=held["ready_ms"] / 1000,
         extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
+        measurements=(
+            *release_snapshots.rehearsed(
+                {"pages": [page.model_dump() for page in rehearsals.pages(release)], **rehearsals.held(release)}
+            ),
+            production(ANONYMOUS, release.memory_mb * 1_048_576),
+            production(PEAK, (release.memory_mb + 24) * 1_048_576),
+            production(CPU, 0.015 + at % 3 * 0.003),
+            production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
+            production(UNIT_RUN, 3, DRIFT_UNIT),
+        ),
     )
-
-
-def _unit_run(unit: str, result: str, ago: timedelta, took: timedelta) -> UnitRun:
-    started = timezone.now() - ago
-    return UnitRun(unit=unit, result=result, started_at=started, ended_at=started + took)
 
 
 def units(*more: dict):

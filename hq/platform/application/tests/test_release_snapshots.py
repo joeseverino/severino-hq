@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
 from hq.platform.application import release_snapshots
+from hq.platform.application.release_measures import UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
@@ -40,7 +41,7 @@ class SettleTests(TestCase):
             found = release_snapshots.settle(repository_read=repository_read)
         return release_snapshots.loaded(found) if found is not None else None
 
-    def test_the_controller_read_by_its_own_pass_keeps_the_run_before_it(self):
+    def test_the_controller_read_by_its_own_pass_keeps_no_run_time(self):
         # Production's record: the pass that reads it is running.
         store(
             UNIT_KIND,
@@ -56,11 +57,10 @@ class SettleTests(TestCase):
             },
         )
 
-        run = self.settle().run_of(CONTROLLER_UNIT)
+        # Its start is the running pass's, so no run time is kept of it.
+        runs = [each for each in self.settle().measurements if each.measure == UNIT_RUN.name]
 
-        self.assertEqual(
-            (run.result, run.ended_at is not None, run.started_at, run.took), ("success", True, None, None)
-        )
+        self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
 
     def test_a_rehearsal_read_a_sweep_after_the_units_is_kept(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40))
@@ -68,7 +68,7 @@ class SettleTests(TestCase):
 
         store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
 
-        self.assertEqual([page.page for page in self.settle().pages], ["/search/"])
+        self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
     def test_a_release_whose_rehearsal_the_asked_read_lacks_is_kept_saying_so(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40))
@@ -77,7 +77,7 @@ class SettleTests(TestCase):
         store(REHEARSAL_KIND, rehearsal("0" * 40))
         taken = self.settle(repository_read=False)
 
-        self.assertEqual(taken.pages, ())
+        self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
         self.assertTrue(taken.pages_unread)
 
     @override_settings(SEVERINO_HQ_REVISION="1" * 40)
@@ -85,4 +85,4 @@ class SettleTests(TestCase):
         # A promoted image is stamped with its pull request's head, not the commit deployed.
         store(REHEARSAL_KIND, rehearsal("1" * 40))
 
-        self.assertEqual(len(self.settle().pages), 1)
+        self.assertEqual(len(self.settle().pages(Testbed.REHEARSAL)), 1)
