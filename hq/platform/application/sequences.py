@@ -212,6 +212,8 @@ class Read:
     told: bool = False
     yours: bool = False
     until: datetime | None = None
+    # The moment its record was read, as of which its wait and its stall are judged; None for now.
+    as_of: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,13 +265,13 @@ class StepSpec[Subject]:
         if (read := self.reads(subject)) is None:
             return None
         standing = read.standing
-        if read.until is not None and not reached(read.until):
+        if read.until is not None and not reached(read.until, now=read.as_of):
             standing = replace(standing, state=IDLE, word=f"Until {when_at(read.until)}")
         elif (
             self.stalls_after
             and standing.state in _UNDER_WAY
             and standing.since
-            and reached(standing.since + self.stalls_after)
+            and reached(standing.since + self.stalls_after, now=read.as_of)
         ):
             standing = replace(standing, state=FAILED, word=STALLED, note=dotted(standing.label, standing.note))
         if standing.state == IDLE and not standing.word:
