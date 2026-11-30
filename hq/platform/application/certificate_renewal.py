@@ -12,17 +12,19 @@ from functools import cached_property
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 
-from .asks import DONE, FAILED, IDLE, QUEUED, Standing
+from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import SERIOUS_DAYS
 from .derivations import reached
 from .entity_links import record_name
 from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
+from .labels import dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
 lazy from .infrastructure import enabled_resources
+lazy from .work_runs import run_row, run_url, standing_of
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = "acme"
@@ -55,6 +57,23 @@ class Certificate:
 
         return renewal_opens_at(self.expires, self.window) if self.expires else None
 
+    @cached_property
+    def renewal(self) -> OperationRequest | None:
+        """The renewal last asked of it, by the controller inside its window or by a person."""
+
+        renewals = self.record.operations.filter(action=OperationRequest.Action.RENEW)
+        return renewals.order_by("-created_at").first()
+
+    @property
+    def renewed(self) -> bool:
+        """Whether HQ's own renewal issued the certificate it holds: one that
+        succeeded and ended after the certificate's first valid moment, which
+        an authority sets no later than its issue."""
+
+        renewal, issued = self.renewal, moment(str((self.record.status or {}).get("not_before") or ""))
+        succeeded = renewal is not None and renewal.state == OperationRequest.State.SUCCEEDED
+        return succeeded and issued is not None and renewal.completed_at is not None and renewal.completed_at >= issued
+
 
 def renewing() -> tuple[Certificate, ...]:
     """Each certificate HQ issues and renews, from the read every page shares."""
@@ -67,12 +86,23 @@ def _issued(certificate: Certificate) -> Read:
         return Read(Standing(IDLE, word="Not read yet"))
     status = certificate.record.status or {}
     issued, issuer = moment(str(status.get("not_before") or "")), str(status.get("issuer") or "")
-    return Read(Standing(DONE, f"By {issuer}" if issuer else "", word=when_day(issued) if issued else "Done"))
+    by = f"By {issuer}" if issuer else ""
+    renewal = certificate.renewal if certificate.renewed else None
+    said = dotted("Renewed by HQ", lower_first(by)) if renewal else by
+    url = run_url(str(renewal.pk)) if renewal else ""
+    return Read(Standing(DONE, said, word=when_day(issued) if issued else "Done", url=url))
 
 
 def _renewal(certificate: Certificate) -> Read | None:
     if certificate.expires is None or certificate.opens is None:
         return None
+    # A renewal asked inside its window stands as its run does until it ends
+    # well, which moves the window on.
+    renewal = certificate.renewal
+    if renewal is not None and renewal.created_at >= certificate.opens:
+        asked = standing_of(run_row(renewal))
+        if asked.state != DONE:
+            return Read(asked, yours=asked.state == FAILED)
     # Until its window opens it waits for it, and the person cannot ask for it.
     days = days_until(certificate.expires)
     state = FAILED if days <= SERIOUS_DAYS.value else QUEUED
@@ -88,7 +118,7 @@ DUE = Finds(
     no_help_reason="Only its authority issues the new certificate.",
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
-    failed=f"its renewal has not run with {SERIOUS_DAYS} left",
+    failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",
     waiting=False,
 )
 
@@ -111,6 +141,10 @@ RENEWALS = SequenceSpec(
         "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED),
         "waiting": Example("certificate-waiting", _CERTIFICATE, RENEWAL, IDLE),
         "not-run": Example("certificate-overdue", _CERTIFICATE, RENEWAL, FAILED),
+        "renewing": Example("certificate-renewing", _CERTIFICATE, RENEWAL, RUNNING),
+        "failed": Example("certificate-renewal-failed", _CERTIFICATE, RENEWAL, FAILED),
+        # Renewed, it waits for its next window.
+        "renewed": Example("certificate-renewed", _CERTIFICATE, RENEWAL, IDLE),
     },
 )
 

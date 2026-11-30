@@ -23,7 +23,12 @@ from hq.platform.application.inventory import keep
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
-lazy from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
+lazy from hq.platform.application.controller import (
+    ControllerReport,
+    claim_next_operation,
+    report_operation,
+    schedule_automatic_operations,
+)
 lazy from hq.platform.application.security import web_principal
 
 from . import doors, network, work
@@ -150,6 +155,35 @@ def certificate_expires_in(days: int) -> None:
     issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
     certificate = ManagedResource.objects.filter(key=CERTIFICATE)
     certificate.update(status={**certificate.get().status, **issued})
+
+
+def certificate_renewal(ended: str) -> None:
+    """The certificate HQ issues, 20 days from expiring, its renewal queued by
+    the controller as its window opened and left as ``ended`` says: taken
+    (``renewing``), or reported failed (``renewal-failed``) or ``renewed``."""
+
+    certificate_expires_in(20)
+    with doors.controller("schedule"):
+        scheduled = schedule_automatic_operations(CONTROLLER)["scheduled"]
+    if not scheduled:
+        raise RuntimeError("The estate's certificate renewal was not queued.")
+    with doors.controller("claim"):
+        claimed = claim_next_operation(CONTROLLER, capabilities=(("tls.certificate", "renew"),))["operation"]
+    if claimed is None:
+        raise RuntimeError("The estate's certificate renewal was not claimed.")
+    if ended == "renewing":
+        return
+    record = ManagedResource.objects.get(key=CERTIFICATE)
+    if ended == "renewed":
+        expires = now() + timedelta(days=90)
+        status = {**record.status, "not_after": expires.isoformat(), "not_before": now().isoformat()}
+        ready = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
+        report = ControllerReport(success=True, observed_generation=record.generation, status=status, conditions=ready)
+    else:
+        said = "DNS-01 challenge for example.com failed: the TXT record was not found."
+        report = ControllerReport(success=False, observed_generation=record.generation, message=said)
+    with doors.controller("report"):
+        report_operation(claimed["id"], report, controller_id=CONTROLLER)
 
 
 def certificate_not_saved() -> None:
