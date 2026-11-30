@@ -243,13 +243,14 @@ def _events_unread(owner) -> None:
     example_estate.events.unread()
 
 
-def _edge(owner) -> None:
-    """The example estate with an edge machine, an exit node whose Caddy
-    serves two names, so its page, its container's and the topology are drawn
-    with what it serves."""
+def _demo(owner) -> None:
+    """The example estate as the demo shows it, beside an edge machine, an
+    exit node whose Caddy serves two names, so its page, its container's and
+    the topology are drawn with what it serves."""
 
     _estate(owner)
-    example_estate.infra.edge()
+    with example_estate.history.dated(owner):
+        example_estate.infra.edge()
 
 
 def _certificate(days: int) -> Callable[[Any], None]:
@@ -465,8 +466,8 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
 
 SEEDS: dict[str, Seed] = {
-    "showcase": Seed(_estate, frozendict({**_SET_UP, "SEVERINO_POSTURE": "advanced"})),
-    "standard": Seed(_estate, _SET_UP),
+    "showcase": Seed(_demo, frozendict({**_SET_UP, "SEVERINO_POSTURE": "advanced"})),
+    "standard": Seed(_demo, _SET_UP),
     "reading": Seed(_reading, _SET_UP),
     "read-empty": Seed(_read_empty, _SET_UP),
     "advised": Seed(_advised, _SET_UP),
@@ -489,7 +490,6 @@ SEEDS: dict[str, Seed] = {
     "events-unread": Seed(_events_unread, _SET_UP),
     "short-named": Seed(_short_named, _SET_UP),
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
-    "edge": Seed(_edge, _SET_UP),
     "retired": Seed(_retired, _SET_UP),
     # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
     **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},

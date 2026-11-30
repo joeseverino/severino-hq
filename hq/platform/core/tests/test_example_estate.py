@@ -322,24 +322,29 @@ class WalkedStatesTests(TestCase):
     def test_what_the_controller_reads_of_its_host_is_on_the_machine_it_runs_on(self):
         # Production's controller reports as its machine's hostname, so what it
         # reads of that machine is said on the machine's page. The estate's
-        # runs on its one machine, beside HQ.
+        # runs on one machine, beside HQ; a machine no controller reads says
+        # its own health, on its own page.
         from hq.platform.core.example_estate.names import MACHINE as CONTROLLER
 
         principal = web_principal(self.user)
         nodes = derive_topology(principal=principal).nodes
+        machines = {node.id for node in nodes if node.kind == "machine"}
         (machine,) = [node.id for node in nodes if node.kind == "machine" and node.label == CONTROLLER]
-        host = {
-            finding["rule"]: finding
+        host = [
+            finding
             for finding in findings(principal=principal)["findings"]
             if (finding["scope"] or "").startswith("host.")
-        }
+        ]
         page = text(self.walked(reverse("control_plane:machine", kwargs={"name": CONTROLLER})))
 
         self.assertEqual([node.id for node in nodes if node.kind == "controller"], [])
-        self.assertLessEqual({"filesystem-nearly-full", "reboot-pending"}, set(host))
-        for rule, finding in host.items():
+        read = {finding["rule"] for finding in host if finding["subject"] == machine}
+        self.assertLessEqual({"filesystem-nearly-full", "reboot-pending"}, read)
+        for finding in host:
+            with self.subTest(rule=finding["rule"], subject=finding["subject"]):
+                self.assertIn(finding["subject"], machines)
+        for rule in read:
             with self.subTest(rule=rule):
-                self.assertEqual(finding["subject"], machine)
                 self.assertIn(f"finding:{rule}:{machine}", page)
 
     def test_the_unfiled_receipt_s_match_page_offers_its_expense_as_a_row(self):

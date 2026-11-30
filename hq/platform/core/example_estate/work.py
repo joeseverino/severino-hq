@@ -37,9 +37,11 @@ from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots, unit_timers
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
+from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
 from hq.platform.application.freshness import cadence
-from hq.platform.application.github_findings import TAKEN
+from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
+from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.security import internal_principal
@@ -53,6 +55,7 @@ from .names import (
     CONTAINERS,
     GITHUB,
     HQ_DIGEST,
+    MACHINE,
     NEWER,
     OWNER_NAME,
     SOURCES,
@@ -78,6 +81,8 @@ FAILING = "homelab"
 # and the app its open update moves to the newer release.
 APPS = "homelab"
 UPDATED_APP = "home-automation"
+_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
+LEFT_ON_PURPOSE = (("credential-missing-permissions", _APP), (UNREACHED_RULE, _APP, f"example/{APPS}"))
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"

@@ -3,6 +3,7 @@ the connections HQ reads them through."""
 
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.timezone import localtime
 
@@ -19,9 +20,11 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.platform.application import cadence
+from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
+from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
 lazy from hq.platform.application.controller import (
@@ -120,15 +123,15 @@ def declare():
             spec={"connection_ref": ref, "name": CERTIFICATE, "certificate_resource": CERTIFICATE, **place},
         )
     network.declare_zone()
-    _observe_everything()
+    _observe(ManagedResource.objects.all())
 
 
 def _route(hostname, port):
     return {"domain_names": [hostname], "forward_scheme": "http", "forward_host": LAN, "forward_port": port}
 
 
-def _observe_everything():
-    """One sweep read every declaration just now, and found it as declared.
+def _observe(declared):
+    """One sweep read each of ``declared`` just now, and found it as declared.
 
     The certificate also carries what its last issue reported."""
 
@@ -139,7 +142,7 @@ def _observe_everything():
             "not_before": (now() + CERTIFICATE_EXPIRES - timedelta(days=90)).isoformat(),
         }
     }
-    for record in ManagedResource.objects.all():
+    for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
             generation=1,
@@ -270,6 +273,14 @@ def unreached():
     )
 
 
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): the certificate whose renewal has not run, and on the edge
+# the package source a release upgrade disabled and the security upgrades
+# waiting since.
+LEFT_ON_PURPOSE = (
+    (RENEWAL_DUE.rule, Kind.CERTIFICATE.of(CERTIFICATE), CERTIFICATE),
+    *((rule, Kind.MACHINE.of(EDGE)) for rule in ("package-source-disabled", "security-upgrades-waiting")),
+)
 # What the edge machine runs, and the names its Caddy hands to it or answers itself.
 EDGE_CONTAINER = "uptime-kuma"
 EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
@@ -296,6 +307,7 @@ def edge():
         kind="portainer.container",
         spec={"connection_ref": PORTAINER, "host": EDGE, "name": EDGE_CONTAINER},
     )
+    _observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
     store(
         "caddy.route",
         *(

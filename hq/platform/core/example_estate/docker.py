@@ -14,8 +14,10 @@ from hq.domains.control_plane.observations.public_registry import (
     UPSTREAM_KIND,
     VULNERABILITY_KIND,
 )
+from hq.platform.application.containers.findings import UNPINNED, UPDATE as IMAGE_UPDATE
 from hq.platform.application.docker_estate import release_pins
 from hq.platform.application.images import ImageRef
+from hq.platform.application.references import Kind
 
 from .names import (
     BUILT,
@@ -52,6 +54,13 @@ PACKAGES = ("pkg:apk/alpine/musl@1.2.5-r1", "pkg:apk/alpine/openssl@3.3.2-r1", "
 # The one container its compose file starts by tag alone, so the machine holds
 # the digest it could be pinned to and HQ names that pin.
 BY_TAG = "nginx-proxy-manager"
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): each image with an update, which fold under one name, and
+# the image run by tag alone.
+LEFT_ON_PURPOSE = (
+    *((IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name) for name in sorted(NEWER)),
+    (UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG),
+)
 # The DNS server tailnet devices use, on the host's network its job needs and
 # as root, which binding port 53 there under no-new-privileges takes, keeping
 # more capabilities than NET_BIND_SERVICE.

@@ -623,6 +623,16 @@ APPLIED = Ended(
         "apps.receipt": [{"revision": APPLY_REVISION, "last_attempt": APPLY_REVISION, "ok": True}],
     },
 )
+UPGRADED = Ended(
+    Ending.SUCCEEDED,
+    events=(
+        ("Refresh the package index", "ok", ""),
+        ("Upgrade the security packages", "changed", "Upgraded 3 packages."),
+        ("Check no upgrade asked for is left", "ok", ""),
+    ),
+)
+# How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
+ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
 
 
 def procedures() -> list[OperationManifest]:
@@ -755,6 +765,13 @@ def _asked(
         ApprovalRequest.objects.filter(pk=held).update(created_at=at)
     run = OperationRequest.objects.get(pk=answer["operation"]["id"])
     OperationRequest.objects.filter(pk=run.pk).update(created_at=queued, updated_at=queued)
+    _carry_out(run, queued, carried_out)
+
+
+def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[OperationRequest], None]) -> None:
+    """``carried_out`` done to ``run``, each audit row it writes and the run's
+    own times dated as long after ``queued`` as a worker would take."""
+
     claimed, completed = _times(run.pk, queued)
 
     def when(obj, *_: Any) -> dict[str, Any]:
@@ -763,6 +780,19 @@ def _asked(
     with stamped(when):
         carried_out(run)
     _dated(run.pk, queued)
+
+
+def finished(run: OperationRequest) -> None:
+    """``run`` claimed, if no worker holds it yet, and reported as its
+    procedure ends well (``ENDS_WELL``), dated from when it was queued."""
+
+    _carry_out(run, run.created_at, _reported(ENDS_WELL[run.input["operation"]]))
+
+
+def ran_again(manifest: OperationManifest, host: str, person: Principal) -> None:
+    """``manifest`` asked again on ``host`` by ``person`` a quarter hour ago, and finished."""
+
+    _asked(manifest, host, person, timedelta(minutes=15), _reported(ENDS_WELL[manifest.id]), approver=person)
 
 
 def _ran(
@@ -879,8 +909,10 @@ def _lapse(run: OperationRequest) -> None:
 def _times(pk, at) -> tuple[datetime, datetime]:
     """When a worker claims a run queued ``at``, and when it ends."""
 
-    claimed = at + timedelta(seconds=5) + share(timedelta(seconds=40), pk, "claimed")
-    return claimed, claimed + timedelta(seconds=30) + share(timedelta(minutes=4), pk, "took")
+    # A run queued a moment ago has not taken longer than the time since.
+    now = timezone.now()
+    claimed = min(at + timedelta(seconds=5) + share(timedelta(seconds=40), pk, "claimed"), now)
+    return claimed, min(claimed + timedelta(seconds=30) + share(timedelta(minutes=4), pk, "took"), now)
 
 
 def _dated(pk, at) -> None:

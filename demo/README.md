@@ -11,6 +11,7 @@ as HQ; no page is made for the demo alone.
 | `mise run demo:build [seed]` | Seeds a throwaway database, signs in, follows every link from the dashboard and saves each page to `var/demo` (another seed: `var/demo-<seed>`). |
 | `mise run browser:demo` | Builds, then serves `var/demo` over plain HTTP and checks it in WebKit (below), or in the engine `HQ_BROWSER_ENGINE` names. Part of the `browser` gate, so every pull request runs it, and in Chromium as `browser:demo-chromium`. |
 | `mise run dev:scratch --demo [seed]` | Builds that seed and serves it on loopback, on a port the system picks; the log names the address. |
+| `mise run dev:look --rule survey demo/all` | Builds the showcase if its sources changed, then judges each page `browser:demo` loads with every layout check the browser gates hold, at their widths, served as its static host serves it; `demo/<path>` names one page, `--seed` another set. |
 | `mise run dev:look --docs` | Builds the showcase and redraws every screenshot in the docs from it in WebKit, each framed as `SHOTS` in `demo/screenshot.py` declares, so none shows a real HQ. Run it after a change to a page one shows. |
 
 ## Three seeds
@@ -41,7 +42,11 @@ controller reports HQ's own pages use. It:
 - adopts the commit a later Refresh reads;
 - declines the agent's held requests except its DNS change;
 - lets the worker finish the run it holds and what waits, and runs again each
-  playbook whose newest run did not finish;
+  playbook whose newest run did not finish, each run reporting the tasks and
+  taking the time its playbook's runs in the estate do (`ENDS_WELL` in
+  `hq/platform/core/example_estate/automation.py`);
+- adopts the playbook that applies app updates and has the open app update
+  approved, applied and live as a GitHub deployment;
 - runs HQ's own jobs under way or waiting to their end;
 - has the controller's next sweep find the machine restarted, room on its
   root, the failing service fixed, the laptop's tailnet key renewed, the
@@ -49,18 +54,25 @@ controller reports HQ's own pages use. It:
   Tailscale's secret, the App's webhook answered, the failing branch fixed,
   the deploy that waited on its reviewer live with every check passing, and
   the alert no release fixes dismissed on GitHub;
-- hears the host's event reader again;
+- hears the host's event reader again, and the host health playbook's next
+  run on the edge, after its failed update job was started again;
 - files the dropped-in receipt against its expense, and writes the handed-down
   gear as costing nothing;
 - has the controller read what each read still asked for forces (the event
   reader, heard again, asks for what it may have missed), so no read stands
   under way.
 
-It dismisses nothing. What is left is left on purpose, declared in
-`first_glance.py` by the keys its findings' rules give them: two image
-updates, an image run by tag alone, a certificate to renew, the agent's held
-DNS change and the owner's laptop the agent waits on. A build whose queue holds
-anything else, or lacks one of these, stops.
+It dismisses nothing. What is left is left on purpose, declared by the
+estate beside the records that raise it (`LEFT_ON_PURPOSE` in
+`hq/platform/core/example_estate/__init__.py`), each by the key its finding's
+rule gives it: two image updates, an image run by tag alone, a certificate to
+renew, the site's Worker still on workers.dev, the GitHub App's installation
+without the apps repository and the deployments write, the edge's disabled
+package source and the security upgrades it waits on; and, in
+`first_glance.py`, the agent's held DNS change and the owner's laptop the
+agent waits on. A build whose queue holds anything else, or lacks one of
+these, stops, so a finding the estate raises shows in the demo once its
+declaration sits beside its records.
 
 History stays: a failed run is still in Jobs and on its machine. Only the showcase and standard sets
 are settled, and only in the demo build.

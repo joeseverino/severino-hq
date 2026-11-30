@@ -32,7 +32,7 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # or applied by a merge that changed the machine's own half, which only a host
 # run installs.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
-MERGED_SINCE, HOST_CHANGED = "not-applied-merged-since", "applied-host-changed"
+APPLIED, MERGED_SINCE, HOST_CHANGED = "applied", "not-applied-merged-since", "applied-host-changed"
 # What the machine says only a host run installs, and the command that runs it.
 _HOST_HALF = {"host_changed": ["roles/apps_pull"], "host_run": f"ansible-playbook host.yml --limit {MACHINE}"}
 # The steps a run stops on when the host refuses to start the pull.
