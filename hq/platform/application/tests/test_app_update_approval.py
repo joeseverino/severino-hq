@@ -615,6 +615,39 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual((part.title, part.standing.state, part.told), (APP, "failed", True))
         self.assertEqual(part.standing.url, f"https://github.com/example/alpha/deployments/{APP}")
 
+    def test_an_apply_s_deployment_reads_its_own_ask_after_a_later_apply_asks_on_its_machine(self):
+        from django.utils import timezone
+
+        from ..app_update_deployments import asked, deployed
+
+        self.merged()
+        first = OperationRequest.objects.get(
+            pk=claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))["operation"]["id"]
+        )
+        made = claim_next_operation(CONTROLLER, capabilities=(("github.deployment", "reconcile"),))["operation"]
+        report_operation(
+            made["id"],
+            ControllerReport(
+                success=True, observed_generation=OperationRequest.objects.get(pk=made["id"]).input["generation"]
+            ),
+            controller_id=CONTROLLER,
+        )
+        # A later apply on the same machine asks for its own deployment, which waits.
+        later = OperationRequest.objects.create(
+            resource=first.resource,
+            action=OperationRequest.Action.RUN,
+            state=OperationRequest.State.SUCCEEDED,
+            completed_at=timezone.now(),
+            requested_actor=first.requested_actor,
+            requested_interface=first.requested_interface,
+            idempotency_key="example-later-apply",
+            input={**first.input, "parameters": {"revision": "d" * 40}},
+        )
+        asked(later, "success")
+
+        (part,) = deployed(first)
+        self.assertEqual((part.title, part.standing.state), (APP, "done"))
+
     def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
         from ..app_updates import app_updates, update_state
         from .procedures import RESTART_RUN

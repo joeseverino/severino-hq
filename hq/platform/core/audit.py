@@ -589,6 +589,17 @@ def made_in(record: Model) -> tuple[str, str]:
     return ("" if operation == str(record.pk) else operation), chain
 
 
+def made_under[M: Model](operation: Model, model: type[M]) -> QuerySet[M]:
+    """The records of ``model`` whose row was made under ``operation``'s own
+    id, as the step it carries is (``own_operation``): ``made_in`` read the
+    other way."""
+
+    made = AuditLog.objects.filter(
+        object_type=_AUDITED_MODELS[model], action=AuditLog.Action.CREATED, operation_id=str(operation.pk)
+    ).values_list("object_id", flat=True)
+    return model._default_manager.filter(pk__in=[model._meta.pk.to_python(each) for each in made])
+
+
 @dataclass(frozen=True, slots=True)
 class Outcome:
     """How a piece of work ended: ``seconds`` how long it took where that was

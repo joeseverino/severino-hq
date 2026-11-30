@@ -9,6 +9,7 @@ deployment_status event, told as it arrives, else the repository's reading,
 is how each deployment stands, never the state HQ asked for.
 """
 
+from functools import partial
 from typing import Any
 
 from django.conf import settings
@@ -23,6 +24,7 @@ from hq.domains.control_plane.provider_adapters.github import (
     GitHubDeploymentSpec,
     deployments_page,
 )
+lazy from hq.platform.core.audit import made_under
 
 from .asks import DONE, FAILED, RUNNING, Standing
 from .record_errors import PolicyError
@@ -127,7 +129,9 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
         page = deployments_page(repository, host)
         if state:
             standing = Standing(_STANDS.get(state, RUNNING), word=capfirst(state.replace("_", " ")), url=page)
-        elif (standing := _ask(run, repository, host)) is None:
+        elif (ask := read_once(f"app_update_deployments.asks.{run.pk}", partial(_asks, run)).get(host)) is not None:
+            standing = standing_of(run_row(ask))
+        else:
             continue
         # GitHub catching up on a run that ended holds no step open.
         if standing.live and run.state not in UNENDED:
@@ -136,20 +140,10 @@ def deployed(run: OperationRequest) -> tuple[Step, ...]:
     return tuple(parts)
 
 
-def _ask(run: OperationRequest, repository: str, host: str) -> Standing | None:
-    """How the newest ask for ``host``'s deployment since ``run`` stands, while
-    GitHub holds none of it; None where none was asked."""
+def _asks(run: OperationRequest) -> dict[str, OperationRequest]:
+    """The newest ask for each machine's deployment that ``run`` itself made,
+    by machine: the reconciles its own chain queued (``asked``)."""
 
-    operation = (
-        OperationRequest.objects.select_related("resource")
-        .filter(
-            action=OperationRequest.Action.RECONCILE,
-            resource__kind=DEPLOYMENT_KIND,
-            resource__spec__repository=repository,
-            resource__spec__environment=host,
-            created_at__gte=run.created_at,
-        )
-        .order_by("-created_at")
-        .first()
-    )
-    return standing_of(run_row(operation)) if operation is not None else None
+    made = made_under(run, OperationRequest).filter(action=OperationRequest.Action.RECONCILE)
+    made = made.filter(resource__kind=DEPLOYMENT_KIND).select_related("resource").order_by("created_at")
+    return {str(each.resource.spec.get("environment") or ""): each for each in made}
