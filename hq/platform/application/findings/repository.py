@@ -10,8 +10,7 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import PurePosixPath
 
-from hq.domains.control_plane.observations.contract import stored_record
-from hq.domains.control_plane.observations.github import JobFailure, RepositoryRecord
+from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
@@ -115,7 +114,7 @@ def _waiting(repo: Repository) -> Iterator[Said]:
 def _failing(repo: Repository) -> Iterator[Said]:
     if not repo.failing:
         return
-    checks = stored_record(REPOSITORY_KIND, repo.record, RepositoryRecord).checks
+    checks = repo.record.checks
     # Each job by the step it failed at, and why, where the reading says.
     failures, jobs = checks.failures, checks.failing
     failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]
@@ -205,7 +204,7 @@ def _alerts(repo: Repository) -> Iterator[Said]:
     unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
     unfixed = sum(
         1
-        for alert in repo.record.get("dependabot_alerts") or ()
+        for alert in repo.record.dependabot_alerts or ()
         if alert.get("severity") in SERIOUS_ALERTS and not alert.get("first_patched_version")
     )
     updates = _updates_url(repo) if unmatched else ""

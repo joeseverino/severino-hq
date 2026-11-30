@@ -4,6 +4,7 @@ from unittest import mock
 
 from django.test import TestCase
 
+from hq.domains.control_plane.observations.github import RepositoryRecord
 from hq.domains.projects import services as projects
 from hq.platform.application.github_estate import Repository
 from hq.platform.application.record_errors import RecordConflict
@@ -13,7 +14,8 @@ from hq.platform.application.security import cli_principal
 class RefusedRepositoryTests(TestCase):
     def test_a_repository_that_cannot_be_a_project_is_logged_and_the_rest_are_taken_on(self):
         found = {
-            name: Repository(name=name, record={}, observed_at=None) for name in ("example/refused", "example/taken")
+            name: Repository(name, RepositoryRecord(connection_ref="", repository=name), None)
+            for name in ("example/refused", "example/taken")
         }
         save_project = projects.save_project
 

@@ -52,7 +52,6 @@ lazy from hq.platform.application.dependency_updates import last_run
 lazy from hq.platform.application.entity_links import EntityLink, entity_link
 lazy from hq.platform.application.github_estate import Repository, last_push, repositories, repository_for
 lazy from hq.platform.application.github_posture import STANDARD, posture_of
-lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.plugins import installed_plugins
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
@@ -252,7 +251,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
     """
 
     repository = repository_for(repository_url)
-    connection_ref = str(repository.record.get("connection_ref") or "") if repository else ""
+    connection_ref = repository.record.connection_ref if repository else ""
     if not connection_ref:
         return None
     # Asked once for each refresh that runs, which its own key already holds
@@ -269,7 +268,7 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
             "ok": True,
             "connection_ref": connection_ref,
             "message": str(answer.get("message") or ""),
-            "pushed_at": _pushed_at(repository.record.get("pushed_at")),
+            "pushed_at": repository.record.pushed_at,
         }
     return {
         "ok": False,
@@ -278,12 +277,6 @@ def request_app_read(repository_url: str, *, principal: Principal) -> dict[str, 
         if answer.get("ok")
         else refusal_of(answer).message,
     }
-
-
-def _pushed_at(stamp: Any) -> datetime | None:
-    """The App's last read of when the repository moved, if it read one."""
-
-    return moment(stamp)
 
 
 def _record_push(project: Project, pushed_at: datetime) -> dict[str, Any]:

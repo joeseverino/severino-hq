@@ -51,10 +51,10 @@ def _repository(repo: Any) -> RepositoryPart | None:
         "verified": repo.production_verified,
         "open_pull_requests": [
             {
-                "number": pull.get("number"),
-                "title": pull.get("title", ""),
-                "url": pull.get("url", ""),
-                "draft": bool(pull.get("draft")),
+                "number": pull.number,
+                "title": pull.title,
+                "url": pull.url,
+                "draft": pull.draft,
             }
             for pull in repo.pull_requests
         ],
