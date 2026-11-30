@@ -106,13 +106,11 @@ HEADINGS_PARTED = (
     for (const heading of flow.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
       if (!heading.checkVisibility()) continue;
       const head = heading.closest('header, summary, figcaption, hgroup') ?? heading;
-      // A section's lead is what its head heads, drawn inside the head.
-      const lead = head.querySelector(':scope > .section-lead');
-      const h = box(lead ? (heading.closest('hgroup') ?? heading) : head);
+      const h = box(head);
       const walker = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
-      walker.currentNode = lead ? heading : head;
+      walker.currentNode = head;
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if ((head.contains(node) && !lead?.contains(node)) || !node.data.trim() || !node.parentElement.checkVisibility()) continue;
+        if (head.contains(node) || !node.data.trim() || !node.parentElement.checkVisibility()) continue;
         range.selectNodeContents(node);
         const first = [...range.getClientRects()].find((r) => r.width && r.height);
         if (!first) continue;

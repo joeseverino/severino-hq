@@ -159,7 +159,7 @@ TOPOLOGY_MAP = _part(
     "The map of how things connect, laid out and filtered by its own script, each node's edges stated from it.",
     *("topology-detail", "topology-kind-*", "topology-kind-mark", "topology-lane", "topology-map"),
     *("topology-node", "topology-node-*", "topology-node-degree", "topology-node-link", "topology-node-list"),
-    *("topology-node-select", "topology-node-slot", "topology-node-title", "topology-workspace"),
+    *("topology-node-select", "topology-node-title", "topology-workspace"),
     *("relation-arrow", "relation-kind", "relation-link", "relation-list", "relation-other", "relation-reading"),
     *("relation-values", "relation-verb"),
     pieces=("partials/_relation_list.html",),
@@ -167,7 +167,9 @@ TOPOLOGY_MAP = _part(
     rules="""
     **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
     that narrows it, a lane of cards for each kind, and the one panel beside the lanes that holds the
-    selected node, never a card. The edges a node stands at the end of are
+    selected node, never a card. The lanes share one grid of card-wide tracks: a lane spans the row,
+    its heading over its cards in those tracks, so a heading always stands over what it heads, and a
+    lane of one card takes one track beside the next. The edges a node stands at the end of are
     `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
     the other end. A page's own list of what a record relates to, grouped by what each says, is
     `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.

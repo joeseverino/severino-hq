@@ -69,7 +69,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% reference %}` | nothing | The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see. | `{% reference expense "paid_from" as account %}{% entity account %}` |
 | `{% referenced_by %}` | nothing | Everything that names a thing, for that thing's page, a card per kind of reference. | `{% referenced_by "machine" machine.name %}` |
 | `{% row_editor %}` | nothing | The way into a row's editor, and the editor itself under the row where the page's address opens it. | `{% row_editor form row.pk label="Edit" action=row.edit_url verb="Save" %}` |
-| `{% section %}` | `lead`, `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
+| `{% section %}` | `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
 | `{% status %}` | nothing | One short state, drawn in its tone and said in sentence case, the one way a page draws a state. | `{% status state %}` |
 | `{% with_query %}` | nothing | An address with a query added to its own, each value encoded: written where it stands, or kept with `as` for the part that links it. | `{% with_query "/example/" kind="host" as hosts_url %}{% button "Hosts" hosts_url %}` |
 | `{% words %}` | nothing | What a button for a command says, from its declaration, for prose that names the one to press. | `Press {% words "agent.access.set" %}.` |
@@ -1496,7 +1496,9 @@ narrows what it already holds.
 
 **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
 that narrows it, a lane of cards for each kind, and the one panel beside the lanes that holds the
-selected node, never a card. The edges a node stands at the end of are
+selected node, never a card. The lanes share one grid of card-wide tracks: a lane spans the row,
+its heading over its cards in those tracks, so a heading always stands over what it heads, and a
+lane of one card takes one track beside the next. The edges a node stands at the end of are
 `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
 the other end. A page's own list of what a record relates to, grouped by what each says, is
 `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
@@ -1701,13 +1703,6 @@ shows part of ("View Estate", "All runs"), after a dot when the aside says somet
 foot under the list. With no address the link is left out, so a page passes the one it has. A
 line that dates or sources a section goes beside its heading, not loose under it. A section whose
 rows are the latest of more names the rest as its `more_label` and `more_url`.
-
-`{% lead %}` is the start of the body, drawn in one box with the head, for a section whose body
-runs down columns: the head is kept whole, so it never ends a column with what it heads in the
-next. The body after it continues the same list (`{% section "Lane" %}the rest{% lead %}the
-first{% endsection %}`). The columns' container sets the space above each head as
-`--section-lead-above`, which the head holds as padding so every column starts level. A folded
-section's toggle and a figure's caption take none.
 
 `figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
 chart, a calendar) whose title, line under it and legend are a section's head like any other. A
