@@ -19,6 +19,7 @@ from pydantic import Field, IPvAnyAddress, StringConstraints
 from hq.domains.control_plane.dns_lookup import LookupUnavailable, registry, resolve
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
 from hq.platform.core import outbound_allowed
+lazy from hq.domains.control_plane.observations.contract import stored_record
 lazy from hq.domains.control_plane.observations.public_registry import (
     ADDRESS_KIND,
     REVERSE_DNS_KIND,
@@ -309,7 +310,9 @@ def _answer(parsed: Any, named: Mapping[str, Any], held: Mapping[str, Any] | Non
         answer["resolver"] = str(named.get("resolver") or "")
     # Every field the registry's answer has, its default where the record left one out.
     answered = (
-        AddressHolderRecord.model_validate(held).model_dump(mode="json") if held and not held.get("unread") else {}
+        stored_record(ADDRESS_KIND, held, AddressHolderRecord).model_dump(mode="json")
+        if held and not held.get("unread")
+        else {}
     )
     answer["allocation"] = cast(
         Allocation, {field: answered[field] for field in Allocation.__annotations__ if answered}

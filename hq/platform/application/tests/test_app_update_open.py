@@ -30,7 +30,13 @@ def ran(*branches, outcome="ok"):
     """The latest run of example/alpha, as its report left ``branches``."""
 
     at = timezone.now().isoformat()
-    record = {"owner": "example", "repositories": ["example/alpha"], "outcome": outcome, "started_at": at}
+    record = {
+        "owner": "example",
+        "repositories": ["example/alpha"],
+        "outcome": outcome,
+        "exit_code": 0,
+        "started_at": at,
+    }
     stored(KIND, {**record, "branches": [{"pull_request": None, **each} for each in branches]})
 
 

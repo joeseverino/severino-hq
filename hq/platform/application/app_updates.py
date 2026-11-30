@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst
 
+from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, Checks, PullRequestRecord
+
 from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
@@ -106,7 +109,7 @@ class AppUpdate:
     # clear of; and what the new pins bring of their own. Worst first.
     fixes: tuple[Mapping[str, Any], ...]
     brings: tuple[Mapping[str, Any], ...]
-    checks: Mapping[str, Any]
+    checks: Checks | None
     # What its update run said it could not update, while its checks fail.
     artifact_problem: tuple[str, ...]
     # Whether its Compose files loaded at base and head with every image
@@ -138,7 +141,7 @@ class AppUpdate:
 
     @property
     def checks_said(self) -> PullChecks:
-        return pull_checks({"checks": self.checks, "artifact_problem": self.artifact_problem})
+        return pull_checks(self.checks, self.artifact_problem)
 
     @property
     def publisher(self) -> str:
@@ -321,6 +324,7 @@ def _update(
             brings.setdefault((str(each.get("id", "")), str(each.get("package", ""))), each)
     changed = pull.get("files") or ()
     named = {str(each.get("app") or "") for each in pull.get("apps") or ()}
+    said = stored_record(PULL_REQUEST_KIND, pull, PullRequestRecord)
     return AppUpdate(
         repository=repository.name,
         number=int(pull.get("number") or 0),
@@ -332,8 +336,8 @@ def _update(
         containers=moved,
         fixes=ranked(fixes.values()),
         brings=ranked(brings.values()),
-        checks=pull.get("checks") or {},
-        artifact_problem=tuple(pull.get("artifact_problem") or ()),
+        checks=said.checks,
+        artifact_problem=tuple(said.artifact_problem),
         check_runs=checks.get(int(pull.get("number") or 0), ()),
         readable=bool(change.get("read")),
         renovates=bool(repository.updater)

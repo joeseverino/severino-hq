@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.contract import ReadingPart
+from hq.domains.control_plane.observations.contract import ReadingPart, stored_record
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -28,9 +28,11 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
     CheckRun,
+    Checks,
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
+    WorkflowRunRecord,
 )
 from hq.platform.application.labels import dotted
 
@@ -133,13 +135,13 @@ def workflow_run(run: Mapping[str, Any]) -> ListRow:
     ]
     return ListRow(
         RowTitle(str(run.get("name") or "Workflow"), web_url(run.get("url")), external=True),
-        detail=dotted(*failing_said(failing, run.get("failures") or {})),
+        detail=dotted(*failing_said(failing, stored_record(WORKFLOW_RUN_KIND, run, WorkflowRunRecord).failures)),
         meta=dotted(str(run.get("branch") or ""), str(run.get("sha") or "")[:7], _age(run.get("created_at"))),
         state=Badge(state.word, state.tone) if state else None,
     )
 
 
-def failing_said(failing: Sequence[str], failures: Mapping[str, Any], *first: Mapping[str, Any]) -> tuple[str, str]:
+def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: JobFailure) -> tuple[str, str]:
     """Failing checks as every page names them, and why in the failing tool's
     own words: the first of ``first`` that says (an update run's artifact
     problem), else the first failing check's cause (``failure_cause``)."""
@@ -181,16 +183,20 @@ class PullChecks(NamedTuple):
     why: str
 
 
-def pull_checks(pull: Mapping[str, Any]) -> PullChecks:
-    checks = pull.get("checks") or {}
-    state = check_state(said) if (said := str(checks.get("state") or "")) else None
+def pull_checks(checks: Checks | None, artifact_problem: Sequence[str]) -> PullChecks:
+    state = check_state(checks.state) if checks is not None and checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
-    if checks.get("state") != "failure":
+    if checks is None or checks.state != "failure":
         return PullChecks(badge, tone, "", "")
-    failing, why = failing_said(
-        checks.get("failing") or (), checks.get("failures") or {}, {"log": pull.get("artifact_problem") or ()}
-    )
+    failing, why = failing_said(checks.failing, checks.failures, JobFailure(log=list(artifact_problem)))
     return PullChecks(badge, tone, failing, why)
+
+
+def pull_checks_of(pull: Mapping[str, Any]) -> PullChecks:
+    """``pull_checks`` of a stored ``github.open_pull_request`` record."""
+
+    said = stored_record(PULL_REQUEST_KIND, pull, PullRequestRecord)
+    return pull_checks(said.checks, said.artifact_problem)
 
 
 class PullCheck(NamedTuple):
@@ -230,13 +236,12 @@ VULNERABILITY = re.compile(r"^Vulnerability #\d+: (\S+)")
 _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECASE)
 
 
-def failure_cause(failure: Mapping[str, Any]) -> str:
+def failure_cause(said: JobFailure) -> str:
     """Why a job failed, in its own words: the error GitHub's log marks,
     where it says more than an exit code; else the first line of output
     before it that says what failed, else the last; empty where the reading
     read no log (``JobFailure``)."""
 
-    said = JobFailure.model_validate(failure)
     if said.error and not _EXITED.fullmatch(said.error):
         return said.error
     log = [line.strip() for line in said.log]
@@ -280,7 +285,9 @@ class Repository:
         said = told(PROVIDER, self.name, moment(str(self.record.get("read_at") or "")))
         found = {}
         for pull in self.pull_requests:
-            checks = {run.name: PullCheck(run) for run in PullRequestRecord.model_validate(pull).check_runs}
+            checks = {
+                run.name: PullCheck(run) for run in stored_record(PULL_REQUEST_KIND, pull, PullRequestRecord).check_runs
+            }
             for each in said.get(str(pull.get("head") or ""), ()):
                 if isinstance(each.fact, CheckRun):
                     checks[each.fact.name] = PullCheck(each.fact, told=True)
@@ -386,7 +393,7 @@ class Repository:
 
         rows = []
         for pull in self.other_pulls:
-            checks = pull_checks(pull)
+            checks = pull_checks_of(pull)
             alerts = sum((pull.get("alerts") or {}).get("code_scanning", {}).values())
             rows.append(
                 _pull_row(
@@ -414,7 +421,7 @@ class Repository:
             if update.repository == self.name:
                 apps.setdefault(update.number, []).extend((update.app, update.fixes_counted))
         for pull in self.update_pulls:
-            checks = pull_checks(pull)
+            checks = pull_checks_of(pull)
             opened = f"opened {when(pull['opened'])}" if pull["opened"] else ""
             said = apps.get(pull.get("number"), ())
             rows.append(

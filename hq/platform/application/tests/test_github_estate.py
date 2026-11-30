@@ -151,7 +151,17 @@ ALPHA = "https://github.com/example/alpha"
 
 class WorkflowRunTests(SimpleTestCase):
     def test_a_finished_run_with_no_verdict_is_neutral(self):
-        self.assertEqual(workflow_run({"status": "completed", "conclusion": "skipped"}).status, "neutral")
+        self.assertEqual(
+            workflow_run(
+                {
+                    "connection_ref": "github-app",
+                    "repository": "example/alpha",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                }
+            ).status,
+            "neutral",
+        )
 
 
 class ToneTests(SimpleTestCase):

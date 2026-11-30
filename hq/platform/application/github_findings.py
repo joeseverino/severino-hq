@@ -13,12 +13,14 @@ from typing import Any
 
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     OTHERS_SPENT_ATTENTION,
     PROVIDER,
     WEBHOOK_KIND,
     Delivery,
+    WebhookRecord,
     app_settings,
 )
 from hq.domains.control_plane.provider_adapters import INBOUND
@@ -147,7 +149,7 @@ def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
     events = get_text_list(list(missing), "and")
     facts: list[tuple[str, str]] = []
     if failing:
-        newest = Delivery.model_validate(record.get("newest") or {"event": ""})
+        newest = stored_record(WEBHOOK_KIND, record, WebhookRecord).newest or Delivery(event="")
         claim = f"{counted(failing, 'webhook delivery', 'webhook deliveries')} to HQ failed"
         facts += [
             ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),

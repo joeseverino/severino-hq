@@ -10,7 +10,8 @@ of its checks is stored.
 from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict
 
-from hq.domains.control_plane.observations.github import JobFailure
+from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, PullRequestRecord as Stored
 
 from .answer_fields import PullDraft, PullTitle, PullUrl
 from .describe import Describe
@@ -19,7 +20,7 @@ from .projection import page_of, projection_scope
 from .record_errors import one_of
 from .resources import BoundedQuery
 from .security import Capability
-lazy from .github_estate import pull_checks, repositories
+lazy from .github_estate import pull_checks_of, repositories
 
 PULL_REQUESTS = "pull_requests"
 
@@ -81,7 +82,7 @@ def _key(pull: Mapping[str, Any]) -> str:
 
 
 def _row(pull: Mapping[str, Any]) -> dict[str, Any]:
-    checks = pull_checks(pull)
+    checks = pull_checks_of(pull)
     return {
         "key": _key(pull),
         "repository": str(pull.get("repository") or ""),
@@ -99,15 +100,15 @@ def _row(pull: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _record(pull: Mapping[str, Any]) -> dict[str, Any]:
-    failures = (pull.get("checks") or {}).get("failures") or {}
+    checks = stored_record(PULL_REQUEST_KIND, pull, Stored).checks
     return {
         **_row(pull),
         "jobs": [
             {field: str(run.get(field) or "") for field in typed_keys(JobRow)} for run in pull.get("check_runs") or ()
         ],
         "failures": {
-            name: JobFailure.model_validate(failure).model_dump(mode="json", include=set(typed_keys(FailureRow)))
-            for name, failure in failures.items()
+            name: failure.model_dump(mode="json", include=set(typed_keys(FailureRow)))
+            for name, failure in (checks.failures if checks is not None else {}).items()
         },
     }
 

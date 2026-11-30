@@ -131,7 +131,7 @@ def _checks(state: UpdateState) -> Read | None:
         return None
     if (update := state.update) is None:
         return WAITING
-    said = str(update.checks.get("state") or "")
+    said = update.checks.state if update.checks else ""
     word, at = check_state(said) if said else ("None reported", IDLE)
     parts = tuple(map(check_step, update.check_runs))
     passed = f"{sum(part.done for part in parts)} of {len(parts)} passed" if parts else ""

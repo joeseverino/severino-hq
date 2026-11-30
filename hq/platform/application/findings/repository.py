@@ -5,13 +5,13 @@ says what was read, in the past tense, as a notice only.
 """
 
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import PurePosixPath
-from typing import Any
 
-from hq.domains.control_plane.observations.github import JobFailure
+from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations.github import JobFailure, RepositoryRecord
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
@@ -115,12 +115,11 @@ def _waiting(repo: Repository) -> Iterator[Said]:
 def _failing(repo: Repository) -> Iterator[Said]:
     if not repo.failing:
         return
-    checks = repo.record["checks"]
+    checks = stored_record(REPOSITORY_KIND, repo.record, RepositoryRecord).checks
     # Each job by the step it failed at, and why, where the reading says.
-    failures = checks.get("failures") or {}
-    jobs = checks.get("failing") or []
-    failing = [f"{job} (at {failures[job]['step']})" if failures.get(job, {}).get("step") else job for job in jobs]
-    causes = [(job, cause) for job in jobs if (cause := failure_cause(failures.get(job) or {}))]
+    failures, jobs = checks.failures, checks.failing
+    failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]
+    causes = [(job, cause) for job in jobs if job in failures and (cause := failure_cause(failures[job]))]
     said = [cause if len(jobs) == 1 else f"{job}: {cause}" for job, cause in causes]
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None
@@ -134,7 +133,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
         evidence=(("Failing", str(len(failing) or 1)),),
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
-        fixes=tuple(dict.fromkeys(step for job in jobs if (step := _next_step(failures.get(job) or {})))),
+        fixes=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
     )
     yield finding, f"Was failing on {repo.default_branch}"
 
@@ -146,11 +145,11 @@ _UNLOCKED = re.compile(r"mise ERROR .*(is not in the lockfile|cannot lock)")
 _FIXED_IN_GO = re.compile(r"^Fixed in: (\S+)@(go\d\S*)")
 
 
-def _next_step(failure: Mapping[str, Any]) -> Advice | None:
+def _next_step(failure: JobFailure) -> Advice | None:
     """What to do about a job's failure in its own terms, where its log says
     which: none for any other, which the rule's step answers."""
 
-    log = [line.strip() for line in JobFailure.model_validate(failure).log]
+    log = [line.strip() for line in failure.log]
     if any(_UNLOCKED.search(line) for line in log):
         return ByHand("Lock every tool mise.toml pins, then commit mise.lock", "mise lock", Why.OTHER_MACHINE)
     vulnerability = next((found[1] for line in log if (found := VULNERABILITY.match(line))), "")

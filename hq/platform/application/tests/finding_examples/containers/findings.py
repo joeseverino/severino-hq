@@ -130,7 +130,7 @@ def update(
         if held:
             store(**{**REPOSITORY, **held})
         if branches:
-            run = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok"}
+            run = {"owner": "example", "repositories": ["example/alpha"], "outcome": "ok", "exit_code": 0}
             inventory(
                 "github.dependency_run", [{**run, "started_at": timezone.now().isoformat(), "branches": branches}]
             )
