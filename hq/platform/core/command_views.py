@@ -424,6 +424,9 @@ class CommandView(View):
             return TemplateResponse(request, self.template_name, self._context(form), status=400)
 
         payload = _json_value(form.command_payload)
+        if start and not request.GET.get("again") and (finding := request.GET.get("finding", "")):
+            # A run started from a finding keeps it, so its way reads it again (``finding_flow``).
+            payload["correlation"] = finding
         target = form.cleaned_data.get("__target")
         expected_updated_at = form.cleaned_data.get("__expected_updated_at") or None
         result, replayed = run_posted(

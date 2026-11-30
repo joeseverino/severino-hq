@@ -10,7 +10,8 @@ from pydantic import TypeAdapter, ValidationError
 
 from hq.domains.control_plane.models import OperationRequest
 
-from .model import PLAYBOOK_INVESTIGATION, LookInto
+from .model import LookInto
+from .steps import Press
 lazy from .. import automation_runs
 lazy from .derived import estate_findings, finding_key, rule_of
 lazy from .rules import rule_for
@@ -20,18 +21,18 @@ if TYPE_CHECKING:
 
 
 def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any] | None:
-    """The values a finding's investigation fills its playbook's form with,
-    only while this reader's finding offers that command."""
+    """The values a finding's fix or investigation fills its playbook's form
+    with, only while this reader's finding offers that command."""
 
     if not automation_runs.runs_procedure(capability) or rule_for(rule := rule_of(key)) is None:
         return None
     for finding in estate_findings(principal=principal, rule=rule):
         if finding_key(finding) != key:
             continue
-        for offer in finding.offers:
-            if offer.name == PLAYBOOK_INVESTIGATION and offer.capability == capability and not offer.refusal:
-                hosts = parse_qs(urlsplit(offer.url).query)["hosts"]
-                return _investigation_fields(capability, hosts, finding.look_into)
+        for link in (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press))):
+            query = parse_qs(urlsplit(link.url).query)
+            if link.capability == capability and not link.refusal and query.get("finding") == [key]:
+                return _investigation_fields(capability, query["hosts"], finding.look_into)
     return None
 
 

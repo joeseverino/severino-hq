@@ -164,7 +164,9 @@ def _playbooks(
     finding: Finding, subject: TopologyNode | None, principal: Principal
 ) -> tuple[list[Does], list[ActionLink]]:
     """Adopted fixes and read-only investigations for this rule and machine:
-    its subject, or the one it names to look into where its subject is no machine."""
+    its subject, or the one it names to look into where its subject is no
+    machine. Each opens its run on the finding, which the run keeps, so its
+    way reads the finding again once it ends (``finding_flow``)."""
 
     fixes: list[Does] = []
     investigations: list[ActionLink] = []
@@ -175,19 +177,18 @@ def _playbooks(
         return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
+        if not (url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding))):
+            continue
         if finding.rule not in manifest.investigates:
             # A fix is run as it stands, so one whose run needs an input of
             # its own is the press of whatever supplies that input; one that
             # destroys is never a finding's press.
             if automation_runs.asks_nothing(manifest) and manifest.effect != Effect.DESTRUCTIVE:
-                url = automation_runs.run_here_url(manifest.id, (machine,))
                 fixes.append(Does(name, url=url))
             continue
         allowed, _ = _permitted(name, principal)
         # An investigation is offered only where it reads what the finding names.
-        if not allowed or not automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
-            continue
-        if url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding)):
+        if allowed and automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
             investigations.append(
                 command_action(PLAYBOOK_INVESTIGATION, name, url, intent=capabilities.command_spec(name).label)
             )

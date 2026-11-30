@@ -66,6 +66,7 @@ CLAIMS_SCANS = ((SOURCE_KIND, "scan"),)
 # The namespace a run's id is drawn from, with its idempotency key.
 _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
+_FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 
 CACHE_FLUSH = "example.cache_flush"
 DISK_REPORT = "example.disk_report"
@@ -418,6 +419,25 @@ def proposed() -> None:
     )
     _scanned("example-scan-widened", catalog(WIDENED, WIDENED_REVISION), "Read the playbooks.", timedelta(hours=3))
     _scanned("example-scan-failed", None, "HQ couldn't reach your repository's host.", timedelta(minutes=25))
+
+
+def fixed_from_finding(owner) -> None:
+    """The newest commit adopted by ``owner``, and its disk cleanup run from
+    the finding that a disk of the machine is nearly full, once the run
+    working there outlived its lease; HQ's next look still finds it
+    (``finding_flow``)."""
+
+    person = web_principal(owner)
+    proposal = SourceProposal.objects.get(revision=WIDENED_REVISION)
+    with doors.page("command", name="automation.source.adopt"):
+        _ran(ADOPT, {"proposal": proposal.pk}, principal=person, key="example-adopt-widened")
+    catch_up()
+    for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
+        _outlived(working)
+    found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
+    cleanup = operation_registry()["example.disk_cleanup"]
+    with numbered(_FIXES):
+        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, correlation=found)
 
 
 def rescanned() -> None:

@@ -186,6 +186,13 @@ def _unreached(owner) -> None:
     example_estate.infra.unreached()
 
 
+def _fix_from_finding(owner) -> None:
+    """The example estate once a playbook that fixes a finding ran from it, and left it standing."""
+
+    _estate(owner)
+    example_estate.automation.fixed_from_finding(owner)
+
+
 def _worker_image_missing(owner) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
@@ -441,6 +448,7 @@ SEEDS: dict[str, Seed] = {
     "playbooks-stopped": Seed(lambda _owner: example_estate.automation.unattended()),
     "told-again": Seed(_told_again),
     "worker-image-missing": Seed(_worker_image_missing, _SET_UP),
+    "fix-from-finding": Seed(_fix_from_finding, _SET_UP),
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": Seed(_policy_change, _SET_UP),

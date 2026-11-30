@@ -534,6 +534,8 @@ class FindingInvestigationTests(TestCase):
         return [href for _, href in links(queue.content) if self.COMMAND in href]
 
     def test_the_queue_opens_the_run_with_the_service_and_queues_what_it_prefilled(self):
+        from urllib.parse import parse_qs, urlsplit
+
         from django.urls import reverse
         from django.utils import timezone
 
@@ -560,6 +562,8 @@ class FindingInvestigationTests(TestCase):
         queued = OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__operation=self.PLAYBOOK)
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
+        # The run keeps the finding it was started from, which its way reads again.
+        self.assertEqual(queued.input["correlation"], parse_qs(urlsplit(url).query)["finding"][0])
         self.assertEqual(self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk})).status_code, 200)
 
     def test_a_finding_the_reader_cannot_see_supplies_no_inputs(self):
