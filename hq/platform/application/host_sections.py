@@ -523,7 +523,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
                 "Infrastructure",
             ),
         ),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.machines:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.machines:resources"),
+            sequences=_provider("hq.platform.application.unit_flow:sequences"),
+        ),
     ),
     DomainDescriptor(
         id="hq.containers",

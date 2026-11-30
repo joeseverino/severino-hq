@@ -16,13 +16,16 @@ from django.utils.text import capfirst, get_text_list
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
+from ..asks import FAILED as FAILED_STATE
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, stated, unjudged
 from ..security import Capability
+from ..sequences import STALLED
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
+from ..unit_flow import OVERDUE_AFTER, SCHEDULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
 from .model import (
     Finding,
@@ -45,14 +48,6 @@ STARTERS = (".timer", ".path", ".socket")
 # The unit types that do their work only while active: each starter, and a
 # mount, whose files are not there while it is inactive.
 KEPT_ACTIVE = (*STARTERS, ".mount")
-# The unit types that run when started and rest inactive between runs.
-RUN_WHEN_STARTED = (".service",)
-# How far behind its own next elapse a waiting timer may be when it is read.
-# Above every RandomizedDelaySec shipped, which systemd adds after that instant.
-OVERDUE_AFTER = timedelta(hours=2)
-# How long a unit a timer started may still be starting when it is read. Above
-# every TimeoutStartSec shipped, so systemd's own bound ends a slow run first.
-STARTING_TOO_LONG = timedelta(hours=2)
 # How often systemd must have restarted a service on its own for HQ to call it
 # a loop. Above systemd's default StartLimitBurst of 5: a service restarting
 # faster than its start limit allows is stopped and failed, ``unit-failed``'s
@@ -470,22 +465,20 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _stall(timer: UnitState, started: UnitState | None) -> str:
-    """Why an active timer is not starting its unit, or ""."""
+def _stall(way: UnitWay) -> str:
+    """Why an active timer is not starting its unit, as its way says it
+    (``unit_flow``): the step it stands failed at, or "". A unit that failed
+    says nothing here, since its failure is ``unit-failed``'s."""
 
-    if timer.sub == "elapsed":
-        return "It has run out and nothing more is scheduled"
-    if timer.sub == "waiting" and timer.behind(timer.next_elapse_at, OVERDUE_AFTER):
-        return f"It was more than {Span(OVERDUE_AFTER)} overdue when HQ last read it"
-    if started is None:
+    at = UNIT_WAY.of(way).at
+    if at is None or at.standing.state != FAILED_STATE:
         return ""
-    # systemd answers "no" for a unit it has not started since boot, with no
-    # time: only a condition it checked was not met.
-    if started.condition == "no" and started.condition_at:
-        return f"{started.named} was skipped because a condition it needs was not met"
-    if started.active == "activating" and started.behind(started.started_at, STARTING_TOO_LONG):
-        return f"{started.named} had been starting for more than {Span(STARTING_TOO_LONG)}"
-    return ""
+    if at.standing.word != STALLED:
+        return at.standing.note
+    if at.title == SCHEDULE.title:
+        return f"It was more than {Span(OVERDUE_AFTER)} overdue when HQ last read it"
+    named = way.ran.named if way.ran else way.unit.named
+    return f"{named} had been starting for more than {Span(STARTING_TOO_LONG)}"
 
 
 def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -506,7 +499,7 @@ def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
             for timer in units
             if timer.unit.endswith(".timer")
             and timer.active == "active"
-            and (why := _stall(timer, by_name.get(timer.activates)))
+            and (why := _stall(UnitWay(timer, by_name.get(timer.activates))))
         )
         if not stalled:
             continue
