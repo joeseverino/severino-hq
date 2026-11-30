@@ -19,6 +19,7 @@ repository must change. Three kinds exist:
 | The Cordon repository and commit | `repository:` in `.github/actions/admit-plugin/action.yml` and `.github/workflows/compose.yml`; `CORDON_COMMIT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | extension admission and Compose |
 | The host repository extensions are checked against | `HOST_REPOSITORY` in `.github/workflows/plugin-checks.yml` | an extension's checks |
 | The failure-log recipient (an age public key) | `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env) | `tools/pipeline/seal-failure-logs.sh` ([Deployment](Deployment.md#when-a-run-fails)) |
+| The controller's failure-log recipient (an age public key), optional | the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT`, its identity the GitHub App connection's `failure_log_identity` | `tools/pipeline/seal-failure-logs.sh`, and the controller's read of why a job failed |
 | The runner label, `severino-hq` | `runs-on` of the Deploy job in `.github/workflows/deploy.yml` | Deploy |
 | The required check, **Ready** | the `ready` job's name in `.github/workflows/ci.yml` | the ruleset's required check |
 | The extension check, **Severino HQ · Production** | the admission action and the controller (`controller/providers/github_delivery.go`) | an extension's commit |

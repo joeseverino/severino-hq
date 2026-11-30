@@ -58,6 +58,8 @@ env:
   # What a failure withholds from the public log, sealed for the operator by
   # the last steps. Outside the workspace, so no build context can include it.
   WITHHELD_DIR: /tmp/severino-hq-withheld
+  # The controller's recipient beside the operator's (tools/pipeline/toolchain.env).
+  FAILURE_LOG_CONTROLLER_RECIPIENT: ${{ vars.FAILURE_LOG_CONTROLLER_RECIPIENT }}
 
 jobs:
   check:
@@ -180,8 +182,6 @@ jobs:
         id: seal
         if: failure()
         uses: ./.github/actions/seal-withheld
-        with:
-          job: extensions
 
       - name: Say where the reason is
         if: failure() && steps.seal.outputs.sealed == 'true'
@@ -271,8 +271,6 @@ jobs:
       - name: Seal the withheld output
         if: failure()
         uses: ./.github/actions/seal-withheld
-        with:
-          job: secret-scan
 
   # HQ's check on the extension pull request's head, in its own job: it runs
   # no extension code, and the one token that writes is minted here, for
