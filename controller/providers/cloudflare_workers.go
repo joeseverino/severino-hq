@@ -13,7 +13,7 @@ import (
 
 // Each Worker on the account as Cloudflare runs it: its latest deployments
 // and each version in them with the tag its deploy gave it, the bindings of
-// what it serves, its custom domains and the account's workers.dev subdomain where it answers there, whether its
+// what it serves, its custom domains, whether it answers at its workers.dev address and at Preview URLs, and the account's workers.dev subdomain where it does either, whether its
 // logs and traces are on, what Workers analytics counted of its invocations
 // this month, and, where a version binds HQ's answers dataset, how it
 // answered each route over the last day. Every call is one Workers Scripts
@@ -110,9 +110,11 @@ type workerSettings struct {
 
 // cloudflareWorkers reads every Worker on each account the API credential
 // sees. A Worker whose reading is refused is a refused part on that Worker;
-// every Worker refused is a refused read.
+// every Worker on every account refused is a refused read.
 func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 	found := []any{}
+	named := 0
+	var refused []error
 	for _, ref := range r.cloudflareAPIRefs() {
 		account, err := r.cloudflareAccount(ctx, ref)
 		if err != nil {
@@ -131,8 +133,6 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 		if invocationsErr != nil {
 			refuse(ctx, runtime.PartInvocations, ref, "", invocationsErr)
 		}
-		named := 0
-		var refused []error
 		for _, script := range scripts {
 			if script.ID == "" {
 				continue
@@ -168,17 +168,18 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 			}
 			found = append(found, record)
 		}
-		if named > 0 && len(refused) == named {
-			return nil, fmt.Errorf("every Worker refused its reading: %w", refused[0])
-		}
+	}
+	if named > 0 && len(refused) == named {
+		return nil, fmt.Errorf("every Worker refused its reading: %w", refused[0])
 	}
 	return found, nil
 }
 
 // cloudflareWorker is one Worker: its latest deployments, newest first, with
 // each version's number and tag; the bindings of the versions the first
-// serves, and whether one binds HQ's answers dataset; where it answers on
-// workers.dev; and its observability.
+// serves, and whether one binds HQ's answers dataset; whether it answers at
+// its workers.dev address and at Preview URLs, both under the account's
+// workers.dev subdomain; and its observability.
 func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWithResponses, account, name string) (runtime.CloudflareWorkerRecord, bool, error) {
 	record := runtime.CloudflareWorkerRecord{AccountID: account, Name: name, Deployments: []runtime.CloudflareWorkerWorkerDeploymentRecord{}, Bindings: []runtime.CloudflareWorkerWorkerBindingRecord{}}
 	listed, err := cloudflareOptional[struct {
@@ -215,8 +216,8 @@ func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWit
 	if err != nil {
 		return record, false, err
 	}
-	record.Previews = reach.PreviewsEnabled
-	if reach.Enabled {
+	record.OnWorkersDev, record.Previews = reach.Enabled, reach.PreviewsEnabled
+	if reach.Enabled || reach.PreviewsEnabled {
 		if record.Subdomain, err = r.cloudflareWorkersSubdomain(ctx, client, account); err != nil {
 			return record, false, err
 		}
@@ -235,12 +236,12 @@ func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWit
 }
 
 // cloudflareWorkersSubdomain is the account's workers.dev subdomain, read
-// once per sweep and only for a Worker that answers there.
+// once per sweep and only for a Worker that answers under it.
 func (r *Registry) cloudflareWorkersSubdomain(ctx context.Context, client *cfapi.ClientWithResponses, account string) (string, error) {
 	return cached(ctx, "cloudflare-workers-subdomain:"+account, func() (string, error) {
 		found, err := cloudflareOptional[cfapi.WorkersSubdomain2](cloudflareResult(client.WorkerSubdomainGetSubdomainWithResponse(ctx, account)))
 		if err == nil && found.Subdomain == "" {
-			err = &ProviderError{Message: "cloudflare answered no workers.dev subdomain for a Worker served there"}
+			err = &ProviderError{Message: "cloudflare answered no workers.dev subdomain for a Worker served under it"}
 		}
 		return found.Subdomain, err
 	})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,7 +19,7 @@ import (
 // account's subdomain and Get Script Settings: two Workers, the first
 // deployed twice, serving one version tagged by its deploy and binding HQ's
 // answers dataset among its other bindings, and answering on workers.dev; the
-// second never deployed, on a custom domain.
+// second never deployed, on a custom domain and at Preview URLs.
 func workerRoutes(graphql, sql http.HandlerFunc) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /accounts": answer([]any{map[string]any{"id": "acct"}}),
@@ -87,7 +88,8 @@ func answers(asked *string, rows ...map[string]any) http.HandlerFunc {
 // A Worker's deployments are its latest, newest first, each version with its
 // number and tag; its bindings are the serving versions' by type and name
 // alone; it answers at its custom domains and, where enabled, its
-// workers.dev address; logs follow observability unless a logs block says
+// workers.dev address and Preview URLs, under the account's subdomain read
+// once a sweep; logs follow observability unless a logs block says
 // otherwise; and its invocations this month are its row of one query over
 // the account, a Worker with no row not invoked.
 func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
@@ -107,7 +109,9 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	}
 	var query string
 	r, fake := newCloudflare(t, workerRoutes(graphql, answers(&query)))
-	records, err := r.cloudflareWorkers(t.Context())
+	sweep, done := r.BeginSnapshot(t.Context())
+	defer done()
+	records, err := r.cloudflareWorkers(sweep)
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
@@ -126,7 +130,7 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if !slices.Equal(events.Bindings, bindings) {
 		t.Errorf("bindings %+v", events.Bindings)
 	}
-	if events.Subdomain != "example-account" || events.Previews || len(events.Domains) != 0 || events.Logs || !events.Traces {
+	if events.Subdomain != "example-account" || !events.OnWorkersDev || events.Previews || len(events.Domains) != 0 || events.Logs || !events.Traces {
 		t.Errorf("addresses and settings %+v", events)
 	}
 	if *events.Requests != 120 || *events.Errors != 3 || *events.CPUTimeUs != 91_000 || *events.CPUTimeP50Us != 206 || *events.CPUTimeP99Us != 1800.5 {
@@ -136,11 +140,11 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if len(quiet.Deployments) != 0 || *quiet.Requests != 0 || *quiet.Errors != 0 || *quiet.CPUTimeUs != 0 || quiet.CPUTimeP50Us != nil {
 		t.Errorf("%+v", quiet)
 	}
-	if !slices.Equal(quiet.Domains, []string{"site.example.com"}) || quiet.Subdomain != "" || !quiet.Previews || !quiet.Logs || quiet.Traces {
+	if !slices.Equal(quiet.Domains, []string{"site.example.com"}) || quiet.Subdomain != "example-account" || quiet.OnWorkersDev || !quiet.Previews || !quiet.Logs || quiet.Traces {
 		t.Errorf("addresses and settings %+v", quiet)
 	}
 	if asked := fake.count("GET", "/accounts/acct/workers/subdomain"); asked != 1 {
-		t.Errorf("the account's subdomain was read %d times", asked)
+		t.Errorf("the account's subdomain, both Workers' in one sweep, was read %d times", asked)
 	}
 }
 
@@ -229,5 +233,36 @@ func TestAWorkerRefusedIsARefusedPartOnIt(t *testing.T) {
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartWhole || ledger.entries[0].Scope != "example-quiet" {
 		t.Fatalf("%+v", ledger.entries)
+	}
+}
+
+// An account whose every Worker refuses its reading is refused parts on
+// that account alone: the Workers another connection read still stand.
+func TestAnAccountRefusingEveryWorkerKeepsAnothersWorkers(t *testing.T) {
+	routes := workerRoutes(uninvoked, answers(new(string)))
+	for _, name := range []string{"example-events", "example-quiet"} {
+		key := "GET /accounts/acct/workers/scripts/" + name + "/script-settings"
+		settings := routes[key]
+		routes[key] = func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "Bearer example-refused-token" {
+				refusing(http.StatusForbidden, 10000, "Authentication error")(w, r)
+				return
+			}
+			settings(w, r)
+		}
+	}
+	server := httptest.NewServer(&cloudflareFake{routes: routes})
+	t.Cleanup(server.Close)
+	client, err := runtime.NewHTTPClient("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(runtime.Environment{}, supplied(
+		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "example-read", server.URL, "synthetic"),
+		apiTokenConnection(runtime.ConnectionProviderCloudflareAPI, "example-refused", server.URL, "example-refused-token"),
+	), client)
+	records, err := r.cloudflareWorkers(context.WithValue(t.Context(), refusalKey{}, &refusals{}))
+	if err != nil || len(records) != 2 || records[0].(runtime.CloudflareWorkerRecord).ConnectionRef != "example-read" {
+		t.Fatalf("%v %+v", err, records)
 	}
 }

@@ -45523,6 +45523,7 @@
                   "note",
                   "ntp_enabled",
                   "number",
+                  "on_workers_dev",
                   "organization",
                   "others_since",
                   "others_spent",

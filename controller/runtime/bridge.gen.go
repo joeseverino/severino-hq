@@ -2023,6 +2023,7 @@ type CloudflareWorkerRecord struct {
 	Errors        *int                                     `json:"errors,omitempty"`
 	Logs          bool                                     `json:"logs,omitempty"`
 	Name          string                                   `json:"name"`
+	OnWorkersDev  bool                                     `json:"on_workers_dev,omitempty"`
 	Previews      bool                                     `json:"previews,omitempty"`
 	Requests      *int                                     `json:"requests,omitempty"`
 	Subdomain     string                                   `json:"subdomain,omitempty"`

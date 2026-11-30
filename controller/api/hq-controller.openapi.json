@@ -3944,13 +3944,17 @@
             },
             "type": "array"
           },
-          "subdomain": {
-            "default": "",
-            "type": "string"
+          "on_workers_dev": {
+            "default": false,
+            "type": "boolean"
           },
           "previews": {
             "default": false,
             "type": "boolean"
+          },
+          "subdomain": {
+            "default": "",
+            "type": "string"
           },
           "bindings": {
             "default": [],

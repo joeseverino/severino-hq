@@ -205,6 +205,7 @@ def zone():
                     "versions": [{"id": "example-version-before", "number": 13, "percentage": 100, "tag": ""}],
                 },
             ],
+            "on_workers_dev": True,
             "subdomain": "example",
             "bindings": [
                 {"type": "durable_object_namespace", "name": "HUB"},
@@ -245,8 +246,9 @@ def zone():
                 },
             ],
             "domains": [f"site.{ZONE}"],
-            "subdomain": "example",
+            "on_workers_dev": True,
             "previews": True,
+            "subdomain": "example",
             "bindings": [{"type": "assets", "name": "ASSETS"}, {"type": "d1", "name": "DB"}],
             "logs": True,
             "traces": True,

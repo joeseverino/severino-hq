@@ -145,12 +145,14 @@ class WorkerRecord(ObservationRecord):
     # Its custom domains (List Domains,
     # https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/).
     domains: tuple[str, ...] = ()
-    # The account's workers.dev subdomain while the Worker answers there,
-    # else "" (Get Worker subdomain and the account's subdomain,
-    # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/),
-    # and whether its versions answer at preview URLs there.
-    subdomain: str = ""
+    # Whether it answers at its workers.dev address, and whether its versions
+    # answer at Preview URLs, each a name under the account's workers.dev
+    # subdomain, read where either is on, else "" (Get Worker subdomain and
+    # the account's subdomain,
+    # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/).
+    on_workers_dev: bool = False
     previews: bool = False
+    subdomain: str = ""
     bindings: tuple[WorkerBindingRecord, ...] = ()
     # Whether Workers Logs and Traces are on (Get Script Settings,
     # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/).
@@ -168,14 +170,14 @@ class WorkerRecord(ObservationRecord):
     def workers_dev(self) -> str:
         """Its workers.dev address while it answers there, else ""."""
 
-        return workers_dev_address(self.name, self.subdomain)
+        return workers_dev_address(self.name, self.subdomain, on=self.on_workers_dev)
 
 
-def workers_dev_address(name: str, subdomain: str) -> str:
+def workers_dev_address(name: str, subdomain: str, *, on: bool) -> str:
     """Where Cloudflare serves the Worker ``name`` under the account's
-    workers.dev ``subdomain``, or "" without one."""
+    workers.dev ``subdomain`` while it answers there, else ""."""
 
-    return f"{name}.{subdomain}.workers.dev" if subdomain else ""
+    return f"{name}.{subdomain}.workers.dev" if on and subdomain else ""
 
 
 def worker_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
@@ -183,7 +185,9 @@ def worker_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
 
     return _present(
         record.get("domains") or (),
-        workers_dev_address(str(record.get("name") or ""), str(record.get("subdomain") or "")),
+        workers_dev_address(
+            str(record.get("name") or ""), str(record.get("subdomain") or ""), on=bool(record.get("on_workers_dev"))
+        ),
     )
 
 

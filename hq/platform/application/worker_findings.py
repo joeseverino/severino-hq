@@ -1,6 +1,9 @@
-"""A Worker answering on workers.dev beside a custom domain: a second public
-address, outside the zone's rules and Access, whose name says the account's
-workers.dev subdomain."""
+"""A Worker answering at a Cloudflare-hosted address beside a custom domain
+(its workers.dev address or its Preview URLs): a second public address,
+outside the zone's rules, whose name says the account's workers.dev
+subdomain."""
+
+from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 
@@ -11,18 +14,32 @@ from .tone import Tone
 lazy from . import workers
 
 ON_WORKERS_DEV = "worker-on-workers-dev"
+# Cloudflare's own ways to close a workers.dev address: turn it off, in the
+# Wrangler configuration since the dashboard's switch comes back on at the
+# next deploy (developers.cloudflare.com/workers/configuration/routing/workers-dev/),
+# or require a sign-in with Access (developers.cloudflare.com/workers/configuration/previews/).
+CLOSE = (
+    "Set workers_dev and preview_urls to false in the Worker's Wrangler configuration and deploy it,"
+    " or put its workers.dev addresses behind Cloudflare Access."
+)
 
 
 def _subject(estate: FindingEstate, worker: WorkerRecord) -> str:
     """The service page of its first custom domain HQ draws, else its
     connection's, else none."""
 
-    nodes = {node.id: node for node in estate.nodes()}
-    services = (Kind.SERVICE.of(domain) for domain in worker.domains)
-    connections = (
-        node.id for node in nodes.values() if node.kind == "connection" and node.connection_ref == worker.connection_ref
+    nodes = {node.id for node in estate.nodes()}
+    service = next((node for node in (Kind.SERVICE.of(domain) for domain in worker.domains) if node in nodes), "")
+    return service or estate.connections.get(worker.connection_ref, "")
+
+
+def _hosted(worker: WorkerRecord) -> tuple[str, ...]:
+    """The Cloudflare-hosted addresses it answers at, as their facts say them."""
+
+    return (
+        *((worker.workers_dev,) if worker.workers_dev else ()),
+        *((f"Preview URLs under {worker.subdomain}.workers.dev",) if worker.previews else ()),
     )
-    return next((node for node in (*services, *connections) if node in nodes), "")
 
 
 def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -35,22 +52,18 @@ def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
             claim="Also answers on workers.dev",
             severity=Tone.ATTENTION,
             explanation=(
-                f"{worker.workers_dev} serves what {worker.domains[0]} serves, past the zone's rules,"
-                " and names the account's workers.dev subdomain."
+                f"What {worker.domains[0]} serves also answers at {get_text_list(list(hosted), 'and')},"
+                " past the zone's rules, under the account's workers.dev subdomain."
             ),
-            evidence=(("Custom domains", ", ".join(worker.domains)), ("workers.dev", worker.workers_dev)),
-            fixes=(
-                # The dashboard's switch alone comes back on at the next
-                # Wrangler deploy (developers.cloudflare.com/workers/configuration/routing/workers-dev/).
-                Do(
-                    f"Set workers_dev to false in {worker.name}'s Wrangler configuration, then deploy it.",
-                    value='"workers_dev": false',
-                ),
+            evidence=(
+                ("Custom domains", get_text_list(list(worker.domains), "and")),
+                ("workers.dev", get_text_list(list(hosted), "and")),
             ),
+            fixes=(Do(CLOSE, value='"workers_dev": false, "preview_urls": false'),),
             reads=WORKER_KIND,
         )
         for worker in workers.workers()
-        if worker.workers_dev and worker.domains
+        if worker.domains and (hosted := _hosted(worker))
     )
 
 
@@ -61,9 +74,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _on_workers_dev,
         gathered=True,
-        operator_action="Set workers_dev to false in the Worker's Wrangler configuration and deploy it.",
+        operator_action=CLOSE,
         no_help_reason="HQ reads Workers and holds no credential that changes one.",
-        bars={Tone.ATTENTION: "a Worker with a custom domain also answers at its workers.dev address"},
+        bars={Tone.ATTENTION: "a Worker with a custom domain also answers at its workers.dev address or Preview URLs"},
         clears="the Worker answers only at its custom domains",
     ),
 )
