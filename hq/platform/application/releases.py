@@ -83,7 +83,9 @@ class MeasurementRecord(TypedDict):
     measure: Annotated[str, Describe("What it measures, by its name (`release_measures.MEASURES`).")]
     subject: Annotated[str, Describe("What it is of: a page's path, a unit, a moment; empty for the release whole.")]
     value: Annotated[float, Describe("Its value, in its unit.")]
-    unit: Annotated[str, Describe("Its unit, in UCUM: By, s, {query}.")]
+    unit: Annotated[
+        str, Describe("Its unit in UCUM, such as By for bytes, s for seconds or {query} for a count of queries.")
+    ]
     testbed: Annotated[
         str, Describe("Where and how it was taken: rehearsal, production or mac-showcase; compared only within one.")
     ]

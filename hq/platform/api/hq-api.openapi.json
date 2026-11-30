@@ -21455,7 +21455,7 @@
             "type": "string"
           },
           "unit": {
-            "description": "Its unit, in UCUM: By, s, {query}.",
+            "description": "Its unit in UCUM, such as By for bytes, s for seconds or {query} for a count of queries.",
             "type": "string"
           },
           "value": {
