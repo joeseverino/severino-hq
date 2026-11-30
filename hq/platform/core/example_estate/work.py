@@ -34,7 +34,7 @@ from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import outbound_work, release_snapshots
+from hq.platform.application import outbound_work, release_snapshots, unit_timers
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.freshness import cadence
@@ -100,43 +100,86 @@ DESCRIBED = {
     "tailnet-only": ("Every service reachable only over the tailnet.", ["Tailscale"]),
     "restored-backups": ("A backup counts once it has been restored.", ["restic", "Backblaze B2"]),
 }
-# The units deploy/systemd ships: each timer or path and what it starts.
-# When each last started it, and how long until it next does; a path unit
-# starts its service when a file changes, so has no next time.
-STARTERS = (
-    ("severino-hq-backup.timer", "severino-hq-backup.service", timedelta(hours=9), timedelta(hours=15)),
-    ("severino-hq-controller.timer", "severino-hq-controller.service", timedelta(minutes=4), timedelta(minutes=1)),
-    ("severino-hq-controller.path", "severino-hq-controller.service", timedelta(minutes=4), None),
-    ("severino-hq-due.timer", "severino-hq-job@due.service", timedelta(minutes=31), timedelta(minutes=29)),
-    ("severino-hq-glance.path", "severino-hq-glance.service", timedelta(minutes=2), None),
-    ("severino-hq-script-drift.timer", "severino-hq-script-drift.service", timedelta(hours=7), timedelta(hours=17)),
-    ("severino-hq-secrets.timer", "severino-hq-secrets.service", timedelta(minutes=22), timedelta(minutes=38)),
-)
+# How long a starter that waits on a file rather than a clock goes between
+# starts, for spreading its last start.
+_PATH_EVERY = timedelta(hours=1)
 
 
-# What each unit's file under deploy/systemd calls it, as systemd reports it:
-# a template's instance name stands for its %i.
-TITLES = {
-    "run-severino\\x2dhq\\x2dsecrets.mount": "Severino HQ credential tmpfs",
-    "severino-hq-backup.service": "Create and verify a Severino HQ backup",
-    "severino-hq-backup.timer": "Create a nightly verified Severino HQ backup",
-    "severino-hq-controller.path": "Start the Severino HQ controller when HQ has queued work",
-    "severino-hq-controller.service": "Severino HQ infrastructure controller",
-    "severino-hq-controller.timer": "Run Severino HQ infrastructure controller",
-    "severino-hq-due.timer": "Run due Severino HQ work",
-    "severino-hq-glance.path": "Read the Severino HQ dashboard when HQ asks for a refresh",
-    "severino-hq-glance.service": "Severino HQ dashboard glance",
-    "severino-hq-job@due.service": "Severino HQ scheduled work: due",
-    "severino-hq-script-drift.service": "Check the host matches its Severino HQ release",
-    "severino-hq-script-drift.timer": "Daily check for stale root-owned Severino HQ scripts",
-    "severino-hq-secrets.service": "Write Severino HQ secrets from 1Password Connect",
-    "severino-hq-secrets.timer": "Periodically refresh Severino HQ secrets from 1Password",
-    "severino-hq-unit.socket": "Severino HQ's requests to stop, start or restart a container's unit",
-    "severino-hq-web.service": "Severino HQ",
-    "severino-hq-automation.service": "Severino HQ automation worker",
-    "severino-hq-automation.timer": "Run the Severino HQ automation worker",
-    "var-lib-severino\\x2dhq-automation.mount": "Severino HQ automation journal",
-}
+def _declared(name: str) -> dict[str, str]:
+    """Each key the unit file ``name`` under deploy/systemd sets, its first value."""
+
+    found: dict[str, str] = {}
+    for line in (unit_timers.SYSTEMD / name).read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and not key.startswith("#"):
+            found.setdefault(key.strip(), value.strip())
+    return found
+
+
+def _every(name: str, declared: dict[str, str]) -> timedelta | None:
+    """How often the timer ``name`` starts its unit, None for a path unit."""
+
+    if not name.endswith(".timer"):
+        return None
+    if "OnCalendar" in declared:
+        return unit_timers.every(name)
+    key = next(key for key in ("OnUnitActiveSec", "OnUnitInactiveSec") if key in declared)
+    return unit_timers.span(name, key)
+
+
+def _shipped() -> list[dict]:
+    """systemd's word on each unit deploy/systemd ships, each titled by its
+    unit file: a timer or path waiting, the service it starts done when it
+    last started it, any other service running, a socket listening and a
+    mount mounted. A template stands only as the instance a starter names."""
+
+    files = sorted(path.name for path in unit_timers.SYSTEMD.iterdir() if path.is_file() and "@." not in path.name)
+    loaded = {"load": "loaded", "read_at": stamp()}
+    up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
+    found, started = [], {}
+    for name in files:
+        declared = _declared(name)
+        title = declared.get("Description", "")
+        if name.endswith((".timer", ".path")):
+            service = declared.get("Unit") or f"{name.rpartition('.')[0]}.service"
+            every = _every(name, declared)
+            last = share(every or _PATH_EVERY, name)
+            unit = {**loaded, "unit": name, "title": title, "file_state": "enabled", "active": "active"}
+            unit |= {"sub": "waiting", "activates": service}
+            if every is not None:
+                unit |= {"last_trigger_at": stamp(last), "next_elapse_at": stamp(last - every)}
+            found.append(unit)
+            started[service] = min(last, started.get(service, last))
+        elif name.endswith(".socket"):
+            found.append({**up, "unit": name, "title": title, "sub": "listening"})
+        elif name.endswith(".mount"):
+            found.append({**up, "unit": name, "title": title, "sub": "mounted"})
+    for service, last in started.items():
+        base, _, instance = service.partition("@")
+        template = f"{base}@.service" if instance else service
+        title = _declared(template).get("Description", "").replace("%i", instance.removesuffix(".service"))
+        found.append(
+            {
+                **loaded,
+                "unit": service,
+                "title": title,
+                "file_state": "static",
+                "active": "inactive",
+                "sub": "dead",
+                "result": "success",
+                "main_code": 1,
+                "started_at": stamp(last),
+                "ended_at": stamp(last - timedelta(seconds=6)),
+                "condition": "yes",
+                "condition_at": stamp(last),
+            }
+        )
+    found.extend(
+        {**up, "unit": name, "title": _declared(name).get("Description", ""), "sub": "running"}
+        for name in files
+        if name.endswith(".service") and name not in started
+    )
+    return found
 
 
 def repositories():
@@ -710,71 +753,15 @@ def units(*more: dict):
     """systemd's word on each unit HQ ships and on a service it keeps
     restarting, then on ``more``, and the last credentials render."""
 
-    found = [
-        {
-            "unit": "severino-hq-web.service",
-            "load": "loaded",
-            "file_state": "enabled",
-            "active": "active",
-            "sub": "running",
-            "started_at": stamp(timedelta(days=12)),
-            "read_at": stamp(),
-        },
-        # Units that do their work while active: a socket listening for the
-        # next connection, and the tmpfs the credentials are rendered to.
-        *(
-            {
-                "unit": unit,
-                "load": "loaded",
-                "file_state": "enabled",
-                "active": "active",
-                "sub": sub,
-                "started_at": stamp(timedelta(days=12)),
-                "read_at": stamp(),
-            }
-            for unit, sub in (
-                ("severino-hq-unit.socket", "listening"),
-                ("run-severino\\x2dhq\\x2dsecrets.mount", "mounted"),
-            )
-        ),
-    ]
-    started = {}
-    for starter, service, last, after in STARTERS:
-        unit = {
-            "unit": starter,
-            "load": "loaded",
-            "file_state": "enabled",
-            "active": "active",
-            "sub": "waiting",
-            "activates": service,
-            "read_at": stamp(),
-        }
-        if after is not None:
-            unit.update(last_trigger_at=stamp(last), next_elapse_at=stamp(-after))
-        found.append(unit)
-        started[service] = min(last, started.get(service, last))
-    found.extend(
-        {
-            "unit": service,
-            "load": "loaded",
-            "file_state": "static",
-            "active": "inactive",
-            "sub": "dead",
-            "result": "success",
-            "main_code": 1,
-            "started_at": stamp(last),
-            "ended_at": stamp(last - timedelta(seconds=6)),
-            "condition": "yes",
-            "condition_at": stamp(last),
-            "read_at": stamp(),
-        }
-        for service, last in started.items()
-    )
+    # ``more`` stands in for the shipped unit of its name, titled as it is.
+    shipped = _shipped()
+    titles = {unit["unit"]: unit["title"] for unit in shipped}
+    found = [unit for unit in shipped if unit["unit"] not in {each["unit"] for each in more}]
     # The controller's own pass reads the units, so it reads as running: its
     # start is this pass's, its end and result the pass's before.
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
-    found.extend(more)
+    found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
     # A service HQ does not ship that systemd has kept restarting for days,
     # read beside HQ's own units because it restarts.
     looping = {
@@ -793,7 +780,7 @@ def units(*more: dict):
         "foreign": True,
         "read_at": stamp(),
     }
-    store(UNIT_KIND, *({**unit, "title": TITLES[unit["unit"]]} for unit in found), looping)
+    store(UNIT_KIND, *found, looping)
     _take_on_units()
     store(
         RENDER_STATUS_KIND,

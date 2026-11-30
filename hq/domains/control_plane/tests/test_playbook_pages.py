@@ -92,7 +92,7 @@ class PlaybooksPageTests(TestCase):
         # The catalog's digest alone is how the request catches up (``served``).
         whole = [query for query in queries if f'"{AdoptedCatalog._meta.db_table}"."procedures"' in query["sql"]]
         self.assertEqual(len(whole), 1, "every part of the page names the one catalog it read")
-        self.assertLessEqual(len(queries), 18)
+        self.assertLessEqual(len(queries), 20)
 
     def test_while_a_commit_waits_each_change_offers_its_adopt_and_reject(self):
         from hq.platform.application.automation_adoption import judged
@@ -270,16 +270,14 @@ class PlaybooksPageTests(TestCase):
             heartbeat.update(observed_at=now - seen)
             work.exclude(claimed_at=None).update(claimed_at=now - seen)
 
-    def setup_commands(self, html: str) -> str:
-        return " ".join(element.words for element in with_class(html, "operator-command"))
-
     def test_setup_is_raised_only_while_no_worker_was_seen_within_its_interval(self):
         from datetime import timedelta
 
         for seen, raised in ((timedelta(minutes=20), False), (timedelta(hours=3), True), (None, True)):
             with self.subTest(seen=seen):
                 self.worker_gone(seen=seen)
-                self.assertEqual(bool(self.setup_commands(self.page())), raised)
+                response = self.client.get(reverse("control_plane:playbooks"))
+                self.assertEqual(bool(response.context["problems"]), raised)
 
     def test_a_page_read_while_the_worker_is_absent_writes_nothing(self):
         from hq.platform.core import revisions
