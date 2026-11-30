@@ -18,6 +18,7 @@ from hq.platform.application.ui import ended
 lazy from hq.domains.jobs.models import ANSWERED_STATES
 lazy from hq.platform.application.cadence import swept
 lazy from hq.platform.application.inbound_events import CHANNEL_EVERY
+lazy from hq.platform.application.sweep_verdict import SweepStep
 
 from . import connection_shapes, provider_spec
 from .connection_kinds import SHAPES
@@ -104,6 +105,11 @@ def _enumerations() -> dict[str, dict[str, Any]]:
             "A kind the controller reads in a sweep: exactly the kinds it registers a reader for.",
             swept_kinds(),
             "Swept",
+        ),
+        "SweepStep": _enumeration(
+            "A step of a pass beside reading kinds, each on the sweep's clock.",
+            SweepStep,
+            "SweepStep",
         ),
         "Refusal": _enumeration(
             "Why a provider refused a read: the credential itself, or one permission "

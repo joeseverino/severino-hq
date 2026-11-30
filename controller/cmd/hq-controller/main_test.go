@@ -89,7 +89,7 @@ var responses = map[string]any{
 		Targets: runtime.GlancePlanTargets{Infrastructure: []runtime.GlanceMachineTarget{}}},
 	"claim":       map[string]any{"ok": true, "operation": nil},
 	"peek":        map[string]any{"ok": true, "operation": nil},
-	"sweep-due":   runtime.SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []runtime.ForcedRead{}, OnlyKinds: []runtime.ResourceKind{}, IntervalSeconds: 60, Reason: "due"},
+	"sweep-due":   runtime.SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []runtime.ForcedRead{}, OnlyKinds: []runtime.ResourceKind{}, Steps: []runtime.SweepStep{runtime.SweepStepConnections, runtime.SweepStepAnalytics}, IntervalSeconds: 60, Reason: "due"},
 	"schedule":    map[string]any{"ok": true},
 	"connections": map[string]any{"ok": true},
 	"inventory":   map[string]any{"ok": true},

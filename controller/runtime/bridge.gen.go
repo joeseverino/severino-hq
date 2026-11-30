@@ -1379,6 +1379,24 @@ func (e SecretRenderer) Valid() bool {
 	}
 }
 
+// Defines values for SweepStep.
+const (
+	SweepStepAnalytics   SweepStep = "analytics"
+	SweepStepConnections SweepStep = "connections"
+)
+
+// Valid indicates whether the value is a known member of the SweepStep enum.
+func (e SweepStep) Valid() bool {
+	switch e {
+	case SweepStepAnalytics:
+		return true
+	case SweepStepConnections:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SweptKind.
 const (
 	SweptAdGuardClient                SweptKind = "adguard.client"
@@ -3814,6 +3832,9 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// SweepStep A step of a pass beside reading kinds, each on the sweep's clock.
+type SweepStep string
+
 // SweepVerdict defines model for SweepVerdict.
 type SweepVerdict struct {
 	// AgeSeconds Absent before anything has been swept.
@@ -3828,6 +3849,9 @@ type SweepVerdict struct {
 	OK              bool           `json:"ok"`
 	OnlyKinds       []ResourceKind `json:"only_kinds"`
 	Reason          string         `json:"reason"`
+
+	// Steps What the pass does beside reading kinds.
+	Steps []SweepStep `json:"steps"`
 }
 
 // SweptKind A kind the controller reads in a sweep: exactly the kinds it registers a reader for.

@@ -195,6 +195,31 @@ class SweepPolicyTests(TestCase):
         swept(age_seconds=45, kind="npm.proxy_host")
         self.assertEqual(sweep_due()["only_kinds"], [], "a kind due within half an interval joins the whole sweep")
 
+    @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600)
+    def test_a_pass_reading_only_some_kinds_runs_each_step_due(self):
+        """Kinds read at different times keep every pass to the kinds due;
+        the connections and analytics come due on the sweep's clock all the
+        same."""
+
+        start = timezone.now()
+
+        @contextmanager
+        def at(minutes):
+            moment = start + timedelta(minutes=minutes)
+            with mock.patch("django.utils.timezone.now", return_value=moment), frozen(moment):
+                yield
+
+        with at(0):
+            bridged("sweep-due", None, controller_id="here")
+            swept(age_seconds=0)
+        # An operation reads one kind again partway through the interval.
+        with at(36):
+            swept(age_seconds=0, kind="npm.proxy_host")
+        with at(60):
+            verdict = bridged("sweep-due", None, controller_id="here")
+            self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, ["adguard.rewrite"]))
+            self.assertEqual(verdict.get("steps"), ["connections", "analytics"])
+
 
 class DoorbellTests(TestCase):
     def setUp(self):
