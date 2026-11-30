@@ -64,6 +64,25 @@ class AppUpdateTests(TestCase):
         (found,) = app_updates()
         return found
 
+    def test_its_cost_does_not_grow_with_the_repositories_holding_an_update(self):
+        from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
+        from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+
+        def arrange(count):
+            names = [f"example/app-{index}" for index in range(count)]
+            named = [{"connection_ref": "github", "repository": name} for name in names]
+            repository = {
+                "url": "https://github.com/example",
+                "default_branch": "main",
+                "head": {"sha": "abc"},
+                "compose": ["compose/app/compose.yaml"],
+                "updater": UPDATER,
+            }
+            inventory(REPOSITORY_KIND, [each | repository for each in named])
+            inventory(PULL_REQUEST_KIND, [each | pull() | {"head_repository": each["repository"]} for each in named])
+
+        assert_cost_does_not_grow(self, sizes=(1, 4), arrange=arrange, draw=lambda _count: app_updates(), rows=len)
+
     def test_a_serious_finding_the_new_pin_brings_is_named(self):
         arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
 

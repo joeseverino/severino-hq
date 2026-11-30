@@ -5,11 +5,14 @@ The reading side of ``inbound``, which alone writes them, so a page or a
 finding reads here without being able to say an event happened.
 """
 
+import operator
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import reduce
 from typing import TYPE_CHECKING, Any, Final
 
+from django.db.models import Q
 from django.utils.text import capfirst
 from pydantic import BaseModel
 
@@ -311,21 +314,26 @@ class Told:
     fact: BaseModel
 
 
-def told(provider: str, subject: str, since: datetime | None) -> dict[str, tuple[Told, ...]]:
-    """The facts ``provider``'s events said of ``subject`` after ``since``,
-    when its reading was read, by what each is about, in the order they were
-    said: what a page shows as told until that subject is read again. A body
-    replayed later is ordered where it was said, so it never stands over a
-    newer fact, and one said before the read is gone."""
+def told(provider: str, read_at: Mapping[str, datetime | None]) -> dict[str, dict[str, tuple[Told, ...]]]:
+    """The facts ``provider``'s events said of each subject after its reading
+    was read at ``read_at``, by subject and then by what each is about, in the
+    order they were said, in one query however many subjects: what a page
+    shows as told until that subject is read again. A body replayed later is
+    ordered where it was said, so it never stands over a newer fact, and one
+    said before the read is gone."""
 
-    events = InboundEvent.objects.filter(provider=provider, subject=subject, said_at__isnull=False).exclude(about="")
-    if since is not None:
-        events = events.filter(said_at__gt=since)
-    found: dict[str, list[Told]] = {}
+    if not read_at:
+        return {}
+    since = reduce(
+        operator.or_,
+        (Q(subject=subject) if at is None else Q(subject=subject, said_at__gt=at) for subject, at in read_at.items()),
+    )
+    events = InboundEvent.objects.filter(since, provider=provider, said_at__isnull=False).exclude(about="")
+    found: dict[str, dict[str, list[Told]]] = {}
     for event in events.order_by("said_at", "applied_at"):
         if (fact := told_fact(event)) is not None:
-            found.setdefault(event.about, []).append(Told(event.said_at, fact))
-    return {about: tuple(facts) for about, facts in found.items()}
+            found.setdefault(event.subject, {}).setdefault(event.about, []).append(Told(event.said_at, fact))
+    return {subject: {about: tuple(facts) for about, facts in said.items()} for subject, said in found.items()}
 
 
 def told_of(provider: str, event: str, read_at: Mapping[str, datetime | None]) -> dict[str, set[str]]:

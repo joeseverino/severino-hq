@@ -23,7 +23,7 @@ from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
 from .containers.words import named
 from .entity_links import EntityLink
-from .github_estate import PullCheck, PullChecks, Repository, pull_checks, repositories
+from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef
 from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
@@ -123,7 +123,7 @@ class AppUpdate:
     # Whether HQ read every file GitHub says it changes.
     whole: bool
     # Each check on its head as its last run stands, or as GitHub told HQ
-    # since (``Repository.pull_check_runs``).
+    # since (``github_estate.pull_check_runs``).
     check_runs: tuple[PullCheck, ...] = ()
 
     @property
@@ -271,8 +271,10 @@ def _app(path: str) -> str:
 def _app_updates() -> tuple[AppUpdate, ...]:
     running = containers()
     found = []
-    for _name, repository in sorted(repositories().items()):
-        checks = repository.pull_check_runs()
+    updating = {name: repository for name, repository in sorted(repositories().items()) if repository.update_pulls}
+    told = pull_check_runs(updating)
+    for name, repository in updating.items():
+        checks = told.get(name, {})
         for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
             for change in pull.apps or ():
                 app = str(change.get("app") or "")

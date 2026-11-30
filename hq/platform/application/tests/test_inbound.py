@@ -245,9 +245,9 @@ class ApplyEventsTests(TestCase):
                     replayed = {**arrived, "delivery_id": f"replayed-{walked}", "said_at": "2000-01-01T00:00:00Z"}
                     self.apply(worker(replayed))
 
-                    *_, newest = told(provider, subject, None)[said["about"]]
+                    *_, newest = told(provider, {subject: None})[subject][said["about"]]
                     self.assertEqual(newest.fact, fact.shape.model_validate(said["fact"]))
-                    self.assertEqual(told(provider, subject, moment(said["said_at"])), {})
+                    self.assertEqual(told(provider, {subject: moment(said["said_at"])}), {})
                     ReadRequest.objects.all().delete()
                     if asking := fact.asking:
                         action = pointed(asking, spec.action_pointer) if spec.action_pointer else ""

@@ -268,21 +268,6 @@ class Repository:
 
         return getattr(self.record, item)
 
-    def pull_check_runs(self) -> dict[int, tuple[PullCheck, ...]]:
-        """Each open pull request's checks by its number: each as it was read,
-        with what a job's event said since that read laid over it as told,
-        the one place a told check stands in for a read one."""
-
-        said = told(PROVIDER, self.name, self.record.read_at)
-        found = {}
-        for pull in self.pull_requests:
-            checks = {run.name: PullCheck(run) for run in pull.check_runs}
-            for each in said.get(pull.head, ()):
-                if isinstance(each.fact, CheckRun):
-                    checks[each.fact.name] = PullCheck(each.fact, told=True)
-            found[pull.number] = tuple(checks.values())
-        return found
-
     @property
     def reading(self) -> Freshness:
         return freshness(REPOSITORY_KIND, self.observed_at)
@@ -590,6 +575,23 @@ def repositories() -> dict[str, Repository]:
     """Every repository the App reads, by ``owner/name``. Read once per projection."""
 
     return read_once("github_estate.repositories", _load)
+
+
+def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
+    """Each repository's open pull requests' checks, by its name and the pull's number: each as it
+    was read, with what a job's event said since that read laid over it as told, the one place a
+    told check stands in for a read one. The events are read once for every repository."""
+
+    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
+    checks: dict[str, dict[int, tuple[PullCheck, ...]]] = {}
+    for name, repository in found.items():
+        for pull in repository.pull_requests:
+            runs = {run.name: PullCheck(run) for run in pull.check_runs}
+            for each in said.get(name, {}).get(pull.head, ()):
+                if isinstance(each.fact, CheckRun):
+                    runs[each.fact.name] = PullCheck(each.fact, told=True)
+            checks.setdefault(name, {})[pull.number] = tuple(runs.values())
+    return checks
 
 
 def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: type[R]) -> dict[str, list[R]]:
