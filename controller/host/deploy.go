@@ -24,8 +24,6 @@ import (
 // build that names no source deploys nothing.
 var BuildSource string
 
-const signerIssuer = "https://token.actions.githubusercontent.com"
-
 var sourceNamed = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // Source is a repository a deploy accepts images from.
@@ -36,9 +34,9 @@ type Source string
 func (s Source) Composition() string { return "ghcr.io/" + strings.ToLower(string(s)) + "/composition" }
 
 // Signer is the certificate identity a deployable image is signed with: the
-// source's compose workflow, on main.
+// source's workflow at the ref deploy/outcomes.json's signer names.
 func (s Source) Signer() string {
-	return `^https://github\.com/` + regexp.QuoteMeta(string(s)) + `/\.github/workflows/compose\.yml@refs/heads/main$`
+	return `^https://github\.com/` + regexp.QuoteMeta(string(s)+"/"+signerWorkflow+"@"+signerRef) + `$`
 }
 
 // Runner is the source's automation worker image. CI builds it beside the

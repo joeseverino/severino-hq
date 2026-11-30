@@ -1,6 +1,11 @@
 {
   "schema_version": 1,
-  "_comment": "What a production deploy can end in: the status hq-host deploy exits with (null where hq-host never answered), the state and description the Deploy workflow gives the deployment, what production runs after it (the release, the previous image, or unknown), and whether a check failed. hq-host's exit statuses are generated from it (controller/host/outcomes.gen.go), the Deploy workflow's Report step reads it with jq, and HQ's GitHub reading tells the outcomes apart by its descriptions. A deploy that exits a status named nowhere here is not-deployed.",
+  "_comment": "What a production deploy can end in: the status hq-host deploy exits with (null where hq-host never answered), the state and description the Deploy workflow gives the deployment, what production runs after it (the release, the previous image, or unknown), and whether a check failed. hq-host's exit statuses are generated from it (controller/host/outcomes.gen.go), the Deploy workflow's Report step reads it with jq, and HQ's GitHub reading tells the outcomes apart by its descriptions. A deploy that exits a status named nowhere here is not-deployed. The signer is the one identity a deployable composition is signed with, the source repository's workflow at ref: hq-host deploy requires it, and the Report step prints the cosign command that checks it.",
+  "signer": {
+    "issuer": "https://token.actions.githubusercontent.com",
+    "workflow": ".github/workflows/compose.yml",
+    "ref": "refs/heads/main"
+  },
   "outcomes": {
     "live": {
       "exit": 0,

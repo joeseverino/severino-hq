@@ -89,9 +89,9 @@ names them.
   engine) are tests in
   `hq/platform/application/tests/test_architecture.py`, listed in
   [New Domain](docs/New-Domain.md).
-- A composition's signature checks against Compose on `main`, the identity
-  `hq-host deploy` requires:
-  `cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/joeseverino/severino-hq/\.github/workflows/compose\.yml@refs/heads/main$' <image>`.
+- A composition's signature checks against the one identity `hq-host deploy`
+  requires, the signer in `deploy/outcomes.json`; each live release's Deploy
+  summary prints the `cosign verify` command for its image.
 - [Scorecard](https://github.com/joeseverino/severino-hq/actions/workflows/scorecard.yml)
   and CI's scan job publish to code scanning; the ruleset holds a merge on an alert.
 
