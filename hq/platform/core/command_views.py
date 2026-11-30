@@ -123,7 +123,7 @@ _QUEUED_WORK = OperationAsked.__required_keys__ | OperationAsked.__optional_keys
 def _only_queues(payload: dict) -> bool:
     """Whether a result says only that work was queued, with no sentence of
     its own, so the page draws no result: the work stands in its own row,
-    among its runs or on Jobs."""
+    among its runs or on Runs."""
 
     return "operation" in payload and set(payload) <= _QUEUED_WORK and not payload.get("message")
 

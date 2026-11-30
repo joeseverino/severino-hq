@@ -152,7 +152,7 @@ type Hosts = Annotated[
 MACHINES = Field(title="Machines")
 PREVIEW = Field(title="Preview")
 # The longest correlation id a run keeps, and a character of one: printable,
-# no spaces, and no comma, which separates the ids Jobs is filtered by.
+# no spaces, and no comma, which separates the ids Runs is filtered by.
 CORRELATION_LONGEST = 200
 CORRELATION_CHARACTER = r"[!-+\--~]"
 CORRELATION_PATTERN = rf"^{CORRELATION_CHARACTER}*$"

@@ -681,7 +681,7 @@ mise run manage --scratch -- rebuild_search_index
 `hq.platform.application.list_pages.ListPageMixin` draws a table page from
 one page of its resource's list read, which composes indexed search with
 multi-value filters, toggles, declared sorts and paging by page number, over
-a queryset, a union of several (Jobs) or a list derived whole. The browser enhances that GET contract with debounced, cancelable
+a queryset, a union of several (Runs) or a list derived whole. The browser enhances that GET contract with debounced, cancelable
 requests; plain links and forms remain the complete fallback.
 
 ## Emit once, derive everywhere
@@ -1582,7 +1582,7 @@ holds its lease and reports: [The controller](#the-controller).
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
-it on Jobs or in the `work` list), an optional `finding` (the key of the
+it on Runs or in the `work` list), an optional `finding` (the key of the
 finding it is started from, which must offer it), `reason` and `check`, which
 makes the run a preview ([Previewing a run](#previewing-a-run)).
 Anything else is refused, inside the parameters too. Each host resolves to a
@@ -1609,10 +1609,10 @@ playbook is safe to repeat. The refusal's `details.holding`
 is the run in the way, `details.machines` the machines it is on and
 `details.shared` the asked machines it holds, empty when it is the playbook's
 own run; a page words it with the run's playbook, state and age and a link to
-it on Jobs (`automation_runs.held_words`), with the button that cancels it
+it on Runs (`automation_runs.held_words`), with the button that cancels it
 where the reader may. A run nothing has claimed is cancelled through
 `automation.run.cancel`, by its `operation.id`: a person cancels any run
-they have the authority to ask for, from its row on Jobs, on its machine's
+they have the authority to ask for, from its row on Runs, on its machine's
 or playbook's page, or from that refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A

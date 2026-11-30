@@ -150,7 +150,6 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
     result = operation.result or {}
     return {
         **work_item(run),
-        "resource": operation.resource.key,
         "action": operation.action,
         "playbook": operation_of(run.kind),
         "reason": operation.reason,

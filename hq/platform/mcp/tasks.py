@@ -214,7 +214,7 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]
 
 
 def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """The task of work a call queued, said as Jobs says it, until it ends."""
+    """The task of work a call queued, said as Runs says it, until it ends."""
 
     run = run_row(operation)
     now = standing_of(run)

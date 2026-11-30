@@ -544,12 +544,12 @@ class OperationState(models.TextChoices):
 
     @property
     def as_job(self) -> JobState:
-        """The job state this one reads as on Jobs."""
+        """The job state this one reads as on Runs."""
 
         return READS_AS_JOB[self]
 
 
-# Each operation state and the job state it reads as on Jobs, declared as data
+# Each operation state and the job state it reads as on Runs, declared as data
 # so that rewording a label changes words alone; each label above is the words
 # of the state it maps to here.
 READS_AS_JOB: dict[OperationState, JobState] = {
@@ -676,7 +676,7 @@ class OperationRequest(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        # A run and a scan by the title Jobs and their own pages give them.
+        # A run and a scan by the title Runs and their own pages give them.
         if self.action == self.Action.RUN:
             asked = self.input or {}
             return run_title(

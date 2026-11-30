@@ -1,7 +1,7 @@
 """The runs of HQ's playbooks and the scans of their source as a readable
-resource, declared beside Jobs.
+resource, declared beside Runs.
 
-Each run says what Jobs and its own page show of it to anyone who may read
+Each run says what Runs and its own page show of it to anyone who may read
 it, and nothing more.
 """
 
@@ -101,12 +101,13 @@ class StatedReading(TypedDict):
 class _Work(TypedDict):
     """What a piece of work says of itself, a job or a run."""
 
-    url: Annotated[str, Describe("Its page in HQ; empty for a job, which has none.")]
+    url: Annotated[str, Describe("Its page in HQ: a run's or a scan's; empty for a job or any other operation.")]
+    resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
     title: Annotated[str, Describe("What it is, in words.")]
     state: Annotated[
         str,
         Describe(
-            ended(f"Where it stands, as Jobs shows it: {listed(JobState.values)}") + " "
+            ended(f"Where it stands, as Runs shows it: {listed(JobState.values)}") + " "
             f"`{JobState.LOST}` is work whose worker stopped reporting."
         ),
     ]
@@ -114,7 +115,7 @@ class _Work(TypedDict):
     tone: Annotated[str, Describe(ended(f"How that state is colored: {listed(Tone)}"))]
     headline: Annotated[str, Describe("What it is doing or how it ended, in a sentence.")]
     hosts: Annotated[list[str], Describe("The machines it acts on, each by its name in HQ.")]
-    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Jobs names them.")]
+    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Runs names them.")]
     approved_by: Annotated[str, Describe("Who approved it; empty for work that needed no approval.")]
     approval_url: Annotated[
         str, Describe("The page of the approval `approved_by` decided; empty where no held request was decided.")
@@ -155,7 +156,7 @@ class _Evidence(TypedDict):
 
 
 class WorkItem(_Work, _Evidence):
-    """One job or run as Jobs lists it, its evidence beneath."""
+    """One job or run as Runs lists it, its evidence beneath."""
 
     id: Annotated[str, Describe("Its id: a run's `operation.id`, or a job's.")]
     source: Annotated[Source, Describe("Whether it is one of HQ's own jobs or a run of automation.")]
@@ -167,6 +168,7 @@ class WorkItem(_Work, _Evidence):
 def _work(run: WorkRun) -> _Work:
     return {
         "url": run.url,
+        "resource": run.record.identity if run.record is not None else "",
         "title": run.title,
         "state": run.state,
         "state_label": str(run.word.label),
@@ -193,7 +195,7 @@ def _evidence(run: WorkRun) -> _Evidence:
         "attempts": evidence.attempts,
         "worker": evidence.worker,
         "lease_until": iso(evidence.lease_until),
-        # The fields a task's line on Jobs draws, whatever else the report held.
+        # The fields a task's line on Runs draws, whatever else the report held.
         "events": [{name: event.get(name, "") for name in RunTask.__annotations__} for event in evidence.events],
         "expected": evidence.expected,
         "affected": [
@@ -223,9 +225,8 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
 
 
 class OperationItem(WorkItem):
-    """One operation asked of a worker, as Jobs says it, with what only an operation has."""
+    """One operation asked of a worker, as Runs says it, with what only an operation has."""
 
-    resource: Annotated[str, Describe("The key of the record it acts on.")]
     action: OperationAction
     playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for any other operation.")]
     reason: OperationReason
@@ -324,8 +325,8 @@ def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
             "work",
-            "Background jobs",
-            "HQ's own jobs and the automation runs it queued, as Jobs lists them: who asked, its state, its "
+            "Runs",
+            "HQ's own jobs and every operation it queued, as Runs lists them: who asked, its state, its "
             "machines and each task's outcome.",
             Capability.READ,
             listing=ListRead(
@@ -336,13 +337,13 @@ def resources() -> tuple[ResourceSpec, ...]:
                     ListSort("failed", "Last run failed first", ("lead", "-created_at"), _failed_first),
                     ListSort("-failed", "Last run failed last", ("-lead", "-created_at")),
                     *ListSort.both("-created_at", "Newest first", "Oldest first"),
-                    ListSort("title", "Job A–Z", ("title", "-created_at"), _a_to_z),
-                    ListSort("-title", "Job Z–A", ("-title", "-created_at")),
+                    ListSort("title", "Run A–Z", ("title", "-created_at"), _a_to_z),
+                    ListSort("-title", "Run Z–A", ("-title", "-created_at")),
                 ),
                 filters=(
                     ListFilter("state", "State", JobState.choices, lookup="seen"),
                     # A kind and a machine are offered where work has named them.
-                    ListFilter("kind", "Job", lambda: [(k.kind, k.title) for k in work_kinds()], pattern=_NAMES),
+                    ListFilter("kind", "Run", lambda: [(k.kind, k.title) for k in work_kinds()], pattern=_NAMES),
                     ListFilter(
                         "host", "Host", lambda: [(host, host) for host in run_hosts()], pattern=_NAMES, narrows=on_hosts
                     ),

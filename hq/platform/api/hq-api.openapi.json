@@ -1572,6 +1572,7 @@
               "unused_names",
               "operations",
               "operations.url",
+              "operations.resource",
               "operations.title",
               "operations.state",
               "operations.state_label",
@@ -1611,7 +1612,6 @@
               "operations.id",
               "operations.source",
               "operations.kind",
-              "operations.resource",
               "operations.action",
               "operations.playbook",
               "operations.reason",
@@ -1685,6 +1685,7 @@
           "items": {
             "enum": [
               "url",
+              "resource",
               "title",
               "state",
               "state_label",
@@ -1724,7 +1725,6 @@
               "id",
               "source",
               "kind",
-              "resource",
               "action",
               "playbook",
               "reason",
@@ -3195,6 +3195,7 @@
           "items": {
             "enum": [
               "url",
+              "resource",
               "title",
               "state",
               "state_label",
@@ -22153,7 +22154,7 @@
       },
       "OperationItem": {
         "additionalProperties": false,
-        "description": "One operation asked of a worker, as Jobs says it, with what only an operation has.",
+        "description": "One operation asked of a worker, as Runs says it, with what only an operation has.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationAction"
@@ -22238,8 +22239,7 @@
             "$ref": "#/components/schemas/RequestedInterface"
           },
           "resource": {
-            "description": "The key of the record it acts on.",
-            "type": "string"
+            "$ref": "#/components/schemas/_Work/properties/resource"
           },
           "result": {
             "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
@@ -22275,6 +22275,7 @@
         },
         "required": [
           "url",
+          "resource",
           "title",
           "state",
           "state_label",
@@ -22301,7 +22302,6 @@
           "id",
           "source",
           "kind",
-          "resource",
           "action",
           "playbook",
           "reason",
@@ -22314,7 +22314,7 @@
       },
       "OperationItemPartial": {
         "additionalProperties": false,
-        "description": "One operation asked of a worker, as Jobs says it, with what only an operation has.",
+        "description": "One operation asked of a worker, as Runs says it, with what only an operation has.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationAction"
@@ -22398,7 +22398,7 @@
             "$ref": "#/components/schemas/RequestedInterface"
           },
           "resource": {
-            "$ref": "#/components/schemas/OperationItem/properties/resource"
+            "$ref": "#/components/schemas/_WorkPartial/properties/resource"
           },
           "result": {
             "$ref": "#/components/schemas/OperationItem/properties/result"
@@ -34236,7 +34236,7 @@
       },
       "WorkItem": {
         "additionalProperties": false,
-        "description": "One job or run as Jobs lists it, its evidence beneath.",
+        "description": "One job or run as Runs lists it, its evidence beneath.",
         "properties": {
           "affected": {
             "$ref": "#/components/schemas/_Evidence/properties/affected"
@@ -34294,6 +34294,9 @@
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
+          "resource": {
+            "$ref": "#/components/schemas/_Work/properties/resource"
+          },
           "source": {
             "$ref": "#/components/schemas/Source",
             "description": "Whether it is one of HQ's own jobs or a run of automation."
@@ -34325,6 +34328,7 @@
         },
         "required": [
           "url",
+          "resource",
           "title",
           "state",
           "state_label",
@@ -34386,7 +34390,7 @@
       },
       "WorkItemPartial": {
         "additionalProperties": false,
-        "description": "One job or run as Jobs lists it, its evidence beneath.",
+        "description": "One job or run as Runs lists it, its evidence beneath.",
         "properties": {
           "affected": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
@@ -34441,6 +34445,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/resource"
           },
           "source": {
             "$ref": "#/components/schemas/WorkItem/properties/source"
@@ -34740,7 +34747,7 @@
             "type": "string"
           },
           "by": {
-            "description": "Who asked for it, through which door, and who approved it, as Jobs names them.",
+            "description": "Who asked for it, through which door, and who approved it, as Runs names them.",
             "type": "string"
           },
           "correlation": {
@@ -34783,6 +34790,10 @@
             },
             "type": "array"
           },
+          "resource": {
+            "description": "The key of the record an operation acts on; empty for a job.",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -34795,7 +34806,7 @@
             "description": "When a worker took it up; null while it waits."
           },
           "state": {
-            "description": "Where it stands, as Jobs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
+            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
             "type": "string"
           },
           "state_label": {
@@ -34818,12 +34829,13 @@
             "type": "string"
           },
           "url": {
-            "description": "Its page in HQ; empty for a job, which has none.",
+            "description": "Its page in HQ: a run's or a scan's; empty for a job or any other operation.",
             "type": "string"
           }
         },
         "required": [
           "url",
+          "resource",
           "title",
           "state",
           "state_label",
@@ -34872,6 +34884,9 @@
           },
           "hosts": {
             "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_Work/properties/resource"
           },
           "started_at": {
             "$ref": "#/components/schemas/_Work/properties/started_at"
@@ -41425,7 +41440,7 @@
     },
     "/api/v2/resources/audit/": {
       "get": {
-        "description": "Security-sensitive audit events indexed by HQ.",
+        "description": "Security-sensitive audit entries indexed by HQ.",
         "operationId": "listAuditV2",
         "parameters": [
           {
@@ -47117,7 +47132,7 @@
     },
     "/api/v2/resources/work/": {
       "get": {
-        "description": "HQ's own jobs and the automation runs it queued, as Jobs lists them: who asked, its state, its machines and each task's outcome.",
+        "description": "HQ's own jobs and every operation it queued, as Runs lists them: who asked, its state, its machines and each task's outcome.",
         "operationId": "listWorkV2",
         "parameters": [
           {
@@ -47138,7 +47153,7 @@
             "style": "form"
           },
           {
-            "description": "Only the records whose job is one of these, comma-separated; absent, every one.",
+            "description": "Only the records whose run is one of these, comma-separated; absent, every one.",
             "explode": true,
             "in": "query",
             "name": "kind",
@@ -47146,7 +47161,7 @@
             "schema": {
               "maxLength": 2000,
               "pattern": "^[A-Za-z0-9_.:-]{1,253}(?:,[A-Za-z0-9_.:-]{1,253})*$",
-              "title": "Job",
+              "title": "Run",
               "type": "string"
             },
             "style": "form"
@@ -47278,7 +47293,7 @@
             ]
           }
         ],
-        "summary": "Background jobs: the list",
+        "summary": "Runs: the list",
         "tags": [
           "hq.jobs"
         ],
@@ -47287,7 +47302,7 @@
     },
     "/api/v2/resources/work/{identifier}/": {
       "get": {
-        "description": "One of the records Background jobs lists, found by its `id`.",
+        "description": "One of the records Runs lists, found by its `id`.",
         "operationId": "getWorkV2",
         "parameters": [
           {
@@ -47333,7 +47348,7 @@
             ]
           }
         ],
-        "summary": "Background jobs: one by id",
+        "summary": "Runs: one by id",
         "tags": [
           "hq.jobs"
         ],
@@ -47637,7 +47652,7 @@
   },
   "tags": [
     {
-      "description": "HQ's own machinery: its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Audit](#tag/hqaudit)\n- [HQ](#tag/hqself)\n- [Errors](#tag/hqerrors)",
+      "description": "HQ's own machinery: its runs, the events it is told of, its controller, its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Runs](#tag/hqjobs)\n- [Events](#tag/hqevents)\n- [Audit](#tag/hqaudit)\n- [HQ](#tag/hqself)\n- [Errors](#tag/hqerrors)",
       "kind": "nav",
       "name": "nav.system",
       "summary": "System"
@@ -47648,6 +47663,20 @@
       "name": "hq.api",
       "parent": "nav.system",
       "summary": "API"
+    },
+    {
+      "description": "Every piece of work HQ runs: its own jobs and each operation it queued.",
+      "kind": "nav",
+      "name": "hq.jobs",
+      "parent": "nav.system",
+      "summary": "Runs"
+    },
+    {
+      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
+      "kind": "nav",
+      "name": "hq.events",
+      "parent": "nav.system",
+      "summary": "Events"
     },
     {
       "description": "Every security-relevant change HQ made, who asked for it and when.",
@@ -47798,13 +47827,6 @@
       "summary": "Containers"
     },
     {
-      "description": "HQ's background jobs and their runs.",
-      "kind": "nav",
-      "name": "hq.jobs",
-      "parent": "hq.infrastructure",
-      "summary": "Jobs"
-    },
-    {
       "description": "The machines the estate runs on, as the services and agents on them report them.",
       "kind": "nav",
       "name": "hq.machines",
@@ -47824,13 +47846,6 @@
       "name": "hq.connections",
       "parent": "hq.infrastructure",
       "summary": "Connections"
-    },
-    {
-      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
-      "kind": "nav",
-      "name": "hq.events",
-      "parent": "hq.infrastructure",
-      "summary": "Events"
     },
     {
       "description": "The private network the machines share: its policy, grants and members.",

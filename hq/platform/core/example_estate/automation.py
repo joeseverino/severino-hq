@@ -282,7 +282,7 @@ def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelt
     for ``key``, claimed by its worker and reported: reading ``found``, or
     failing with ``message`` when it found nothing. Asked ``ago``, with
     every row it writes dated so, or now when not given, so the estate's
-    scans read on Jobs in the order they tell."""
+    scans read on Runs in the order they tell."""
 
     at = back(ago, key) if ago is not None else None
     # Each profile's worker reached HQ a moment ago, so what is asked of it is taken.

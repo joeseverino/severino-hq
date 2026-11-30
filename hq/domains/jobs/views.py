@@ -10,8 +10,10 @@ from django.utils import timezone
 from django.views.generic import TemplateView, View
 
 from hq.platform.application.asks import AskMixin
+from hq.platform.application.entity_links import entity_link
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.pages import PageAction, PageBadge, RecordPageMixin, RouteNamed
+from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
@@ -39,20 +41,28 @@ def _ran_for(seconds: float | None) -> str:
 NOTICE_TONES = {Tone.SERIOUS: "error", Tone.ATTENTION: "warning"}
 
 
+def _title(row: dict) -> Cell:
+    """What the work is, linked to its page; one with no page names the record it acts on beneath."""
+
+    record = (Cell.of(entity_link(Kind.RESOURCE, row["resource"])),) if row["resource"] and not row["url"] else ()
+    return Cell(row["title"], row["url"], role="data", lines=record)
+
+
 class JobListView(ListPageMixin, TemplateView):
-    """All the work HQ started, its own jobs and the automation runs it
-    queued, as one list: the ``work`` list read."""
+    """All the work HQ started, its own jobs and every operation it queued, as
+    one list: the ``work`` list read, drawn again as any of it moves."""
 
     resource = "work"
     # The rows are the read's; a job is what an estate fills it with.
     model = Job
-    table_empty = "No jobs yet."
+    table_empty = "No runs yet."
+    table_live = "run"
     template_name = "jobs/job_list.html"
     page_size = 40
-    page_title = "Background jobs"
-    table_search_placeholder = "Search jobs and results…"
+    page_title = "Runs"
+    table_search_placeholder = "Search runs and results…"
     table_columns = (
-        TableColumn("Job", "title", kind="prose", cell=lambda row: Cell(row["title"], row["url"], role="data")),
+        TableColumn("Run", "title", kind="prose", cell=_title),
         TableColumn(
             "State",
             "failed",
@@ -115,7 +125,7 @@ class RunView(RecordPageMixin, TemplateView):
     context_object_name = "run"
     url_kwarg = "pk"
     template_name = "jobs/run_detail.html"
-    page_trail = (("Background jobs", reverse_lazy("jobs:list")),)
+    page_trail = ((JobListView.page_title, reverse_lazy("jobs:list")),)
 
     @property
     def following_run(self) -> bool:

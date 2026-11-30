@@ -201,8 +201,8 @@ def recent_work(
 ) -> ServiceSection | None:
     """The latest ``runs`` as a section, each state in its word and tone; None when there are none.
 
-    Who asked and the evidence are Jobs' to show, so only a ``principal`` who
-    may open Jobs reads them here.
+    Who asked and the evidence are Runs' to show, so only a ``principal`` who
+    may open Runs reads them here.
     """
 
     shows = principal is not None and principal_opens(principal, urls.resolve(reverse("jobs:list")).func)

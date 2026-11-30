@@ -317,7 +317,7 @@ class SourceStanding:
 
 
 def _scans():
-    """The source's scans, each with the state Jobs shows it in."""
+    """The source's scans, each with the state Runs shows it in."""
 
     return seen_as_runs(
         models.OperationRequest.objects.filter(

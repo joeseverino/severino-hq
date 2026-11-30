@@ -26,7 +26,7 @@ from .work_runs import NOT_STARTED
 
 
 def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
-    """The run page's context for ``user``, who may open Jobs, beside the run's
+    """The run page's context for ``user``, who may open Runs, beside the run's
     record: the page of the playbook it is run through, the chain it ran in
     (the press, approval and merge that set it going) where they may read the
     audit log, and, while it has not started because no worker reports, the

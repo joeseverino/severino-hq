@@ -1676,12 +1676,12 @@ The form posts `next`, the page with the editor closed. *Gate:* `part/row-editor
 
 What a run of automation shows for itself is `{% run_evidence evidence %}` in a declared row's
 open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
-each task's outcome, each a labeled `row-below` block of the row's open line. Jobs draws it in a
+each task's outcome, each a labeled `row-below` block of the row's open line. Runs draws it in a
 run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
-a playbook's page show a run as Jobs does. A run's own page draws the same pieces as its facts,
-`layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Jobs
+a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts,
+`layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
 (`service_context.recent_work`). A section's rows end with what may be done to each record
-through `ServiceSection.actions`, drawn as a row's actions as Jobs draws a run's Cancel
+through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
 button (`automation_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.
 

@@ -83,7 +83,7 @@ def _held_runs(manifest: OperationManifest, principal: Principal) -> ServiceSect
 def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
     """What a procedure's command page says of it to ``principal``: what its
     adopted catalog declares, its runs waiting for approval, and how its
-    latest runs went, with their evidence where they may read Jobs. Its
+    latest runs went, with their evidence where they may read Runs. Its
     inputs are the form's own fields."""
 
     facts = (

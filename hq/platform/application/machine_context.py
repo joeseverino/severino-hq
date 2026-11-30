@@ -170,7 +170,7 @@ def _runs(machine, *, principal: Principal | None) -> ServiceSection | None:
     ``principal`` may read of each.
 
     A run names its machines as they are canonically spelled, which is how
-    its page's name is matched; every run of them is on Jobs.
+    its page's name is matched; every run of them is on Runs.
     """
 
     name = normalized_hostname(machine.name)

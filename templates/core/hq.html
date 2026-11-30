@@ -77,7 +77,7 @@ Each closing section is a table of four columns or more, so each takes its
 row in the flow.
 {% endcomment %}
 {% layout %}
-{% section "Jobs" id="hq-work" %}
+{% section "Units and schedules" id="hq-work" %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.work|not_urgent only %}
   {% if work.unread %}
     {% muted element="p" %}{{ work.unread }}{% endmuted %}

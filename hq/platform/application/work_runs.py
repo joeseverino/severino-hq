@@ -116,11 +116,12 @@ NEWEST = ("-created_at", "-id")
 # How many runs a machine's or an operation's page shows.
 RECENT = 10
 
-# A run's procedure is named on Jobs by the command it is run through: what
-# ``capability_name`` puts before and after the procedure's id. A scan is
-# named by its action.
+# A run's procedure is named on Runs by the command it is run through: what
+# ``capability_name`` puts before and after the procedure's id. Any other
+# operation is named by its action.
 _RUN_KIND = tuple(capability_name("\0").split("\0"))
-# The automation work Jobs lists: a procedure's runs and the source's scans.
+# The automation work HQ's playbook worker takes, each with a page of its
+# own: a procedure's runs and the source's scans. The controller takes the rest.
 _LISTED = (OperationRequest.Action.RUN, OperationRequest.Action.SCAN)
 
 
@@ -430,7 +431,7 @@ def _run_title() -> Collate:
 
 
 def _run_kind() -> Case:
-    """``capability_name`` of the run's procedure, or the action of a scan, as SQL."""
+    """``capability_name`` of the run's procedure, or any other operation's action, as SQL."""
 
     start, end = _RUN_KIND
     return Case(
@@ -450,7 +451,7 @@ def _jobs_latest() -> Exists:
 
 
 def _runs_latest() -> Exists:
-    """Where a run is its procedure's latest, or a scan its source's."""
+    """Where an operation is the latest of its action on its record: a run its procedure's, a scan its source's."""
 
     later = OperationRequest.objects.filter(
         resource=OuterRef("resource"), action=OuterRef("action"), created_at__gt=OuterRef("created_at")
@@ -478,7 +479,7 @@ def work(search: str = "") -> Combined:
 
     now = timezone.now()
     jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title())
-    runs = seen_as_runs(OperationRequest.objects.filter(action__in=_LISTED), now).annotate(kind=_run_kind())
+    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind())
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
@@ -514,18 +515,19 @@ def _kinds() -> list[WorkKind]:
         .order_by()
     )
     runs = (
-        OperationRequest.objects.filter(action__in=_LISTED)
-        .annotate(seen=run_seen_state(now), title=_run_title(), named=_run_kind())
+        OperationRequest.objects.annotate(seen=run_seen_state(now), title=_run_title(), named=_run_kind())
         .filter(_runs_latest())
         .values_list("named", "title", "seen")
         .order_by()
     )
     titles = automation_adoption.playbook_titles()
-    # Two runs of a kind made in the same instant are both its latest; one names it.
-    latest = {
-        named: WorkKind(named, run_title(operation, titles) if (operation := operation_of(named)) else title, seen)
-        for named, title, seen in jobs.union(runs, all=True).order_by()
-    }
+    latest: dict[str, WorkKind] = {}
+    for named, title, seen in jobs.union(runs, all=True).order_by():
+        # A kind asked of several records (a restart) stands as its worst latest
+        # run, and of two latest made in the same instant one names it.
+        if named not in latest or seen in ENDED_BADLY:
+            operation = operation_of(named)
+            latest[named] = WorkKind(named, run_title(operation, titles) if operation else title, seen)
     return sorted(latest.values(), key=lambda found: found.title.casefold())
 
 
