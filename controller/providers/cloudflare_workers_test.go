@@ -215,3 +215,19 @@ func TestWorkersAnswersRefusedIsARefusedPart(t *testing.T) {
 		t.Fatalf("%+v", ledger.entries)
 	}
 }
+
+// A Worker whose reading is refused is a refused part on that Worker, and the
+// account's other Workers still read.
+func TestAWorkerRefusedIsARefusedPartOnIt(t *testing.T) {
+	routes := workerRoutes(uninvoked, answers(new(string)))
+	routes["GET /accounts/acct/workers/scripts/example-quiet/script-settings"] = refusing(http.StatusInternalServerError, 10013, "An unknown error has occurred")
+	r, _ := newCloudflare(t, routes)
+	ledger := &refusals{}
+	records, err := r.cloudflareWorkers(context.WithValue(t.Context(), refusalKey{}, ledger))
+	if err != nil || len(records) != 1 || records[0].(runtime.CloudflareWorkerRecord).Name != "example-events" {
+		t.Fatalf("%v %+v", err, records)
+	}
+	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartWhole || ledger.entries[0].Scope != "example-quiet" {
+		t.Fatalf("%+v", ledger.entries)
+	}
+}

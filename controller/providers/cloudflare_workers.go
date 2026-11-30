@@ -108,6 +108,9 @@ type workerSettings struct {
 	} `json:"observability"`
 }
 
+// cloudflareWorkers reads every Worker on each account the API credential
+// sees. A Worker whose reading is refused is a refused part on that Worker;
+// every Worker refused is a refused read.
 func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.cloudflareAPIRefs() {
@@ -128,13 +131,18 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 		if invocationsErr != nil {
 			refuse(ctx, runtime.PartInvocations, ref, "", invocationsErr)
 		}
+		named := 0
+		var refused []error
 		for _, script := range scripts {
 			if script.ID == "" {
 				continue
 			}
+			named++
 			record, counted, err := r.cloudflareWorker(ctx, client, account, script.ID)
 			if err != nil {
-				return nil, err
+				refused = append(refused, err)
+				refuse(ctx, runtime.PartWhole, ref, script.ID, err)
+				continue
 			}
 			record.ConnectionRef = ref
 			record.Domains = []string{}
@@ -159,6 +167,9 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 				}
 			}
 			found = append(found, record)
+		}
+		if named > 0 && len(refused) == named {
+			return nil, fmt.Errorf("every Worker refused its reading: %w", refused[0])
 		}
 	}
 	return found, nil
