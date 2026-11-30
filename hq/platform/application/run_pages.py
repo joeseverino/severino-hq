@@ -14,7 +14,7 @@ from .automation_findings import worker_problems
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
 from .doors import NOBODY
-from .history import EVENTS, HistoryGroup, asked_by, chain_made, chain_url
+from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
 from .moments import moment
 from .pages import offered
 from .playbook_about import reading_words
@@ -38,9 +38,9 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
     return {
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         "asked_by": asked_by(OperationRequest, (OperationRequest(pk=operation),)).get(str(operation), NOBODY),
-        "events": (HistoryGroup(steps),) if steps else (),
-        "events_heading": EVENTS,
-        "events_url": chain_url(steps[0].events[0].trace) if steps else "",
+        "entries": (HistoryGroup(steps),) if steps else (),
+        "entries_heading": ENTRIES,
+        "entries_url": chain_url(steps[0].events[0].trace) if steps else "",
         # A playbook no longer adopted has no command to link to.
         "playbook_url": command_url(capability) if capability_spec(capability) else "",
         "problems": worker_problems(web_principal(user)) if record["state_label"] == NOT_STARTED else (),

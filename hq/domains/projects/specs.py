@@ -40,7 +40,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Validate every record before writing any.",
                 "Create or update each record as its kind's create and update capabilities do, in one transaction.",
                 "Keep a stored derived field that differs, and report it.",
-                "Record one audit event per record and one for the import.",
+                "Record one audit entry per record and one for the import.",
             ),
             label="Import projects and assets",
         ),

@@ -66,9 +66,9 @@ class AuditLogListView(ListPageMixin, TemplateView):
         # own view so there is a way back.
         actions: list[PageAction] = []
         if self._about():
-            actions.append(PageAction("All events", listing))
+            actions.append(PageAction("All entries", listing))
         elif waiting or awaiting:
-            actions.append(PageAction("All events", listing, primary=not awaiting))
+            actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
                     dotted("Waiting for your approval", waiting),
@@ -77,13 +77,13 @@ class AuditLogListView(ListPageMixin, TemplateView):
                 )
             )
         # How the work behind these changes went is recorded there.
-        actions.append(PageAction("Background jobs", reverse("jobs:list")))
+        actions.append(PageAction("Runs", reverse("jobs:list")))
         return tuple(actions)
 
     @override
     def get_page_lede(self) -> str:
         about = self._about_name
-        return f"Events about {about}." if about else self.page_lede
+        return f"Entries about {about}." if about else self.page_lede
 
     @override
     def list_query(self):
@@ -263,7 +263,7 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     @override
     def get_page_title(self):
-        return "Approval" if self.held_approval is not None else "Audit event"
+        return "Approval" if self.held_approval is not None else "Audit entry"
 
     @override
     def get_page_actions(self):
@@ -311,11 +311,11 @@ class AuditLogDetailView(PageMixin, DetailView):
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
-        context["other_events"] = self._other_events(event, with_chain=approval is None)
+        context["other_entries"] = self._other_entries(event, with_chain=approval is None)
         return context
 
-    def _other_events(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
-        """The other events beside this one, one group each, as lines of the
+    def _other_entries(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
+        """The other entries beside this one, one group each, as lines of the
         history: the chain it is part of, each of its operations a line with
         what it changed beneath it, then everything else to its object, which
         folds away under the first. An approval's card already says what it
@@ -325,7 +325,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         groups = []
         if with_chain and event.trace:
             steps = history.chain(event.trace)
-            groups.append(history.HistoryGroup(steps, history.EVENTS))
+            groups.append(history.HistoryGroup(steps, history.ENTRIES))
             others = others.exclude(trace=event.trace)
         if event.object_type and event.object_id:
             to_object = list(others.filter(object_type=event.object_type, object_id=event.object_id)[:20])

@@ -71,8 +71,8 @@ SHOWN = 5
 # The audit list's filter to every row of one chain, by its id, and the ids it takes.
 CHAIN = "chain"
 CHAIN_PATTERN = r"^[\w.:-]{0,128}$"
-# What every page that draws a chain heads it: its rows are the audit log's events.
-EVENTS = "Events"
+# What every page that draws a chain heads it: its rows are the audit log's entries.
+ENTRIES = "Audit entries"
 
 # How far a run of like moments reaches back from its newest: a host's boot
 # or a `compose up` starts every container it holds within a few minutes, so

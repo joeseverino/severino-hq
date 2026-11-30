@@ -93,7 +93,7 @@ class ApprovedRunPageTests(TestCase):
         entry = reverse("core:approval_entry", args=[held.pk])
         # The approval is a step of the fold, opening its entry, which links the whole chain on the audit log.
         asked = AuditLog.objects.get(object_id=str(held.pk), action=AuditLog.Action.CREATED)
-        (events,) = response.context["events"]
+        (events,) = response.context["entries"]
         (approving,) = [step for step in events.lines if asked in step.events]
         self.assertEqual(approving.url, entry)
         # The approval's line names the person who decided it, alone.
