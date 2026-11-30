@@ -111,6 +111,7 @@ class GitHub(Permission):
     CONTENTS_WRITE = "Contents", "write"
     DEPENDABOT_ALERTS_READ = "Dependabot alerts", "read", "vulnerability_alerts"
     DEPLOYMENTS_READ = "Deployments", "read"
+    DEPLOYMENTS_WRITE = "Deployments", "write"
     ISSUES_READ = "Issues", "read"
     ISSUES_WRITE = "Issues", "write"
     MERGE_QUEUES_READ = "Merge queues", "read"

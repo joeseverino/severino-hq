@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
@@ -29,6 +30,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -36,7 +38,7 @@ from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.freshness import cadence
-from hq.platform.application.github_findings import TAKEN, registered
+from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
@@ -292,7 +294,7 @@ def repositories():
         },
     )
     # The App's installation, left without the apps repository its updates
-    # need, and without the deployments write it is registered with.
+    # need, and without the deployments write HQ asks of it.
     store(
         INSTALLATION_KIND,
         {
@@ -302,7 +304,7 @@ def repositories():
             "app": "example-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
-            "permissions": {**registered(), "deployments": "read"},
+            "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
         },
     )
     # This morning's update run of the opted-in repositories, finished cleanly.

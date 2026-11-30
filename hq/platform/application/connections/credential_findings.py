@@ -180,8 +180,8 @@ RULES: tuple[FindingRule, ...] = (
         "Token missing permissions",
         Tone.ATTENTION,
         missing_permissions,
-        operator_action="Make a new token from the connection's page.",
-        no_help_reason=_CANNOT_ISSUE,
+        operator_action="Grant what it is missing, by the step on the connection's page.",
+        no_help_reason="Only its provider grants a token a permission.",
         bars={Tone.ATTENTION: "a token lacks a permission HQ uses"},
     ),
     FindingRule(

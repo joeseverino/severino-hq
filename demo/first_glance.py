@@ -8,6 +8,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import (
     ApprovalRequest,
     InboundSource,
@@ -24,6 +25,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, FILESYSTEM_KIND, REBOOT_KIND, UNIT_KIND
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
+from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
@@ -42,7 +44,7 @@ from hq.platform.application.controller import ControllerReport, claim_next_oper
 from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
-from hq.platform.application.github_findings import configured, registered
+from hq.platform.application.github_findings import configured
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD
 from hq.platform.application.projection import projection_scope
@@ -217,10 +219,14 @@ def _swept_since() -> None:
 
 def _installed(record: dict) -> dict:
     """The App's installation covering every repository HQ acts on and
-    granting every permission the App is registered with."""
+    granting every permission HQ asks of it."""
 
     every = {*record["repositories"], *(name for name, _by in configured().values())}
-    return {**record, "repositories": sorted(every), "permissions": {**record["permissions"], **registered()}}
+    return {
+        **record,
+        "repositories": sorted(every),
+        "permissions": {**record["permissions"], **granting(credential_permissions("github_app"))},
+    }
 
 
 # How GitHub's delivery log says an answered delivery.

@@ -1,7 +1,9 @@
 from datetime import timedelta
 from typing import Any
 
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.provider_adapters import INBOUND
+from hq.domains.control_plane.provider_adapters.github import granting
 from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
@@ -71,16 +73,12 @@ def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
 INSTALLATION_URL = "https://github.com/settings/installations/7"
 
 
-def installed(
-    deploys: str = "example/hq", *, raises: tuple[Says, ...] = (), lacks: dict[str, str] | None = None, **said: Any
-) -> Example:
+def installed(deploys: str = "example/hq", *, raises: tuple[Says, ...] = (), **said: Any) -> Example:
     """HQ deploying from ``deploys``, and the App installed on the example
-    account, covering example/hq and granting what it is registered with but
-    ``lacks``, with ``said`` over that."""
+    account, covering example/hq and granting what HQ asks of it, with
+    ``said`` over that."""
 
     def given() -> None:
-        from ...github_findings import registered
-
         connection("github_app", "example-app")
         declare("delivery", "github.delivery", {"repository": deploys})
         record = {
@@ -90,7 +88,7 @@ def installed(
             "app": "example-hq",
             "url": INSTALLATION_URL,
             "repositories": ["example/hq", "example/web"],
-            "permissions": {**registered(), **(lacks or {})},
+            "permissions": granting(credential_permissions("github_app")),
             **said,
         }
         record_inventory({"github.installation": {"ok": True, "records": [record]}})
@@ -196,26 +194,6 @@ EXAMPLES = (
             installed(),
             # Spelled as GitHub would not, the same repository.
             installed("Example/HQ"),
-        ),
-    ),
-    Examples(
-        "github-ungranted",
-        fires=(
-            installed(
-                lacks={"deployments": "read"},
-                raises=(
-                    Raised(
-                        on("GitHub App", "Its installation on example does not grant deployments write"),
-                        evidence=(("Account", "example"), ("Not granted", "deployments write")),
-                        primary=("Open the installation's settings", INSTALLATION_URL),
-                    ),
-                ),
-            ),
-        ),
-        quiet=(
-            installed(),
-            # More than registered.
-            installed(lacks={"administration": "write"}),
         ),
     ),
 )

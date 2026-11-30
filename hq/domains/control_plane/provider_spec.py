@@ -33,6 +33,7 @@ lazy from hq.platform.application.expiry import days_until
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.references import Kind
 
+from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
 from .names import in_zone
 from .observations.contract import ReadingPart, ServiceFacet
@@ -133,30 +134,6 @@ ENVELOPE_SETTINGS = frozenset({"CONNECTION_REF", "MANAGES", "PROVIDER"})
 
 
 @dataclass(frozen=True, slots=True)
-class Minter:
-    """How an observer credential for one provider is minted and stored.
-
-    ``task`` is the mise task that mints it. ``stores`` pairs each ``--store``
-    flag with the projection variable whose field it fills, the secret first.
-    ``bootstrap`` pairs each environment variable the task reads with the
-    projection variable whose field on the bootstrap item holds it, so a
-    bootstrap item is shaped like the connection.
-    """
-
-    task: str
-    stores: tuple[tuple[str, str], ...]
-    bootstrap: tuple[tuple[str, str], ...]
-    # The flag naming the account, when the credential is minted for one.
-    account_flag: str = ""
-
-    @property
-    def invocation(self) -> tuple[str, str, str]:
-        """The words that run the task, from the checkout."""
-
-        return ("mise", "run", self.task)
-
-
-@dataclass(frozen=True, slots=True)
 class Observes:
     """What a connection is carried for when it reconciles nothing.
 
@@ -203,6 +180,8 @@ class ConnectionKind:
     logs_in: bool = False
     # How a replacement credential is minted, where a task mints one.
     minter: Minter | None = None
+    # What the credential is granted, where it is granted rather than minted.
+    grants: Grants | None = None
     # What it is carried for beside the kinds it reconciles.
     observes: tuple[Observes, ...] = ()
 

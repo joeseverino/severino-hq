@@ -15,6 +15,7 @@ from hq.platform.application.tone import Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
+from ..credential_spec import Minter
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
@@ -22,7 +23,6 @@ from ..permissions import Cloudflare
 from ..provider_spec import (
     ConnectionKind,
     InboundSpec,
-    Minter,
     NameContext,
     Observes,
     ProviderModel,

@@ -1,6 +1,6 @@
 """Findings about the GitHub App itself: who else spends its hourly
 allowance, whether its webhook reaches HQ, and whether its installations
-cover every repository HQ acts on and grant what the App is registered with.
+cover every repository HQ acts on.
 
 GitHub records nothing readable when a leaked App key is used for reads, so
 what others spent of the hour is the one sign there is (docs/Security.md).
@@ -8,14 +8,10 @@ HQ is never dialed, so GitHub's delivery log is the one place a delivery the
 events Worker refused, or never received, shows.
 """
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import cache
-from pathlib import Path
 from typing import Any
 
-from django.conf import settings
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource
@@ -201,18 +197,6 @@ def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
 
 
 UNREACHED_RULE = "github-unreached"
-UNGRANTED_RULE = "github-ungranted"
-# What HQ's App is registered with: the one declaration of its permissions.
-APPS = Path(settings.BASE_DIR) / "deploy" / "github-apps.json"
-# GitHub's access levels, least first.
-LEVELS = ("read", "write", "admin")
-
-
-@cache
-def registered() -> Mapping[str, str]:
-    """Each permission deploy/github-apps.json registers HQ's App with, and its level."""
-
-    return json.loads(APPS.read_text(encoding="utf-8"))["apps"]["hq"]["permissions"]
 
 
 def configured() -> dict[str, tuple[str, str]]:
@@ -281,48 +265,6 @@ def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _short(level: str, wanted: str) -> bool:
-    """Whether ``level`` grants less than ``wanted``."""
-
-    rank = {name: index for index, name in enumerate(LEVELS)}
-    return rank.get(level, -1) < rank.get(wanted, len(LEVELS))
-
-
-def ungranted(estate: FindingEstate) -> tuple[Finding, ...]:
-    """An installation granting less than HQ's App is registered with
-    (deploy/github-apps.json): GitHub refuses a token asking for the rest."""
-
-    found = []
-    for node in estate.nodes():
-        if node.kind != "connection" or node.provider != PROVIDER:
-            continue
-        for record in records_for_connection(INSTALLATION_KIND, node.connection_ref):
-            granted = record.get("permissions") or {}
-            missing = [
-                f"{name} {wanted}"
-                for name, wanted in sorted(registered().items())
-                if _short(granted.get(name, ""), wanted)
-            ]
-            if not missing:
-                continue
-            account, url = str(record.get("account", "")), web_url(str(record.get("url", "")))
-            said = get_text_list(missing, "and")
-            found.append(
-                Finding(
-                    rule=UNGRANTED_RULE,
-                    subject=node.id,
-                    part=account,
-                    claim=f"Its installation on {account} does not grant {said}",
-                    severity=Tone.ATTENTION,
-                    explanation="GitHub refuses each token that asks for them.",
-                    evidence=(("Account", account), ("Not granted", said)),
-                    primary=opens("Open the installation's settings", url) if url else None,
-                    fixes=(Do("Review and accept the App's requested permissions there."),),
-                )
-            )
-    return tuple(found)
-
-
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
@@ -355,16 +297,5 @@ RULES: tuple[FindingRule, ...] = (
         no_help_reason="Only the account's owner chooses what an installation covers, on GitHub.",
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",
-    ),
-    FindingRule(
-        UNGRANTED_RULE,
-        "Permission the App's installation does not grant",
-        Tone.ATTENTION,
-        ungranted,
-        gathered=True,
-        operator_action="Accept the App's requested permissions in the installation's settings.",
-        no_help_reason="Only the account's owner accepts an App's permissions, on GitHub.",
-        bars={Tone.ATTENTION: "an installation grants less than the App is registered with"},
-        clears="every installation grants each permission the App is registered with",
     ),
 )

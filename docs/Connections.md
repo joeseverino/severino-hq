@@ -175,6 +175,7 @@ Permissions, and no others:
 - `Contents: Read & write`
 - `Contents: Read-only`
 - `Dependabot alerts: Read-only (API: vulnerability_alerts)`
+- `Deployments: Read & write`
 - `Deployments: Read-only`
 - `Issues: Read & write`
 - `Issues: Read-only`

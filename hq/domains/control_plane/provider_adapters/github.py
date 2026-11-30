@@ -6,9 +6,10 @@ reports each stage there; HQ starts nothing. A pull request is merged at the
 head commit a person approved (controller/providers/github_merge.go).
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, Literal, get_args
 
+from django.utils.text import capfirst, get_text_list
 from pydantic import Field
 
 from hq.platform.application.describe import Describe
@@ -16,9 +17,10 @@ from hq.platform.application.records.fields import RecordId
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import GITHUB_APP
+from ..credential_spec import Grants
 from ..observations import github as readings
 from ..observations.github import PROVIDER
-from ..permissions import GitHub
+from ..permissions import GitHub, Permission
 from ..provider_spec import (
     ConnectionKind,
     EventFact,
@@ -285,6 +287,49 @@ SHARED = (
     ),
 )
 
+# GitHub's access levels, least first: each grants what the ones before it do.
+_LEVELS = ("read", "write", "admin")
+
+
+def _gives(granted: Mapping[str, str], permission: Permission) -> bool:
+    key, _, level = permission.api.partition(": ")
+    return _LEVELS.index(level) <= (_LEVELS.index(granted[key]) if granted.get(key) in _LEVELS else -1)
+
+
+def granting(permissions: Iterable[Permission]) -> dict[str, str]:
+    """The permissions an installation states, as ``GET /app/installations``
+    does, that give each of ``permissions`` and nothing more."""
+
+    found: dict[str, str] = {}
+    for permission in permissions:
+        if not _gives(found, permission):
+            key, _, level = permission.api.partition(": ")
+            found[key] = level
+    return found
+
+
+def _short(record: Mapping[str, Any], asked: tuple[Permission, ...]) -> tuple[Permission, ...]:
+    granted = record.get("permissions") or {}
+    return tuple(permission for permission in asked if not _gives(granted, permission))
+
+
+def _grant(records: tuple[Mapping[str, Any], ...], missing: tuple[Permission, ...]) -> str:
+    """GitHub's step for ``missing``: an installation grants only what the
+    App's registration holds, so one that is granted somewhere waits only on
+    the others' owners accepting it ("Approving updated permissions for a
+    GitHub App"), and one granted nowhere is first added to the App's
+    permissions ("Modifying a GitHub App registration")."""
+
+    accounts = get_text_list(
+        sorted(str(record.get("account", "")) for record in records if _short(record, missing)), "and"
+    )
+    accept = f"accept the App's new permissions in its installation's settings on {accounts}"
+    behind = [name for name in missing if not any(_gives(record.get("permissions") or {}, name) for record in records)]
+    if behind:
+        accept = f"Give the App {get_text_list([str(name) for name in behind], 'and')} under Permissions and events in its settings, then {accept}"
+    return ended(capfirst(accept))
+
+
 # The connection this provider's credential arrives through, beside its kinds:
 # admitting the module admits both.
 CONNECTIONS = {
@@ -299,7 +344,10 @@ CONNECTIONS = {
             " its webhook at the inbound-events Worker."
         ),
         create_url="https://github.com/settings/apps/new",
+        # What a deployment an apply makes is created with.
+        writes=(GitHub.DEPLOYMENTS_WRITE,),
         gives="Repo rules on your repositories, and HQ's deploys waiting for your approval.",
+        grants=Grants(readings.INSTALLATION_KIND, _short, _grant),
     ),
 }
 

@@ -1026,9 +1026,11 @@ that no installation covers: an extension's source repository in the
 composition set, the repository HQ deploys from, and each project opted in
 to dependency and app updates, which Renovate's run covers. It opens the
 installation's settings, or installing the App where its account has none.
-The `github-ungranted` finding fires for an installation that grants less
-than `deploy/github-apps.json` registers the App with, and opens its
-settings, where GitHub asks the owner to accept what the App requests.
+An installation that grants less than HQ asks of the App
+(`ConnectionKind.grants`) adds what it lacks to the connection's credential
+fix, which `credential-missing-permissions` says, with GitHub's step: accept
+the App's new permissions on that installation, after first adding them to
+the App's registration where no installation grants them.
 
 ## Machine roles
 

@@ -22,13 +22,14 @@ from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.connection_shapes import projections
-lazy from hq.domains.control_plane.provider_spec import Minter, expiry_phrase
+lazy from hq.domains.control_plane.credential_spec import Minter
+lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..findings.steps import ByHand, Do, Why, told
 from ..moments import moment
 from ..projection import read_once
 from ..ui import ended
-lazy from ..facts import snapshots_of
+lazy from ..facts import records_for_connection, snapshots_of
 lazy from .credential_sight import sight_by_connection
 lazy from .rows import connection_rows
 
@@ -228,17 +229,33 @@ def mint_command(minter: Minter, provider: str, store: Mapping[str, str]) -> tup
     return " ".join([*prefix, *(shlex.quote(part) for part in arguments)]), tuple(notes)
 
 
+def _ungranted(kind: Any, connection_ref: str, asked: tuple[Any, ...]) -> tuple[tuple[str, ...], str]:
+    """What a credential granted at its provider lacks of ``asked``, by what
+    its grants state (``ConnectionKind.grants``), and the provider's step
+    that grants it."""
+
+    grants = kind.grants if kind else None
+    if grants is None:
+        return (), ""
+    records = tuple(records_for_connection(grants.kind, connection_ref))
+    missing = tuple(dict.fromkeys(name for record in records for name in grants.short(record, asked)))
+    return missing, grants.grant(records, missing) if missing else ""
+
+
 def _fix(row: Any, sight: Any) -> CredentialFix:
     kind = CONNECTION_KINDS.get(row.provider)
     minter = kind.minter if kind else None
+    permissions = credential_permissions(row.provider)
+    ungranted, by_hand = _ungranted(kind, row.connection_ref, permissions)
     fix = CredentialFix(
         connection_ref=row.connection_ref,
         provider=row.provider,
-        missing=sight.missing if sight else (),
+        missing=tuple(dict.fromkeys((*(sight.missing if sight else ()), *ungranted))),
         unseen=sight.unseen if sight else (),
         refused=sight.credential_refusal if sight else "",
         expires_at=row.expires_at,
-        permissions=credential_permissions(row.provider),
+        permissions=permissions,
+        by_hand=by_hand,
     )
     if minter is None or not fix.needed:
         return fix
@@ -260,10 +277,11 @@ def credential_fixes() -> dict[str, CredentialFix]:
 def operator_steps(
     command: str, notes: tuple[str, ...], by_hand: str, missing: tuple[str, ...]
 ) -> tuple[ByHand | Do, ...]:
-    """The mint step for one credential, or none when there is nothing to offer."""
+    """The mint step for one credential, the step by hand alone for one no
+    task mints, or none when there is nothing to offer."""
 
-    if not command and not notes and not by_hand:
-        return ()
+    if not command and not notes:
+        return (Do(by_hand),) if by_hand else ()
     if by_hand:
         notes += (ended(f"Or by hand: {by_hand}" + (f", adding {', '.join(missing)}" if missing else "")),)
     return (told("Make a new token on your Mac" if command else "Make a new token", command, Why.TOUCH_ID, notes),)
