@@ -19,7 +19,8 @@ for case in test-suite-coverage.sh:mise-tasks/test/suite test-composed.sh:mise-t
     cp -R "${repo}/tests/shell" "${copy}/tests/"
     cp -R "${repo}/tools/lib" "${repo}/tools/gate" "${repo}/tools/dev" "${repo}/tools/pipeline" "${repo}/tools/__init__.py" "${copy}/tools/"
     : >"${copy}/tools/lib/example.sh"
-    cp "${repo}/${task}" "${copy}/${task}"
+    # The task's siblings too, which a suite copies beside it.
+    cp "${repo}/$(dirname "${task}")"/* "${copy}/$(dirname "${task}")/"
     awk '!planted && /^\. \.\/tools\/lib\// { print ". ./tools/lib/example.sh"; planted = 1 } { print }' \
         "${repo}/${task}" >"${copy}/${task}"
     status=0

@@ -3,9 +3,9 @@ test database, so a survey of every page uses the cores the heavy turn gives
 it rather than one.
 
 The pages are dealt as CI deals a browser gate's sweep among its jobs
-(``browser/shards.py``'s ``share``): every n-th page to each of n shares. A
+(``tests/shards.py``'s ``share``): every n-th page to each of n shares. A
 share is told its own as ``HQ_LOOK_SHARE``, never as CI's
-``HQ_BROWSER_SHARD``, under which the test runner would leave out the look's
+``HQ_SHARD``, under which the test runner would leave out the look's
 one test in every share its id does not pick. The run that was asked looks at the first
 share itself and starts the same test run once for each other share; each
 writes what it found into the run's folder, and the first merges them in the
@@ -34,7 +34,7 @@ from typing import TextIO
 from django.db import connections
 
 from hq.platform.core.file_clones import checkpoint
-from hq.platform.core.tests.browser.shards import VARIABLE, shard, share as dealt
+from hq.platform.core.tests.shards import VARIABLE, shard, share as dealt
 from tools.look.report import Found, Measured
 
 # dev:look is development code like the turn it runs in, and imports it only

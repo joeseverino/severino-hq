@@ -5,13 +5,16 @@
 #MISE env={DJANGO_DEBUG=false}
 #MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
+#MISE tags=["shares"]
 
 # DJANGO_DEBUG unset: the settings take the defaults production takes (secure
 # cookies, cached templates, no live static). The development defaults are
 # held by tests that load the settings with it on. Parallel across the cores;
 # hq/platform/core/test_runner.py makes workers safe on the WAL database.
 # Coverage follows the workers, and its report combines their data and judges
-# it against the floor (pyproject.toml).
+# it against the floor (test:coverage). In a share of CI's Test job
+# (HQ_SHARD) the run is that share's test classes, and its data stays in
+# var/coverage for the Test coverage job, which judges every share's together.
 set -eu
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
@@ -33,16 +36,10 @@ if [ -n "$classes" ]; then
     printf '%s\n' "$classes" >"var/gate/test-classes-${UV_PYTHON:-default}.txt"
 fi
 [ "$status" -eq 0 ]
-# Under the floor, coverage prints its verdict after the total and exits 2.
-total="$(uv run coverage report --format=total --precision=2)" || {
-    status=$?
-    echo "$total" >&2
-    exit "$status"
-}
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     ran="$(sed -nE 's/^Ran ([0-9]+) tests? in ([0-9.]+)s$/\1 tests in \2s/p' "$log")"
     {
-        echo "### Python ${UV_PYTHON:-default}: ${ran}, coverage ${total}%"
+        echo "### Python ${UV_PYTHON:-default}${HQ_SHARD:+, share $HQ_SHARD}: ${ran}"
         echo
         echo "<details><summary>Slowest tests</summary>"
         echo
@@ -65,3 +62,4 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         fi
     } >>"$GITHUB_STEP_SUMMARY"
 fi
+[ -n "${HQ_SHARD:-}" ] || exec ./mise-tasks/test/coverage

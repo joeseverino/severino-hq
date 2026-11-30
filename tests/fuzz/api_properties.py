@@ -42,7 +42,7 @@ from hq.platform.application.security import host_capabilities
 from hq.platform.application.stored_columns import ROW_RULES
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
-from hq.platform.core.tests.browser.shards import runs_here
+from hq.platform.core.tests.shards import runs_here
 
 from .in_process import DOCUMENT, LOOPBACK, UNCOMPRESSED, InProcessAPITestCase
 

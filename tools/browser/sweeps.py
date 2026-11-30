@@ -1,7 +1,7 @@
 """The layout sweeps: the crowded estate's pages without script, with it, and the derived lists at their longest."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.tests.browser.shards import sweep
+from hq.platform.core.tests.shards import sweep
 from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.probes.settle import FINISH_TRANSITIONS, PRESS_EVERY_SHOWN, SETTLE
