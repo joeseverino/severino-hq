@@ -2,6 +2,7 @@
 with its checks folded, a check failing that opens its fold, one that ran to
 its end with a part that failed, and one stopped on the host."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 from django.utils import timezone
@@ -47,13 +48,15 @@ def _checking(*checks: Step) -> dict[str, Sequence]:
 
 
 def _under_way() -> dict[str, Sequence]:
-    """Its checks running, folded, one told by GitHub since the read."""
+    """Its checks running, folded, one told by GitHub since the read, drawn
+    again alone as the estate's records commit."""
 
-    return _checking(
+    drawn = _checking(
         _check("validate", DONE, "Passed", "58 s"),
         _check("scan", RUNNING, "Running", "since 1 minute ago", told=True),
         _check("example-integration-suite-with-a-long-name", QUEUED, "Queued", ""),
     )
+    return {"sequence": replace(drawn["sequence"], follows="estate")}
 
 
 def _failing() -> dict[str, Sequence]:

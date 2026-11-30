@@ -27,9 +27,9 @@ held request writes nothing and queues nothing by design.
 
 {% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% problems_about as problems %}{% include "partials/_problems.html" %}{% endif %}
 
-{% comment %}The way of a record a workflow is the subject of (sequences.of_record), drawn again alone while a step moves.{% endcomment %}
+{% comment %}The way of a record a workflow is the subject of (sequences.of_record), its steps drawn again alone while one moves.{% endcomment %}
 {% if sequence %}
-{% partialdef sequence inline %}{% section sequence.about id="sequence" data_fragment_name="sequence" data_fragment_live=sequence.follows %}{% steps of=sequence %}{% endsection %}{% endpartialdef %}
+{% partialdef sequence inline %}{% section sequence.about id="sequence" %}{% steps of=sequence %}{% endsection %}{% endpartialdef %}
 {% endif %}
 
 {% comment %}
