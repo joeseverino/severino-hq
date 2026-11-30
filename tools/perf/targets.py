@@ -372,34 +372,39 @@ class Image:
     def _docker(self, *args: str) -> str:
         return run(["docker", *args])
 
-    def _manage(self, *args: str, env: dict[str, str] | None = None) -> str:
-        flags = [f"--env={name}={value}" for name, value in (env or {}).items()]
-        return self._docker("exec", *flags, self.name, "python", "manage.py", *args)
-
-    def _release(self, *args: str, env: dict[str, str] | None = None) -> str:
-        """``manage.py <args>`` in a container of its own on the volume, as a host's release phase runs."""
+    def _manage(self, *args: str, env: dict[str, str] | None = None, release: bool = False) -> str:
+        """``manage.py <args>`` in the running web, or with ``release`` in a container of its own on
+        the volume, as a host's release phase runs."""
 
         flags = [f"--env={name}={value}" for name, value in (env or {}).items()]
-        return self._docker("run", "--rm", *flags, *self.settings, self.image, "python", "manage.py", *args)
+        where = ("run", "--rm", *flags, *self.settings, self.image) if release else ("exec", *flags, self.name)
+        return self._docker(*where, "python", "manage.py", *args)
 
     def _seed(self) -> None:
         """The set, owned by the operator, as dev:scratch --seed makes it, written before the web
         boots: the web's boot writes records of its own, which a seed refuses to merge with."""
 
         password = {"DJANGO_SUPERUSER_PASSWORD": os.urandom(12).hex()}
-        if "seed" in self._release("help", "--commands").split():
+        if "seed" in self._manage("help", "--commands", release=True).split():
             # A composed image's extensions write their demos only in a development
             # process (hq.platform.core.seeds), and the image names a database of its
             # own, which SEVERINO_SANDBOX leaves as it is: DEBUG says this one is.
-            self._release("seed", self.seed, "--owner", USER, env={**password, "DJANGO_DEBUG": "1"})
+            self._manage("seed", self.seed, "--owner", USER, env={**password, "DJANGO_DEBUG": "1"}, release=True)
             return
         # An image older than the seed registry, measured as the base, holds the showcase alone.
         if self.seed != "showcase":
             raise NotMeasured(f"{self.image} is older than the seed registry, so it seeds no {self.seed}")
-        self._release(
-            "createsuperuser", "--noinput", "--username", USER, "--email", "operator@example.invalid", env=password
+        self._manage(
+            "createsuperuser",
+            "--noinput",
+            "--username",
+            USER,
+            "--email",
+            "operator@example.invalid",
+            env=password,
+            release=True,
         )
-        self._release("seed_demo")
+        self._manage("seed_demo", release=True)
 
     def _published(self) -> str:
         address = self._docker("port", self.name, f"{PORT}/tcp").split()[0]
@@ -446,7 +451,7 @@ class Image:
             # the release phase's whole work on a volume that keeps no copy,
             # and an image older than the release phase runs it too. The seed
             # goes in beside it, on the database the web then finds made.
-            self._release("migrate")
+            self._manage("migrate", release=True)
             self._seed()
             self._docker(
                 "run",
