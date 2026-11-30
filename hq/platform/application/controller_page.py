@@ -10,7 +10,7 @@ the work queued for it. Nothing here asks the controller anything.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, ClassVar
 
 from django.utils import timezone
 
@@ -19,7 +19,7 @@ from hq.domains.jobs.models import JobState
 
 from .cadence import CONTROLLER_REFRESH, WorkerStanding, controller_standing, every_sweep
 from .connections.credential_sight import Standing
-from .doors import NOBODY
+from .doors import NOBODY, Attribution
 from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
 from .moments import Span
@@ -28,7 +28,7 @@ from .references import Kind
 from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
 from .ui import counted
-from .work_runs import JOB, WorkRun, controllers_waiting
+from .work_runs import WorkRun, controllers_waiting
 lazy from . import inbound_findings
 lazy from .findings.derived import estate_findings, finding_key
 lazy from .hq_context.sight_part import sight
@@ -54,7 +54,7 @@ class ControllerPage:
     # sweeps are not landing.
     overdue: bool
     # The operations it has to take or is taking, then the reads asked of it.
-    waiting: tuple[WorkRun, ...]
+    waiting: tuple[WorkRun | AskedRead, ...]
 
     @property
     def cadence(self) -> str:
@@ -96,8 +96,24 @@ def controller_page(now: datetime | None = None) -> ControllerPage:
     )
 
 
-def _refresh(read: ForcedRead) -> WorkRun:
-    """An asked refresh as the work it waits as: what it reads, by name."""
+@dataclass(frozen=True, slots=True)
+class AskedRead:
+    """A read asked of the controller, as a list of changes draws one
+    (``work_runs.Change``): what it reads, queued since it was asked."""
+
+    record: EntityLink
+    created_at: datetime
+    word: ClassVar[JobState] = JobState.QUEUED
+    note: ClassVar[str] = ""
+    by: ClassVar[Attribution] = NOBODY
+
+    @property
+    def title(self) -> str:
+        return CONTROLLER_REFRESH.words()
+
+
+def _refresh(read: ForcedRead) -> AskedRead:
+    """An asked refresh, by what it reads."""
 
     if read.connection_ref:
         record = entity_link("connection", read.connection_ref)
@@ -105,21 +121,7 @@ def _refresh(read: ForcedRead) -> WorkRun:
         record = EntityLink(label=kind_label(read.kind), kind=read.kind, title=read.kind)
     else:
         record = EntityLink(label="Every connection")
-    return WorkRun(
-        source=JOB,
-        id="",
-        title=CONTROLLER_REFRESH.words(),
-        kind=CONTROLLER_REFRESH.name,
-        state=JobState.QUEUED,
-        word=JobState.QUEUED,
-        note="",
-        by=NOBODY,
-        created_at=read.requested_at,
-        started=None,
-        finished=None,
-        duration=None,
-        record=record,
-    )
+    return AskedRead(record, read.requested_at)
 
 
 def controller_keys(found: Iterable[Any]) -> list[str]:
