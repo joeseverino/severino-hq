@@ -713,8 +713,8 @@ through the form's own loop, so no page writes its markup.
 
 A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
 written after its part. A no-break space joins the mark to that part, the loader takes out any
-space written before the tag (`held_values`), and a reader never hears it, so no line starts with
-a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+space written before the tag and the drawn template moves a dot into the box its part ends on
+(`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
 the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
 (`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
 tag does; markup built in Python joins with `dotted_html(...)`.
