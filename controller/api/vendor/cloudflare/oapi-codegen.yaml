@@ -39,11 +39,14 @@ output-options:
     - listZoneRulesets
     - notification-history-list-history
     - page-rules-list-page-rules
-    - pages-project-get-projects
     - registrar-domain-registration-list
     - user-api-tokens-verify-token
     - web-analytics-list-sites
     - worker-deployments-list-deployments
+    - worker-script-get-subdomain
     - worker-script-list-workers
+    - worker-script-settings-get-settings
+    - worker-subdomain-get-subdomain
+    - workers.domains.list
     - zone-settings-get-single-setting
     - zones-get

@@ -25,21 +25,21 @@ A reading is declared once, in its source's module under
 `provider_adapters.ADMITTED`, which admits that module:
 
 ```python
-class PagesProjectRecord(ObservationRecord):
+class WorkerRecord(ObservationRecord):
     name: str
-    subdomain: str = ""
     domains: tuple[str, ...] = ()
+    workers_dev: str = ""
 
 
 ObservationSpec(
-    "cloudflare.pages_project",
+    "cloudflare.worker",
     "cloudflare_api",
-    "Pages project",
-    PagesProjectRecord,
-    requires=(Cloudflare.PAGES_READ,),
-    hostnames=lambda record: (*record.get("domains", ()), record.get("subdomain", "")),
+    "Worker",
+    WorkerRecord,
+    requires=(Cloudflare.WORKERS_SCRIPTS_READ, Cloudflare.ACCOUNT_ANALYTICS_READ),
+    hostnames=worker_addresses,
     title=lambda record: record.get("name", ""),
-    relation="Served by Pages project",
+    relation="Runs on Worker",
 )
 ```
 
@@ -47,7 +47,7 @@ and read by one Go reader in the controller (`controller/providers/`),
 registered in its provider's `admit…` function:
 
 ```go
-r.reader(runtime.ResourceKindCloudflarePagesProject, r.cloudflarePagesProjects)
+r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 ```
 
 The contract's `SweptKind` is derived from the registry: every reading a
@@ -124,7 +124,7 @@ Rules:
   narrowed: a domain holds its certificates whatever each record does.
 - **A reading can say what it supplies.** `facet` is a service facet
   (`runtime`, `dns`, `proxy`, `certificate`) or `registration` or `network`: an
-  edge certificate supplies a name's certificate, a Pages project its runtime,
+  edge certificate supplies a name's certificate, a Worker its runtime,
   an address registration who holds the network. `expires` and `issuer` read
   those facts off a record; an issuer is named through
   `hq.domains.control_plane.certificate_authorities`. `short_label` is the
@@ -1161,8 +1161,7 @@ what creating both requires.
 A derived value wins over an imported one. `Project.public_url` is the case:
 it is how `hq.platform.application.published_sites.projects_by_hostname` ties a
 project to a service and how `hq.domains.content.content_sync.index_project`
-finds the site that serves the content index, and a Pages project can supply
-it.
+finds the site that serves the content index, and a Worker can supply it.
 
 - The import sets a derivable field only when the stored value is blank or
   already equal.

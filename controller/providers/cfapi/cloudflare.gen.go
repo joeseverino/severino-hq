@@ -112,369 +112,6 @@ func (e IamTokenVerifyResponseSingleSegmentSuccess) Valid() bool {
 	}
 }
 
-// Defines values for PagesDeploymentDeploymentTriggerType.
-const (
-	PagesDeploymentDeploymentTriggerTypeAdHoc      PagesDeploymentDeploymentTriggerType = "ad_hoc"
-	PagesDeploymentDeploymentTriggerTypeDeployHook PagesDeploymentDeploymentTriggerType = "deploy_hook"
-	PagesDeploymentDeploymentTriggerTypeGithubPush PagesDeploymentDeploymentTriggerType = "github:push"
-)
-
-// Valid indicates whether the value is a known member of the PagesDeploymentDeploymentTriggerType enum.
-func (e PagesDeploymentDeploymentTriggerType) Valid() bool {
-	switch e {
-	case PagesDeploymentDeploymentTriggerTypeAdHoc:
-		return true
-	case PagesDeploymentDeploymentTriggerTypeDeployHook:
-		return true
-	case PagesDeploymentDeploymentTriggerTypeGithubPush:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesDeploymentEnvironment.
-const (
-	PagesDeploymentEnvironmentPreview    PagesDeploymentEnvironment = "preview"
-	PagesDeploymentEnvironmentProduction PagesDeploymentEnvironment = "production"
-)
-
-// Valid indicates whether the value is a known member of the PagesDeploymentEnvironment enum.
-func (e PagesDeploymentEnvironment) Valid() bool {
-	switch e {
-	case PagesDeploymentEnvironmentPreview:
-		return true
-	case PagesDeploymentEnvironmentProduction:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesDeploymentSkipReason.
-const (
-	PagesDeploymentSkipReasonBranchConfig                  PagesDeploymentSkipReason = "branch_config"
-	PagesDeploymentSkipReasonCommitMessage                 PagesDeploymentSkipReason = "commit_message"
-	PagesDeploymentSkipReasonPagesToWorkersConversion      PagesDeploymentSkipReason = "pages_to_workers_conversion"
-	PagesDeploymentSkipReasonPathConfig                    PagesDeploymentSkipReason = "path_config"
-	PagesDeploymentSkipReasonPreviewDeploymentsDisabled    PagesDeploymentSkipReason = "preview_deployments_disabled"
-	PagesDeploymentSkipReasonProductionDeploymentsDisabled PagesDeploymentSkipReason = "production_deployments_disabled"
-	PagesDeploymentSkipReasonSupersededQueuedBuild         PagesDeploymentSkipReason = "superseded_queued_build"
-)
-
-// Valid indicates whether the value is a known member of the PagesDeploymentSkipReason enum.
-func (e PagesDeploymentSkipReason) Valid() bool {
-	switch e {
-	case PagesDeploymentSkipReasonBranchConfig:
-		return true
-	case PagesDeploymentSkipReasonCommitMessage:
-		return true
-	case PagesDeploymentSkipReasonPagesToWorkersConversion:
-		return true
-	case PagesDeploymentSkipReasonPathConfig:
-		return true
-	case PagesDeploymentSkipReasonPreviewDeploymentsDisabled:
-		return true
-	case PagesDeploymentSkipReasonProductionDeploymentsDisabled:
-		return true
-	case PagesDeploymentSkipReasonSupersededQueuedBuild:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesDeploymentConfigValuesUsageModel.
-const (
-	Bundled  PagesDeploymentConfigValuesUsageModel = "bundled"
-	Standard PagesDeploymentConfigValuesUsageModel = "standard"
-	Unbound  PagesDeploymentConfigValuesUsageModel = "unbound"
-)
-
-// Valid indicates whether the value is a known member of the PagesDeploymentConfigValuesUsageModel enum.
-func (e PagesDeploymentConfigValuesUsageModel) Valid() bool {
-	switch e {
-	case Bundled:
-		return true
-	case Standard:
-		return true
-	case Unbound:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesPlainTextEnvVarType.
-const (
-	PlainText PagesPlainTextEnvVarType = "plain_text"
-)
-
-// Valid indicates whether the value is a known member of the PagesPlainTextEnvVarType enum.
-func (e PagesPlainTextEnvVarType) Valid() bool {
-	switch e {
-	case PlainText:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectCanonicalDeploymentDeploymentTriggerType.
-const (
-	PagesProjectCanonicalDeploymentDeploymentTriggerTypeAdHoc      PagesProjectCanonicalDeploymentDeploymentTriggerType = "ad_hoc"
-	PagesProjectCanonicalDeploymentDeploymentTriggerTypeDeployHook PagesProjectCanonicalDeploymentDeploymentTriggerType = "deploy_hook"
-	PagesProjectCanonicalDeploymentDeploymentTriggerTypeGithubPush PagesProjectCanonicalDeploymentDeploymentTriggerType = "github:push"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectCanonicalDeploymentDeploymentTriggerType enum.
-func (e PagesProjectCanonicalDeploymentDeploymentTriggerType) Valid() bool {
-	switch e {
-	case PagesProjectCanonicalDeploymentDeploymentTriggerTypeAdHoc:
-		return true
-	case PagesProjectCanonicalDeploymentDeploymentTriggerTypeDeployHook:
-		return true
-	case PagesProjectCanonicalDeploymentDeploymentTriggerTypeGithubPush:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectCanonicalDeploymentEnvironment.
-const (
-	PagesProjectCanonicalDeploymentEnvironmentPreview    PagesProjectCanonicalDeploymentEnvironment = "preview"
-	PagesProjectCanonicalDeploymentEnvironmentProduction PagesProjectCanonicalDeploymentEnvironment = "production"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectCanonicalDeploymentEnvironment enum.
-func (e PagesProjectCanonicalDeploymentEnvironment) Valid() bool {
-	switch e {
-	case PagesProjectCanonicalDeploymentEnvironmentPreview:
-		return true
-	case PagesProjectCanonicalDeploymentEnvironmentProduction:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectCanonicalDeploymentSkipReason.
-const (
-	PagesProjectCanonicalDeploymentSkipReasonBranchConfig                  PagesProjectCanonicalDeploymentSkipReason = "branch_config"
-	PagesProjectCanonicalDeploymentSkipReasonCommitMessage                 PagesProjectCanonicalDeploymentSkipReason = "commit_message"
-	PagesProjectCanonicalDeploymentSkipReasonPagesToWorkersConversion      PagesProjectCanonicalDeploymentSkipReason = "pages_to_workers_conversion"
-	PagesProjectCanonicalDeploymentSkipReasonPathConfig                    PagesProjectCanonicalDeploymentSkipReason = "path_config"
-	PagesProjectCanonicalDeploymentSkipReasonPreviewDeploymentsDisabled    PagesProjectCanonicalDeploymentSkipReason = "preview_deployments_disabled"
-	PagesProjectCanonicalDeploymentSkipReasonProductionDeploymentsDisabled PagesProjectCanonicalDeploymentSkipReason = "production_deployments_disabled"
-	PagesProjectCanonicalDeploymentSkipReasonSupersededQueuedBuild         PagesProjectCanonicalDeploymentSkipReason = "superseded_queued_build"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectCanonicalDeploymentSkipReason enum.
-func (e PagesProjectCanonicalDeploymentSkipReason) Valid() bool {
-	switch e {
-	case PagesProjectCanonicalDeploymentSkipReasonBranchConfig:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonCommitMessage:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonPagesToWorkersConversion:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonPathConfig:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonPreviewDeploymentsDisabled:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonProductionDeploymentsDisabled:
-		return true
-	case PagesProjectCanonicalDeploymentSkipReasonSupersededQueuedBuild:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectLatestDeploymentDeploymentTriggerType.
-const (
-	PagesProjectLatestDeploymentDeploymentTriggerTypeAdHoc      PagesProjectLatestDeploymentDeploymentTriggerType = "ad_hoc"
-	PagesProjectLatestDeploymentDeploymentTriggerTypeDeployHook PagesProjectLatestDeploymentDeploymentTriggerType = "deploy_hook"
-	PagesProjectLatestDeploymentDeploymentTriggerTypeGithubPush PagesProjectLatestDeploymentDeploymentTriggerType = "github:push"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectLatestDeploymentDeploymentTriggerType enum.
-func (e PagesProjectLatestDeploymentDeploymentTriggerType) Valid() bool {
-	switch e {
-	case PagesProjectLatestDeploymentDeploymentTriggerTypeAdHoc:
-		return true
-	case PagesProjectLatestDeploymentDeploymentTriggerTypeDeployHook:
-		return true
-	case PagesProjectLatestDeploymentDeploymentTriggerTypeGithubPush:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectLatestDeploymentEnvironment.
-const (
-	PagesProjectLatestDeploymentEnvironmentPreview    PagesProjectLatestDeploymentEnvironment = "preview"
-	PagesProjectLatestDeploymentEnvironmentProduction PagesProjectLatestDeploymentEnvironment = "production"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectLatestDeploymentEnvironment enum.
-func (e PagesProjectLatestDeploymentEnvironment) Valid() bool {
-	switch e {
-	case PagesProjectLatestDeploymentEnvironmentPreview:
-		return true
-	case PagesProjectLatestDeploymentEnvironmentProduction:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesProjectLatestDeploymentSkipReason.
-const (
-	PagesProjectLatestDeploymentSkipReasonBranchConfig                  PagesProjectLatestDeploymentSkipReason = "branch_config"
-	PagesProjectLatestDeploymentSkipReasonCommitMessage                 PagesProjectLatestDeploymentSkipReason = "commit_message"
-	PagesProjectLatestDeploymentSkipReasonPagesToWorkersConversion      PagesProjectLatestDeploymentSkipReason = "pages_to_workers_conversion"
-	PagesProjectLatestDeploymentSkipReasonPathConfig                    PagesProjectLatestDeploymentSkipReason = "path_config"
-	PagesProjectLatestDeploymentSkipReasonPreviewDeploymentsDisabled    PagesProjectLatestDeploymentSkipReason = "preview_deployments_disabled"
-	PagesProjectLatestDeploymentSkipReasonProductionDeploymentsDisabled PagesProjectLatestDeploymentSkipReason = "production_deployments_disabled"
-	PagesProjectLatestDeploymentSkipReasonSupersededQueuedBuild         PagesProjectLatestDeploymentSkipReason = "superseded_queued_build"
-)
-
-// Valid indicates whether the value is a known member of the PagesProjectLatestDeploymentSkipReason enum.
-func (e PagesProjectLatestDeploymentSkipReason) Valid() bool {
-	switch e {
-	case PagesProjectLatestDeploymentSkipReasonBranchConfig:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonCommitMessage:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonPagesToWorkersConversion:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonPathConfig:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonPreviewDeploymentsDisabled:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonProductionDeploymentsDisabled:
-		return true
-	case PagesProjectLatestDeploymentSkipReasonSupersededQueuedBuild:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesSecretTextEnvVarType.
-const (
-	SecretText PagesSecretTextEnvVarType = "secret_text"
-)
-
-// Valid indicates whether the value is a known member of the PagesSecretTextEnvVarType enum.
-func (e PagesSecretTextEnvVarType) Valid() bool {
-	switch e {
-	case SecretText:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesSourceConfigPreviewDeploymentSetting.
-const (
-	PagesSourceConfigPreviewDeploymentSettingAll    PagesSourceConfigPreviewDeploymentSetting = "all"
-	PagesSourceConfigPreviewDeploymentSettingCustom PagesSourceConfigPreviewDeploymentSetting = "custom"
-	PagesSourceConfigPreviewDeploymentSettingNone   PagesSourceConfigPreviewDeploymentSetting = "none"
-)
-
-// Valid indicates whether the value is a known member of the PagesSourceConfigPreviewDeploymentSetting enum.
-func (e PagesSourceConfigPreviewDeploymentSetting) Valid() bool {
-	switch e {
-	case PagesSourceConfigPreviewDeploymentSettingAll:
-		return true
-	case PagesSourceConfigPreviewDeploymentSettingCustom:
-		return true
-	case PagesSourceConfigPreviewDeploymentSettingNone:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesSourceType.
-const (
-	Github PagesSourceType = "github"
-	Gitlab PagesSourceType = "gitlab"
-)
-
-// Valid indicates whether the value is a known member of the PagesSourceType enum.
-func (e PagesSourceType) Valid() bool {
-	switch e {
-	case Github:
-		return true
-	case Gitlab:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesStageName.
-const (
-	Build      PagesStageName = "build"
-	CloneRepo  PagesStageName = "clone_repo"
-	Deploy     PagesStageName = "deploy"
-	Initialize PagesStageName = "initialize"
-	Queued     PagesStageName = "queued"
-)
-
-// Valid indicates whether the value is a known member of the PagesStageName enum.
-func (e PagesStageName) Valid() bool {
-	switch e {
-	case Build:
-		return true
-	case CloneRepo:
-		return true
-	case Deploy:
-		return true
-	case Initialize:
-		return true
-	case Queued:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PagesStageStatus.
-const (
-	PagesStageStatusActive   PagesStageStatus = "active"
-	PagesStageStatusCanceled PagesStageStatus = "canceled"
-	PagesStageStatusFailure  PagesStageStatus = "failure"
-	PagesStageStatusIdle     PagesStageStatus = "idle"
-	PagesStageStatusSkipped  PagesStageStatus = "skipped"
-	PagesStageStatusSuccess  PagesStageStatus = "success"
-)
-
-// Valid indicates whether the value is a known member of the PagesStageStatus enum.
-func (e PagesStageStatus) Valid() bool {
-	switch e {
-	case PagesStageStatusActive:
-		return true
-	case PagesStageStatusCanceled:
-		return true
-	case PagesStageStatusFailure:
-		return true
-	case PagesStageStatusIdle:
-		return true
-	case PagesStageStatusSkipped:
-		return true
-	case PagesStageStatusSuccess:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for RegistrarAPIRegistrationPrivacyMode.
 const (
 	Off       RegistrarAPIRegistrationPrivacyMode = "off"
@@ -909,13 +546,13 @@ func (e ZonesZoneStatus) Valid() bool {
 
 // Defines values for CertificatePacksListCertificatePacksParamsStatus.
 const (
-	CertificatePacksListCertificatePacksParamsStatusAll CertificatePacksListCertificatePacksParamsStatus = "all"
+	All CertificatePacksListCertificatePacksParamsStatus = "all"
 )
 
 // Valid indicates whether the value is a known member of the CertificatePacksListCertificatePacksParamsStatus enum.
 func (e CertificatePacksListCertificatePacksParamsStatus) Valid() bool {
 	switch e {
-	case CertificatePacksListCertificatePacksParamsStatusAll:
+	case All:
 		return true
 	default:
 		return false
@@ -1141,557 +778,6 @@ type IamTokenVerifyResponseSingleSegment struct {
 
 // IamTokenVerifyResponseSingleSegmentSuccess Whether the API call was successful.
 type IamTokenVerifyResponseSingleSegmentSuccess bool
-
-// PagesBuildConfig Configs for the project build process.
-type PagesBuildConfig struct {
-	// BuildCaching Enable build caching for the project.
-	BuildCaching bool `json:"build_caching,omitempty"`
-
-	// BuildCommand Command used to build project.
-	BuildCommand string `json:"build_command,omitempty"`
-
-	// DestinationDir Assets output directory of the build.
-	DestinationDir string `json:"destination_dir,omitempty"`
-
-	// RootDir Directory to run the command.
-	RootDir string `json:"root_dir,omitempty"`
-
-	// WebAnalyticsTag The classifying tag for analytics.
-	WebAnalyticsTag string `json:"web_analytics_tag"`
-
-	// WebAnalyticsToken The auth token for analytics.
-	WebAnalyticsToken string `json:"web_analytics_token"`
-}
-
-// PagesDeployment defines model for pages_deployment.
-type PagesDeployment struct {
-	// Aliases A list of alias URLs pointing to this deployment.
-	Aliases []string `json:"aliases"`
-
-	// BuildConfig Configs for the project build process.
-	BuildConfig PagesBuildConfig `json:"build_config"`
-
-	// CreatedOn When the deployment was created.
-	CreatedOn string `json:"created_on"`
-
-	// DeploymentTrigger Info about what caused the deployment.
-	DeploymentTrigger struct {
-		// Metadata Additional info about the trigger.
-		Metadata struct {
-			// Branch Where the trigger happened.
-			Branch string `json:"branch"`
-
-			// CommitDirty Whether the deployment trigger commit was dirty.
-			CommitDirty bool `json:"commit_dirty"`
-
-			// CommitHash Hash of the deployment trigger commit.
-			CommitHash string `json:"commit_hash"`
-
-			// CommitMessage Message of the deployment trigger commit.
-			CommitMessage string `json:"commit_message"`
-		} `json:"metadata"`
-
-		// Type What caused the deployment.
-		Type PagesDeploymentDeploymentTriggerType `json:"type"`
-	} `json:"deployment_trigger"`
-
-	// EnvVars Environment variables used for builds and Pages Functions.
-	EnvVars PagesEnvVars `json:"env_vars"`
-
-	// Environment Type of deploy.
-	Environment PagesDeploymentEnvironment `json:"environment"`
-
-	// ID Id of the deployment.
-	ID string `json:"id"`
-
-	// IsSkipped Whether the deployment was skipped.
-	IsSkipped bool `json:"is_skipped"`
-
-	// LatestStage The status of the deployment.
-	LatestStage PagesStage `json:"latest_stage"`
-
-	// ModifiedOn When the deployment was last modified.
-	ModifiedOn string `json:"modified_on"`
-
-	// ProjectID Id of the project.
-	ProjectID string `json:"project_id"`
-
-	// ProjectName Name of the Pages project. Must begin with a lowercase letter or digit and contain only lowercase letters, digits, and hyphens.
-	ProjectName PagesProjectName `json:"project_name"`
-
-	// ShortID Short Id (8 character) of the deployment.
-	ShortID string `json:"short_id"`
-
-	// SkipReason Why the deployment was skipped.
-	SkipReason PagesDeploymentSkipReason `json:"skip_reason,omitempty"`
-
-	// Source Configs for the project source control.
-	Source PagesSource `json:"source"`
-
-	// Stages List of past stages.
-	Stages []PagesStage `json:"stages"`
-
-	// URL The live URL to view this deployment.
-	URL string `json:"url"`
-
-	// UsesFunctions Whether the deployment uses functions.
-	UsesFunctions bool `json:"uses_functions,omitempty"`
-}
-
-// PagesDeploymentDeploymentTriggerType What caused the deployment.
-type PagesDeploymentDeploymentTriggerType string
-
-// PagesDeploymentEnvironment Type of deploy.
-type PagesDeploymentEnvironment string
-
-// PagesDeploymentSkipReason Why the deployment was skipped.
-type PagesDeploymentSkipReason string
-
-// PagesDeploymentConfigValues defines model for pages_deployment_config_values.
-type PagesDeploymentConfigValues struct {
-	// AiBindings Constellation bindings used for Pages Functions.
-	AiBindings map[string]struct {
-		ProjectID string `json:"project_id"`
-	} `json:"ai_bindings,omitempty"`
-
-	// AlwaysUseLatestCompatibilityDate Whether to always use the latest compatibility date for Pages Functions.
-	AlwaysUseLatestCompatibilityDate bool `json:"always_use_latest_compatibility_date"`
-
-	// AnalyticsEngineDatasets Analytics Engine bindings used for Pages Functions.
-	AnalyticsEngineDatasets map[string]struct {
-		// Dataset Name of the dataset.
-		Dataset string `json:"dataset"`
-	} `json:"analytics_engine_datasets,omitempty"`
-
-	// Browsers Browser bindings used for Pages Functions.
-	Browsers map[string]*map[string]any `json:"browsers,omitempty"`
-
-	// BuildImageMajorVersion The major version of the build image to use for Pages Functions.
-	BuildImageMajorVersion int `json:"build_image_major_version"`
-
-	// CompatibilityDate Compatibility date used for Pages Functions.
-	CompatibilityDate string `json:"compatibility_date"`
-
-	// CompatibilityFlags Compatibility flags used for Pages Functions.
-	CompatibilityFlags []string `json:"compatibility_flags"`
-
-	// D1Databases D1 databases used for Pages Functions.
-	D1Databases map[string]struct {
-		// ID UUID of the D1 database.
-		ID string `json:"id"`
-	} `json:"d1_databases,omitempty"`
-
-	// DurableObjectNamespaces Durable Object namespaces used for Pages Functions.
-	DurableObjectNamespaces map[string]struct {
-		// NamespaceID ID of the Durable Object namespace.
-		NamespaceID string `json:"namespace_id"`
-	} `json:"durable_object_namespaces,omitempty"`
-
-	// EnvVars Environment variables used for builds and Pages Functions.
-	EnvVars PagesEnvVars `json:"env_vars"`
-
-	// FailOpen Whether to fail open when the deployment config cannot be applied.
-	FailOpen bool `json:"fail_open"`
-
-	// HyperdriveBindings Hyperdrive bindings used for Pages Functions.
-	HyperdriveBindings map[string]struct {
-		ID string `json:"id"`
-	} `json:"hyperdrive_bindings,omitempty"`
-
-	// KvNamespaces KV namespaces used for Pages Functions.
-	KvNamespaces map[string]struct {
-		// NamespaceID ID of the KV namespace.
-		NamespaceID string `json:"namespace_id"`
-	} `json:"kv_namespaces,omitempty"`
-
-	// Limits Limits for Pages Functions.
-	Limits struct {
-		// CPUMs CPU time limit in milliseconds.
-		CPUMs int `json:"cpu_ms"`
-	} `json:"limits,omitempty"`
-
-	// MtlsCertificates mTLS bindings used for Pages Functions.
-	MtlsCertificates map[string]struct {
-		CertificateID string `json:"certificate_id"`
-	} `json:"mtls_certificates,omitempty"`
-
-	// Placement Placement setting used for Pages Functions.
-	Placement struct {
-		// Mode Placement mode.
-		Mode string `json:"mode"`
-	} `json:"placement,omitempty"`
-
-	// QueueProducers Queue Producer bindings used for Pages Functions.
-	QueueProducers map[string]struct {
-		// Name Name of the Queue.
-		Name string `json:"name"`
-	} `json:"queue_producers,omitempty"`
-
-	// R2Buckets R2 buckets used for Pages Functions.
-	R2Buckets map[string]struct {
-		// Jurisdiction Jurisdiction of the R2 bucket.
-		Jurisdiction string `json:"jurisdiction,omitempty"`
-
-		// Name Name of the R2 bucket.
-		Name string `json:"name"`
-	} `json:"r2_buckets,omitempty"`
-
-	// Services Services used for Pages Functions.
-	Services map[string]struct {
-		// Entrypoint The entrypoint to bind to.
-		Entrypoint string `json:"entrypoint,omitempty"`
-
-		// Environment The Service environment.
-		Environment string `json:"environment"`
-
-		// Service The Service name.
-		Service string `json:"service"`
-	} `json:"services,omitempty"`
-
-	// UsageModel The usage model for Pages Functions.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	UsageModel PagesDeploymentConfigValuesUsageModel `json:"usage_model"`
-
-	// VectorizeBindings Vectorize bindings used for Pages Functions.
-	VectorizeBindings map[string]struct {
-		IndexName string `json:"index_name"`
-	} `json:"vectorize_bindings,omitempty"`
-
-	// WranglerConfigHash Hash of the Wrangler configuration used for the deployment.
-	WranglerConfigHash string `json:"wrangler_config_hash,omitempty"`
-}
-
-// PagesDeploymentConfigValuesUsageModel The usage model for Pages Functions.
-//
-// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-type PagesDeploymentConfigValuesUsageModel string
-
-// PagesEnvVars Environment variables used for builds and Pages Functions.
-type PagesEnvVars map[string]*PagesEnvVars_AdditionalProperties
-
-// PagesEnvVars_AdditionalProperties defines model for pages_env_vars.AdditionalProperties.
-type PagesEnvVars_AdditionalProperties struct {
-	union json.RawMessage
-}
-
-// PagesPlainTextEnvVar A plaintext environment variable.
-type PagesPlainTextEnvVar struct {
-	Type PagesPlainTextEnvVarType `json:"type"`
-
-	// Value Environment variable value.
-	Value string `json:"value"`
-}
-
-// PagesPlainTextEnvVarType defines model for PagesPlainTextEnvVar.Type.
-type PagesPlainTextEnvVarType string
-
-// PagesProject defines model for pages_project.
-type PagesProject struct {
-	// BuildConfig Configs for the project build process.
-	BuildConfig         PagesBuildConfig `json:"build_config,omitempty"`
-	CanonicalDeployment struct {
-		// Aliases A list of alias URLs pointing to this deployment.
-		Aliases []string `json:"aliases"`
-
-		// BuildConfig Configs for the project build process.
-		BuildConfig PagesBuildConfig `json:"build_config"`
-
-		// CreatedOn When the deployment was created.
-		CreatedOn string `json:"created_on"`
-
-		// DeploymentTrigger Info about what caused the deployment.
-		DeploymentTrigger struct {
-			// Metadata Additional info about the trigger.
-			Metadata struct {
-				// Branch Where the trigger happened.
-				Branch string `json:"branch"`
-
-				// CommitDirty Whether the deployment trigger commit was dirty.
-				CommitDirty bool `json:"commit_dirty"`
-
-				// CommitHash Hash of the deployment trigger commit.
-				CommitHash string `json:"commit_hash"`
-
-				// CommitMessage Message of the deployment trigger commit.
-				CommitMessage string `json:"commit_message"`
-			} `json:"metadata"`
-
-			// Type What caused the deployment.
-			Type PagesProjectCanonicalDeploymentDeploymentTriggerType `json:"type"`
-		} `json:"deployment_trigger"`
-
-		// EnvVars Environment variables used for builds and Pages Functions.
-		EnvVars PagesEnvVars `json:"env_vars"`
-
-		// Environment Type of deploy.
-		Environment PagesProjectCanonicalDeploymentEnvironment `json:"environment"`
-
-		// ID Id of the deployment.
-		ID string `json:"id"`
-
-		// IsSkipped Whether the deployment was skipped.
-		IsSkipped bool `json:"is_skipped"`
-
-		// LatestStage The status of the deployment.
-		LatestStage PagesStage `json:"latest_stage"`
-
-		// ModifiedOn When the deployment was last modified.
-		ModifiedOn string `json:"modified_on"`
-
-		// ProjectID Id of the project.
-		ProjectID string `json:"project_id"`
-
-		// ProjectName Name of the Pages project. Must begin with a lowercase letter or digit and contain only lowercase letters, digits, and hyphens.
-		ProjectName PagesProjectName `json:"project_name"`
-
-		// ShortID Short Id (8 character) of the deployment.
-		ShortID string `json:"short_id"`
-
-		// SkipReason Why the deployment was skipped.
-		SkipReason PagesProjectCanonicalDeploymentSkipReason `json:"skip_reason,omitempty"`
-
-		// Source Configs for the project source control.
-		Source PagesSource `json:"source"`
-
-		// Stages List of past stages.
-		Stages []PagesStage `json:"stages"`
-
-		// URL The live URL to view this deployment.
-		URL string `json:"url"`
-
-		// UsesFunctions Whether the deployment uses functions.
-		UsesFunctions bool `json:"uses_functions,omitempty"`
-	} `json:"canonical_deployment"`
-
-	// CreatedOn When the project was created.
-	CreatedOn string `json:"created_on"`
-
-	// DeploymentConfigs Configs for deployments in a project.
-	DeploymentConfigs struct {
-		// Preview Configs for preview deploys.
-		Preview PagesDeploymentConfigValues `json:"preview"`
-
-		// Production Configs for production deploys.
-		Production PagesDeploymentConfigValues `json:"production"`
-	} `json:"deployment_configs"`
-
-	// Domains A list of associated custom domains for the project.
-	Domains []string `json:"domains,omitempty"`
-
-	// Framework Framework the project is using.
-	Framework string `json:"framework"`
-
-	// FrameworkVersion Version of the framework the project is using.
-	FrameworkVersion string `json:"framework_version"`
-
-	// ID ID of the project.
-	ID               string `json:"id"`
-	LatestDeployment struct {
-		// Aliases A list of alias URLs pointing to this deployment.
-		Aliases []string `json:"aliases"`
-
-		// BuildConfig Configs for the project build process.
-		BuildConfig PagesBuildConfig `json:"build_config"`
-
-		// CreatedOn When the deployment was created.
-		CreatedOn string `json:"created_on"`
-
-		// DeploymentTrigger Info about what caused the deployment.
-		DeploymentTrigger struct {
-			// Metadata Additional info about the trigger.
-			Metadata struct {
-				// Branch Where the trigger happened.
-				Branch string `json:"branch"`
-
-				// CommitDirty Whether the deployment trigger commit was dirty.
-				CommitDirty bool `json:"commit_dirty"`
-
-				// CommitHash Hash of the deployment trigger commit.
-				CommitHash string `json:"commit_hash"`
-
-				// CommitMessage Message of the deployment trigger commit.
-				CommitMessage string `json:"commit_message"`
-			} `json:"metadata"`
-
-			// Type What caused the deployment.
-			Type PagesProjectLatestDeploymentDeploymentTriggerType `json:"type"`
-		} `json:"deployment_trigger"`
-
-		// EnvVars Environment variables used for builds and Pages Functions.
-		EnvVars PagesEnvVars `json:"env_vars"`
-
-		// Environment Type of deploy.
-		Environment PagesProjectLatestDeploymentEnvironment `json:"environment"`
-
-		// ID Id of the deployment.
-		ID string `json:"id"`
-
-		// IsSkipped Whether the deployment was skipped.
-		IsSkipped bool `json:"is_skipped"`
-
-		// LatestStage The status of the deployment.
-		LatestStage PagesStage `json:"latest_stage"`
-
-		// ModifiedOn When the deployment was last modified.
-		ModifiedOn string `json:"modified_on"`
-
-		// ProjectID Id of the project.
-		ProjectID string `json:"project_id"`
-
-		// ProjectName Name of the Pages project. Must begin with a lowercase letter or digit and contain only lowercase letters, digits, and hyphens.
-		ProjectName PagesProjectName `json:"project_name"`
-
-		// ShortID Short Id (8 character) of the deployment.
-		ShortID string `json:"short_id"`
-
-		// SkipReason Why the deployment was skipped.
-		SkipReason PagesProjectLatestDeploymentSkipReason `json:"skip_reason,omitempty"`
-
-		// Source Configs for the project source control.
-		Source PagesSource `json:"source"`
-
-		// Stages List of past stages.
-		Stages []PagesStage `json:"stages"`
-
-		// URL The live URL to view this deployment.
-		URL string `json:"url"`
-
-		// UsesFunctions Whether the deployment uses functions.
-		UsesFunctions bool `json:"uses_functions,omitempty"`
-	} `json:"latest_deployment"`
-
-	// Name Name of the Pages project. Must begin with a lowercase letter or digit and contain only lowercase letters, digits, and hyphens.
-	Name PagesProjectName `json:"name"`
-
-	// PreviewScriptName Name of the preview script.
-	PreviewScriptName string `json:"preview_script_name"`
-
-	// ProductionBranch Production branch of the project. Used to identify production deployments.
-	ProductionBranch string `json:"production_branch"`
-
-	// ProductionScriptName Name of the production script.
-	ProductionScriptName string `json:"production_script_name"`
-
-	// Source Configs for the project source control.
-	Source PagesSource `json:"source,omitempty"`
-
-	// Subdomain The Cloudflare subdomain associated with the project.
-	Subdomain string `json:"subdomain,omitempty"`
-
-	// UsesFunctions Whether the project uses functions.
-	UsesFunctions bool `json:"uses_functions"`
-}
-
-// PagesProjectCanonicalDeploymentDeploymentTriggerType What caused the deployment.
-type PagesProjectCanonicalDeploymentDeploymentTriggerType string
-
-// PagesProjectCanonicalDeploymentEnvironment Type of deploy.
-type PagesProjectCanonicalDeploymentEnvironment string
-
-// PagesProjectCanonicalDeploymentSkipReason Why the deployment was skipped.
-type PagesProjectCanonicalDeploymentSkipReason string
-
-// PagesProjectLatestDeploymentDeploymentTriggerType What caused the deployment.
-type PagesProjectLatestDeploymentDeploymentTriggerType string
-
-// PagesProjectLatestDeploymentEnvironment Type of deploy.
-type PagesProjectLatestDeploymentEnvironment string
-
-// PagesProjectLatestDeploymentSkipReason Why the deployment was skipped.
-type PagesProjectLatestDeploymentSkipReason string
-
-// PagesProjectName Name of the Pages project. Must begin with a lowercase letter or digit and contain only lowercase letters, digits, and hyphens.
-type PagesProjectName = string
-
-// PagesSecretTextEnvVar An encrypted environment variable.
-type PagesSecretTextEnvVar struct {
-	Type PagesSecretTextEnvVarType `json:"type"`
-
-	// Value Secret value.
-	Value string `json:"value"`
-}
-
-// PagesSecretTextEnvVarType defines model for PagesSecretTextEnvVar.Type.
-type PagesSecretTextEnvVarType string
-
-// PagesSource Configs for the project source control.
-type PagesSource struct {
-	Config PagesSourceConfig `json:"config"`
-
-	// Type The source control management provider.
-	Type PagesSourceType `json:"type"`
-}
-
-// PagesSourceConfig defines model for pages_source_config.
-type PagesSourceConfig struct {
-	// DeploymentsEnabled Whether to enable automatic deployments when pushing to the source repository.
-	// When disabled, no deployments (production or preview) will be triggered automatically.
-	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
-	DeploymentsEnabled bool `json:"deployments_enabled"`
-
-	// Owner The owner of the repository.
-	Owner string `json:"owner"`
-
-	// OwnerID The owner ID of the repository.
-	OwnerID string `json:"owner_id"`
-
-	// PathExcludes A list of paths that should be excluded from triggering a preview deployment. Wildcard syntax (`*`) is supported.
-	PathExcludes []string `json:"path_excludes"`
-
-	// PathIncludes A list of paths that should be watched to trigger a preview deployment. Wildcard syntax (`*`) is supported.
-	PathIncludes []string `json:"path_includes"`
-
-	// PrCommentsEnabled Whether to enable PR comments.
-	PrCommentsEnabled bool `json:"pr_comments_enabled"`
-
-	// PreviewBranchExcludes A list of branches that should not trigger a preview deployment. Wildcard syntax (`*`) is supported. Must be used with `preview_deployment_setting` set to `custom`.
-	PreviewBranchExcludes []string `json:"preview_branch_excludes"`
-
-	// PreviewBranchIncludes A list of branches that should trigger a preview deployment. Wildcard syntax (`*`) is supported. Must be used with `preview_deployment_setting` set to `custom`.
-	PreviewBranchIncludes []string `json:"preview_branch_includes"`
-
-	// PreviewDeploymentSetting Controls whether commits to preview branches trigger a preview deployment.
-	PreviewDeploymentSetting PagesSourceConfigPreviewDeploymentSetting `json:"preview_deployment_setting"`
-
-	// ProductionBranch The production branch of the repository.
-	ProductionBranch string `json:"production_branch"`
-
-	// ProductionDeploymentsEnabled Whether to trigger a production deployment on commits to the production branch.
-	ProductionDeploymentsEnabled bool `json:"production_deployments_enabled"`
-
-	// RepoID The ID of the repository.
-	RepoID string `json:"repo_id"`
-
-	// RepoName The name of the repository.
-	RepoName string `json:"repo_name"`
-}
-
-// PagesSourceConfigPreviewDeploymentSetting Controls whether commits to preview branches trigger a preview deployment.
-type PagesSourceConfigPreviewDeploymentSetting string
-
-// PagesSourceType The source control management provider.
-type PagesSourceType string
-
-// PagesStage The status of the deployment.
-type PagesStage struct {
-	// EndedOn When the stage ended.
-	EndedOn string `json:"ended_on"`
-
-	// Name The current build stage.
-	Name PagesStageName `json:"name"`
-
-	// StartedOn When the stage started.
-	StartedOn string `json:"started_on"`
-
-	// Status State of the current stage.
-	Status PagesStageStatus `json:"status"`
-}
-
-// PagesStageName The current build stage.
-type PagesStageName string
-
-// PagesStageStatus State of the current stage.
-type PagesStageStatus string
 
 // RegistrarAPIDomainName Provides a fully qualified domain name (FQDN), including the extension
 // (e.g., `example.com`, `mybrand.app`). The domain name uniquely identifies
@@ -2284,6 +1370,15 @@ type TunnelTunnelType string
 // TunnelVersion The cloudflared version used to establish this connection.
 type TunnelVersion = string
 
+// WorkersDomain defines model for workers_Domain.
+type WorkersDomain struct {
+	// Hostname Hostname of the domain. Can be either the zone apex or a subdomain of the zone. Requests to this hostname will be routed to the configured Worker.
+	Hostname string `json:"hostname"`
+
+	// Service Name of the Worker associated with the domain. Requests to the configured hostname will be routed to this Worker.
+	Service string `json:"service"`
+}
+
 // WorkersVersion defines model for workers_Version.
 type WorkersVersion struct {
 	// Annotations Metadata about the version.
@@ -2336,8 +1431,10 @@ type WorkersBindings = []WorkersBindingItem
 
 // WorkersDeployment defines model for workers_deployment.
 type WorkersDeployment struct {
-	CreatedOn string `json:"created_on"`
-	ID        string `json:"id"`
+	AuthorEmail string `json:"author_email,omitempty"`
+	CreatedOn   string `json:"created_on"`
+	ID          string `json:"id"`
+	Source      string `json:"source"`
 
 	// Versions Worker versions included in this deployment. Each object must contain a `version_id` UUID and a `percentage`; percentages across all objects must total 100. In the `cf` CLI, pass the entire array as one JSON value to `--versions`, either inline, for example `--versions '[{"version_id":"023e105f-2a42-4f8b-a1c1-73f6a2a30c0f","percentage":100}]'`, or from a JSON file with `--versions @versions.json`.
 	Versions []struct {
@@ -2353,6 +1450,20 @@ type WorkersDeployment struct {
 type WorkersScriptResponse struct {
 	// ID The name used to identify the script.
 	ID string `json:"id,omitempty"`
+}
+
+// WorkersSubdomain defines model for workers_subdomain.
+type WorkersSubdomain struct {
+	// Enabled Whether the Worker is available on the workers.dev subdomain.
+	Enabled bool `json:"enabled"`
+
+	// PreviewsEnabled Whether the Worker's Preview URLs are available on the workers.dev subdomain.
+	PreviewsEnabled bool `json:"previews_enabled"`
+}
+
+// WorkersSubdomain2 defines model for workers_subdomain-2.
+type WorkersSubdomain2 struct {
+	Subdomain string `json:"subdomain"`
 }
 
 // ZonesIdentifier Identifier
@@ -2565,12 +1676,6 @@ type D1ListDatabasesParams struct {
 // D1QueryDatabaseJSONBody defines body for D1QueryDatabase for application/json ContentType.
 type D1QueryDatabaseJSONBody = any
 
-// PagesProjectGetProjectsParams defines parameters for PagesProjectGetProjects.
-type PagesProjectGetProjectsParams struct {
-	Page    *int `form:"page,omitempty" json:"page,omitempty"`
-	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
-}
-
 // RegistrarDomainRegistrationListParams defines parameters for RegistrarDomainRegistrationList.
 type RegistrarDomainRegistrationListParams struct {
 	// Cursor Opaque token from a previous response's `result_info.cursor`.
@@ -2586,6 +1691,12 @@ type RegistrarDomainRegistrationListParams struct {
 type WebAnalyticsListSitesParams struct {
 	Page    *float32 `form:"page,omitempty" json:"page,omitempty"`
 	PerPage *float32 `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
+// WorkerDeploymentsListDeploymentsParams defines parameters for WorkerDeploymentsListDeployments.
+type WorkerDeploymentsListDeploymentsParams struct {
+	// PerPage Items per page.
+	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
 
 // ZonesGetParams defines parameters for ZonesGet.
@@ -2630,107 +1741,6 @@ type DNSRecordsForAZoneCreateDNSRecordJSONRequestBody = DNSRecordsForAZoneCreate
 
 // DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody defines body for DNSRecordsForAZoneUpdateDNSRecord for application/json ContentType.
 type DNSRecordsForAZoneUpdateDNSRecordJSONRequestBody = DNSRecordsForAZoneUpdateDNSRecordJSONBody
-
-// AsPagesPlainTextEnvVar returns the union data inside the PagesEnvVars_AdditionalProperties as a PagesPlainTextEnvVar
-func (t PagesEnvVars_AdditionalProperties) AsPagesPlainTextEnvVar() (PagesPlainTextEnvVar, error) {
-	var body PagesPlainTextEnvVar
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPagesPlainTextEnvVar overwrites any union data inside the PagesEnvVars_AdditionalProperties as the provided PagesPlainTextEnvVar
-func (t *PagesEnvVars_AdditionalProperties) FromPagesPlainTextEnvVar(v PagesPlainTextEnvVar) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"plain_text"}`))
-	t.union = b
-	return err
-}
-
-// MergePagesPlainTextEnvVar performs a merge with any union data inside the PagesEnvVars_AdditionalProperties, using the provided PagesPlainTextEnvVar
-func (t *PagesEnvVars_AdditionalProperties) MergePagesPlainTextEnvVar(v PagesPlainTextEnvVar) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"plain_text"}`))
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPagesSecretTextEnvVar returns the union data inside the PagesEnvVars_AdditionalProperties as a PagesSecretTextEnvVar
-func (t PagesEnvVars_AdditionalProperties) AsPagesSecretTextEnvVar() (PagesSecretTextEnvVar, error) {
-	var body PagesSecretTextEnvVar
-	err := runtime.JSONUnmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPagesSecretTextEnvVar overwrites any union data inside the PagesEnvVars_AdditionalProperties as the provided PagesSecretTextEnvVar
-func (t *PagesEnvVars_AdditionalProperties) FromPagesSecretTextEnvVar(v PagesSecretTextEnvVar) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"secret_text"}`))
-	t.union = b
-	return err
-}
-
-// MergePagesSecretTextEnvVar performs a merge with any union data inside the PagesEnvVars_AdditionalProperties, using the provided PagesSecretTextEnvVar
-func (t *PagesEnvVars_AdditionalProperties) MergePagesSecretTextEnvVar(v PagesSecretTextEnvVar) error {
-	b, err := runtime.JSONMarshal(v)
-	if err != nil {
-		return err
-	}
-	b, err = runtime.JSONMerge(b, []byte(`{"type":"secret_text"}`))
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PagesEnvVars_AdditionalProperties) Discriminator() (string, error) {
-	var discriminator struct {
-		Discriminator string `json:"type"`
-	}
-	err := runtime.JSONUnmarshal(t.union, &discriminator)
-	return discriminator.Discriminator, err
-}
-
-func (t PagesEnvVars_AdditionalProperties) ValueByDiscriminator() (any, error) {
-	discriminator, err := t.Discriminator()
-	if err != nil {
-		return nil, err
-	}
-	switch discriminator {
-	case "plain_text":
-		return t.AsPagesPlainTextEnvVar()
-	case "secret_text":
-		return t.AsPagesSecretTextEnvVar()
-	default:
-		return nil, errors.New("unknown discriminator value: " + discriminator)
-	}
-}
-
-func (t PagesEnvVars_AdditionalProperties) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PagesEnvVars_AdditionalProperties) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
 
 // AsWorkersBindingKindAnalyticsEngine returns the union data inside the WorkersBindingItem as a WorkersBindingKindAnalyticsEngine
 func (t WorkersBindingItem) AsWorkersBindingKindAnalyticsEngine() (WorkersBindingKindAnalyticsEngine, error) {
@@ -2906,20 +1916,29 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	D1QueryDatabase(ctx context.Context, accountID string, databaseID string, body D1QueryDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// PagesProjectGetProjects performs a GET /accounts/{account_id}/pages/projects (the `PagesProjectGetProjects` operationId) request.
-	PagesProjectGetProjects(ctx context.Context, accountID string, params *PagesProjectGetProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// RegistrarDomainRegistrationList performs a GET /accounts/{account_id}/registrar/registrations (the `RegistrarDomainRegistrationList` operationId) request.
 	RegistrarDomainRegistrationList(ctx context.Context, accountID string, params *RegistrarDomainRegistrationListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WebAnalyticsListSites performs a GET /accounts/{account_id}/rum/site_info/list (the `WebAnalyticsListSites` operationId) request.
 	WebAnalyticsListSites(ctx context.Context, accountID string, params *WebAnalyticsListSitesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// WorkersDomainsList performs a GET /accounts/{account_id}/workers/domains (the `WorkersDomainsList` operationId) request.
+	WorkersDomainsList(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// WorkerScriptListWorkers performs a GET /accounts/{account_id}/workers/scripts (the `WorkerScriptListWorkers` operationId) request.
 	WorkerScriptListWorkers(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// WorkerDeploymentsListDeployments performs a GET /accounts/{account_id}/workers/scripts/{script_name}/deployments (the `WorkerDeploymentsListDeployments` operationId) request.
-	WorkerDeploymentsListDeployments(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	WorkerDeploymentsListDeployments(ctx context.Context, accountID string, scriptName string, params *WorkerDeploymentsListDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WorkerScriptSettingsGetSettings performs a GET /accounts/{account_id}/workers/scripts/{script_name}/script-settings (the `WorkerScriptSettingsGetSettings` operationId) request.
+	WorkerScriptSettingsGetSettings(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WorkerScriptGetSubdomain performs a GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptGetSubdomain` operationId) request.
+	WorkerScriptGetSubdomain(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// WorkerSubdomainGetSubdomain performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
+	WorkerSubdomainGetSubdomain(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkerVersion performs a GET /accounts/{account_id}/workers/workers/{worker_id}/versions/{version_id} (the `GetWorkerVersion` operationId) request.
 	GetWorkerVersion(ctx context.Context, accountID string, workerID string, versionID string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3113,19 +2132,6 @@ func (c *API) D1QueryDatabase(ctx context.Context, accountID string, databaseID 
 	return c.Client.Do(req)
 }
 
-// PagesProjectGetProjects performs a GET /accounts/{account_id}/pages/projects (the `PagesProjectGetProjects` operationId) request.
-func (c *API) PagesProjectGetProjects(ctx context.Context, accountID string, params *PagesProjectGetProjectsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPagesProjectGetProjectsRequest(c.Server, accountID, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 // RegistrarDomainRegistrationList performs a GET /accounts/{account_id}/registrar/registrations (the `RegistrarDomainRegistrationList` operationId) request.
 func (c *API) RegistrarDomainRegistrationList(ctx context.Context, accountID string, params *RegistrarDomainRegistrationListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRegistrarDomainRegistrationListRequest(c.Server, accountID, params)
@@ -3152,6 +2158,19 @@ func (c *API) WebAnalyticsListSites(ctx context.Context, accountID string, param
 	return c.Client.Do(req)
 }
 
+// WorkersDomainsList performs a GET /accounts/{account_id}/workers/domains (the `WorkersDomainsList` operationId) request.
+func (c *API) WorkersDomainsList(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkersDomainsListRequest(c.Server, accountID)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // WorkerScriptListWorkers performs a GET /accounts/{account_id}/workers/scripts (the `WorkerScriptListWorkers` operationId) request.
 func (c *API) WorkerScriptListWorkers(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewWorkerScriptListWorkersRequest(c.Server, accountID)
@@ -3166,8 +2185,47 @@ func (c *API) WorkerScriptListWorkers(ctx context.Context, accountID string, req
 }
 
 // WorkerDeploymentsListDeployments performs a GET /accounts/{account_id}/workers/scripts/{script_name}/deployments (the `WorkerDeploymentsListDeployments` operationId) request.
-func (c *API) WorkerDeploymentsListDeployments(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewWorkerDeploymentsListDeploymentsRequest(c.Server, accountID, scriptName)
+func (c *API) WorkerDeploymentsListDeployments(ctx context.Context, accountID string, scriptName string, params *WorkerDeploymentsListDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerDeploymentsListDeploymentsRequest(c.Server, accountID, scriptName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WorkerScriptSettingsGetSettings performs a GET /accounts/{account_id}/workers/scripts/{script_name}/script-settings (the `WorkerScriptSettingsGetSettings` operationId) request.
+func (c *API) WorkerScriptSettingsGetSettings(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerScriptSettingsGetSettingsRequest(c.Server, accountID, scriptName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WorkerScriptGetSubdomain performs a GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptGetSubdomain` operationId) request.
+func (c *API) WorkerScriptGetSubdomain(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerScriptGetSubdomainRequest(c.Server, accountID, scriptName)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// WorkerSubdomainGetSubdomain performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
+func (c *API) WorkerSubdomainGetSubdomain(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewWorkerSubdomainGetSubdomainRequest(c.Server, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -3996,79 +3054,6 @@ func NewD1QueryDatabaseRequestWithBody(server string, accountID string, database
 	return req, nil
 }
 
-// NewPagesProjectGetProjectsRequest constructs an http.Request for the PagesProjectGetProjects method
-func NewPagesProjectGetProjectsRequest(server string, accountID string, params *PagesProjectGetProjectsParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := "/accounts/" + pathParam0 + "/pages/projects"
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.Page != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page", *params.Page, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.PerPage != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
 // NewRegistrarDomainRegistrationListRequest constructs an http.Request for the RegistrarDomainRegistrationList method
 func NewRegistrarDomainRegistrationListRequest(server string, accountID string, params *RegistrarDomainRegistrationListParams) (*http.Request, error) {
 	var err error
@@ -4215,6 +3200,40 @@ func NewWebAnalyticsListSitesRequest(server string, accountID string, params *We
 	return req, nil
 }
 
+// NewWorkersDomainsListRequest constructs an http.Request for the WorkersDomainsList method
+func NewWorkersDomainsListRequest(server string, accountID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/workers/domains"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewWorkerScriptListWorkersRequest constructs an http.Request for the WorkerScriptListWorkers method
 func NewWorkerScriptListWorkersRequest(server string, accountID string) (*http.Request, error) {
 	var err error
@@ -4250,7 +3269,7 @@ func NewWorkerScriptListWorkersRequest(server string, accountID string) (*http.R
 }
 
 // NewWorkerDeploymentsListDeploymentsRequest constructs an http.Request for the WorkerDeploymentsListDeployments method
-func NewWorkerDeploymentsListDeploymentsRequest(server string, accountID string, scriptName string) (*http.Request, error) {
+func NewWorkerDeploymentsListDeploymentsRequest(server string, accountID string, scriptName string, params *WorkerDeploymentsListDeploymentsParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -4273,6 +3292,149 @@ func NewWorkerDeploymentsListDeploymentsRequest(server string, accountID string,
 	}
 
 	operationPath := "/accounts/" + pathParam0 + "/workers/scripts/" + pathParam1 + "/deployments"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PerPage != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWorkerScriptSettingsGetSettingsRequest constructs an http.Request for the WorkerScriptSettingsGetSettings method
+func NewWorkerScriptSettingsGetSettingsRequest(server string, accountID string, scriptName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "script_name", scriptName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/workers/scripts/" + pathParam1 + "/script-settings"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWorkerScriptGetSubdomainRequest constructs an http.Request for the WorkerScriptGetSubdomain method
+func NewWorkerScriptGetSubdomainRequest(server string, accountID string, scriptName string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "script_name", scriptName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/workers/scripts/" + pathParam1 + "/subdomain"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewWorkerSubdomainGetSubdomainRequest constructs an http.Request for the WorkerSubdomainGetSubdomain method
+func NewWorkerSubdomainGetSubdomainRequest(server string, accountID string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "account_id", accountID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/accounts/" + pathParam0 + "/workers/subdomain"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -5019,11 +4181,6 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	D1QueryDatabaseWithResponse(ctx context.Context, accountID string, databaseID string, body D1QueryDatabaseJSONRequestBody, reqEditors ...RequestEditorFn) (*D1QueryDatabaseReply, error)
 
-	// PagesProjectGetProjectsWithResponse performs a GET /accounts/{account_id}/pages/projects (the `PagesProjectGetProjects` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	PagesProjectGetProjectsWithResponse(ctx context.Context, accountID string, params *PagesProjectGetProjectsParams, reqEditors ...RequestEditorFn) (*PagesProjectGetProjectsReply, error)
-
 	// RegistrarDomainRegistrationListWithResponse performs a GET /accounts/{account_id}/registrar/registrations (the `RegistrarDomainRegistrationList` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5034,6 +4191,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	WebAnalyticsListSitesWithResponse(ctx context.Context, accountID string, params *WebAnalyticsListSitesParams, reqEditors ...RequestEditorFn) (*WebAnalyticsListSitesReply, error)
 
+	// WorkersDomainsListWithResponse performs a GET /accounts/{account_id}/workers/domains (the `WorkersDomainsList` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WorkersDomainsListWithResponse(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*WorkersDomainsListReply, error)
+
 	// WorkerScriptListWorkersWithResponse performs a GET /accounts/{account_id}/workers/scripts (the `WorkerScriptListWorkers` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5042,7 +4204,22 @@ type ClientWithResponsesInterface interface {
 	// WorkerDeploymentsListDeploymentsWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/deployments (the `WorkerDeploymentsListDeployments` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	WorkerDeploymentsListDeploymentsWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerDeploymentsListDeploymentsReply, error)
+	WorkerDeploymentsListDeploymentsWithResponse(ctx context.Context, accountID string, scriptName string, params *WorkerDeploymentsListDeploymentsParams, reqEditors ...RequestEditorFn) (*WorkerDeploymentsListDeploymentsReply, error)
+
+	// WorkerScriptSettingsGetSettingsWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/script-settings (the `WorkerScriptSettingsGetSettings` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WorkerScriptSettingsGetSettingsWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerScriptSettingsGetSettingsReply, error)
+
+	// WorkerScriptGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptGetSubdomain` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WorkerScriptGetSubdomainWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerScriptGetSubdomainReply, error)
+
+	// WorkerSubdomainGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	WorkerSubdomainGetSubdomainWithResponse(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*WorkerSubdomainGetSubdomainReply, error)
 
 	// GetWorkerVersionWithResponse performs a GET /accounts/{account_id}/workers/workers/{worker_id}/versions/{version_id} (the `GetWorkerVersion` operationId) request.
 	//
@@ -5455,40 +4632,6 @@ func (r D1QueryDatabaseReply) ContentType() string {
 	return ""
 }
 
-type PagesProjectGetProjectsReply struct {
-	Body         []byte
-	HTTPResponse *http.Response
-}
-
-// GetBody returns the raw response body bytes
-func (r PagesProjectGetProjectsReply) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r PagesProjectGetProjectsReply) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r PagesProjectGetProjectsReply) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r PagesProjectGetProjectsReply) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type RegistrarDomainRegistrationListReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5557,6 +4700,40 @@ func (r WebAnalyticsListSitesReply) ContentType() string {
 	return ""
 }
 
+type WorkersDomainsListReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r WorkersDomainsListReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WorkersDomainsListReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WorkersDomainsListReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WorkersDomainsListReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type WorkerScriptListWorkersReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -5619,6 +4796,108 @@ func (r WorkerDeploymentsListDeploymentsReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r WorkerDeploymentsListDeploymentsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WorkerScriptSettingsGetSettingsReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r WorkerScriptSettingsGetSettingsReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WorkerScriptSettingsGetSettingsReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WorkerScriptSettingsGetSettingsReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WorkerScriptSettingsGetSettingsReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WorkerScriptGetSubdomainReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r WorkerScriptGetSubdomainReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WorkerScriptGetSubdomainReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WorkerScriptGetSubdomainReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WorkerScriptGetSubdomainReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type WorkerSubdomainGetSubdomainReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+}
+
+// GetBody returns the raw response body bytes
+func (r WorkerSubdomainGetSubdomainReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r WorkerSubdomainGetSubdomainReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r WorkerSubdomainGetSubdomainReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r WorkerSubdomainGetSubdomainReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6154,17 +5433,6 @@ func (c *ClientWithResponses) D1QueryDatabaseWithResponse(ctx context.Context, a
 	return ParseD1QueryDatabaseReply(rsp)
 }
 
-// PagesProjectGetProjectsWithResponse performs a GET /accounts/{account_id}/pages/projects (the `PagesProjectGetProjects` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) PagesProjectGetProjectsWithResponse(ctx context.Context, accountID string, params *PagesProjectGetProjectsParams, reqEditors ...RequestEditorFn) (*PagesProjectGetProjectsReply, error) {
-	rsp, err := c.PagesProjectGetProjects(ctx, accountID, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParsePagesProjectGetProjectsReply(rsp)
-}
-
 // RegistrarDomainRegistrationListWithResponse performs a GET /accounts/{account_id}/registrar/registrations (the `RegistrarDomainRegistrationList` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -6187,6 +5455,17 @@ func (c *ClientWithResponses) WebAnalyticsListSitesWithResponse(ctx context.Cont
 	return ParseWebAnalyticsListSitesReply(rsp)
 }
 
+// WorkersDomainsListWithResponse performs a GET /accounts/{account_id}/workers/domains (the `WorkersDomainsList` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkersDomainsListWithResponse(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*WorkersDomainsListReply, error) {
+	rsp, err := c.WorkersDomainsList(ctx, accountID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkersDomainsListReply(rsp)
+}
+
 // WorkerScriptListWorkersWithResponse performs a GET /accounts/{account_id}/workers/scripts (the `WorkerScriptListWorkers` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -6201,12 +5480,45 @@ func (c *ClientWithResponses) WorkerScriptListWorkersWithResponse(ctx context.Co
 // WorkerDeploymentsListDeploymentsWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/deployments (the `WorkerDeploymentsListDeployments` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) WorkerDeploymentsListDeploymentsWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerDeploymentsListDeploymentsReply, error) {
-	rsp, err := c.WorkerDeploymentsListDeployments(ctx, accountID, scriptName, reqEditors...)
+func (c *ClientWithResponses) WorkerDeploymentsListDeploymentsWithResponse(ctx context.Context, accountID string, scriptName string, params *WorkerDeploymentsListDeploymentsParams, reqEditors ...RequestEditorFn) (*WorkerDeploymentsListDeploymentsReply, error) {
+	rsp, err := c.WorkerDeploymentsListDeployments(ctx, accountID, scriptName, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseWorkerDeploymentsListDeploymentsReply(rsp)
+}
+
+// WorkerScriptSettingsGetSettingsWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/script-settings (the `WorkerScriptSettingsGetSettings` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkerScriptSettingsGetSettingsWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerScriptSettingsGetSettingsReply, error) {
+	rsp, err := c.WorkerScriptSettingsGetSettings(ctx, accountID, scriptName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkerScriptSettingsGetSettingsReply(rsp)
+}
+
+// WorkerScriptGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain (the `WorkerScriptGetSubdomain` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkerScriptGetSubdomainWithResponse(ctx context.Context, accountID string, scriptName string, reqEditors ...RequestEditorFn) (*WorkerScriptGetSubdomainReply, error) {
+	rsp, err := c.WorkerScriptGetSubdomain(ctx, accountID, scriptName, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkerScriptGetSubdomainReply(rsp)
+}
+
+// WorkerSubdomainGetSubdomainWithResponse performs a GET /accounts/{account_id}/workers/subdomain (the `WorkerSubdomainGetSubdomain` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) WorkerSubdomainGetSubdomainWithResponse(ctx context.Context, accountID string, reqEditors ...RequestEditorFn) (*WorkerSubdomainGetSubdomainReply, error) {
+	rsp, err := c.WorkerSubdomainGetSubdomain(ctx, accountID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWorkerSubdomainGetSubdomainReply(rsp)
 }
 
 // GetWorkerVersionWithResponse performs a GET /accounts/{account_id}/workers/workers/{worker_id}/versions/{version_id} (the `GetWorkerVersion` operationId) request.
@@ -6523,22 +5835,6 @@ func ParseD1QueryDatabaseReply(rsp *http.Response) (*D1QueryDatabaseReply, error
 	return response, nil
 }
 
-// ParsePagesProjectGetProjectsReply parses an HTTP response from a PagesProjectGetProjectsWithResponse call
-func ParsePagesProjectGetProjectsReply(rsp *http.Response) (*PagesProjectGetProjectsReply, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &PagesProjectGetProjectsReply{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	return response, nil
-}
-
 // ParseRegistrarDomainRegistrationListReply parses an HTTP response from a RegistrarDomainRegistrationListWithResponse call
 func ParseRegistrarDomainRegistrationListReply(rsp *http.Response) (*RegistrarDomainRegistrationListReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6571,6 +5867,22 @@ func ParseWebAnalyticsListSitesReply(rsp *http.Response) (*WebAnalyticsListSites
 	return response, nil
 }
 
+// ParseWorkersDomainsListReply parses an HTTP response from a WorkersDomainsListWithResponse call
+func ParseWorkersDomainsListReply(rsp *http.Response) (*WorkersDomainsListReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WorkersDomainsListReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
 // ParseWorkerScriptListWorkersReply parses an HTTP response from a WorkerScriptListWorkersWithResponse call
 func ParseWorkerScriptListWorkersReply(rsp *http.Response) (*WorkerScriptListWorkersReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -6596,6 +5908,54 @@ func ParseWorkerDeploymentsListDeploymentsReply(rsp *http.Response) (*WorkerDepl
 	}
 
 	response := &WorkerDeploymentsListDeploymentsReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseWorkerScriptSettingsGetSettingsReply parses an HTTP response from a WorkerScriptSettingsGetSettingsWithResponse call
+func ParseWorkerScriptSettingsGetSettingsReply(rsp *http.Response) (*WorkerScriptSettingsGetSettingsReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WorkerScriptSettingsGetSettingsReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseWorkerScriptGetSubdomainReply parses an HTTP response from a WorkerScriptGetSubdomainWithResponse call
+func ParseWorkerScriptGetSubdomainReply(rsp *http.Response) (*WorkerScriptGetSubdomainReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WorkerScriptGetSubdomainReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseWorkerSubdomainGetSubdomainReply parses an HTTP response from a WorkerSubdomainGetSubdomainWithResponse call
+func ParseWorkerSubdomainGetSubdomainReply(rsp *http.Response) (*WorkerSubdomainGetSubdomainReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &WorkerSubdomainGetSubdomainReply{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

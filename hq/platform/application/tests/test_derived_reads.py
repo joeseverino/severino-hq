@@ -44,7 +44,7 @@ DETAILS = {
     "domains": "example.com",
     "relationships": "service:s0.example.com",
     "service.paths": "s0.example.com",
-    "readings": "cloudflare.pages_project",
+    "readings": "cloudflare.worker",
     "credentials": "cloudflare_api",
 }
 SECRET_KEY_NAME = re.compile(r"secret|token|password|private|credential_value", re.IGNORECASE)
@@ -90,7 +90,7 @@ class ApplicationTests(TestCase):
 
         self.assertEqual([item["name"] for item in machines["items"]], ["example-host-0", "example-host-1"])
         self.assertEqual(domains["items"][0]["name"], "example.com")
-        # The Pages project's custom domain is a service nothing declares: observed.
+        # The Worker's custom domain is a service nothing declares: observed.
         self.assertEqual(
             sorted(item["hostname"] for item in domains["items"][0]["services"]),
             ["example.com", "s0.example.com", "s1.example.com"],
@@ -241,13 +241,13 @@ class NoSecretTests(TestCase):
 
     def setUp(self):
         estate(2)
-        row = ProviderInventory.objects.get(kind="cloudflare.pages_project")
+        row = ProviderInventory.objects.get(kind="cloudflare.worker")
         row.records = [{**row.records[0], "api_token": PLANTED, "env_vars": {"KEY": PLANTED}}]
         row.save()
 
     def test_a_reading_returns_only_its_schema_fields(self):
-        found = get_resource("readings", "cloudflare.pages_project", principal=READER)
-        fields = set(OBSERVATIONS["cloudflare.pages_project"].record.model_fields)
+        found = get_resource("readings", "cloudflare.worker", principal=READER)
+        fields = set(OBSERVATIONS["cloudflare.worker"].record.model_fields)
 
         self.assertTrue(found["items"])
         for record in found["items"]:

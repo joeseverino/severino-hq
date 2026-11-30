@@ -3762,56 +3762,6 @@
         "type": "object",
         "description": "One cloudflare.edge_certificate record: Edge certificate."
       },
-      "CloudflarePagesProjectRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "account_id": {
-            "default": "",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "subdomain": {
-            "default": "",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "production_branch": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_id": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_commit": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_created_on": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object",
-        "description": "One cloudflare.pages_project record: Pages project."
-      },
       "CloudflareRedirectRecord": {
         "properties": {
           "connection_ref": {
@@ -3967,7 +3917,7 @@
         "type": "object"
       },
       "CloudflareWorkerRecord": {
-        "description": "One Worker script and the deployment serving it, with what Workers analytics counted of it over the last day and, for a version that binds HQ's answers dataset, its answers by route and status.",
+        "description": "One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.",
         "properties": {
           "connection_ref": {
             "default": "",
@@ -3980,23 +3930,42 @@
           "name": {
             "type": "string"
           },
-          "deployment_id": {
+          "deployments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerDeploymentRecord"
+            },
+            "type": "array"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "workers_dev": {
             "default": "",
             "type": "string"
           },
-          "deployed_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
+          "previews": {
+            "default": false,
+            "type": "boolean"
           },
-          "versions": {
+          "bindings": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerVersionRecord"
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerBindingRecord"
             },
             "type": "array"
+          },
+          "logs": {
+            "default": false,
+            "type": "boolean"
+          },
+          "traces": {
+            "default": false,
+            "type": "boolean"
           },
           "requests": {
             "type": [
@@ -4007,6 +3976,14 @@
             "x-go-type-skip-optional-pointer": false
           },
           "errors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-go-type-skip-optional-pointer": false
+          },
+          "cpu_time_us": {
             "type": [
               "integer",
               "null"
@@ -4068,6 +4045,56 @@
           "status",
           "requests",
           "last_hour"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkerWorkerBindingRecord": {
+        "description": "One binding of a version the Worker serves, by its type and the name the\ncode reads it by; what it points at and any value it carries are never kept.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkerWorkerDeploymentRecord": {
+        "description": "One deployment of a Worker (List Deployments,\nhttps://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "created_on": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "author_email": {
+            "default": "",
+            "type": "string"
+          },
+          "versions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerVersionRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -7921,7 +7948,6 @@
           "cloudflare.d1_database",
           "cloudflare.dns_record",
           "cloudflare.edge_certificate",
-          "cloudflare.pages_project",
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
@@ -7998,7 +8024,6 @@
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
           "ResourceKindCloudflareEdgeCertificate",
-          "ResourceKindCloudflarePagesProject",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
           "ResourceKindCloudflareWorker",
@@ -8105,7 +8130,6 @@
           "cloudflare.d1_database",
           "cloudflare.dns_record",
           "cloudflare.edge_certificate",
-          "cloudflare.pages_project",
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
@@ -8161,7 +8185,6 @@
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
           "SweptCloudflareEdgeCertificate",
-          "SweptCloudflarePagesProject",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",
           "SweptCloudflareWorker",

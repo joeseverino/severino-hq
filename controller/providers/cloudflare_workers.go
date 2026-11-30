@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,21 +11,24 @@ import (
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
-// Each Worker on the account as Cloudflare runs it: the deployment serving
-// it, each version in it with the tag its deploy gave it, what Workers
-// analytics counted of its invocations over the last day, and, where a version
-// binds HQ's answers dataset, how it answered each route over the same day.
+// Each Worker on the account as Cloudflare runs it: its latest deployments
+// and each version in them with the tag its deploy gave it, the bindings of
+// what it serves, its custom domains and workers.dev address, whether its
+// logs and traces are on, what Workers analytics counted of its invocations
+// this month, and, where a version binds HQ's answers dataset, how it
+// answered each route over the last day. Every call is one Workers Scripts
+// Read grants, and the counts one Account Analytics Read grants.
 
-// workersWindow is how far back the invocations are counted.
-const workersWindow = 24 * time.Hour
+// workerDeployments is how many of a Worker's latest deployments are read.
+const workerDeployments = 5
 
-// workersInvocationsQuery groups the window's invocations by Worker, so one
+// workersInvocationsQuery groups the month's invocations by Worker, so one
 // query answers for every Worker on the account. CPU time is in microseconds.
 const workersInvocationsQuery = `query($account: String!, $since: Time!, $until: Time!) {
   viewer {
     accounts(filter: { accountTag: $account }) {
       workersInvocationsAdaptive(limit: 1000, filter: { datetime_geq: $since, datetime_leq: $until }) {
-        sum { requests errors }
+        sum { requests errors cpuTimeUs }
         quantiles { cpuTimeP50 cpuTimeP99 }
         dimensions { scriptName }
       }
@@ -35,8 +39,9 @@ const workersInvocationsQuery = `query($account: String!, $since: Time!, $until:
 // workersInvocations is one Worker's row of the answer.
 type workersInvocations struct {
 	Sum struct {
-		Requests int `json:"requests"`
-		Errors   int `json:"errors"`
+		Requests  int `json:"requests"`
+		Errors    int `json:"errors"`
+		CPUTimeUs int `json:"cpuTimeUs"`
 	} `json:"sum"`
 	Quantiles struct {
 		CPUTimeP50 float32 `json:"cpuTimeP50"`
@@ -47,10 +52,13 @@ type workersInvocations struct {
 	} `json:"dimensions"`
 }
 
-// answersHour is the last part of the window a route's answers are also
-// counted over, which tells a route refusing now from one that refused
-// earlier in the day.
-const answersHour = time.Hour
+// answersWindow is how far back a route's answers are counted, and
+// answersHour the last part of it they are also counted over, which tells a
+// route refusing now from one that refused earlier in the day.
+const (
+	answersWindow = 24 * time.Hour
+	answersHour   = time.Hour
+)
 
 // workersAnswersQuery counts the answers dataset's data points by route and
 // status, each weighed by its _sample_interval so a sampled point counts the
@@ -79,6 +87,27 @@ type workersInvocationsAnswer struct {
 	} `json:"viewer"`
 }
 
+// workerBinding is any binding, by the type and name every kind of one has.
+type workerBinding struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
+// workerSettings is a Worker's observability. A logs or traces block left
+// out is not set: logs then follow observability itself, and traces are off
+// (developers.cloudflare.com/workers/observability/traces/).
+type workerSettings struct {
+	Observability struct {
+		Enabled bool `json:"enabled"`
+		Logs    *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"logs"`
+		Traces *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"traces"`
+	} `json:"observability"`
+}
+
 func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 	found := []any{}
 	for _, ref := range r.cloudflareAPIRefs() {
@@ -88,6 +117,10 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 		}
 		client := r.cloudflare(runtime.ConnectionProviderCloudflareAPI, ref)
 		scripts, err := cloudflareOptional[[]cfapi.WorkersScriptResponse](cloudflareResult(client.WorkerScriptListWorkersWithResponse(ctx, account)))
+		if err != nil {
+			return nil, err
+		}
+		domains, err := cloudflareOptional[[]cfapi.WorkersDomain](cloudflareResult(client.WorkersDomainsListWithResponse(ctx, account)))
 		if err != nil {
 			return nil, err
 		}
@@ -104,6 +137,12 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 				return nil, err
 			}
 			record.ConnectionRef = ref
+			record.Domains = []string{}
+			for _, domain := range domains {
+				if domain.Service == script.ID {
+					record.Domains = append(record.Domains, domain.Hostname)
+				}
+			}
 			if counted {
 				if answers, err := r.cloudflareWorkersAnswers(ctx, account, ref); err != nil {
 					refuse(ctx, runtime.PartAnswers, ref, "", err)
@@ -112,9 +151,9 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 				}
 			}
 			if invocationsErr == nil {
-				// A Worker nothing invoked in the window has no row: none of each.
+				// A Worker nothing invoked this month has no row: none of each.
 				counted := invocations[script.ID]
-				record.Requests, record.Errors = &counted.Sum.Requests, &counted.Sum.Errors
+				record.Requests, record.Errors, record.CPUTimeUs = &counted.Sum.Requests, &counted.Sum.Errors, &counted.Sum.CPUTimeUs
 				if counted.Sum.Requests > 0 {
 					record.CPUTimeP50Us, record.CPUTimeP99Us = &counted.Quantiles.CPUTimeP50, &counted.Quantiles.CPUTimeP99
 				}
@@ -125,32 +164,96 @@ func (r *Registry) cloudflareWorkers(ctx context.Context) ([]any, error) {
 	return found, nil
 }
 
-// cloudflareWorker is one Worker and its latest deployment, the first the
-// list answers, with each of its versions' number and tag, and whether a
-// version it serves binds HQ's answers dataset.
+// cloudflareWorker is one Worker: its latest deployments, newest first, with
+// each version's number and tag; the bindings of the versions the first
+// serves, and whether one binds HQ's answers dataset; where it answers on
+// workers.dev; and its observability.
 func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWithResponses, account, name string) (runtime.CloudflareWorkerRecord, bool, error) {
-	record := runtime.CloudflareWorkerRecord{AccountID: account, Name: name}
+	record := runtime.CloudflareWorkerRecord{AccountID: account, Name: name, Deployments: []runtime.CloudflareWorkerWorkerDeploymentRecord{}, Bindings: []runtime.CloudflareWorkerWorkerBindingRecord{}}
 	listed, err := cloudflareOptional[struct {
 		Deployments []cfapi.WorkersDeployment `json:"deployments"`
-	}](cloudflareResult(client.WorkerDeploymentsListDeploymentsWithResponse(ctx, account, name)))
-	if err != nil || len(listed.Deployments) == 0 {
+	}](cloudflareResult(client.WorkerDeploymentsListDeploymentsWithResponse(ctx, account, name, &cfapi.WorkerDeploymentsListDeploymentsParams{PerPage: new(workerDeployments)})))
+	if err != nil {
 		return record, false, err
 	}
-	deployment := listed.Deployments[0]
-	record.DeploymentID, record.DeployedAt = deployment.ID, deployment.CreatedOn
-	record.Versions = []runtime.CloudflareWorkerWorkerVersionRecord{}
+	versions := map[string]cfapi.WorkersVersion{}
 	counted := false
-	for _, serving := range deployment.Versions {
-		version, err := cloudflareOptional[cfapi.WorkersVersion](cloudflareResult(client.GetWorkerVersionWithResponse(ctx, account, name, serving.VersionID)))
+	for index, deployment := range listed.Deployments[:min(len(listed.Deployments), workerDeployments)] {
+		read := runtime.CloudflareWorkerWorkerDeploymentRecord{ID: deployment.ID, CreatedOn: deployment.CreatedOn, Source: deployment.Source, AuthorEmail: deployment.AuthorEmail, Versions: []runtime.CloudflareWorkerWorkerVersionRecord{}}
+		for _, serving := range deployment.Versions {
+			version, known := versions[serving.VersionID]
+			if !known {
+				if version, err = cloudflareOptional[cfapi.WorkersVersion](cloudflareResult(client.GetWorkerVersionWithResponse(ctx, account, name, serving.VersionID))); err != nil {
+					return record, false, err
+				}
+				versions[serving.VersionID] = version
+			}
+			read.Versions = append(read.Versions, runtime.CloudflareWorkerWorkerVersionRecord{
+				ID: serving.VersionID, Number: version.Number, Percentage: serving.Percentage, Tag: strings.TrimSpace(version.Annotations.WorkersTag),
+			})
+			if index == 0 {
+				if record.Bindings, err = withBindings(record.Bindings, version.Bindings); err != nil {
+					return record, false, err
+				}
+				counted = counted || bindsAnswers(version.Bindings)
+			}
+		}
+		record.Deployments = append(record.Deployments, read)
+	}
+	reach, err := cloudflareOptional[cfapi.WorkersSubdomain](cloudflareResult(client.WorkerScriptGetSubdomainWithResponse(ctx, account, name)))
+	if err != nil {
+		return record, false, err
+	}
+	record.Previews = reach.PreviewsEnabled
+	if reach.Enabled {
+		subdomain, err := r.cloudflareWorkersSubdomain(ctx, client, account)
 		if err != nil {
 			return record, false, err
 		}
-		record.Versions = append(record.Versions, runtime.CloudflareWorkerWorkerVersionRecord{
-			ID: serving.VersionID, Number: version.Number, Percentage: serving.Percentage, Tag: strings.TrimSpace(version.Annotations.WorkersTag),
-		})
-		counted = counted || bindsAnswers(version.Bindings)
+		record.WorkersDev = name + "." + subdomain + ".workers.dev"
 	}
+	settings, err := cloudflareOptional[workerSettings](cloudflareResult(client.WorkerScriptSettingsGetSettingsWithResponse(ctx, account, name)))
+	if err != nil {
+		return record, false, err
+	}
+	seen := settings.Observability
+	record.Logs = seen.Enabled
+	if seen.Logs != nil {
+		record.Logs = seen.Logs.Enabled
+	}
+	record.Traces = seen.Traces != nil && seen.Traces.Enabled
 	return record, counted, nil
+}
+
+// cloudflareWorkersSubdomain is the account's workers.dev subdomain, read
+// once per sweep and only for a Worker that answers there.
+func (r *Registry) cloudflareWorkersSubdomain(ctx context.Context, client *cfapi.ClientWithResponses, account string) (string, error) {
+	return cached(ctx, "cloudflare-workers-subdomain:"+account, func() (string, error) {
+		found, err := cloudflareOptional[cfapi.WorkersSubdomain2](cloudflareResult(client.WorkerSubdomainGetSubdomainWithResponse(ctx, account)))
+		if err == nil && found.Subdomain == "" {
+			err = &ProviderError{Message: "cloudflare answered no workers.dev subdomain for a Worker served there"}
+		}
+		return found.Subdomain, err
+	})
+}
+
+// withBindings adds each binding not already held, by its type and name.
+func withBindings(held []runtime.CloudflareWorkerWorkerBindingRecord, bindings cfapi.WorkersBindings) ([]runtime.CloudflareWorkerWorkerBindingRecord, error) {
+	for _, binding := range bindings {
+		raw, err := binding.MarshalJSON()
+		if err != nil {
+			return held, err
+		}
+		read, err := cloudflareDecode[workerBinding](raw, "Worker binding")
+		if err != nil {
+			return held, err
+		}
+		found := runtime.CloudflareWorkerWorkerBindingRecord{Type: read.Type, Name: read.Name}
+		if found.Type != "" && found.Name != "" && !slices.Contains(held, found) {
+			held = append(held, found)
+		}
+	}
+	return held, nil
 }
 
 // bindsAnswers is whether one of a version's bindings is HQ's answers dataset.
@@ -170,7 +273,7 @@ func bindsAnswers(bindings cfapi.WorkersBindings) bool {
 // status over the window and its last hour.
 func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref string) ([]runtime.CloudflareWorkerWorkerAnswersRecord, error) {
 	until := r.Now().UTC().Truncate(time.Minute)
-	query := fmt.Sprintf(workersAnswersQuery, runtime.WorkerAnswersDatasetHQEvents, until.Add(-answersHour).Unix(), until.Add(-workersWindow).Unix(), until.Unix())
+	query := fmt.Sprintf(workersAnswersQuery, runtime.WorkerAnswersDatasetHQEvents, until.Add(-answersHour).Unix(), until.Add(-answersWindow).Unix(), until.Unix())
 	data, err := r.cloudflareSQL(ctx, account, query, ref)
 	if err != nil {
 		return nil, err
@@ -186,11 +289,14 @@ func (r *Registry) cloudflareWorkersAnswers(ctx context.Context, account, ref st
 	return found, nil
 }
 
-// cloudflareWorkersInvocations is each Worker's invocations over the window, by name.
+// cloudflareWorkersInvocations is each Worker's invocations this month, by
+// name: since the first of the month in UTC, which the dataset's one-month
+// range always holds.
 func (r *Registry) cloudflareWorkersInvocations(ctx context.Context, account, ref string) (map[string]workersInvocations, error) {
 	until := r.Now().UTC().Truncate(time.Minute)
+	since := time.Date(until.Year(), until.Month(), 1, 0, 0, 0, 0, time.UTC)
 	data, err := r.cloudflareGraphQL(ctx, workersInvocationsQuery, map[string]string{
-		"account": account, "since": until.Add(-workersWindow).Format(time.RFC3339), "until": until.Format(time.RFC3339),
+		"account": account, "since": since.Format(time.RFC3339), "until": until.Format(time.RFC3339),
 	}, ref)
 	if err != nil {
 		return nil, err

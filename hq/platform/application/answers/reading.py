@@ -60,9 +60,7 @@ class ReadingItem(ReadingRow, Aged):
     ]
     relation: Annotated[
         str,
-        Describe(
-            "What a record is to what it joins, a short phrase such as `Served by Pages project`; empty for none."
-        ),
+        Describe("What a record is to what it joins, a short phrase such as `Runs on Worker`; empty for none."),
     ]
     requires: Annotated[list[str], Describe("The permissions the read needs, each as the service names it.")]
     refusal: Annotated[

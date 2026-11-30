@@ -120,11 +120,10 @@ def estate():
         },
     )
     store(
-        "cloudflare.pages_project",
+        "cloudflare.worker",
         {
             "connection_ref": CLOUDFLARE,
             "name": "example-site",
-            "subdomain": "example-site.pages.dev",
             "domains": ["example.com"],
         },
     )

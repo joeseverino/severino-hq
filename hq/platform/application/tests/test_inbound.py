@@ -326,9 +326,10 @@ class EventsWorkerTests(TestCase):
                             {"id": f"example-{tag}", "number": 1, "percentage": 100 / len(tags), "tag": tag}
                             for tag in tags
                         ]
+                        deployments = [{"id": "example-deployment", "versions": versions}] if tags else []
                         store(
                             "cloudflare.worker",
-                            {"connection_ref": "example-cloudflare", "name": "hq-events", "versions": versions},
+                            {"connection_ref": "example-cloudflare", "name": "hq-events", "deployments": deployments},
                         )
 
                         self.assertEqual(events_worker().behind, behind)

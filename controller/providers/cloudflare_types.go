@@ -71,18 +71,6 @@ func (c CloudflareRegistration) MarshalJSON() ([]byte, error) {
 	}{c.ExpiresAt, c.AutoRenew, c.Locked, c.Status, c.Registrar})
 }
 
-type CloudflarePagesProjectRecord struct {
-	ConnectionRef       string   `json:"connection_ref"`
-	AccountID           string   `json:"account_id"`
-	Name                string   `json:"name"`
-	Subdomain           string   `json:"subdomain"`
-	Domains             []string `json:"domains"`
-	ProductionBranch    string   `json:"production_branch"`
-	DeploymentID        string   `json:"deployment_id"`
-	DeploymentCommit    string   `json:"deployment_commit"`
-	DeploymentCreatedOn string   `json:"deployment_created_on"`
-}
-
 type CloudflareD1DatabaseRecord struct {
 	ConnectionRef string `json:"connection_ref"`
 	AccountID     string `json:"account_id"`

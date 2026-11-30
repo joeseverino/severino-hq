@@ -11,7 +11,8 @@ encodes = [
 
 # What each call's envelope result is decoded as. Access applications, DNS
 # records, page rules, rulesets and zone settings are unions the provider
-# decodes into its own types (cloudflare_types.go).
+# decodes into its own types (cloudflare_types.go), and a Worker's settings
+# are read for whether its logs and traces blocks are there at all.
 [decodes]
 accounts-list-accounts = ["iam_account"]
 access-service-tokens-list-service-tokens = ["access_service-tokens"]
@@ -23,24 +24,29 @@ d1-list-databases = ["d1_database-response"]
 getWorkerVersion = ["workers_Version"]
 getZoneRuleset = ["rulesets_RedirectFromValue"]
 notification-history-list-history = ["aaa_history"]
-pages-project-get-projects = ["pages_project"]
 registrar-domain-registration-list = ["registrar-api_registration"]
 user-api-tokens-verify-token = ["iam_token_verify_response_single_segment"]
 web-analytics-list-sites = ["rum_site"]
 worker-deployments-list-deployments = ["workers_deployment"]
+worker-script-get-subdomain = ["workers_subdomain"]
 worker-script-list-workers = ["workers_script-response"]
+worker-subdomain-get-subdomain = ["workers_subdomain-2"]
+"workers.domains.list" = ["workers_Domain"]
 zones-get = ["zones_zone"]
 
-# A Worker is read for its name, its deployment and each version's number,
-# tag and the Analytics Engine datasets it binds; its code, its other
-# bindings and its settings are never decoded.
+# A Worker is read for its name, its deployments, each version's number, tag
+# and bindings (each binding's type and name, and the Analytics Engine
+# dataset), its custom domains, its workers.dev subdomain and its
+# observability; its code, what a binding holds and its other settings are
+# never decoded.
 [keep]
 workers_Version = ["id", "number", "annotations", "bindings"]
 # An alert is read for its type, its policy and when it was sent; its body and
 # the address it went to are never decoded.
 aaa_history = ["id", "alert_type", "name", "description", "policy_id", "mechanism_type", "sent"]
 workers_binding_item = ["workers_binding_kind_analytics_engine"]
-workers_deployment = ["id", "created_on", "versions"]
+workers_Domain = ["hostname", "service"]
+workers_deployment = ["id", "created_on", "source", "author_email", "versions"]
 workers_script-response = ["id"]
 
 # Every list is read page by page to its end; certificate packs of every
@@ -55,9 +61,10 @@ d1-list-databases = ["page", "per_page"]
 dns-records-for-a-zone-list-dns-records = ["page", "per_page"]
 listZoneRulesets = ["cursor", "per_page"]
 notification-history-list-history = ["page", "per_page", "since"]
-pages-project-get-projects = ["page", "per_page"]
 registrar-domain-registration-list = ["cursor", "per_page"]
 web-analytics-list-sites = ["page", "per_page"]
+# A Worker's deployments are its latest few, the first page alone.
+worker-deployments-list-deployments = ["per_page"]
 zones-get = ["page", "per_page"]
 
 [go-names]

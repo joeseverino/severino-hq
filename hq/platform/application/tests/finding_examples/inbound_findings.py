@@ -49,12 +49,19 @@ def deployed(*tags: str, name: str = "hq-events", answers: list[dict] | None = N
         "connection_ref": "example-cloudflare",
         "account_id": "0123abcd",
         "name": name,
-        "deployment_id": "example-deployment" if tags else "",
-        "deployed_at": "2026-01-14T18:30:00Z" if tags else None,
-        "versions": [
-            {"id": f"example-{number}", "number": number, "percentage": 100 / len(tags), "tag": tag}
-            for number, tag in enumerate(tags, 7)
-        ],
+        "deployments": [
+            {
+                "id": "example-deployment",
+                "created_on": "2026-01-14T18:30:00Z",
+                "source": "wrangler",
+                "versions": [
+                    {"id": f"example-{number}", "number": number, "percentage": 100 / len(tags), "tag": tag}
+                    for number, tag in enumerate(tags, 7)
+                ],
+            }
+        ]
+        if tags
+        else [],
         "requests": 120,
         "errors": 0,
         "answers": answers,

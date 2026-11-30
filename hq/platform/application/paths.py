@@ -449,7 +449,7 @@ def _ingress_certificate(name: str) -> Certificate | None:
 
 
 def _served(name: str) -> list[Hop]:
-    """A reading that serves the name itself: a Pages project."""
+    """A reading that serves the name itself: a Worker."""
 
     for joined in _about(name, facets=("runtime",)):
         return [

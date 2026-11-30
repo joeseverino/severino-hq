@@ -31,7 +31,6 @@ var recordTypes = map[runtime.ResourceKind][]any{
 	runtime.ResourceKindCaddyRoute:                   {CaddyRouteRecord{}},
 	runtime.ResourceKindCloudflareZone:               {CloudflareZoneRecord{}},
 	runtime.ResourceKindCloudflareDNSRecord:          {CloudflareDNSRecordStatus{}},
-	runtime.ResourceKindCloudflarePagesProject:       {CloudflarePagesProjectRecord{}},
 	runtime.ResourceKindCloudflareD1Database:         {CloudflareD1DatabaseRecord{}},
 	runtime.ResourceKindCloudflareContactSubmission:  {runtime.CloudflareContactSubmissionRecord{}},
 	runtime.ResourceKindCloudflareAccessApp:          {CloudflareAccessAppRecord{}},

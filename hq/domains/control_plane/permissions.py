@@ -50,7 +50,6 @@ class Cloudflare(Permission):
     ACCESS_SERVICE_TOKENS_READ = "Access: Service Tokens Read", "account"
     ACCOUNT_ANALYTICS_READ = "Account Analytics Read", "account"
     ACCOUNT_SETTINGS_READ = "Account Settings Read", "account"
-    PAGES_READ = "Cloudflare Pages Read", "account", "Pages Read"
     TUNNEL_READ = "Cloudflare Tunnel Read", "account"
     D1_READ = "D1 Read", "account"
     D1_EDIT = "D1 Edit", "account", "D1 Write"

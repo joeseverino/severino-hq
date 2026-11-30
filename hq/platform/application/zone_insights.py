@@ -54,7 +54,7 @@ def services(zone) -> ZoneInsight | None:
 
     Counted from the service catalog, which decides what a service is and
     when one is parked. Readings joined to names in the domain add what serves
-    them (a Pages project) and how many sit behind an overlay (Access).
+    them (a Worker) and how many sit behind an overlay (Access).
     """
 
     members = services_by_zone(zones.zone_names()).get(zone.zone, ())

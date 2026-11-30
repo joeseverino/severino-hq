@@ -128,7 +128,7 @@ class ObservationSpec:
     title: Callable[[Mapping[str, Any]], str] = lambda _record: ""
     describe: Callable[[Mapping[str, Any]], str] = _blank
     # What a record is to the subject it joins, as a short present-tense
-    # phrase shown beside its title: "Served by Pages project".
+    # phrase shown beside its title: "Runs on Worker".
     relation: str = ""
     # The phrase when the join was through ``addresses``, through
     # ``containers``, as the container says it, or through ``keys``, as the

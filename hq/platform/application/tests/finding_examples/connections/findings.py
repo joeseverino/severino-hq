@@ -87,7 +87,7 @@ EXAMPLES = (
             ),
             # A credential refused says refused, in the provider's words.
             Example(
-                readings={"cloudflare.pages_project": stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="x")},
+                readings={"cloudflare.alert": stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="x")},
                 given=lambda: connection("cloudflare_api", "example-cf"),
                 raises=(on("Cloudflare API", "Credential refused"),),
             ),

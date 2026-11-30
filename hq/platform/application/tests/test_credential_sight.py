@@ -41,11 +41,11 @@ class ExampleRecord(ObservationRecord):
 
 
 EXAMPLE = ObservationSpec(
-    "example.pages_project",
+    "example.account_setting",
     "cloudflare_api",
-    "Pages project",
+    "Account setting",
     ExampleRecord,
-    requires=(Cloudflare.PAGES_READ,),
+    requires=(Cloudflare.ACCOUNT_SETTINGS_READ,),
 )
 
 

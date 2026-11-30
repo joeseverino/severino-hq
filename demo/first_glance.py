@@ -229,11 +229,21 @@ _DELIVERED = {"status": "OK", "status_code": 200, "delivered_at": iso(timedelta(
 
 def _deployed_worker(record: dict) -> dict:
     """The events Worker deployed from the commit production runs, which
-    holds the secret Tailscale signs with, so its deliveries are accepted."""
+    holds the secret Tailscale signs with, so its deliveries are accepted;
+    the site taken off workers.dev."""
 
+    if record["name"] != inbound_worker.SETTINGS["name"]:
+        return {**record, "workers_dev": ""}
     answers = [{**answer, "status": 202} if answer["route"] == "/tailscale" else answer for answer in record["answers"]]
-    versions = [{**version, "tag": inbound_worker.deploy_tag()} for version in record["versions"]]
-    return {**record, "deployed_at": iso(timedelta(hours=1)), "versions": versions, "answers": answers}
+    latest = record["deployments"][0]
+    versions = [{**version, "tag": inbound_worker.deploy_tag()} for version in latest["versions"]]
+    deployed = {
+        **latest,
+        "id": "example-deployment-current",
+        "created_on": iso(timedelta(hours=1)),
+        "versions": versions,
+    }
+    return {**record, "deployments": [deployed, *record["deployments"]], "answers": answers}
 
 
 def _repository(record: dict) -> dict:

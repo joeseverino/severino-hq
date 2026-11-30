@@ -182,18 +182,39 @@ def zone():
             "expires_on": (now() + timedelta(days=71)).isoformat(),
         },
     )
-    # The events Worker, deployed before HQ's routes last changed.
+    # The events Worker, deployed before HQ's routes last changed, answering
+    # on workers.dev alone.
     store(
         "cloudflare.worker",
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
             "name": "hq-events",
-            "deployment_id": "example-deployment",
-            "deployed_at": iso(timedelta(days=6)),
-            "versions": [{"id": "example-version", "number": 14, "percentage": 100, "tag": ""}],
-            "requests": 1_284,
+            "deployments": [
+                {
+                    "id": "example-deployment",
+                    "created_on": iso(timedelta(days=6)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [{"id": "example-version", "number": 14, "percentage": 100, "tag": ""}],
+                },
+                {
+                    "id": "example-deployment-before",
+                    "created_on": iso(timedelta(days=20)),
+                    "source": "workersci",
+                    "versions": [{"id": "example-version-before", "number": 13, "percentage": 100, "tag": ""}],
+                },
+            ],
+            "workers_dev": "hq-events.example-account.workers.dev",
+            "bindings": [
+                {"type": "durable_object_namespace", "name": "HUB"},
+                {"type": "analytics_engine", "name": "ANSWERS"},
+                {"type": "secret_text", "name": "GITHUB_WEBHOOK_SECRET"},
+            ],
+            "logs": True,
+            "requests": 41_284,
             "errors": 3,
+            "cpu_time_us": 33_521_000,
             "cpu_time_p50_us": 812.0,
             "cpu_time_p99_us": 4_210.0,
             # Tailscale signs with a secret the Worker no longer holds, so
@@ -206,6 +227,34 @@ def zone():
                 {"route": "/cloudflare", "status": 202, "requests": 2, "last_hour": 1},
                 {"route": "/socket", "status": 101, "requests": 6, "last_hour": 0},
             ],
+        },
+        # The zone's site, on its custom domain and still on workers.dev.
+        {
+            "connection_ref": CLOUDFLARE,
+            "account_id": "0123abcd",
+            "name": "example-site",
+            "deployments": [
+                {
+                    "id": "example-site-deployment",
+                    "created_on": iso(timedelta(days=2)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [
+                        {"id": "example-site-version", "number": 32, "percentage": 100, "tag": "6b9ef537d7a0"}
+                    ],
+                },
+            ],
+            "domains": [f"site.{ZONE}"],
+            "workers_dev": "example-site.example-account.workers.dev",
+            "previews": True,
+            "bindings": [{"type": "assets", "name": "ASSETS"}, {"type": "d1", "name": "DB"}],
+            "logs": True,
+            "traces": True,
+            "requests": 9_310,
+            "errors": 0,
+            "cpu_time_us": 50_270_000,
+            "cpu_time_p50_us": 5_430.0,
+            "cpu_time_p99_us": 10_149.0,
         },
     )
     # The edge certificate's renewal, as the alert history keeps it.
@@ -223,9 +272,8 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
-    # The rest of the account: nothing on Pages, D1, Access or tunnels.
+    # The rest of the account: nothing on D1, Access or tunnels.
     for kind in (
-        "cloudflare.pages_project",
         "cloudflare.d1_database",
         "cloudflare.access_app",
         "cloudflare.access_service_token",

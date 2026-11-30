@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -13,9 +14,11 @@ import (
 )
 
 // workerRoutes answer as Cloudflare's API reference shows List Workers, List
-// Deployments and Get Worker Version: two Workers, the first deployed at one
-// version tagged by its deploy and binding HQ's answers dataset among its
-// other bindings.
+// Domains, List Deployments, Get Worker Version, Get Worker subdomain, the
+// account's subdomain and Get Script Settings: two Workers, the first
+// deployed twice, serving one version tagged by its deploy and binding HQ's
+// answers dataset among its other bindings, and answering on workers.dev; the
+// second never deployed, on a custom domain.
 func workerRoutes(graphql, sql http.HandlerFunc) map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /accounts": answer([]any{map[string]any{"id": "acct"}}),
@@ -23,24 +26,38 @@ func workerRoutes(graphql, sql http.HandlerFunc) map[string]http.HandlerFunc {
 			map[string]any{"id": "example-events", "created_on": "2026-01-01T00:00:00Z", "handlers": []string{"fetch"}},
 			map[string]any{"id": "example-quiet"},
 		}),
+		"GET /accounts/acct/workers/domains": answer([]any{map[string]any{
+			"id": "dom-1", "hostname": "site.example.com", "service": "example-quiet", "zone_id": "zone", "zone_name": "example.com", "cert_id": "cert", "environment": "production",
+		}}),
 		"GET /accounts/acct/workers/scripts/example-events/deployments": answer(map[string]any{"deployments": []any{
 			map[string]any{
-				"id": "dep-new", "created_on": "2026-01-09T18:30:00.000000Z", "source": "wrangler", "strategy": "percentage",
+				"id": "dep-new", "created_on": "2026-01-09T18:30:00.000000Z", "source": "wrangler", "strategy": "percentage", "author_email": "someone@example.com",
 				"versions":    []any{map[string]any{"version_id": "ver-7", "percentage": 100}},
 				"annotations": map[string]any{"workers/triggered_by": "deployment"},
 			},
-			map[string]any{"id": "dep-old", "created_on": "2026-01-02T00:00:00Z", "source": "wrangler", "strategy": "percentage", "versions": []any{map[string]any{"version_id": "ver-6", "percentage": 100}}},
+			map[string]any{"id": "dep-old", "created_on": "2026-01-02T00:00:00Z", "source": "dash", "strategy": "percentage", "versions": []any{map[string]any{"version_id": "ver-6", "percentage": 100}}},
 		}}),
 		"GET /accounts/acct/workers/workers/example-events/versions/ver-7": answer(map[string]any{
 			"id": "ver-7", "number": 7, "created_on": "2026-01-09T18:29:00Z", "urls": []any{},
 			"annotations": map[string]any{"workers/tag": "0123456789abcdef0123456789abcdef", "workers/triggered_by": "upload"},
 			"bindings": []any{
 				map[string]any{"type": "durable_object_namespace", "name": "HUB", "class_name": "Hub"},
-				map[string]any{"type": "secret_text", "name": "GITHUB_WEBHOOK_SECRET"},
+				map[string]any{"type": "plain_text", "name": "GREETING", "text": "a value never kept"},
 				map[string]any{"type": "analytics_engine", "name": "ANSWERS", "dataset": "hq_events"},
 			},
 		}),
-		"GET /accounts/acct/workers/scripts/example-quiet/deployments": answer(map[string]any{"deployments": []any{}}),
+		"GET /accounts/acct/workers/workers/example-events/versions/ver-6": answer(map[string]any{
+			"id": "ver-6", "number": 6, "bindings": []any{map[string]any{"type": "d1", "name": "OLD", "id": "db"}},
+		}),
+		"GET /accounts/acct/workers/scripts/example-events/subdomain": answer(map[string]any{"enabled": true, "previews_enabled": false}),
+		"GET /accounts/acct/workers/subdomain":                        answer(map[string]any{"subdomain": "example-account"}),
+		"GET /accounts/acct/workers/scripts/example-events/script-settings": answer(map[string]any{
+			"logpush": false, "tags": []any{}, "tail_consumers": []any{},
+			"observability": map[string]any{"enabled": true, "logs": map[string]any{"enabled": false, "invocation_logs": true}, "traces": map[string]any{"enabled": true}},
+		}),
+		"GET /accounts/acct/workers/scripts/example-quiet/deployments":     answer(map[string]any{"deployments": []any{}}),
+		"GET /accounts/acct/workers/scripts/example-quiet/subdomain":       answer(map[string]any{"enabled": false, "previews_enabled": true}),
+		"GET /accounts/acct/workers/scripts/example-quiet/script-settings": answer(map[string]any{"observability": map[string]any{"enabled": true}}),
 		"POST /graphql": graphql,
 		"POST /accounts/acct/analytics_engine/sql": sql,
 	}
@@ -67,10 +84,13 @@ func answers(asked *string, rows ...map[string]any) http.HandlerFunc {
 	}
 }
 
-// The serving deployment is the list's first, with each of its versions'
-// number and tag, and a Worker's last day of invocations is its row of one
-// query over the account; a Worker with no row was not invoked.
-func TestWorkersReadDeploymentsAndInvocations(t *testing.T) {
+// A Worker's deployments are its latest, newest first, each version with its
+// number and tag; its bindings are the serving versions' by type and name
+// alone; it answers at its custom domains and, where enabled, its
+// workers.dev address; logs follow observability unless a logs block says
+// otherwise; and its invocations this month are its row of one query over
+// the account, a Worker with no row not invoked.
+func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	var window map[string]string
 	graphql := func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
@@ -80,31 +100,47 @@ func TestWorkersReadDeploymentsAndInvocations(t *testing.T) {
 		window = request.Variables
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"viewer": map[string]any{"accounts": []any{map[string]any{
 			"workersInvocationsAdaptive": []any{map[string]any{
-				"sum": map[string]any{"requests": 120, "errors": 3, "subrequests": 0}, "quantiles": map[string]any{"cpuTimeP50": 206, "cpuTimeP99": 1800.5},
+				"sum": map[string]any{"requests": 120, "errors": 3, "subrequests": 0, "cpuTimeUs": 91_000}, "quantiles": map[string]any{"cpuTimeP50": 206, "cpuTimeP99": 1800.5},
 				"dimensions": map[string]any{"scriptName": "example-events"},
 			}},
 		}}}}})
 	}
 	var query string
-	r, _ := newCloudflare(t, workerRoutes(graphql, answers(&query)))
+	r, fake := newCloudflare(t, workerRoutes(graphql, answers(&query)))
 	records, err := r.cloudflareWorkers(t.Context())
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	if window["account"] != "acct" || window["since"] != "2026-01-09T12:00:00Z" || window["until"] != "2026-01-10T12:00:00Z" {
+	if window["account"] != "acct" || window["since"] != "2026-01-01T00:00:00Z" || window["until"] != "2026-01-10T12:00:00Z" {
 		t.Errorf("window %v", window)
 	}
 	events := records[0].(runtime.CloudflareWorkerRecord)
-	version := runtime.CloudflareWorkerWorkerVersionRecord{ID: "ver-7", Number: 7, Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}
-	if events.Name != "example-events" || events.DeploymentID != "dep-new" || events.DeployedAt != "2026-01-09T18:30:00.000000Z" || len(events.Versions) != 1 || events.Versions[0] != version {
-		t.Errorf("%+v", events)
+	want := []runtime.CloudflareWorkerWorkerDeploymentRecord{
+		{ID: "dep-new", CreatedOn: "2026-01-09T18:30:00.000000Z", Source: "wrangler", AuthorEmail: "someone@example.com", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-7", Number: 7, Percentage: 100, Tag: "0123456789abcdef0123456789abcdef"}}},
+		{ID: "dep-old", CreatedOn: "2026-01-02T00:00:00Z", Source: "dash", Versions: []runtime.CloudflareWorkerWorkerVersionRecord{{ID: "ver-6", Number: 6, Percentage: 100}}},
 	}
-	if *events.Requests != 120 || *events.Errors != 3 || *events.CPUTimeP50Us != 206 || *events.CPUTimeP99Us != 1800.5 {
+	if events.Name != "example-events" || !reflect.DeepEqual(events.Deployments, want) {
+		t.Errorf("deployments %+v", events.Deployments)
+	}
+	bindings := []runtime.CloudflareWorkerWorkerBindingRecord{{Type: "durable_object_namespace", Name: "HUB"}, {Type: "plain_text", Name: "GREETING"}, {Type: "analytics_engine", Name: "ANSWERS"}}
+	if !slices.Equal(events.Bindings, bindings) {
+		t.Errorf("bindings %+v", events.Bindings)
+	}
+	if events.WorkersDev != "example-events.example-account.workers.dev" || events.Previews || len(events.Domains) != 0 || events.Logs || !events.Traces {
+		t.Errorf("addresses and settings %+v", events)
+	}
+	if *events.Requests != 120 || *events.Errors != 3 || *events.CPUTimeUs != 91_000 || *events.CPUTimeP50Us != 206 || *events.CPUTimeP99Us != 1800.5 {
 		t.Errorf("invocations %+v", events)
 	}
 	quiet := records[1].(runtime.CloudflareWorkerRecord)
-	if quiet.DeploymentID != "" || *quiet.Requests != 0 || *quiet.Errors != 0 || quiet.CPUTimeP50Us != nil {
+	if len(quiet.Deployments) != 0 || *quiet.Requests != 0 || *quiet.Errors != 0 || *quiet.CPUTimeUs != 0 || quiet.CPUTimeP50Us != nil {
 		t.Errorf("%+v", quiet)
+	}
+	if !slices.Equal(quiet.Domains, []string{"site.example.com"}) || quiet.WorkersDev != "" || !quiet.Previews || !quiet.Logs || quiet.Traces {
+		t.Errorf("addresses and settings %+v", quiet)
+	}
+	if asked := fake.count("GET", "/accounts/acct/workers/subdomain"); asked != 1 {
+		t.Errorf("the account's subdomain was read %d times", asked)
 	}
 }
 
@@ -150,7 +186,7 @@ func TestWorkersInvocationsRefusedIsARefusedPart(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	if events := records[0].(runtime.CloudflareWorkerRecord); events.Requests != nil || events.Errors != nil || events.Versions[0].Tag == "" {
+	if events := records[0].(runtime.CloudflareWorkerRecord); events.Requests != nil || events.Errors != nil || events.Deployments[0].Versions[0].Tag == "" {
 		t.Errorf("%+v", events)
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartInvocations || ledger.entries[0].Refusal != runtime.FailureClassPermission {
@@ -172,7 +208,7 @@ func TestWorkersAnswersRefusedIsARefusedPart(t *testing.T) {
 	if err != nil || len(records) != 2 {
 		t.Fatalf("%v %+v", err, records)
 	}
-	if events := records[0].(runtime.CloudflareWorkerRecord); events.Answers != nil || events.Requests == nil || len(events.Versions) != 1 {
+	if events := records[0].(runtime.CloudflareWorkerRecord); events.Answers != nil || events.Requests == nil || len(events.Deployments) != 2 {
 		t.Errorf("%+v", events)
 	}
 	if len(ledger.entries) != 1 || ledger.entries[0].Part != runtime.PartAnswers || ledger.entries[0].Refusal != runtime.FailureClassPermission || !strings.Contains(ledger.entries[0].Reason, "Authorization error") {

@@ -1028,7 +1028,6 @@ const (
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
-	ResourceKindCloudflarePagesProject       ResourceKind = "cloudflare.pages_project"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
 	ResourceKindCloudflareWorker             ResourceKind = "cloudflare.worker"
@@ -1123,8 +1122,6 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindCloudflareDNSRecord:
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
-		return true
-	case ResourceKindCloudflarePagesProject:
 		return true
 	case ResourceKindCloudflareRedirect:
 		return true
@@ -1369,7 +1366,6 @@ const (
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
-	SweptCloudflarePagesProject       SweptKind = "cloudflare.pages_project"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
 	SweptCloudflareWorker             SweptKind = "cloudflare.worker"
@@ -1439,8 +1435,6 @@ func (e SweptKind) Valid() bool {
 	case SweptCloudflareDNSRecord:
 		return true
 	case SweptCloudflareEdgeCertificate:
-		return true
-	case SweptCloudflarePagesProject:
 		return true
 	case SweptCloudflareRedirect:
 		return true
@@ -1945,19 +1939,6 @@ type CloudflareEdgeCertificateRecord struct {
 	Zone                 string   `json:"zone"`
 }
 
-// CloudflarePagesProjectRecord One cloudflare.pages_project record: Pages project.
-type CloudflarePagesProjectRecord struct {
-	AccountID           string   `json:"account_id,omitempty"`
-	ConnectionRef       string   `json:"connection_ref,omitempty"`
-	DeploymentCommit    string   `json:"deployment_commit,omitempty"`
-	DeploymentCreatedOn string   `json:"deployment_created_on,omitempty"`
-	DeploymentID        string   `json:"deployment_id,omitempty"`
-	Domains             []string `json:"domains,omitempty"`
-	Name                string   `json:"name"`
-	ProductionBranch    string   `json:"production_branch,omitempty"`
-	Subdomain           string   `json:"subdomain,omitempty"`
-}
-
 // CloudflareRedirectRecord One cloudflare.redirect record: Redirect.
 type CloudflareRedirectRecord struct {
 	AccountID           string   `json:"account_id,omitempty"`
@@ -2001,19 +1982,24 @@ type CloudflareTunnelTunnelIngressRecord struct {
 	Service  string `json:"service,omitempty"`
 }
 
-// CloudflareWorkerRecord One Worker script and the deployment serving it, with what Workers analytics counted of it over the last day and, for a version that binds HQ's answers dataset, its answers by route and status.
+// CloudflareWorkerRecord One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.
 type CloudflareWorkerRecord struct {
-	AccountID     string                                 `json:"account_id,omitempty"`
-	Answers       *[]CloudflareWorkerWorkerAnswersRecord `json:"answers,omitempty"`
-	ConnectionRef string                                 `json:"connection_ref,omitempty"`
-	CPUTimeP50Us  *float32                               `json:"cpu_time_p50_us,omitempty"`
-	CPUTimeP99Us  *float32                               `json:"cpu_time_p99_us,omitempty"`
-	DeployedAt    string                                 `json:"deployed_at,omitempty"`
-	DeploymentID  string                                 `json:"deployment_id,omitempty"`
-	Errors        *int                                   `json:"errors,omitempty"`
-	Name          string                                 `json:"name"`
-	Requests      *int                                   `json:"requests,omitempty"`
-	Versions      []CloudflareWorkerWorkerVersionRecord  `json:"versions,omitempty"`
+	AccountID     string                                   `json:"account_id,omitempty"`
+	Answers       *[]CloudflareWorkerWorkerAnswersRecord   `json:"answers,omitempty"`
+	Bindings      []CloudflareWorkerWorkerBindingRecord    `json:"bindings,omitempty"`
+	ConnectionRef string                                   `json:"connection_ref,omitempty"`
+	CPUTimeP50Us  *float32                                 `json:"cpu_time_p50_us,omitempty"`
+	CPUTimeP99Us  *float32                                 `json:"cpu_time_p99_us,omitempty"`
+	CPUTimeUs     *int                                     `json:"cpu_time_us,omitempty"`
+	Deployments   []CloudflareWorkerWorkerDeploymentRecord `json:"deployments,omitempty"`
+	Domains       []string                                 `json:"domains,omitempty"`
+	Errors        *int                                     `json:"errors,omitempty"`
+	Logs          bool                                     `json:"logs,omitempty"`
+	Name          string                                   `json:"name"`
+	Previews      bool                                     `json:"previews,omitempty"`
+	Requests      *int                                     `json:"requests,omitempty"`
+	Traces        bool                                     `json:"traces,omitempty"`
+	WorkersDev    string                                   `json:"workers_dev,omitempty"`
 }
 
 // CloudflareWorkerWorkerAnswersRecord How many requests to one route the Worker answered with one status.
@@ -2022,6 +2008,23 @@ type CloudflareWorkerWorkerAnswersRecord struct {
 	Requests int    `json:"requests"`
 	Route    string `json:"route"`
 	Status   int    `json:"status"`
+}
+
+// CloudflareWorkerWorkerBindingRecord One binding of a version the Worker serves, by its type and the name the
+// code reads it by; what it points at and any value it carries are never kept.
+type CloudflareWorkerWorkerBindingRecord struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// CloudflareWorkerWorkerDeploymentRecord One deployment of a Worker (List Deployments,
+// https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).
+type CloudflareWorkerWorkerDeploymentRecord struct {
+	AuthorEmail string                                `json:"author_email,omitempty"`
+	CreatedOn   string                                `json:"created_on,omitempty"`
+	ID          string                                `json:"id"`
+	Source      string                                `json:"source,omitempty"`
+	Versions    []CloudflareWorkerWorkerVersionRecord `json:"versions,omitempty"`
 }
 
 // CloudflareWorkerWorkerVersionRecord defines model for CloudflareWorkerWorkerVersionRecord.

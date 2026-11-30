@@ -1,8 +1,9 @@
 {% extends "list_page.html" %}
 {% comment %}
 The events list, then the events Worker as Cloudflare runs it
-(`inbound_events.events_worker`): its deployment, whether that carries the
-routes HQ generates, its last day of invocations, how it answered each route
+(`inbound_events.events_worker`): the facts every page says of a Worker
+(`workers.facts`), whether its deployment carries the routes HQ generates,
+how it answered each route over the last day
 (accepted, refused, and refused for a signature or token that does not match
 its secret) and how its reading stands;
 then every event HQ takes (`inbound_events.taken`): each admitted provider's
@@ -13,15 +14,12 @@ open problems whose fix is read here (`problems`).
 {% with standing=worker.standing %}
 {% section "Worker" %}
   {% facts layout="band" %}
-    {% fact "Version" %}{% if worker.deployed %}{% for number, tag in worker.versions %}{% if not forloop.first %}{% dot %}{% endif %}{{ number|default_if_none:"" }}{% endfor %}{% else %}{{ worker.absent|or_empty }}{% endif %}
-    {% detail %}{% if worker.deployed_at %}<small>Deployed {{ worker.deployed_at|when }}</small>{% endif %}
-    {% endfact %}
-    {% if worker.deployed %}
+    {% for fact in worker.facts %}
+    {% fact fact.label value=fact.value detail=fact.detail %}
+    {% if forloop.first and worker.versions %}
     {% fact "Routes" %}{% if worker.behind %}{% status "Behind" tone="attention" %}{% else %}{% status "Current" tone="good" %}{% endif %}{% endfact %}
     {% endif %}
-    {% fact "Invocations, 24 h" value=worker.requests %}
-    {% fact "Errors, 24 h" value=worker.errors %}
-    {% fact "CPU time, p50" %}{{ worker.cpu_time_p50_ms|measured:"ms,-1" }}{% detail %}{% if worker.cpu_time_p99_ms is not None %}<small>p99 {{ worker.cpu_time_p99_ms|measured:"ms,-1" }}</small>{% endif %}{% endfact %}
+    {% endfor %}
     {% for route in worker.routes %}
     {% fact route.label|add:", 24 h" value=route.said %}
     {% endfor %}

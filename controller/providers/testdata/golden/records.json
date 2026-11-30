@@ -207,21 +207,6 @@
       "expires_on": "example"
     }
   ],
-  "cloudflare.pages_project": [
-    {
-      "connection_ref": "example",
-      "account_id": "example",
-      "name": "example",
-      "subdomain": "example",
-      "domains": [
-        "example"
-      ],
-      "production_branch": "example",
-      "deployment_id": "example",
-      "deployment_commit": "example",
-      "deployment_created_on": "example"
-    }
-  ],
   "cloudflare.redirect": [
     {
       "connection_ref": "example",
@@ -276,22 +261,42 @@
           "status": 1
         }
       ],
+      "bindings": [
+        {
+          "name": "example",
+          "type": "example"
+        }
+      ],
       "connection_ref": "example",
       "cpu_time_p50_us": 1,
       "cpu_time_p99_us": 1,
-      "deployed_at": "example",
-      "deployment_id": "example",
-      "errors": 1,
-      "name": "example",
-      "requests": 1,
-      "versions": [
+      "cpu_time_us": 1,
+      "deployments": [
         {
+          "author_email": "example",
+          "created_on": "example",
           "id": "example",
-          "number": 1,
-          "percentage": 1,
-          "tag": "example"
+          "source": "example",
+          "versions": [
+            {
+              "id": "example",
+              "number": 1,
+              "percentage": 1,
+              "tag": "example"
+            }
+          ]
         }
-      ]
+      ],
+      "domains": [
+        "example"
+      ],
+      "errors": 1,
+      "logs": true,
+      "name": "example",
+      "previews": true,
+      "requests": 1,
+      "traces": true,
+      "workers_dev": "example"
     }
   ],
   "cloudflare.zone": [

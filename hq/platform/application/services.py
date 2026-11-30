@@ -71,7 +71,7 @@ class Service:
     # never part of what HQ asks the controller to make true.
     pinned: bool = False
     # Readings joined to the name that say what serves it, where no record
-    # names an origin: a Pages project with this custom domain.
+    # names an origin: a Worker on this custom domain.
     served_by: tuple[str, ...] = ()
     # Readings joined to the name that supply no facet: an Access application.
     observed: tuple[Joined, ...] = ()

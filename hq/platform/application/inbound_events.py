@@ -6,7 +6,7 @@ finding reads here without being able to say an event happened.
 """
 
 import operator
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import reduce
@@ -17,18 +17,16 @@ from django.utils.text import capfirst
 from pydantic import BaseModel
 
 from hq.domains.control_plane.models import InboundEvent, InboundSource, told_fact
-from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
+from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 lazy from hq.domains.control_plane import inbound_worker
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
-from . import readings
-from .absence import Absent, NoneHeld
+from . import readings, workers
 from .card_items import Answer
 from .derivations import passed
 from .entity_links import provider_label
-from .moments import moment
 from .projection import read_once
 from .record_errors import worded
 from .tone import Phrase, Tone
@@ -205,31 +203,33 @@ class RouteAnswers:
 
 @dataclass(frozen=True, slots=True)
 class EventsWorker:
-    """The events Worker as Cloudflare runs it, from the ``cloudflare.worker``
-    reading: the deployment serving it, its last day of invocations and how
-    it answered each route, none of each where the reading holds none."""
+    """The events Worker as Cloudflare runs it, its row of the
+    ``cloudflare.worker`` reading (``workers``), with how it answered each
+    route over the last day, none where the reading holds none."""
 
     standing: Standing
-    connection_ref: str = ""
-    deployed_at: datetime | None = None
-    # (number, tag) of each version the deployment serves.
-    versions: tuple[tuple[int | None, str], ...] = ()
-    requests: int | None = None
-    errors: int | None = None
-    # CPU time per invocation, in milliseconds.
-    cpu_time_p50_ms: float | None = None
-    cpu_time_p99_ms: float | None = None
+    record: WorkerRecord | None = None
     routes: tuple[RouteAnswers, ...] | None = None
 
     @property
-    def deployed(self) -> bool:
-        return bool(self.versions)
+    def connection_ref(self) -> str:
+        return self.record.connection_ref if self.record else ""
 
     @property
-    def absent(self) -> Absent | None:
-        """Why there is no version, where no deployment serves the Worker."""
+    def deployed_at(self) -> datetime | None:
+        return workers.deployed_at(self.record)
 
-        return None if self.deployed else NoneHeld("deployment")
+    @property
+    def versions(self) -> Sequence[tuple[int | None, str]]:
+        """(number, tag) of each version the deployment serves."""
+
+        return workers.versions(self.record)
+
+    @property
+    def facts(self) -> tuple[workers.WorkerFact, ...]:
+        """What every page says of a Worker, said of this one."""
+
+        return workers.facts(self.record) if self.record else ()
 
     @property
     def behind(self) -> bool:
@@ -250,22 +250,12 @@ def _events_worker() -> EventsWorker:
     row = next(iter(stored_snapshots().get(WORKER_KIND, ())), None)
     spec = OBSERVATIONS[WORKER_KIND]
     found = standing(WORKER_KIND, row, label=spec.label, permissions=tuple(spec.requires))
-    name = inbound_worker.SETTINGS["name"]
-    record: dict[str, Any] = next(
-        (each for each in (row.records if row else ()) if isinstance(each, dict) and each.get("name") == name), {}
-    )
+    record = workers.named(inbound_worker.SETTINGS["name"])
+    answers = record.answers if record else None
     return EventsWorker(
         standing=found,
-        connection_ref=str(record.get("connection_ref", "")),
-        deployed_at=moment(record.get("deployed_at")),
-        versions=tuple(
-            (version.get("number"), str(version.get("tag", ""))) for version in record.get("versions") or ()
-        ),
-        requests=record.get("requests"),
-        errors=record.get("errors"),
-        cpu_time_p50_ms=_milliseconds(record.get("cpu_time_p50_us")),
-        cpu_time_p99_ms=_milliseconds(record.get("cpu_time_p99_us")),
-        routes=None if record.get("answers") is None else _routes(record["answers"]),
+        record=record,
+        routes=None if answers is None else _routes([answer.model_dump() for answer in answers]),
     )
 
 
@@ -300,10 +290,6 @@ def _routes(answers: list[dict[str, Any]]) -> tuple[RouteAnswers, ...]:
             )
         )
     return tuple(found)
-
-
-def _milliseconds(micros: float | None) -> float | None:
-    return None if micros is None else micros / 1000
 
 
 @dataclass(frozen=True, slots=True)

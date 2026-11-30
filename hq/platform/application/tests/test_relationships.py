@@ -99,7 +99,7 @@ def estate(size):
     store("cloudflare.access_app", *apps)
     store("cloudflare.edge_certificate", EDGE)
     store(
-        "cloudflare.pages_project",
+        "cloudflare.worker",
         {
             "connection_ref": "example-cloudflare",
             "account_id": ACCOUNT,
