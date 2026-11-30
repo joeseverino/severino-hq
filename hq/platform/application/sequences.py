@@ -15,8 +15,6 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 
-from django.db.models import QuerySet
-
 lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
@@ -523,10 +521,18 @@ class SequenceSpec[Subject]:
 
         return Flow(self.name, keys)
 
-    def filed(self, key: str) -> QuerySet[OperationRequest]:
-        """The operations filed under ``key`` in this workflow (``flow``), newest first."""
+    def filed(self) -> Mapping[str, tuple[OperationRequest, ...]]:
+        """The operations filed in this workflow (``flow``) under each key,
+        newest first: one read for every subject in a projection scope."""
 
-        return OperationRequest.objects.filter(flows__sequence=self.name, flows__key=key).order_by("-created_at")
+        return read_once(f"sequences.{self.name}.filed", self._filed)
+
+    def _filed(self) -> dict[str, tuple[OperationRequest, ...]]:
+        flows = OperationFlow.objects.filter(sequence=self.name).select_related("operation")
+        filed: dict[str, list[OperationRequest]] = {}
+        for each in flows.order_by("key", "-operation__created_at"):
+            filed.setdefault(each.key, []).append(each.operation)
+        return {key: tuple(operations) for key, operations in filed.items()}
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding it raises (``finds``); one another module raises is that module's."""

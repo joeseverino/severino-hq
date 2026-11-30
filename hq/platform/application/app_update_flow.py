@@ -70,7 +70,7 @@ def _asked(state: UpdateState) -> _Asked:
 
 
 def _of(identity: str, head: str) -> _Asked:
-    asked = list(UPDATE.filed(identity))
+    asked = UPDATE.filed().get(identity, ())
     applies = (each for each in asked if each.action == "run" and CHECK not in (each.input or {}))
     if not head:
         return _Asked(apply=next(applies, None))

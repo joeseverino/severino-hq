@@ -9,7 +9,7 @@ run, and the look."""
 from dataclasses import dataclass
 from functools import cached_property
 
-from hq.domains.control_plane.models import OperationFlow, OperationRequest
+from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .asks import DONE, FAILED, IDLE, RUNNING, Standing
@@ -63,11 +63,7 @@ SETTLED = StepSpec("Settled", _settled, HOST, waiting="After the run")
 def _subjects() -> dict[str, FindingRun]:
     """Each finding a run was started from, by its key, with the newest run."""
 
-    filed = OperationFlow.objects.filter(sequence=FINDING_RUN.name).select_related("operation")
-    newest: dict[str, OperationRequest] = {}
-    for each in filed.order_by("key", "operation__created_at"):
-        newest[each.key] = each.operation
-    return {key: FindingRun(key, run) for key, run in newest.items()}
+    return {key: FindingRun(key, runs[0]) for key, runs in FINDING_RUN.filed().items()}
 
 
 def _about(way: FindingRun) -> str:
