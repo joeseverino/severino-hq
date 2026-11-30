@@ -87,13 +87,15 @@ SERVED: Counter[str] = Counter()
 
 @dataclass
 class _Frame:
-    """One derivation in progress: what it may read and how long it holds."""
+    """One derivation in progress: what it may read, the instant it reads the
+    clock at, and how long it holds."""
 
     tables: frozenset[str]
     until: datetime | None = None
     undeclared: set[str] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
+    at: datetime = field(default_factory=clock)
 
     def note(self, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
         """Record a table read that the derivation did not declare."""
@@ -104,6 +106,10 @@ class _Frame:
         return execute(sql, params, many, context)
 
     def hold_until(self, moment: datetime) -> None:
+        # An answer judged against an instant behind its clock (a stale
+        # ``now``) would be spent before it was stored, and wrong meanwhile.
+        if moment < self.at:
+            raise ValueError(f"A derivation read at {self.at} is held until {moment}, which had already come.")
         if self.until is None or moment < self.until:
             self.until = moment
 
@@ -179,7 +185,8 @@ def since(moment: datetime, *, now: datetime | None = None) -> timedelta:
 def present() -> datetime:
     """The moment a derivation is made at, to hand to the functions here as ``now``.
 
-    Held by a rule set so every rule reads one instant. It records nothing:
+    Held by a rule set so every rule reads one instant, as every read inside
+    a derivation does already (``_compute``). It records nothing:
     whatever is compared against it goes through ``reached``, ``passed``,
     ``since``, ``whole`` or ``expiry.days_until``.
     """
@@ -404,8 +411,10 @@ def _tell(declared: Derivation, until: datetime | None) -> None:
     if parent is None:
         return
     parent.undeclared |= declared.tables - parent.tables
+    # An answer shared from earlier in the request (``read_once``) may be
+    # spent already, which holds the asker no longer than its own instant.
     if until is not None:
-        parent.hold_until(until)
+        parent.hold_until(max(until, parent.at))
 
 
 def _answer(
@@ -566,7 +575,9 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     frame = _Frame(declared.tables, learns=declared.learns)
-    with _FRAME.set(frame):
+    # A derivation and every one it asks read the clock at one instant, the
+    # outermost's, so a ``now`` handed down is never behind a frame's clock.
+    with _FRAME.set(frame), _PINNED.set(_PINNED.get() or frame.at):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.

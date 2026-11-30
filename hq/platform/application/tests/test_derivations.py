@@ -455,9 +455,10 @@ class DerivationTests(TestCase):
 
 class ClockTests(SimpleTestCase):
     def _held(self, ask, now=MOMENT):
-        frame = derivations._Frame(frozenset())
-        with derivations._FRAME.set(frame), frozen(now):
-            return ask(), frame.until
+        with frozen(now):
+            frame = derivations._Frame(frozenset())
+            with derivations._FRAME.set(frame):
+                return ask(), frame.until
 
     def test_a_threshold_holds_until_it_is_crossed(self):
         later = MOMENT + timedelta(hours=1)
@@ -466,6 +467,9 @@ class ClockTests(SimpleTestCase):
         self.assertEqual(self._held(lambda: derivations.reached(MOMENT)), (True, None))
         self.assertEqual(self._held(lambda: derivations.passed(MOMENT)), (False, MOMENT))
         self.assertEqual(self._held(lambda: derivations.passed(MOMENT - timedelta(seconds=1))), (True, None))
+        # A moment judged against an instant behind the clock would hold an answer already spent.
+        with self.assertRaises(ValueError):
+            self._held(lambda: derivations.reached(MOMENT - timedelta(minutes=1), now=MOMENT - timedelta(hours=1)))
 
     def test_whole_units_hold_until_the_next_one(self):
         start = MOMENT - timedelta(hours=2, minutes=30)
