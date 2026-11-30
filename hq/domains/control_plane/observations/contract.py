@@ -359,7 +359,10 @@ def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
     for a reader that holds it as stored; ``shape`` is the type the reader
     takes, refused where the kind's schema is another."""
 
-    (read,) = stored_records(kind, (record,))
+    observation = OBSERVATIONS.get(kind)
+    if observation is None:
+        raise TypeError(f"{kind!r} is no declared reading, so it has no record shape.")
+    read = observation.record.model_validate(record)
     if not isinstance(read, shape):
         raise TypeError(f"{kind!r} is read as {type(read).__name__}, not {shape.__name__}.")
     return read
