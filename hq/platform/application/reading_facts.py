@@ -7,12 +7,14 @@ withholds its rows from every rule and ``unjudged`` says why.
 """
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import RefusedReport
+
+from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
 
 from .cadence import CONTROLLER_REFRESH
 from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
@@ -36,8 +38,11 @@ REFUSED = "refused"
 class ReadingRow:
     """What one stored record of ``KIND`` says, as its rules read it.
 
-    The subclass is a frozen dataclass whose fields all default, and
-    ``record`` reads one stored record into it. A row of ``reason`` alone
+    The subclass is a frozen dataclass whose fields all default, each named
+    and typed as its kind's record schema has it, and ``record`` reads one
+    stored record into it through that schema, so a value the schema requires
+    is never read as a zero. A subclass whose row derives from the record
+    rather than restating it reads it its own way. A row of ``reason`` alone
     says the reading itself failed, and names nothing it reads.
     """
 
@@ -47,7 +52,8 @@ class ReadingRow:
 
     @classmethod
     def record(cls, record: dict[str, Any], snapshot: Any) -> Self:
-        raise NotImplementedError
+        read = stored_record(cls.KIND, record, ObservationRecord)
+        return cls(**{each.name: getattr(read, each.name) for each in fields(cls) if each.name != "reason"})
 
     @property
     def through(self) -> str:

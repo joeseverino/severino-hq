@@ -24,7 +24,7 @@ machine refused (``connections.lifecycle``).
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Self
+from typing import Any
 
 from django.utils import timezone
 from django.utils.text import get_text_list
@@ -131,12 +131,6 @@ class LoginRow(ReadingRow):
     user: str = ""
     key: str = ""
     said: str = ""
-
-    @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> Self:
-        return cls(
-            **{name: str(record.get(name) or "") for name in ("machine", "profile", "outcome", "user", "key", "said")}
-        )
 
     @property
     def through(self) -> str:

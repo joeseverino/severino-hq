@@ -8,7 +8,6 @@ nowhere else, so the packages it served stop updating with no error.
 
 import shlex
 from dataclasses import dataclass
-from typing import Any
 
 from hq.domains.control_plane.observations.host import HEALTH_KIND, SystemdName
 
@@ -29,24 +28,18 @@ class HostHealth(ReadingRow):
     KIND = HEALTH_KIND
 
     machine: str = ""
-    units_failed: tuple[SystemdName, ...] = ()
+    units_failed: tuple[str, ...] = ()
     upgrades_waiting: int = 0
     security_upgrades: int = 0
     sources_disabled: tuple[str, ...] = ()
 
-    @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> HostHealth:
-        return cls(
-            machine=str(record.get("machine") or ""),
-            units_failed=tuple(SystemdName(name) for name in record.get("units_failed") or ()),
-            upgrades_waiting=int(record.get("upgrades_waiting") or 0),
-            security_upgrades=int(record.get("security_upgrades") or 0),
-            sources_disabled=tuple(str(name) for name in record.get("sources_disabled") or ()),
-        )
-
     @property
     def through(self) -> str:
         return self.machine
+
+    @property
+    def failed(self) -> tuple[SystemdName, ...]:
+        return tuple(map(SystemdName, self.units_failed))
 
 
 def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:

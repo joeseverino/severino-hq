@@ -7,7 +7,6 @@ says how it is taken).
 """
 
 from dataclasses import dataclass
-from typing import Any
 
 from hq.domains.control_plane.observations.host import FILESYSTEM_KIND
 
@@ -37,24 +36,12 @@ class FilesystemSpace(ReadingRow):
     KIND = FILESYSTEM_KIND
 
     mount: str = ""
-    free_bytes: str = ""
-    total_bytes: str = ""
+    free_bytes: int = 0
+    total_bytes: int = 0
     read_at: str = ""
 
-    @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> FilesystemSpace:
-        return filesystem_space(record)
-
-    @property
-    def free(self) -> int:
-        return int(self.free_bytes or 0)
-
-    @property
-    def total(self) -> int:
-        return int(self.total_bytes or 0)
-
     def under(self, floor: int, share: float) -> bool:
-        return self.total > 0 and self.free < floor and self.free < self.total * share
+        return self.total_bytes > 0 and self.free_bytes < floor and self.free_bytes < self.total_bytes * share
 
     @property
     def severity(self) -> str:
@@ -67,19 +54,8 @@ class FilesystemSpace(ReadingRow):
         return ""
 
 
-def filesystem_space(record: dict[str, Any]) -> FilesystemSpace:
-    """One ``host.filesystem`` record as the rule reads it."""
-
-    return FilesystemSpace(
-        mount=str(record.get("mount", "") or ""),
-        free_bytes=str(record.get("free_bytes", 0) or 0),
-        total_bytes=str(record.get("total_bytes", 0) or 0),
-        read_at=str(record.get("read_at", "") or ""),
-    )
-
-
 def _share(filesystem: FilesystemSpace) -> str:
-    return measured(filesystem.free * 100 / filesystem.total, "%", 1)
+    return measured(filesystem.free_bytes * 100 / filesystem.total_bytes, "%", 1)
 
 
 # A filesystem whose free space, when it was read, was under both the floor
@@ -98,7 +74,7 @@ _nearly_full = OnEachMachine(
     explanation=lambda _full: "Writes fail once it fills.",
     # The mount stands in the label, so no value reads as a link's path.
     evidence=lambda row: (
-        (f"Free on {row.mount}", f"{human_bytes(row.free)} of {human_bytes(row.total)} ({_share(row)})"),
+        (f"Free on {row.mount}", f"{human_bytes(row.free_bytes)} of {human_bytes(row.total_bytes)} ({_share(row)})"),
     ),
     look_into=lambda row: LookInto(mount=row.mount),
 )

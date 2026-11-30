@@ -365,18 +365,18 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
 _failed_by_name = OnEachMachine(
     rule=FAILED,
     row=HostHealth,
-    picked=lambda row: bool(row.units_failed),
+    picked=lambda row: bool(row.failed),
     severity=lambda _rows: Tone.SERIOUS,
     claim=lambda rows: (
-        f"{rows[0].units_failed[0].said} failed"
-        if len(rows[0].units_failed) == 1
-        else f"{counted(len(rows[0].units_failed), 'unit')} failed"
+        f"{rows[0].failed[0].said} failed"
+        if len(rows[0].failed) == 1
+        else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    explanation=lambda rows: agreed(len(rows[0].units_failed), "It has not run since.", "None has run since."),
-    evidence=lambda row: tuple(("Job", unit.said) for unit in row.units_failed),
+    explanation=lambda rows: agreed(len(rows[0].failed), "It has not run since.", "None has run since."),
+    evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step
-        for unit in row.units_failed
+        for unit in row.failed
         for step in ByHand.on(
             node.label, f"Start {unit.said} again", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
         )
