@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Prove Compose reads each extension's own admission, one run per repository,
-# when several extensions share a repository, and never names one in its log.
+# when several extensions share a repository; composes only a settled set,
+# deferring a release to the admission it waits on; and never names an
+# extension in its log.
 set -euo pipefail
 
 repo_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -8,15 +10,24 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 bin="$work/bin"
 mkdir -p "$bin"
+printf '{"id": "example.policy"}\n' >"$work/policy.json"
+policy_sha=$(sha256sum "$work/policy.json" | cut -d' ' -f1)
+shared_head=$(printf 'a%.0s' $(seq 40))
+gamma_head=$(printf 'c%.0s' $(seq 40))
 
-# api .../workflows/<file>/runs: the shared repository's newest runs, newest
-# first: a success on a branch and one from a pull request, which never count,
-# then on main TEST_SHARED_NEWEST failed unless it is TEST_SHARED_SUCCESS, and
-# TEST_SHARED_SUCCESS; none on main when TEST_NO_MAIN is set, and a failed call
-# when TEST_API_FAILS is. Any other repository's newest is 300, a success. The
-# --jq filter runs in jq. run download: an artifact exists when its name is in
-# TEST_ARTIFACTS. api .../runs/<id>: a run is the shared repository's,
-# described by TEST_STARTED. Every call is logged.
+# Runs take GitHub's workflow run fields (id, head_branch, head_sha, event,
+# status, conclusion). api .../workflows/<file>/runs: the shared repository's
+# newest runs, newest first: a success on a branch and one from a pull
+# request, which never count; then on main TEST_INFLIGHT in progress,
+# TEST_SHARED_NEWEST failed unless it is TEST_SHARED_SUCCESS, and
+# TEST_SHARED_SUCCESS, each of the shared head; none on main when TEST_NO_MAIN
+# is set, and a failed call when TEST_API_FAILS is. Any other repository's
+# newest is 300, a success of its head. api .../commits/main: the shared
+# repository's head is TEST_HEAD. The --jq filter runs in jq. api
+# .../runs/<id>: a run is the shared repository's, described by TEST_STARTED.
+# run download: an artifact exists when its name is in TEST_ARTIFACTS, its
+# statement under TEST_SIGNED's policy for those in TEST_STALE. workflow run
+# starts an admission. Every call is logged.
 cat >"$bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$TEST_CALLS"
@@ -28,24 +39,30 @@ if [ "$1" = api ]; then
         exit 1
       fi
       [ "$3" = --jq ] || exit 2
-      jq -n --arg success "$TEST_SHARED_SUCCESS" --arg newest "$TEST_SHARED_NEWEST" --arg none "$TEST_NO_MAIN" '
-        def run($id; $branch; $event; $conclusion):
-          {id: $id, head_branch: $branch, event: $event, status: "completed", conclusion: $conclusion};
+      jq -n --arg success "$TEST_SHARED_SUCCESS" --arg newest "$TEST_SHARED_NEWEST" --arg none "$TEST_NO_MAIN" \
+            --arg inflight "$TEST_INFLIGHT" --arg sha "$TEST_SHARED_HEAD" '
+        def run($id; $branch; $event; $status; $conclusion):
+          {id: $id, head_branch: $branch, head_sha: $sha, event: $event, status: $status, conclusion: $conclusion};
         {workflow_runs: (
-          [run(999; "feature"; "push"; "success"), run(998; "main"; "pull_request"; "success")] +
+          [run(999; "feature"; "push"; "completed"; "success"), run(998; "main"; "pull_request"; "completed"; "success")] +
           if $none != "" then [] else
-            (if $newest != "" and $newest != $success then [run($newest | tonumber; "main"; "push"; "failure")] else [] end) +
-            (if $success != "" then [run($success | tonumber; "main"; "push"; "success")] else [] end)
+            (if $inflight != "" then [run($inflight | tonumber; "main"; "push"; "in_progress"; null)] else [] end) +
+            (if $newest != "" and $newest != $success then [run($newest | tonumber; "main"; "push"; "completed"; "failure")] else [] end) +
+            (if $success != "" then [run($success | tonumber; "main"; "push"; "completed"; "success")] else [] end)
           end)}' | jq -r "$4"
       exit ;;
     repos/*/actions/workflows/*/runs\?*)
       [ "$3" = --jq ] || exit 2
-      jq -n '{workflow_runs: [{id: 300, head_branch: "main", event: "push", status: "completed", conclusion: "success"}]}' | jq -r "$4"
+      jq -n --arg sha "$TEST_GAMMA_HEAD" '{workflow_runs: [{id: 300, head_branch: "main", head_sha: $sha,
+        event: "push", status: "completed", conclusion: "success"}]}' | jq -r "$4"
       exit ;;
+    repos/example/extensions/commits/main) printf '%s\n' "$TEST_HEAD"; exit 0 ;;
+    repos/*/commits/main) printf '%s\n' "$TEST_GAMMA_HEAD"; exit 0 ;;
     repos/example/extensions/actions/runs/*) printf '%s\n' "$TEST_STARTED"; exit 0 ;;
     *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   esac
 fi
+[ "$1 $2" = "workflow run" ] && exit 0
 [ "$1 $2" = "run download" ] || exit 2
 repository="" name="" dir=""
 while [ "$#" -gt 0 ]; do
@@ -56,8 +73,11 @@ while [ "$#" -gt 0 ]; do
   esac
   shift
 done
+signed=$TEST_POLICY
+case " $TEST_STALE " in *" $name "*) signed=stale ;; esac
 case " $TEST_ARTIFACTS " in
-  *" $name "*) mkdir -p "$dir" && echo "$name" >"$dir/admission.json" ;;
+  *" $name "*) mkdir -p "$dir" &&
+    jq -n --arg name "$name" --arg sha "$signed" '{name: $name, policy: {sha256: $sha}}' >"$dir/admission.json" ;;
   *) echo "no artifact matches $name in $repository" >&2; exit 1 ;;
 esac
 STUB
@@ -74,23 +94,27 @@ admissions() {
   local set=$1; shift
   printf '%s' "$set" >"$work/set.json"
   : >"$work/calls"
+  : >"$work/output"
+  : >"$work/summary"
   rm -rf "$work/withheld" "$work/artifacts"
   (cd "$work" && PATH="$bin:$PATH" TEST_CALLS="$work/calls" WITHHELD_DIR="$work/withheld" \
-    TEST_SHARED_SUCCESS="${SUCCESS-200}" TEST_SHARED_NEWEST="${NEWEST-200}" \
-    TEST_NO_MAIN="${NO_MAIN-}" TEST_API_FAILS="${API_FAILS-}" \
-    TEST_ARTIFACTS="${ARTIFACTS-$every_artifact}" ADMISSION_RUN="${STARTED_RUN-}" \
+    GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary" IS_RELEASE="${RELEASE-true}" \
+    TEST_SHARED_SUCCESS="${SUCCESS-200}" TEST_SHARED_NEWEST="${NEWEST-200}" TEST_INFLIGHT="${INFLIGHT-}" \
+    TEST_NO_MAIN="${NO_MAIN-}" TEST_API_FAILS="${API_FAILS-}" TEST_SHARED_HEAD="$shared_head" \
+    TEST_HEAD="${HEAD-$shared_head}" TEST_GAMMA_HEAD="$gamma_head" \
+    TEST_ARTIFACTS="${ARTIFACTS-$every_artifact}" TEST_POLICY="$policy_sha" TEST_STALE="${STALE-}" \
+    ADMISSION_RUN="${STARTED_RUN-}" \
     TEST_STARTED="${STARTED-$(printf '%s\t%s\t%s\t%s' "$workflow" main push -)}" \
-    "$repo_dir/tools/pipeline/admissions.sh" find set.json admissions.txt &&
-    PATH="$bin:$PATH" TEST_CALLS="$work/calls" WITHHELD_DIR="$work/withheld" \
-    TEST_ARTIFACTS="${ARTIFACTS-$every_artifact}" \
-    "$repo_dir/tools/pipeline/admissions.sh" fetch admissions.txt artifacts) >"$work/out" 2>&1
+    "$repo_dir/tools/pipeline/admissions.sh" find set.json policy.json admissions.txt artifacts) >"$work/out" 2>&1
 }
 fail() { echo "$1" >&2; cat "$work/out" >&2; exit 1; }
 quiet() {
   for name in example.alpha example.beta example.gamma example/extensions; do
-    if grep -q "$name" "$work/out"; then fail "$1: the public log names $name"; fi
+    if grep -q "$name" "$work/out" "$work/summary" 2>/dev/null; then fail "$1: the public log names $name"; fi
   done
 }
+settled() { [ "$(cat "$work/output")" = "settled=$1" ] || fail "$2: settled is not $1"; }
+readmitted() { grep -c '^workflow run admit-plugin.yml --repo example/extensions --ref main' "$work/calls" || true; }
 
 admissions "$two_in_one" || fail "two extensions in one repository did not resolve"
 [ "$(cat "$work/admissions.txt")" = "$(printf '%s\t%s\t%s\n' \
@@ -98,8 +122,10 @@ admissions "$two_in_one" || fail "two extensions in one repository did not resol
   fail "each extension is not paired with its repository's newest successful run"
 [ "$(grep -c '/runs?' "$work/calls")" -eq 2 ] || fail "a repository's runs were listed once per extension, not once"
 for id in example.alpha example.beta example.gamma; do
-  [ "$(cat "$work/artifacts/$id/admission.json")" = "admission-$id" ] || fail "$id did not get its own artifact"
+  [ "$(jq -r .name "$work/artifacts/$id/admission.json")" = "admission-$id" ] || fail "$id did not get its own artifact"
 done
+settled true "a settled set"
+[ "$(readmitted)" = 0 ] || fail "a settled set started an admission"
 quiet "a composition"
 
 fingerprint() { sha256sum "$work/admissions.txt" | cut -d' ' -f1; }
@@ -112,7 +138,46 @@ admissions "$(jq '.extensions |= map(select(.id != "example.beta"))' <<<"$two_in
 NEWEST=201 admissions "$two_in_one" || fail "a failed newer admission held the composition back"
 grep -q '::warning::' "$work/out" || fail "a failed newer admission was not warned about"
 grep -q "example.alpha	example/extensions	200" "$work/admissions.txt" || fail "a failed admission was composed"
+settled true "a failed newer admission"
 quiet "a failed newer admission"
+
+# A release waits on an admission in flight, which starts it again.
+INFLIGHT=210 admissions "$two_in_one" || fail "a release with an admission in flight failed"
+settled false "an admission in flight"
+grep -q 'run 210 is in flight' "$work/summary" || fail "a deferral does not name the admission it waits on"
+[ "$(readmitted)" = 0 ] || fail "an admission in flight was started again"
+quiet "an admission in flight"
+RELEASE=false INFLIGHT=210 admissions "$two_in_one" || fail "a pull request was held back by an admission in flight"
+settled true "a pull request past an admission in flight"
+grep -q "example.alpha	example/extensions	200" "$work/admissions.txt" || fail "a pull request did not compose the last successful admission"
+
+# An admission under another policy is admitted again, once.
+STALE=admission-example.beta admissions "$two_in_one" || fail "a release of a stale admission failed"
+settled false "a stale admission"
+[ "$(readmitted)" = 1 ] || fail "a stale admission was not admitted again, once"
+grep -q 'another policy' "$work/summary" || fail "a deferral does not say the admission is under another policy"
+quiet "a stale admission"
+if STALE=admission-example.beta NEWEST=201 admissions "$two_in_one"; then
+  fail "a stale admission whose repository failed since was deferred again"
+fi
+[ "$(readmitted)" = 0 ] || fail "a repository that failed since was admitted again"
+grep -q '::error::.*another policy' "$work/out" || fail "a stale admission that failed since did not say so"
+if RELEASE=false STALE=admission-example.alpha admissions "$two_in_one"; then fail "a pull request composed a stale admission"; fi
+[ "$(readmitted)" = 0 ] || fail "a pull request started an admission"
+grep -q '::error::.*another policy' "$work/out" || fail "a pull request's stale admission did not say so"
+quiet "a pull request's stale admission"
+STARTED_RUN=250 INFLIGHT=250 STALE=admission-example.alpha admissions "$two_in_one" ||
+  fail "a stale admission that started the composition failed"
+[ "$(readmitted)" = 1 ] || fail "a stale admission that started the composition was not admitted again"
+
+# A main head with no admission run yet gets one.
+other_head=$(printf 'b%.0s' $(seq 40))
+HEAD=$other_head admissions "$two_in_one" || fail "a release of a head with no admission failed"
+settled false "a head with no admission"
+[ "$(readmitted)" = 1 ] || fail "a head with no admission run was not admitted"
+RELEASE=false HEAD=$other_head admissions "$two_in_one" || fail "a pull request was held back by a head with no admission"
+settled true "a pull request past a head with no admission"
+[ "$(readmitted)" = 0 ] || fail "a pull request admitted a head"
 
 if ARTIFACTS="admission-example.alpha admission-example.gamma" admissions "$two_in_one"; then
   fail "a listed extension with no artifact in its run was composed"
@@ -142,7 +207,8 @@ if admissions "$(jq '.extensions[0].workflow = ".github/workflows/other.yml"' <<
 fi
 quiet "two signers"
 
-STARTED_RUN=250 admissions "$two_in_one" || fail "the run that started the composition was not composed"
+STARTED_RUN=250 INFLIGHT=250 admissions "$two_in_one" || fail "the run that started the composition was not composed"
+settled true "the run that started the composition"
 grep -q "example.beta	example/extensions	250" "$work/admissions.txt" || fail "a finishing admission was passed over for an older one"
 grep -q "example.gamma	example/gamma	300" "$work/admissions.txt" || fail "another repository took the run that started the composition"
 ! grep -q '::warning::' "$work/out" || fail "a finishing admission was warned about as a failed one"
@@ -151,7 +217,7 @@ quiet "the run that started the composition"
 STARTED_RUN=150 admissions "$two_in_one" || fail "an older starting run did not resolve"
 grep -q "example.beta	example/extensions	200" "$work/admissions.txt" || fail "an older run displaced a newer successful one"
 
-SUCCESS="" STARTED_RUN=250 admissions "$two_in_one" || fail "a repository's first admission was not composed"
+SUCCESS="" STARTED_RUN=250 INFLIGHT=250 admissions "$two_in_one" || fail "a repository's first admission was not composed"
 
 for wrong in "$(printf '%s\t%s\t%s\t%s' "$workflow" feature push -)" \
              "$(printf '%s\t%s\t%s\t%s' "$workflow" main pull_request -)" \
@@ -165,4 +231,5 @@ done
 
 admissions '{"extensions": []}' || fail "a composition of no extensions did not resolve"
 [ ! -s "$work/admissions.txt" ] || fail "a composition of no extensions resolved an admission"
+settled true "a composition of no extensions"
 echo "admission resolution tests passed"

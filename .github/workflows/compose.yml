@@ -164,7 +164,7 @@ jobs:
 
       # The reader is for the extensions' admissions and branches: minted per
       # run and lapsing within the hour, where a personal token would have to
-      # be renewed by hand.
+      # be renewed by hand. A release's also starts an admission.
       - name: Read the extensions and mint their reader
         id: reader
         uses: ./.github/actions/extension-reader
@@ -172,8 +172,48 @@ jobs:
           extensions: ${{ secrets.COMPOSITION_EXTENSIONS }}
           app-client-id: ${{ secrets.HQ_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.HQ_APP_KEY }}
+          admits: ${{ env.IS_RELEASE }}
+
+      - name: Find coordinated extension branches
+        # A pull request whose branch name an extension also carries is a
+        # coordinated change: the two are verified together by the
+        # Extensions job, which builds that extension from its branch, so
+        # nothing below reads or composes the admitted set.
+        id: coordinated
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ steps.reader.outputs.token }}
+          BRANCH: ${{ github.head_ref }}
+          # Every extension carries main, so only an integration branch is named.
+          BASE: ${{ github.base_ref != 'main' && github.base_ref || '' }}
+        run: tools/pipeline/coordinated-branches.sh composition-set.json "$BRANCH" ${BASE:+"$BASE"} coordinated.txt
+
+      - name: Find each extension's admission, once the set is settled
+        id: admissions
+        if: steps.coordinated.outputs.found != 'true'
+        env:
+          # The extensions' admission runs and their signed bundles and
+          # wheels, and in a release the start of an admission.
+          GH_TOKEN: ${{ steps.reader.outputs.token }}
+          ADMISSION_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.admission-run || '' }}
+        # A release of a set still settling defers to the admission it waits
+        # on, which starts it again; a pull request reports one
+        # (tools/pipeline/admissions.sh). Every step below waits on settled.
+        #
+        # One list call per extension repository: the newest successful
+        # admission run, shared by every extension that repository holds.
+        # This is the whole input to "has anything changed?", and it can be
+        # conservative in one direction only (a re-run that produced an
+        # identical wheel looks like a change and rebuilds) which is the safe
+        # direction to be wrong in.
+        #
+        # Written to a file rather than a step output. An output is read back by
+        # interpolation, which puts its contents into the text of the step that
+        # reads it, and these lines name the private repositories.
+        run: tools/pipeline/admissions.sh find composition-set.json policy/plugin-admission-v1.json admissions.txt artifacts
 
       - name: Authenticate to GHCR
+        if: steps.admissions.outputs.settled == 'true'
         # Once, for every registry read and the push at the end.
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -181,6 +221,7 @@ jobs:
 
       - name: Resolve the host image
         id: host
+        if: steps.admissions.outputs.settled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           # Dispatch payloads are untrusted input: passed as data, never
@@ -199,6 +240,7 @@ jobs:
       # and the published composition is signed and attested with it at the end.
       # The release mise.lock records, which the host verifies with too.
       - name: Install the pinned cosign
+        if: steps.admissions.outputs.settled == 'true'
         uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         env:
           MISE_LOCKED_VERIFY_PROVENANCE: "1"
@@ -212,50 +254,18 @@ jobs:
         # is installed, and so is the image it is installed into, and the
         # worker image the composition pins. Images CI handed over by digest
         # were built by this same run.
-        if: inputs.host-image == ''
+        if: steps.admissions.outputs.settled == 'true' && inputs.host-image == ''
         env:
           HOST_IMAGE: ${{ steps.host.outputs.image }}
           RUNNER_IMAGE: ${{ steps.host.outputs.runner }}
           REPOSITORY: ${{ github.repository }}
         run: tools/pipeline/host-signature.sh "$REPOSITORY" "$HOST_IMAGE" "$RUNNER_IMAGE"
 
-      - name: Find the latest admission for each extension
-        env:
-          # Only the extensions' signed admission bundles and wheels are read.
-          GH_TOKEN: ${{ steps.reader.outputs.token }}
-          ADMISSION_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.admission-run || '' }}
-        # One list call per extension repository and nothing downloaded: the
-        # newest successful admission run, shared by every extension that
-        # repository holds. This is the whole input to "has anything
-        # changed?", and it is deliberately the cheapest question that can
-        # answer it (tools/pipeline/admissions.sh). It can be conservative in one
-        # direction only (a re-run that produced an identical wheel looks like
-        # a change and rebuilds) which is the safe direction to be wrong in.
-        #
-        # Written to a file rather than a step output. An output is read back by
-        # interpolation, which puts its contents into the text of the step that
-        # reads it, and these lines name the private repositories.
-        run: tools/pipeline/admissions.sh find composition-set.json admissions.txt
-
-      - name: Find coordinated extension branches
-        # A pull request whose branch name an extension also carries is a
-        # coordinated change: the two are verified together by the
-        # Extensions job, which builds that extension from its branch, so
-        # nothing below composes the admitted set.
-        id: coordinated
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ steps.reader.outputs.token }}
-          BRANCH: ${{ github.head_ref }}
-          # Every extension carries main, so only an integration branch is named.
-          BASE: ${{ github.base_ref != 'main' && github.base_ref || '' }}
-        run: tools/pipeline/coordinated-branches.sh composition-set.json "$BRANCH" ${BASE:+"$BASE"} coordinated.txt
-
       - name: Decide whether anything changed
-        # Not for a coordinated change, so every step that builds below,
-        # which waits on its answer, skips.
+        # Only for a settled set, never a coordinated change, so every step
+        # that builds below, which waits on its answer, skips.
         id: fingerprint
-        if: steps.coordinated.outputs.found != 'true'
+        if: steps.admissions.outputs.settled == 'true'
         env:
           FORCE: ${{ github.event_name != 'workflow_dispatch' || inputs.force }}
           HOST_IMAGE: ${{ steps.host.outputs.image }}
@@ -292,16 +302,6 @@ jobs:
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-actions: write
-
-      - name: Download admitted artifacts
-        env:
-          GH_TOKEN: ${{ steps.reader.outputs.token }}
-        # The run ids were resolved above to answer "anything changed?", so
-        # they are reused rather than looked up a second time. Each extension's
-        # own artifact, by its id: several may come from one run.
-        if: >-
-          steps.fingerprint.outputs.build == 'true'
-        run: tools/pipeline/admissions.sh fetch admissions.txt artifacts
 
       - name: Check out exact Cordon verifier
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

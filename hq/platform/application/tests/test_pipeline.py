@@ -915,7 +915,7 @@ class OneRepositoryManyExtensionsTests(SimpleTestCase):
         ]
         fetched = (ROOT / "tools" / "pipeline" / "admissions.sh").read_text()
         self.assertIn(f'--name "{uploaded.group(1)}$id"', fetched)
-        self.assertIn("tools/pipeline/admissions.sh fetch", text(workflow("compose.yml")))
+        self.assertIn("tools/pipeline/admissions.sh find", text(workflow("compose.yml")))
 
     def test_a_run_starts_the_composition_and_reports_on_its_commit_only_where_it_dispatches(self):
         reaching = [

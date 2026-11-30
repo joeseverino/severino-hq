@@ -476,6 +476,16 @@ host nor the others. The composed suite runs every installed extension's tests
 against the host it is composed with, so whatever wheel is chosen is proven
 together before it is published.
 
+A composition is made of a settled set: each repository's admission is for its
+main head and under the host's admission policy, with none newer in flight. A
+release of an unsettled set defers, green, and its summary names the admission
+it waits on, whose end starts the composition again. One in flight already
+does; for a head with no admission run, or an admission under another policy
+(a raised `PLUGIN_API_VERSION`), the release starts that repository's admission
+itself, once. A host and an extension merged together therefore compose once
+both have landed. A pull request composes past an admission in flight and
+refuses one under another policy (`tools/pipeline/admissions.sh`).
+
 An extension's admission starts the composition, and nothing polls. The last step
 of the host's `admit-plugin` action mints a token as HQ's GitHub App, asking
 only for Actions write on this repository. It dispatches **Compose** with an
