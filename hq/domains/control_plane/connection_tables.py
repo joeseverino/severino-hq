@@ -7,7 +7,7 @@ from typing import Any
 
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.connections.lifecycle import Lifecycle
-from hq.platform.application.entity_links import connection_anchor, declared_link
+from hq.platform.application.entity_links import connection_anchor, declared_link, entity_link
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, offered_now
@@ -116,7 +116,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
     """The connection, its endpoint, where its group starts, how HQ reaches
     it, a refusal, what its last sweep saw, and what its credential lacks."""
 
-    connection, instance, spec, sight = row.connection, row.connection.instance, row.group.spec, row.sight
+    instance, spec, sight = row.connection.instance, row.group.spec, row.sight
     lines: list[Cell] = []
     if instance.endpoint:
         lines.append(Cell(instance.endpoint, readout=True, title=instance.endpoint))
@@ -139,7 +139,7 @@ def _name(row: Any, *, starts: bool) -> Cell:
         lines.append(Cell(row.summary, muted=True, parts=age))
     if row.fix and row.fix.expiring and not row.fix.refused:
         lines.append(Cell.toned(f"Expires {row.fix.expiry}", "attention"))
-    return replace(Cell.of(connection.name_link), lines=tuple(lines))
+    return replace(Cell.of(entity_link("connection", instance.label)), lines=tuple(lines))
 
 
 def _reached(row: Any) -> Cell | None:
