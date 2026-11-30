@@ -44,7 +44,7 @@ def _many(kind_key: str) -> str:
     """A type of record as a sentence starts with it: "Public DNS records"."""
 
     provider = PROVIDERS.get(kind_key)
-    return (provider.label_plural if provider else "") or plural(kind_label(kind_key))
+    return provider.many if provider else plural(kind_label(kind_key))
 
 
 def _when(label: str, at: date | str | None) -> tuple[str, str]:
