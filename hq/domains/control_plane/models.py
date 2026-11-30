@@ -709,6 +709,33 @@ class OperationHost(models.Model):
         return self.host
 
 
+class OperationFlow(models.Model):
+    """One workflow an operation is a step of, as a row: the workflow by its
+    name and the key HQ files the operation under there (an update's id, a
+    finding's key), so "the operations of this update" is an indexed query
+    rather than a scan of every operation's ``input``.
+
+    HQ writes it, never an asker: the correlation id an asker sends stays
+    theirs, and so cannot put their work in a workflow. Written with the
+    operation, in its transaction, by ``resource_operations.enqueue``, its one
+    writer.
+    """
+
+    operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="flows")
+    sequence = models.CharField(max_length=64)
+    key = models.CharField(max_length=253)
+
+    class Meta:
+        constraints = [
+            # Leads with the workflow and key, so it is also the index a subject's operations are found by.
+            models.UniqueConstraint(fields=("sequence", "key", "operation"), name="one_row_per_operation_and_flow_key"),
+        ]
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.sequence}:{self.key}"
+
+
 class SourceProposal(TimestampedModel):
     """What one scan of the automation source found: the procedures its
     repository declares at one commit, as HQ judged them.

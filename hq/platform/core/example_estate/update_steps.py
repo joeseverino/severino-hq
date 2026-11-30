@@ -114,7 +114,7 @@ def approval(owner, ended: str) -> None:
     queued as its approval queues it and ended as its worker leaves it."""
 
     from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import applier, correlation
+    from hq.platform.application.app_update_approval import applier, updates_of
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
     from hq.platform.application.automation_runs import CHECK, resource_key
@@ -137,8 +137,9 @@ def approval(owner, ended: str) -> None:
         "operation": manifest.id,
         "revision": manifest.revision,
         "hosts": [MACHINE],
-        "correlation": correlation(repository, targets, update["head"]),
     }
+    # Each step a step of each update the pull request makes, as the real approval files them.
+    filed = updates_of(repository, targets, update["head"])
     events = [
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
         for task, outcome, said in _REFUSED
@@ -147,12 +148,12 @@ def approval(owner, ended: str) -> None:
 
     def record(resource, action, state, *, asked, result):
         fields = asked_fields(web_principal(owner), reason="", **asked)
-        operation, _ = enqueue(action, lambda: (resource, fields))
+        operation, _ = enqueue(action, lambda: (resource, fields), flow=filed)
         finished = {"state": state, "result": result, "claimed_at": at, "completed_at": at}
         OperationRequest.objects.filter(pk=operation.pk).update(**finished)
         return operation
 
-    carried = {key: applies[key] for key in ("operation", "revision", "hosts")}
+    carried = dict(applies)
     merging = {
         "head_sha": update["head"],
         "apps": [UPDATED_APP],
@@ -160,7 +161,7 @@ def approval(owner, ended: str) -> None:
     }
     previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}
     if ended == PREVIEW_QUEUED:
-        enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)))
+        enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)), flow=filed)
         return
     if ended == PREVIEW_FAILED:
         record(playbook, "run", "failed", asked=previewed, result={"message": "A task failed.", "events": events})
@@ -216,7 +217,7 @@ def approval(owner, ended: str) -> None:
         pull,
         "merge",
         "succeeded",
-        asked={**merging, "correlation": applies["correlation"]},
+        asked=merging,
         result={"status": {"merge_sha": merged}, THEN: {"run": str(applied.pk)}},
     )
 

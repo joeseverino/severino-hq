@@ -4,7 +4,7 @@ checks on GitHub, the approval that is the person's press, the preview on the
 host, the merge on GitHub, the apply on the host and the health check after
 it. Each step is read from the one record that holds it: the repository's
 reading for the first two, and for the rest the operation each press queued,
-found by the correlation an approval's steps share."""
+filed under the update's identity."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,7 +29,7 @@ from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .app_update_approval import RECEIPT, REFUSED, host_runs, of_update, pull_applied, waits_on
+lazy from .app_update_approval import RECEIPT, REFUSED, host_runs, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import THEN, OperationAsked, operation_asked
@@ -61,7 +61,7 @@ def _asked(state: UpdateState) -> _Asked:
 
 
 def _of(identity: str, head: str) -> _Asked:
-    asked = of_update(identity)
+    asked = list(UPDATE.filed(identity))
     applies = (each for each in asked if each.action == "run" and CHECK not in (each.input or {}))
     if not head:
         return _Asked(apply=next(applies, None))
@@ -324,6 +324,7 @@ UPDATE = SequenceSpec(
     subjects=_subjects,
     press=_press,
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
+    filed_as=lambda state: state.identity,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE),
         "asked": Example("app-update-asked", _HELD, PULL_REQUEST, RUNNING),

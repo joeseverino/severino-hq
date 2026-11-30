@@ -184,6 +184,12 @@ class ApproveUpdateTests(TestCase):
         steps = {step["title"]: step["standing"] for step in way["steps"]}
         self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))
         self.assertEqual(steps["Preview"]["url"], run_url(str(preview.pk)))
+        # The run's own page draws the update it is a step of.
+        from hq.platform.core.testing import operator
+
+        operator(self.client)
+        page = self.client.get(run_url(str(preview.pk)))
+        self.assertEqual(page.context["sequence"].at.title, "Preview")
 
     def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
         from ..app_update_approval import approval_of
@@ -237,7 +243,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(merge.input["then"]["operation"], APPLY)
         self.assertEqual(merge.input["then"]["hosts"], [APP])
         self.assertEqual(merge.requested_actor, PERSON.actor)
-        self.assertEqual(merge.input["correlation"], preview.input["correlation"])
+        self.assertEqual(set(merge.flows.values_list("key")), set(preview.flows.values_list("key")))
         self.assertEqual(preview.result["then"], {"merge": str(merge.pk)})
         self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
 
@@ -417,7 +423,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(run.requested_actor, PERSON.actor)
         # Who asked, as every page reads it: from the row that wrote it.
         self.assertEqual(serialize_operation(run)["requested_actor"], PERSON.actor)
-        self.assertEqual(run.input["correlation"], merge.input["correlation"])
+        self.assertEqual(set(run.flows.values_list("key")), set(merge.flows.values_list("key")))
         self.assertEqual(merge.result["then"], {"run": str(run.pk)})
         # The update links the run, and the run's chain holds the merge of the pull request it applies.
         from hq.platform.core.testing import operator
@@ -554,6 +560,21 @@ class ApproveUpdateTests(TestCase):
         self.merged_on_main()
         container = self.container_page().context["container"]
         self.assertEqual((container["state"].at_work, container["act"]), (True, None))
+
+    def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
+        from ..app_updates import app_updates, update_state
+        from .procedures import RESTART_RUN
+
+        self.merged()
+        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
+        self.supply(applies(), manifest(hosts=(APP,)))
+        identity = update_state(app_updates()[0].containers[0]).identity
+
+        payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
+        asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer
+
+        self.assertTrue(asked["ok"], asked)
+        self.assertEqual(self.standing().title, "Health check")
 
     def test_an_apply_that_fails_asks_its_containers_read_and_keeps_its_failure_beside_what_it_left(self):
         from hq.domains.control_plane.models import ReadRequest

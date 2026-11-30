@@ -9,7 +9,6 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.jobs.models import JobState
 
-from . import finding_flow
 from .action_links import command_url
 from .automation_findings import worker_problems
 from .automation_runs import operation_registry
@@ -22,6 +21,7 @@ from .playbook_about import reading_words
 from .routes import reverse
 from .run_reads import evidence_of
 from .security import web_principal
+from .sequences import of_operation
 from .work_runs import NOT_STARTED
 
 
@@ -47,8 +47,8 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "evidence": evidence_of(record),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # The way of the finding it was started from, while it is that way's newest run.
-        "sequence": finding_flow.way_of(record["correlation"], operation),
+        # The workflow it is a step of, while it still is one.
+        "sequence": of_operation(OperationRequest(pk=operation)),
     }
 
 

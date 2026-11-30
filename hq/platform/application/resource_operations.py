@@ -58,7 +58,7 @@ lazy from .machines import Machine, container_context
 lazy from .moments import when_day
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .run_reads import OperationItem, work_item
-lazy from .sequences import follow_on
+lazy from .sequences import Flow, follow_on
 lazy from .tailnet import POLICY_KIND, device_at, may_reach, observer, policy_allowing
 lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
 
@@ -257,10 +257,11 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
+    flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits, and once for ``once``. Returns it and whether this call
-    queued it.
+    while one waits, and once for ``once``, filed as a step of ``flow`` where
+    one is given. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -282,6 +283,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
+    if created and flow is not None:
+        flow.file(operation)
     return operation, created
 
 
@@ -378,7 +381,7 @@ def acting_for(asked: OperationRequest) -> Principal:
 
 
 def queue_carried_merge(
-    resource: ManagedResource, *, asked: OperationRequest, carries: dict[str, Any]
+    resource: ManagedResource, *, asked: OperationRequest, carries: dict[str, Any], flow: Flow
 ) -> OperationRequest:
     """Queue the merge ``asked`` carries as its next step, once for ``asked``,
     as its requester and its approver, whose consent is held as a capability's
@@ -393,6 +396,7 @@ def queue_carried_merge(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
             once=f"merge:{resource.pk}:{resource.spec.get('head_sha', '')}:{asked.pk}",
+            flow=flow,
         )
     if queued:
         ask()

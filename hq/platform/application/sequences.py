@@ -15,6 +15,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Final, TypedDict
 
+from django.db.models import QuerySet
+
+lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
@@ -33,6 +36,7 @@ lazy from .plugins import plugin_sequences
 lazy from .routes import reverse
 lazy from .tone import Tone
 lazy from .url_query import with_query
+lazy from .work_runs import run_url
 
 # What a step queues once the operation it asked ends, however it ended:
 # handed that operation and what it carries, the record of what it queued.
@@ -305,6 +309,20 @@ class Example:
 
 
 @dataclass(frozen=True, slots=True)
+class Flow:
+    """The workflow an operation is queued as a step of, by its name, and the
+    keys HQ files it under there (``OperationFlow``)."""
+
+    sequence: str
+    keys: tuple[str, ...]
+
+    def file(self, operation: OperationRequest) -> None:
+        OperationFlow.objects.bulk_create(
+            OperationFlow(operation=operation, sequence=self.sequence, key=key) for key in dict.fromkeys(self.keys)
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class SequenceSpec[Subject]:
     """A workflow declared once: its steps in order, what a subject is said
     as, how a key names one and which keys name one now, and the subjects its
@@ -331,6 +349,8 @@ class SequenceSpec[Subject]:
     # draws the subject's way, its health reads under way while that is,
     # and a step's finding is about it.
     record: str = ""
+    # The key a subject's operations are filed under (``flow``), where its steps are operations.
+    filed_as: Callable[[Subject], str] | None = None
 
     def __post_init__(self) -> None:
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
@@ -372,6 +392,16 @@ class SequenceSpec[Subject]:
         with (``follow_on``): ``carried``, named as this workflow's."""
 
         return {SEQUENCE: self.name, **carried}
+
+    def flow(self, *keys: str) -> Flow:
+        """What an operation is queued with to be a step of this workflow under each of ``keys``."""
+
+        return Flow(self.name, keys)
+
+    def filed(self, key: str) -> QuerySet[OperationRequest]:
+        """The operations filed under ``key`` in this workflow (``flow``), newest first."""
+
+        return OperationRequest.objects.filter(flows__sequence=self.name, flows__key=key).order_by("-created_at")
 
     def rules(self) -> tuple[FindingRule, ...]:
         """A finding rule for each finding its steps raise (``StepSpec.finds``)."""
@@ -454,6 +484,22 @@ def of_record(kind: str, key: str) -> Sequence | None:
 
     spec = next((spec for spec in declared() if spec.record == kind), None)
     return spec.read(key) if spec is not None and key in spec.subjects() else None
+
+
+def of_operation(operation: OperationRequest) -> Sequence | None:
+    """The way of the subject whose workflow ``operation`` was filed in, while
+    one of its steps is that operation; None for any other."""
+
+    url = run_url(str(operation.pk))
+    for name, key in operation.flows.values_list("sequence", "key"):
+        spec = named(name)
+        if spec is None or spec.filed_as is None:
+            continue
+        subjects = (spec.subject(each) for each in spec.subjects())
+        for way in (spec.of(subject) for subject in subjects if spec.filed_as(subject) == key):
+            if any(step.standing.url == url for step in way.steps):
+                return way
+    return None
 
 
 def declared() -> tuple[SequenceSpec, ...]:

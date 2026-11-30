@@ -562,9 +562,10 @@ class FindingInvestigationTests(TestCase):
         queued = OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__operation=self.PLAYBOOK)
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
-        # The run keeps the finding it was started from, which its way reads again.
-        self.assertEqual(queued.input["correlation"], parse_qs(urlsplit(url).query)["finding"][0])
-        self.assertEqual(self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk})).status_code, 200)
+        # The run is a step of the way of the finding it was started from, which its page draws.
+        self.assertEqual(list(queued.flows.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
+        page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
+        self.assertIsNotNone(page.context["sequence"])
 
     def test_a_finding_the_reader_cannot_see_supplies_no_inputs(self):
         from urllib.parse import parse_qs, urlsplit

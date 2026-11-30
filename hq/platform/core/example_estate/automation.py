@@ -437,7 +437,7 @@ def fixed_from_finding(owner) -> None:
     found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["example.disk_cleanup"]
     with numbered(_FIXES):
-        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, correlation=found)
+        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
 
 
 def rescanned() -> None:
@@ -710,6 +710,7 @@ def _asked(
     *,
     approver: Principal | None,
     correlation="",
+    finding="",
     parameters=None,
     check=False,
 ) -> None:
@@ -727,6 +728,7 @@ def _asked(
         asked = {
             "hosts": [host],
             "correlation": correlation,
+            **({"finding": finding} if finding else {}),
             **({"parameters": parameters} if parameters else {}),
             **({"check": True} if check else {}),
         }

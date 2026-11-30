@@ -1582,8 +1582,9 @@ holds its lease and reports: [The controller](#the-controller).
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
-it on Jobs or in the `work` list), `reason` and `check`, which makes the run a
-preview ([Previewing a run](#previewing-a-run)).
+it on Jobs or in the `work` list), an optional `finding` (the key of the
+finding it is started from, which must offer it), `reason` and `check`, which
+makes the run a preview ([Previewing a run](#previewing-a-run)).
 Anything else is refused, inside the parameters too. Each host resolves to a
 machine `machine_catalog()` knows, by its name or an alias, and is held to
 `admits`. The operation's `input` carries `operation`, `revision`,
@@ -1592,7 +1593,8 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query.
+below, are one indexed query. A run started from a finding is likewise an
+`OperationFlow` row, a step of that finding's way.
 
 Each procedure has one record, of kind `automation.operation`, written when a
 run is first asked for and pinned to the manifest at every ask. Its spec is the
@@ -1702,13 +1704,17 @@ its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
 containers as, a failed apply's among them. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
-Every operation of an update carries its identity as its correlation
-(`app_update_approval.update_id`): the app, its repository and what it moves
-to, the pin as written or, where it moves no pin, the commit that brings it.
-It reads the same before the merge and after, whoever merged it, and an
-unrelated commit leaves it alone, so the card finds each step by it. The
-merge's `then` is the playbook's id, its adopted revision, its machines, and
-the repository and targets the apply's correlation is made from. Each
+Every operation of an update is filed under its identity
+(`app_update_approval.update_id`), an `OperationFlow` row HQ writes as it
+queues the operation (`resource_operations.enqueue`): the app, its repository
+and what it moves to, the pin as written or, where it moves no pin, the
+commit that brings it. It reads the same before the merge and after, whoever
+merged it, and an unrelated commit leaves it alone, so the card finds each
+step by it in one indexed query. An asker's own `correlation` is never read
+there, so no run an asker correlates becomes a step. The merge's `then` is
+the playbook's id, its adopted revision, its machines, and the repository and
+targets the apply is filed under. A run's own page draws the workflow it is a
+step of (`sequences.of_operation`). Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
