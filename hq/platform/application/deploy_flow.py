@@ -29,11 +29,12 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, held_since
-from .github_estate import WAITING_SERIOUS_AFTER, Repository, repositories
+from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
+lazy from .infrastructure import enabled_resources
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -239,13 +240,17 @@ def _about(_deploy: Deploy) -> str:
     return "Deploy"
 
 
-def _subject(key: str) -> Deploy:
-    record = ManagedResource.objects.get(key=key, kind=KIND)
-    return Deploy(record, repositories().get(str((record.spec or {}).get("repository", ""))))
+def _subjects() -> dict[str, Deploy]:
+    found = repositories()
+    records = (record for record in enabled_resources() if record.kind == KIND)
+    return {record.key: Deploy(record, found.get(str((record.spec or {}).get("repository", "")))) for record in records}
 
 
-def _subjects() -> tuple[str, ...]:
-    return tuple(ManagedResource.objects.filter(kind=KIND, enabled=True).values_list("key", flat=True))
+def _carried(deploy: Deploy) -> str:
+    """What is on its way, by its commits: each extension's admitted one, else the run's."""
+
+    shas = [str(item.get("admitted")) for item in deploy.behind]
+    return " ".join(shas) or str((deploy.held or deploy.release or {}).get("sha") or deploy.record.key)
 
 
 ON_ITS_WAY = Finds(
@@ -256,13 +261,18 @@ ON_ITS_WAY = Finds(
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
     failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",
-    notice=True,
+    notice=_carried,
 )
 
 MERGED = StepSpec("Merged", _merged, GITHUB)
 COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
-    "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value
+    "Approval",
+    _approval,
+    GITHUB,
+    waiting="After it composes",
+    stalls_after=WAITING_SERIOUS_AFTER.value,
+    finds=WAITING_RULE,
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval", finds=ON_ITS_WAY)
 REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
@@ -276,9 +286,10 @@ DEPLOYS = SequenceSpec(
     "deploy",
     (MERGED, COMPOSE, APPROVAL, CHECKS, REHEARSE, DEPLOY, PRODUCTION),
     about=_about,
-    subject=_subject,
     subjects=_subjects,
     record=KIND,
+    finds=ON_ITS_WAY,
+    explains=frozenset({"NotDelivered"}),
     examples={
         "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),

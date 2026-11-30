@@ -23,7 +23,7 @@ from ..security import Capability
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
-from ..unit_flow import OVERDUE_AFTER, STARTING_TOO_LONG, UNIT_WAY, UnitWay
+from ..unit_flow import OVERDUE_AFTER, STALLED_RULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
 from .model import (
     Finding,
@@ -469,7 +469,7 @@ def _stall(way: UnitWay) -> str:
     says nothing here, since its failure is ``unit-failed``'s."""
 
     lines = UNIT_WAY.lines(way)
-    return lines.explanation if lines is not None and lines.failed else ""
+    return lines.explanation if lines is not None and lines.failed and lines.finds == STALLED_RULE else ""
 
 
 def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -506,7 +506,7 @@ def _stalled_finding(
     now: datetime,
 ) -> Finding:
     return Finding(
-        rule="timer-stalled",
+        rule=STALLED_RULE,
         subject=node.id,
         scope=UNIT_KIND,
         claim=f"{timers[0].named} is not starting its job"
@@ -633,7 +633,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.SERIOUS: "a job HQ needs is not installed or not turned on"},
     ),
     FindingRule(
-        "timer-stalled",
+        STALLED_RULE,
         "Scheduled job not running",
         Tone.SERIOUS,
         _stalled,

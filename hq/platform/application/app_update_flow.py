@@ -293,16 +293,11 @@ def _about(state: UpdateState) -> str:
     return f"Update {state.move}" if state.move else "Update"
 
 
-def _subject(address: str) -> UpdateState:
-    """The update of the container ``address`` names, ``machine:container``."""
+def _subjects() -> dict[str, UpdateState]:
+    """Each container whose update HQ moves through its steps, by its address, ``machine:container``."""
 
-    return update_state(next(item for item in containers() if item.address == address))
-
-
-def _subjects() -> tuple[str, ...]:
-    """Each container whose update HQ moves through its steps."""
-
-    return tuple(item.address for item in containers() if update_state(item).kind in _MOVED)
+    states = ((item.address, update_state(item)) for item in containers())
+    return {address: state for address, state in states if state.kind in _MOVED}
 
 
 # The example estate's containers, by the step each seed leaves its update at.
@@ -320,7 +315,6 @@ UPDATE = SequenceSpec(
     "app_update",
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
     about=_about,
-    subject=_subject,
     subjects=_subjects,
     press=_press,
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},

@@ -81,14 +81,6 @@ def _renewal(certificate: Certificate) -> Read | None:
     return Read(standing, yours=reached(certificate.opens), until=certificate.opens)
 
 
-def _subject(key: str) -> Certificate:
-    return Certificate(ManagedResource.objects.get(key=key, kind=CERTIFICATE_KIND))
-
-
-def _subjects() -> tuple[str, ...]:
-    return tuple(certificate.record.key for certificate in renewing())
-
-
 DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
@@ -110,9 +102,10 @@ RENEWALS = SequenceSpec(
     "certificate_renewal",
     (ISSUED, RENEWAL),
     about=lambda certificate: f"Renewal of {certificate.name}",
-    subject=_subject,
-    subjects=_subjects,
+    subjects=lambda: {certificate.record.key: certificate for certificate in renewing()},
     record=CERTIFICATE_KIND,
+    finds=DUE,
+    explains=frozenset({"ExpiringSoon"}),
     press=lambda _certificate: RENEW,
     examples={
         "due": Example("standard", _CERTIFICATE, RENEWAL, QUEUED),

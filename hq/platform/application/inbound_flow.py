@@ -86,16 +86,11 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     )
 
 
-def _subject(key: str) -> Arrived:
-    provider, _, delivery = key.partition("/")
-    return Arrived.of(item_of(InboundEvent.objects.get(provider=provider, delivery_id=delivery)))
+def _subjects() -> dict[str, Arrived]:
+    """Each event kept that made a reading due, newest first, by ``provider/delivery``."""
 
-
-def _subjects() -> tuple[str, ...]:
-    """Each event kept that made a reading due, newest first."""
-
-    events = InboundEvent.objects.exclude(reads=[]).values_list("provider", "delivery_id")
-    return tuple(f"{provider}/{delivery}" for provider, delivery in events)
+    events = InboundEvent.objects.exclude(reads=[])
+    return {f"{event.provider}/{event.delivery_id}": Arrived.of(item_of(event)) for event in events}
 
 
 RECEIVED = StepSpec("Received", _received, HOST)
@@ -114,7 +109,6 @@ EVENT = SequenceSpec(
     "inbound_event",
     (RECEIVED, ASKED, LANDED),
     about=lambda arrived: arrived.about,
-    subject=_subject,
     subjects=_subjects,
     examples={
         "landed": Example("standard", _EDGE),

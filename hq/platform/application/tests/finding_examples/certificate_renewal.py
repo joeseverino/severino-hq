@@ -11,12 +11,17 @@ CERTIFICATE = "wildcard-example-com"
 NAMED = "*.example.com"
 
 
-def expiring(days: float) -> Example:
-    """The certificate HQ issues, ``days`` from expiring, renewed 30 days before it does."""
+def expiring(days: float, *faults: tuple[str, str]) -> Example:
+    """The certificate HQ issues, ``days`` from expiring, renewed 30 days
+    before it does, holding a ``Degraded`` condition for each of ``faults``,
+    its reason and message."""
 
     expires = (AT + timedelta(days=days, hours=12)).isoformat()
     spec = {"certificate_name": CERTIFICATE, "domains": [NAMED], "renewal_window_days": 30}
-    return Example(given=lambda: declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}))
+    conditions = [{"type": "Degraded", "status": True, "reason": reason, "message": said} for reason, said in faults]
+    return Example(
+        given=lambda: declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}, conditions=conditions)
+    )
 
 
 def raising(example: Example, claim: str, **said) -> Example:

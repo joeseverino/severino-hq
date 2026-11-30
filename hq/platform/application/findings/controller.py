@@ -15,7 +15,7 @@ from ..connections.credential_findings import UNREPORTED
 from ..derivations import since
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
-from ..infrastructure import DRIFT_LABEL
+from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
 from ..moments import Span, when
 from ..reading_facts import refusals
@@ -37,6 +37,7 @@ from .model import (
 from .steps import ByHand, Does, Fix, Why
 lazy from ..facts import inventory_records
 lazy from ..moments import moment
+lazy from ..sequences import spoken_for
 lazy from .steps import on_unit
 
 
@@ -382,10 +383,14 @@ def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple
     """Each record HQ manages whose own condition says it is wrong, with what
     it says as a claim and a reason (``_fault_said``). Only a fault is drawn
     serious; a reading out of date, a change on its way and a deploy held for
-    a reviewer say none, so their words never title a finding."""
+    a reviewer say none, so their words never title a finding. A fault the
+    record's way explains, while that way raises its own finding, is the
+    way's to speak of (``sequences.spoken_for``)."""
 
-    for held in estate.records():
-        if held.record.managed and held.record.status == Tone.SERIOUS:
+    resources = {resource.key: resource for resource in enabled_resources()}
+    for key, held in estate.by_key().items():
+        serious = held.record.managed and held.record.status == Tone.SERIOUS
+        if serious and ((resource := resources.get(key)) is None or not spoken_for(resource)):
             yield held, *_fault_said(held.record, otherwise)
 
 

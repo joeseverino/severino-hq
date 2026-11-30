@@ -8,7 +8,7 @@ from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, 
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import AT, Example, Examples, Raised, Says, ago
+from . import Example, Examples, Raised, Says, ago
 
 # The stage the controller words an extension production runs at.
 LIVE_STAGE = "live"
@@ -80,12 +80,11 @@ def raising(example: Example, *raised: Says) -> Example:
     return replace(example, raises=raised)
 
 
-def deploy(claim: str, *, since: timedelta = timedelta(minutes=1), severity: Tone | None = None) -> Raised:
-    """What HQ's deploy says while it stands at a step its run moves, a notice until it stalls or fails there."""
+def deploy(claim: str, *, severity: Tone | None = None) -> Raised:
+    """What HQ's deploy says while it stands at a step its run moves, news of
+    the commit on its way until it stalls or fails there."""
 
-    step = claim.split(" ", 1)[0]
-    notice = None if severity else f"{step} {(AT - since).isoformat()}"
-    return Raised((f"HQ deploys: {claim}", claim), severity=severity, notice=notice)
+    return Raised((f"HQ deploys: {claim}", claim), severity=severity, notice=None if severity else "b" * 40)
 
 
 RUNNING = delivery("Compose run 9 is running", "running")

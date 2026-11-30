@@ -10,19 +10,21 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .moments import moment
-from .projection import read_once
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
+lazy from .infrastructure import enabled_resources
 
 if TYPE_CHECKING:
     from .findings.unit import UnitState
 
+# The rule that raises a timer whose step failed or stalled, which groups
+# them by machine (``findings.unit``).
+STALLED_RULE = "timer-stalled"
 # How far behind its own next elapse a waiting timer may be. Above every
 # RandomizedDelaySec shipped, which systemd adds after that instant.
 OVERDUE_AFTER = timedelta(hours=2)
@@ -89,24 +91,24 @@ def _rows() -> dict[str, UnitState]:
     return {row.unit: row for row in rows if row.unit}
 
 
-def _subject(key: str) -> UnitWay:
-    name = str((ManagedResource.objects.get(key=key, kind=UNIT_KIND).spec or {}).get("unit", ""))
-    rows = read_once("unit_flow.rows", _rows)
+def _way(rows: dict[str, UnitState], name: str) -> UnitWay:
     unit = rows.get(name) or units.unit_state({"unit": name})
     return UnitWay(unit, rows.get(unit.activates) if unit.activates else None)
 
 
-def _subjects() -> tuple[str, ...]:
-    return tuple(ManagedResource.objects.filter(kind=UNIT_KIND, enabled=True).values_list("key", flat=True))
+def _subjects() -> dict[str, UnitWay]:
+    rows = _rows()
+    records = (record for record in enabled_resources() if record.kind == UNIT_KIND)
+    return {record.key: _way(rows, str((record.spec or {}).get("unit", ""))) for record in records}
 
 
 UNIT_WAY = SequenceSpec(
     "unit",
     (SCHEDULE, RUN),
     about=lambda way: way.unit.label,
-    subject=_subject,
     subjects=_subjects,
     record=UNIT_KIND,
+    finds=STALLED_RULE,
     examples={
         "due": Example("standard", "severino-hq-backup-timer", SCHEDULE, IDLE),
         "failed": Example("worker-image-missing", "severino-hq-automation-timer", RUN, FAILED),

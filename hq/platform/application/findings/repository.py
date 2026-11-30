@@ -22,6 +22,7 @@ from ..github_estate import (
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     VULNERABILITY,
+    WAITING_RULE,
     WAITING_SERIOUS_AFTER,
     Repository,
     failure_cause,
@@ -40,7 +41,6 @@ lazy from .. import domains
 lazy from ..plugins import installed_plugins
 
 PROJECTS = "hq.projects"
-WAITING = "github-waiting"
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
 ALERTS = "github-alerts"
@@ -100,7 +100,7 @@ def _waiting(repo: Repository) -> Iterator[Said]:
         name = run.get("name") or "A run"
         finding = _about(
             repo,
-            WAITING,
+            WAITING_RULE,
             str(run.get("id")),
             claim=f"{name} waits for your approval to deploy to {where}",
             severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
@@ -303,7 +303,7 @@ REPOSITORY_STANDARD = Standard(
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
-        WAITING,
+        WAITING_RULE,
         "Deployments awaiting approval",
         Tone.ATTENTION,
         _each(_waiting),

@@ -60,13 +60,14 @@ RUN = StepSpec("Run", _run, HOST)
 SETTLED = StepSpec("Settled", _settled, HOST, waiting="After the run")
 
 
-def _subject(key: str) -> FindingRun:
-    return FindingRun(key, FINDING_RUN.filed(key).first())
+def _subjects() -> dict[str, FindingRun]:
+    """Each finding a run was started from, by its key, with the newest run."""
 
-
-def _subjects() -> tuple[str, ...]:
-    filed = OperationFlow.objects.filter(sequence=FINDING_RUN.name).order_by("key")
-    return tuple(filed.values_list("key", flat=True).distinct())
+    filed = OperationFlow.objects.filter(sequence=FINDING_RUN.name).select_related("operation")
+    newest: dict[str, OperationRequest] = {}
+    for each in filed.order_by("key", "operation__created_at"):
+        newest[each.key] = each.operation
+    return {key: FindingRun(key, run) for key, run in newest.items()}
 
 
 def _about(way: FindingRun) -> str:
@@ -78,7 +79,6 @@ FINDING_RUN = SequenceSpec(
     "finding_run",
     (RUN, SETTLED),
     about=_about,
-    subject=_subject,
     subjects=_subjects,
     filed_as=lambda way: way.key,
     examples={

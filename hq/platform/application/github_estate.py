@@ -64,6 +64,8 @@ ARTIFACT_SERIOUS_DAYS = Threshold(3, "days")
 # A deploy held for approval is fine for a while; hours later it is a
 # scheduled run about to be cancelled.
 WAITING_SERIOUS_AFTER = Threshold(timedelta(hours=1), "time")
+# The rule that raises a run held for a reviewer, which a deploy's Approval step leaves to it.
+WAITING_RULE = "github-waiting"
 
 
 class CheckState(NamedTuple):

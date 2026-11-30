@@ -16,7 +16,7 @@ def list_sequences(*, limit: int = 50) -> dict[str, Any]:
     """Every subject of every declared workflow, workflow by workflow."""
 
     with projection_scope():
-        page = page_of([(spec, key) for spec in declared() for key in spec.subjects()], limit)
+        page = page_of([(spec, key) for spec in declared() for key in spec.now()], limit)
         return {**page, "items": [spec.answer(key) for spec, key in page["items"]]}
 
 
@@ -26,7 +26,7 @@ def get_sequence(key: str) -> SequenceAnswer:
     name, _, subject = key.partition(":")
     with projection_scope():
         spec = named(name)
-        if spec is None or subject not in spec.subjects():
+        if spec is None or subject not in spec.now():
             raise RecordNotFound("No workflow's subject answers to that key.")
         return spec.answer(subject)
 
