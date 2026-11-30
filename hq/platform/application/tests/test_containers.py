@@ -358,6 +358,7 @@ class ToneTests(TestCase):
             update_available=0,
             update_held=0,
             up_to_date=2,
+            update_unknown=0,
             pinned=2,
             pulled=2,
             checkable=2,

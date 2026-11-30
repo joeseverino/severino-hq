@@ -43,7 +43,7 @@ from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
 lazy from ..app_update_flow import UPDATE as WAY
-lazy from ..app_updates import UpdateKind, UpdateState, plan_for, update_state
+lazy from ..app_updates import UpdateKind, UpdateState, has_update, plan_for, update_state
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, MAJOR, Plan
 
@@ -93,7 +93,7 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     lead = _lead(running)
     state = update_state(lead)
     plan = state.plan
-    if _moves(standing, plan) and _offered(standing, state):
+    if has_update(lead, state):
         yield _update(running, subject, plan, state)
     elif standing.state == VULNERABLE and needs_you(standing, running):
         yield _advisory(running, subject, plan)
@@ -152,14 +152,6 @@ def _moves(standing: ImageStanding, plan: Plan | None) -> bool:
     image built on its host, whatever its repository says."""
 
     return standing.built_here or (plan is not None and plan.recommended)
-
-
-def _offered(standing: ImageStanding, state: UpdateState) -> bool:
-    """Whether ``state`` is an update to raise: any, for a pulled image a
-    plan recommends moving; for one built on its host, a pull request that
-    changes it or a merge its host has not built."""
-
-    return not standing.built_here or state.kind in (UpdateKind.OPEN, UpdateKind.MERGED)
 
 
 def needs_you(standing: ImageStanding, running: list[Container]) -> bool:

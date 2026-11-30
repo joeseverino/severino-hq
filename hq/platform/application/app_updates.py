@@ -512,6 +512,19 @@ def update_state(item: Container) -> UpdateState:
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
 
 
+def has_update(item: Container, state: UpdateState | None = None) -> bool:
+    """Whether ``item`` has an update, as its finding raises it and every
+    count of updates counts it: for an image built on its host, a pull request
+    that changes it or a merge its host has not built; for a pulled one, a
+    move its plan recommends. ``state`` is ``update_state(item)`` where the
+    caller holds it."""
+
+    state = state or update_state(item)
+    if item.standing.built_here:
+        return state.kind in (UpdateKind.OPEN, UpdateKind.MERGED)
+    return state.plan is not None and state.plan.recommended
+
+
 def _move(item: Container, plan: Plan | None) -> str:
     """``2.16.0 to 2.17.1``: from what runs to the version ``plan`` moves it to, "" where none."""
 
