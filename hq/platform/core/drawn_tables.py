@@ -515,7 +515,7 @@ def _content(cell: DrawnCell, drawing: _Drawing) -> SafeString:
     dot, and its lines beneath."""
 
     value = cell.cell
-    drawn = [_value(value, cell, drawing)]
+    drawn = [_value(value, cell, drawing, beside=() if value.fit else value.parts)]
     if value.fit:
         parts = [_safe("<li>", _value(part, cell, drawing, own=False), "</li>") for part in value.parts]
         drawn.append(line_run(parts, kind="dots"))
@@ -546,11 +546,10 @@ def _block(lines: tuple[Cell, ...], cell: DrawnCell | None, drawing: _Drawing) -
             blocks.append(enclosed(LIST, run, kind="dots", muted=line.muted))
             continue
         shown = f' class="{SHOWN[line.shows]}"' if line.shows else ""
-        drawn = _value(line, cell, drawing, own=False, whole=True, hushed=line.muted)
-        drawn = _joined(line, drawn, line.parts, cell, drawing, hushed=line.muted)
-        items.append(
-            _safe("<li", shown, data_attributes(line.data), ">", muted(drawn) if line.muted else drawn, "</li>")
-        )
+        hushed = line.muted and not _lone_link(line, line.parts)
+        drawn = _value(line, cell, drawing, own=False, whole=True, hushed=hushed)
+        drawn = _joined(line, drawn, line.parts, cell, drawing, hushed=hushed)
+        items.append(_safe("<li", shown, data_attributes(line.data), ">", muted(drawn) if hushed else drawn, "</li>"))
     if items or not blocks:
         blocks.append(enclosed(LIST, _safe(*items)))
     return _safe(*blocks)
@@ -573,7 +572,8 @@ def _joined(
     pieces = [drawn]
     before = first
     for part in parts:
-        value = _value(part, cell, drawing, own=False, hushed=hushed)
+        beside = (first, *(each for each in parts if each is not part))
+        value = _value(part, cell, drawing, own=False, hushed=hushed, beside=beside)
         if part.dot:
             shown = SHOWN[part.shows] if part.shows and part.shows != "gist" else ""
             pieces[-1] = dot_after(pieces[-1], shown)
@@ -593,6 +593,16 @@ def _leads(value: Cell) -> bool:
     return plain and str(value.text).isalpha() and value.moment is None and value.amount is None
 
 
+def _lone_link(value: Cell, beside: tuple[Cell, ...]) -> bool:
+    """Whether a value is a link of its own words with no words beside it
+    on its line, every value there a link or a state. A muted voice is words
+    to the stylesheet, which underlines a link among them (base.css), and a
+    link keeps its own color inside it, so a lone link is drawn without it."""
+
+    plain = value.url and not (value.link or value.external or value.cut or value.name or value.role)
+    return bool(plain) and all((each.url or each.link or each.status) and not each.after for each in beside)
+
+
 def _value(
     value: Cell,
     cell: DrawnCell | None,
@@ -601,13 +611,15 @@ def _value(
     own: bool = True,
     whole: bool = False,
     hushed: bool = False,
+    beside: tuple[Cell, ...] = (),
 ) -> SafeString:
     """One value as its declaration says it: around its words, from the
     inside out, its kind's markup, its bold or link, what a reader hears, its
     tip or muted voice, its box, its span when it shows only part
     of the time, its count, and its hooks. ``own`` is the cell's own value,
     whose bold names its row; ``whole`` a line, whose own box is its item;
-    ``hushed`` a value on a line muted whole."""
+    ``hushed`` a value on a line muted whole; ``beside`` the values on its
+    line with it."""
 
     drawn = _named(value, cell, drawing, own=own)
     gist = value.shows == "gist"
@@ -619,7 +631,7 @@ def _value(
         # A gist is the quiet words after its row's title, its hooks on it.
         hooks = {f"data_{name.replace('-', '_')}": said or True for name, said in value.data.items()}
         drawn = muted(drawn, css=SHOWN["gist"], tip=value.tip, title=value.title, **hooks)
-    elif value.muted and not hushed:
+    elif value.muted and not hushed and not _lone_link(value, beside):
         drawn = muted(drawn, tip=value.tip, title=value.title)
     elif value.tip or value.title:
         tipped = html_attributes({"title": value.title, "tabindex": "0" if value.tip else None, "data-tip": value.tip})
