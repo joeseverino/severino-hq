@@ -14,6 +14,7 @@ lazy from hq.platform.application.asks import DONE, FAILED, IDLE, QUEUED, RUNNIN
 lazy from hq.platform.application.sequences import PERSON, Sequence, Step
 
 _PULL = "https://github.com/example/apps/pull/58"
+_DEPLOYMENTS = "https://github.com/example/apps/deployments/example-host"
 _DRAWN = '{% section "Example update" %}{% steps of=sequence %}{% endsection %}'
 
 
@@ -66,7 +67,8 @@ def _failing() -> dict[str, Sequence]:
 
 
 def _ended() -> dict[str, Sequence]:
-    """Every step taken, its apply ended and one app's health check failing after it."""
+    """Every step taken, its apply ended with its deployment on GitHub, and one
+    app's health check failing after it."""
 
     since = timezone.now() - timedelta(minutes=4)
     passed = (_check("validate", DONE, "Passed", "58 s"), _check("scan", DONE, "Passed", "1 min 12 s"))
@@ -80,7 +82,12 @@ def _ended() -> dict[str, Sequence]:
         Step("Approve", Standing(DONE, word="Approved"), by=PERSON),
         Step("Preview", Standing(DONE, since=since, word="Passed", url="/example/runs/1/"), by=HOST),
         Step("Merge", Standing(DONE, word="Done", url=_PULL), by=GITHUB),
-        Step("Apply", Standing(DONE, since=since, word="Done", url="/example/runs/2/"), by=HOST),
+        Step(
+            "Apply",
+            Standing(DONE, since=since, word="Done", url="/example/runs/2/"),
+            (Step("example-host", Standing(DONE, word="Success", url=_DEPLOYMENTS), by=GITHUB),),
+            by=HOST,
+        ),
         Step("Health check", Standing(FAILED, word="Unhealthy"), apps, by=HOST),
     )
     return {"sequence": Sequence("example/apps#58", steps)}

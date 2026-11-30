@@ -123,7 +123,9 @@ slotted(
         drawn again alone as its read set (`Sequence.follows`) commits, on every page that draws it, so no
         page says when it is live. A step made of parts (a check, an app)
         is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
-        on a line of its own, its mark and state in its tone, its name linked. A failed part opens the fold
+        on a line of its own, its mark and state in its tone, its name linked, then the step's own title
+        linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
+        link. A failed part opens the fold
         as it is drawn. A part an event told HQ of since its record was read says who told it, until the
         next read replaces it.
         """,
