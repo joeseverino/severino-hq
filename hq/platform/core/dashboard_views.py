@@ -136,6 +136,7 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
         principal = web_principal(self.request.user)
         snapshot = operating_snapshot(principal=principal)
         highlights = dashboard_highlights(principal)
+        left = getting_started.remaining(principal)
         glance = glance_context()
         for project in snapshot["active_projects"]:
             project["last_push_at"] = moment(project["last_push_at"])
@@ -226,9 +227,9 @@ class DashboardView(fragments.FragmentMixin, TemplateView):
             # The setup steps a new HQ has left; empty once they are done.
             # Every step while any is left, the done ones marked, so the row
             # shows how far a new HQ has come.
-            getting_started=getting_started.steps() if getting_started.remaining() else (),
-            getting_started_left=len(getting_started.remaining()),
-            install_guide=docs_url("Install.md") if getting_started.remaining() else "",
+            getting_started=getting_started.steps(principal) if left else (),
+            getting_started_left=len(left),
+            install_guide=docs_url("Install.md") if left else "",
             notice_count=len(told),
             aside_count=len(queue) - action_queue_count - len(told),
             profile_action_count=action_queue_count,

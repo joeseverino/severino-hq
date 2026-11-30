@@ -349,14 +349,29 @@ def _sound_link(link: ConnectionLink) -> bool:
     return link.resource_key == link.resource_key.strip()
 
 
-def connection_total(*, principal: Principal) -> int:
-    """How many connections ``principal`` may see: the one count every page says.
+@dataclass(frozen=True, slots=True)
+class ConnectionTotal:
+    """How many connections a reader may see, the one count every page says,
+    and how many of them HQ ships: a family that names no secret store holds
+    nothing an operator supplied."""
+
+    total: int
+    built_in: int
+
+    @property
+    def added(self) -> int:
+        return self.total - self.built_in
+
+
+def connection_total(*, principal: Principal) -> ConnectionTotal:
+    """How many connections ``principal`` may see, and how many are built in.
 
     The Connections page lists each of these, keyless lookups included, so a
     figure leading there counts the same rows, of the same families.
     """
 
-    return sum(len(_connection_instances(spec)) for spec in _permitted(principal))
+    counts = [(len(_connection_instances(spec)), not spec.secret_store.strip()) for spec in _permitted(principal)]
+    return ConnectionTotal(sum(n for n, _ in counts), sum(n for n, built_in in counts if built_in))
 
 
 def connection_catalog(*, principal: Principal) -> tuple[ConnectionGroup, ...]:
