@@ -42,14 +42,14 @@ lazy from .app_update_approval import (
 )
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing, open_target
-lazy from .asks import FAILED, IDLE, Standing
+lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .findings.model import Fact
 lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
-lazy from .sequences import PERSON, Sequence
+lazy from .sequences import Sequence
 
 if TYPE_CHECKING:
     from .dependency_updates import Branch
@@ -440,16 +440,6 @@ class UpdateState:
         """Its press, while nothing holds it back and the step it takes is the person's next."""
 
         return None if self.reason or self.flow.next is None else self.action
-
-    @property
-    def at_work(self) -> bool:
-        """Whether HQ is moving it now, or moved it: nothing is asked of
-        anyone. So it is once the person's steps are done and none failed,
-        or while the one they pressed is under way."""
-
-        flow, at = self.flow, self.flow.at
-        ended = flow.next is None and (at is None or at.standing.state != FAILED)
-        return bool(flow.steps) and (ended or (at is not None and at.by == PERSON and at.live))
 
     @property
     def flow(self) -> Sequence:

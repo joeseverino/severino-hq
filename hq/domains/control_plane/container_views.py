@@ -102,7 +102,7 @@ def _act(state: Any, back: str) -> Any:
     nothing HQ asked is under way, drawn unusable with its reason while
     something holds it back."""
 
-    if state is None or state.action is None or state.at_work or state.flow.next is None:
+    if state is None or state.action is None or state.flow.at_work or state.flow.next is None:
         return None
     return state.action.control(back, refused=state.reason)
 

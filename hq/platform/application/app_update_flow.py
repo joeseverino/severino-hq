@@ -277,7 +277,7 @@ def again(state: UpdateState) -> OperationAsked | None:
     moved it: where it stands, queuing nothing; None while a press would act."""
 
     asked = _asked(state)
-    if not state.at_work or (operation := asked.apply or asked.merge or asked.preview) is None:
+    if not state.flow.at_work or (operation := asked.apply or asked.merge or asked.preview) is None:
         return None
     step = state.flow.at or state.flow.steps[-1]
     said = f"{step.title} {lower_first(step.line)}"

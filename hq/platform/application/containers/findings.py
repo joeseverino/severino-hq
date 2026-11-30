@@ -17,7 +17,7 @@ from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.platform.application.routes import reverse
 
 from ..display_words import Code
-from ..entity_links import declared_link, entity_link
+from ..entity_links import entity_link
 from ..exposure import LEVELS, OPEN, UNKNOWN, exposure_of_container, status_at
 from ..findings.model import (
     CANNOT_EDIT_COMPOSE,
@@ -42,8 +42,8 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
+lazy from ..app_update_flow import UPDATE as WAY
 lazy from ..app_updates import UpdateKind, UpdateState, plan_for, update_state
-lazy from ..asks import FAILED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, MAJOR, Plan
 
@@ -120,13 +120,12 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
             ("Worst severity", capfirst(standing.worst)),
             ("Exposure", reached),
         )
-    # Once a press is asked, its card says where that stands, in the words
-    # its page does; while its run is under way, the run's own standing says
-    # it (``Finding.under_way``).
-    at = state.flow.at
-    under_way = at.standing if at is not None and at.live and state.at_work else None
-    asked = state.at_work or (at is not None and at.standing.state == FAILED)
-    explanation = ended(state.flow.said) if asked and not under_way else state.words
+    # Once a press is asked, its card says where that stands, as its way
+    # words it; while its run is under way, the run's own standing says it.
+    lines = WAY.lines(state)
+    under_way = lines.under_way if lines is not None else None
+    asked = lines is not None and (state.flow.at_work or lines.failed)
+    explanation = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
     # link opens a page, which no words say.
     words = f"{claim} {explanation}".casefold()
@@ -243,33 +242,31 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     evidence = (
         *(state.update.evidence if state.update else ()),
         *(_risk(plan) if plan else ()),
-        *_standing(state),
+        *_way(state),
     )
     if state.kind == UpdateKind.BY_HAND and plan is not None:
         said = [*([MAJOR] if plan.change == MAJOR else []), *([f"fixes {len(plan.fixes)}"] if plan.fixes else [])]
         label = f"Upgrade to {plan.target_tag}" + (f" ({', '.join(said)})" if said else "")
         return {"primary": opens(label, page.url), "fixes": _by_hand(running, plan), "evidence": evidence}
-    if state.offered is None or state.at_work:
+    if state.offered is None or state.flow.at_work:
         # What holds it back is what to clear, so it is the one step, said once.
-        reason = state.reason or ended(state.flow.said)
+        reason = state.reason or _way_said(state)
         return {"fixes": (Do(reason),), "evidence": evidence, "no_help_reason": reason}
     return {"evidence": evidence, "fixes": (state.offered.remedy,)}
 
 
-def _standing(state: UpdateState) -> tuple[Fact, ...]:
-    """Where what HQ was asked stands once it is not under way: the step it
-    stopped at, else its last, linked to the page that holds it, over its sentence."""
+def _way(state: UpdateState) -> tuple[Fact, ...]:
+    """Where what HQ was asked stands, as its way says it among a finding's facts."""
 
-    flow = state.flow
-    step = flow.at if flow.at is not None and flow.at.standing.state == FAILED else None
-    if step is None and state.at_work and flow.steps and not flow.live:
-        step = flow.steps[-1]
-    if step is None:
-        return ()
-    said = step.standing
-    lead = declared_link(said.label, said.url) if said.url else ended(said.label)
-    note = (ended(said.note),) if said.note else ()
-    return tuple((step.title, each) for each in (lead, *note, *((said.stated,) if said.stated else ())))
+    lines = WAY.lines(state)
+    return (*lines.stopped, *lines.facts) if lines is not None else ()
+
+
+def _way_said(state: UpdateState) -> str:
+    """Where what HQ was asked stands, as its way says it in a sentence."""
+
+    lines = WAY.lines(state)
+    return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
 
 
 def _held_back(standing: ImageStanding) -> str:

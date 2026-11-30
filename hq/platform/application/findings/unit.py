@@ -16,16 +16,14 @@ from django.utils.text import capfirst, get_text_list
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
-from ..asks import FAILED as FAILED_STATE
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, stated, unjudged
 from ..security import Capability
-from ..sequences import STALLED
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
-from ..unit_flow import OVERDUE_AFTER, SCHEDULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
+from ..unit_flow import OVERDUE_AFTER, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
 from .model import (
     Finding,
@@ -470,15 +468,8 @@ def _stall(way: UnitWay) -> str:
     (``unit_flow``): the step it stands failed at, or "". A unit that failed
     says nothing here, since its failure is ``unit-failed``'s."""
 
-    at = UNIT_WAY.of(way).at
-    if at is None or at.standing.state != FAILED_STATE:
-        return ""
-    if at.standing.word != STALLED:
-        return at.standing.note
-    if at.title == SCHEDULE.title:
-        return f"It was more than {Span(OVERDUE_AFTER)} overdue when HQ last read it"
-    named = way.ran.named if way.ran else way.unit.named
-    return f"{named} had been starting for more than {Span(STARTING_TOO_LONG)}"
+    lines = UNIT_WAY.lines(way)
+    return lines.explanation if lines is not None and lines.failed else ""
 
 
 def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:

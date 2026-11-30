@@ -39,8 +39,9 @@ class ListFieldTests(TestCase):
             pass
 
     # Held still, so a standing's age (``asks.Standing.seconds``) reads the same in both reads.
+    @mock.patch("hq.platform.application.derivations._wall", return_value=timezone.now())
     @mock.patch("django.utils.timezone.now", return_value=timezone.now())
-    def test_a_star_keeps_every_field(self, _now):
+    def test_a_star_keeps_every_field(self, _now, _wall):
         for name, spec in _declaring().items():
             page = list_resource(name, {}, principal=OPERATOR)
             whole = list_resource(name, {}, principal=OPERATOR, fields=["*"])

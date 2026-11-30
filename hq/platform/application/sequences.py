@@ -138,9 +138,13 @@ class Step:
     def detail(self) -> str:
         """Its sentence and what its work said, then who told HQ of it while an event says more than the last read."""
 
-        return dotted(
-            self.standing.note, self.standing.stated, f"told by {provider_label(self.by)}" if self.told else ""
-        )
+        return dotted(self.standing.note, self.standing.stated, self.told_by)
+
+    @property
+    def told_by(self) -> str:
+        """Who told HQ how it stands, while an event says more than its last read; "" otherwise."""
+
+        return f"told by {provider_label(self.by)}" if self.told else ""
 
     @property
     def link(self) -> EntityLink | None:
@@ -192,6 +196,16 @@ class Sequence:
         return self.at is not None and self.at.standing.state != FAILED
 
     @property
+    def at_work(self) -> bool:
+        """Whether HQ or a provider is moving it now, or moved it, so nothing is
+        asked of anyone: the person's steps are done and none failed, or the one
+        they pressed is under way."""
+
+        at = self.at
+        ended = self.next is None and (at is None or at.standing.state != FAILED)
+        return bool(self.steps) and (ended or (at is not None and at.by == PERSON and at.live))
+
+    @property
     def said(self) -> str:
         """Where it stands and the person's next step, each in its few words,
         as the line a card leads with says them: ``Checks running. Approve:
@@ -221,6 +235,61 @@ class Read:
     until: datetime | None = None
     # The moment its record was read, as of which its wait and its stall are judged; None for now.
     as_of: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Lines:
+    """What a subject's way says where a finding speaks of it, the one wording
+    of a way every finding reads (``SequenceSpec.lines``): the step it is said
+    by (the one it stands at, else its last once HQ moved it through them all)."""
+
+    sequence: Sequence
+    step: Step
+    # How long the step may stand under way before it stalls; None where it never does.
+    stalls_after: timedelta | None = None
+
+    @property
+    def failed(self) -> bool:
+        return self.step.standing.state == FAILED
+
+    @property
+    def claim(self) -> str:
+        return self.step.said
+
+    @property
+    def explanation(self) -> str:
+        """What the step says beyond its word in HQ's words, as a sentence; ""
+        where it says nothing more. What its work said is a fact (``facts``)."""
+
+        return ended(dotted(self.step.standing.note, self.step.told_by))
+
+    @property
+    def under_way(self) -> Standing | None:
+        """How the work moving it stands while that is under way, which its card asks again on until it ends."""
+
+        return self.step.standing if self.step.live and self.sequence.at_work else None
+
+    @property
+    def stopped(self) -> tuple[tuple[str, Any], ...]:
+        """The step it stopped at, failed or last once moved, as a fact linked to the page that holds it."""
+
+        if not (self.failed or (self.sequence.at_work and not self.sequence.live)):
+            return ()
+        said = self.step.standing
+        return ((self.step.title, declared_link(said.label, said.url) if said.url else ended(said.label)),)
+
+    @property
+    def facts(self) -> tuple[tuple[str, Any], ...]:
+        """What the step's work said in its own words, since when it stands at
+        its step, and how long it may before it stalls."""
+
+        said = self.step.standing
+        since = said.since
+        return (
+            *(((self.step.title, said.stated),) if said.stated else ()),
+            *((("Since", when(since)),) if since else ()),
+            *((("Stalls after", Span(self.stalls_after)),) if self.stalls_after and not self.failed else ()),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,7 +354,8 @@ class StepSpec[Subject]:
             and standing.since
             and reached(standing.since + self.stalls_after, now=read.as_of)
         ):
-            standing = replace(standing, state=FAILED, word=STALLED, note=dotted(standing.label, standing.note))
+            stood = f"{standing.label} for more than {Span(self.stalls_after)}"
+            standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
@@ -433,34 +503,42 @@ class SequenceSpec[Subject]:
         it; a step that is the person's offers its press."""
 
         subject = self.subject(key)
-        sequence = self.of(subject)
-        if (at := sequence.at) is None or (at.until is not None and not finds.waiting):
+        lines = self.lines(subject)
+        if lines is None or lines.sequence.at is None or (lines.step.until is not None and not finds.waiting):
             return None
-        declared = next(step for step in self.steps if step.title == at.title)
-        if declared.finds != finds:
+        at = lines.step
+        if self._declared(at).finds != finds:
             return None
-        failed = at.standing.state == FAILED
         since = at.standing.since
-        evidence = (
-            *((("Since", when(since)),) if since else ()),
-            *((("Stalls after", Span(declared.stalls_after)),) if declared.stalls_after and not failed else ()),
-        )
         page = at.standing.url or entity_link("resource", key).url
         press = self.press(subject) if at.by == PERSON else ""
         return Finding(
             rule=finds.rule,
             **held.placed,
-            claim=at.said,
-            severity=Tone.SERIOUS if failed else Tone.ATTENTION,
-            explanation=ended(at.detail or sequence.about),
-            evidence=evidence,
+            claim=lines.claim,
+            severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
+            explanation=lines.explanation or ended(lines.sequence.about),
+            evidence=lines.facts,
             primary=opens(f"Open {lower_first(at.title)}", page),
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
             since=since,
+            under_way=lines.under_way,
             notice=Notice(f"{at.title} {since.isoformat() if since else at.standing.label}")
-            if finds.notice and not failed
+            if finds.notice and not lines.failed
             else None,
         )
+
+    def _declared(self, step: Step) -> StepSpec[Subject]:
+        return next(each for each in self.steps if each.title == step.title)
+
+    def lines(self, subject: Subject) -> Lines | None:
+        """What the way of ``subject`` says where a finding speaks of it: by
+        the step it stands at, else its last once HQ moved it through every
+        step; None for a way with no step, or one done that nothing moved."""
+
+        sequence = self.of(subject)
+        step = sequence.at or (sequence.steps[-1] if sequence.at_work else None)
+        return Lines(sequence, step, self._declared(step).stalls_after) if step is not None else None
 
 
 def follow_on(then: dict[str, Any], action: str) -> FollowOn | None:

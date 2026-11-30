@@ -25,6 +25,7 @@ lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
+from .derivations import clock
 from .derived_inputs import region
 from .describe import Describe, listed
 from .moments import Span
@@ -142,7 +143,7 @@ class Standing:
     def seconds(self) -> int:
         if self.since is None:
             return 0
-        return max(0, int((timezone.now() - self.since).total_seconds()))
+        return max(0, int((clock() - self.since).total_seconds()))
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:

@@ -148,7 +148,7 @@ class ApproveUpdateTests(TestCase):
             live=step.live,
             url=said.url,
             words=f"{step.title} {step.line}",
-            taken=state.at_work,
+            taken=state.flow.at_work,
         )
 
     def container_page(self, name="app"):
@@ -559,7 +559,7 @@ class ApproveUpdateTests(TestCase):
         # A closed update that applied offers nothing more on the container's page.
         self.merged_on_main()
         container = self.container_page().context["container"]
-        self.assertEqual((container["state"].at_work, container["act"]), (True, None))
+        self.assertEqual((container["state"].flow.at_work, container["act"]), (True, None))
 
     def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
         from ..app_updates import app_updates, update_state
