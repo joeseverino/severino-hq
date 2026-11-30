@@ -75,8 +75,9 @@ def _superuser_is_an_operator(instance, created, *, raw=False, **kwargs):
 def _after_migrate(sender, using, **kwargs):
     # Sent once per app after the whole migrate, so every app's tables exist;
     # this app's is the one that answers, so once per run. Every container
-    # start migrates, which is also optimize's daily floor. Nothing here grows
-    # with a table's rows (test_signals.PostMigrateTests).
+    # start migrates, which is also optimize's daily floor. Nothing here may
+    # grow with a table's rows: migrate runs before HQ serves, so its cost is
+    # the release's, and work over rows is a job once HQ serves.
     if sender.name == "hq.platform.core":
         after_migrate(using)
         optimize(using)

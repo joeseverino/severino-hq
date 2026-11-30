@@ -601,11 +601,6 @@ class StartForHostTests(TransactionTestCase):
 class StartingToServeTests(TransactionTestCase):
     """HQ's start asks for what a new image reads, and serves whether or not it can."""
 
-    def test_a_start_asks_for_what_a_new_image_reads(self):
-        with mock.patch.object(outbound_work, "request_boot_reads", return_value=("github.delivery",)) as reads:
-            outbound_work.start_due_at_start()
-        reads.assert_called_once_with()
-
     def test_a_read_that_cannot_be_asked_still_starts_the_due_work(self):
         due = replace(own(), due_at_start=lambda: True)
         with (

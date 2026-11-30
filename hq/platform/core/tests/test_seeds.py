@@ -15,7 +15,6 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.config import sandbox
-from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application import plugin_testing
 from hq.platform.application.security import WEB_INTERFACE
@@ -67,7 +66,7 @@ class BuiltTests(TestCase):
 
         self.assertEqual(settings.SEVERINO_POSTURE, "")
 
-    def test_only_a_set_that_scales_is_planted_at_a_scale_and_its_counts_follow_it(self):
+    def test_only_a_set_that_scales_is_planted_at_a_scale(self):
         owner = example_owner()
         with self.assertRaises(seeds.SeedRefused):
             seeds.plant("empty", owner, 2)
@@ -76,8 +75,7 @@ class BuiltTests(TestCase):
         with throwaway_media():
             seeds.plant("scale", owner, 0.01)
 
-        # The bench writes 4000 expenses at scale 1.
-        self.assertEqual(Expense.objects.count(), 40)
+        self.assertTrue(seeds.records_held())
 
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:

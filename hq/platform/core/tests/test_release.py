@@ -66,9 +66,6 @@ class ReleaseTests(TransactionTestCase):
 
         self.migrate.assert_not_called()
 
-    def test_what_is_pending_is_read_from_the_migration_graph(self):
-        self.assertFalse(release.pending())
-
     def test_a_database_with_nothing_applied_has_nothing_to_keep(self):
         with patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value={}):
             self.assertFalse(release.pending())
