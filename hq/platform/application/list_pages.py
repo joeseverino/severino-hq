@@ -39,6 +39,9 @@ class ListPageMixin(PageMixin):
     table_empty = ""
     table_empty_why = ""
     table_empty_remedy = True
+    # The read set (``derived_inputs``) its rows are drawn from, where they
+    # are drawn again as it changes.
+    table_live = ""
     collection: dict[str, Any]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
@@ -211,6 +214,7 @@ class ListPageMixin(PageMixin):
             "empty_remedy": self.table_empty_remedy,
             "empty_link": self.get_table_empty_remedy(),
             "clear": Remedy("Clear filters", "?"),
+            "live": self.table_live,
         }
 
     def get_table_empty_remedy(self) -> Remedy | None:

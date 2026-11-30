@@ -35,6 +35,7 @@ class InboundEventListView(ListPageMixin, TemplateView):
     table_empty = "No events yet."
     table_empty_remedy = False
     table_columns = EVENT_COLUMNS
+    table_live = "estate"
 
     @override
     def get_page_actions(self):

@@ -16,11 +16,12 @@ say nothing.
 Everything a search, filter, sort or page turn changes is inside
 the toolbar and `data-table-results`, the parts tables.js swaps, so a list
 that empties or fills again is answered whole: the summary, the table or its empty state, and
-the pages.
+the pages. A list whose view names `table_live` is drawn again, the same
+way, when that read set changes.
 {% endcomment %}
 {% block page %}
 {% include "partials/_table_toolbar.html" %}
-<div data-table-results>
+<div data-table-results{% if table.live %} id="table-results"{% live_region table.live at="" %}{% endif %}>
 {% block summary %}{% endblock %}
 {% if not object_list %}
 {% if table.active_count %}{% include "partials/_empty_state.html" with message="Nothing matches." remedy=table.clear %}{% elif table.empty_link %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=table.empty_link %}{% elif table.empty_remedy %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why remedy=page.remedy %}{% else %}{% include "partials/_empty_state.html" with message=table.empty why=table.empty_why %}{% endif %}
