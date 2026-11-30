@@ -1593,6 +1593,7 @@
               "operations.stated.records",
               "operations.effect",
               "operations.attempts",
+              "operations.profile",
               "operations.worker",
               "operations.lease_until",
               "operations.events",
@@ -1706,6 +1707,7 @@
               "stated.records",
               "effect",
               "attempts",
+              "profile",
               "worker",
               "lease_until",
               "events",
@@ -3216,6 +3218,7 @@
               "stated.records",
               "effect",
               "attempts",
+              "profile",
               "worker",
               "lease_until",
               "events",
@@ -22306,6 +22309,9 @@
             "description": "The id of the playbook a run runs; empty for any other operation.",
             "type": "string"
           },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
+          },
           "reason": {
             "$ref": "#/components/schemas/OperationReason"
           },
@@ -22370,6 +22376,7 @@
           "stated",
           "effect",
           "attempts",
+          "profile",
           "worker",
           "lease_until",
           "events",
@@ -22464,6 +22471,9 @@
           },
           "playbook": {
             "$ref": "#/components/schemas/OperationItem/properties/playbook"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
           },
           "reason": {
             "$ref": "#/components/schemas/OperationReason"
@@ -34373,6 +34383,9 @@
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
+          },
           "resource": {
             "$ref": "#/components/schemas/_Work/properties/resource"
           },
@@ -34425,6 +34438,7 @@
           "stated",
           "effect",
           "attempts",
+          "profile",
           "worker",
           "lease_until",
           "events",
@@ -34524,6 +34538,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
           },
           "resource": {
             "$ref": "#/components/schemas/_WorkPartial/properties/resource"
@@ -34757,6 +34774,10 @@
             "description": "How many names it found serving the certificate it checked for.",
             "type": "integer"
           },
+          "profile": {
+            "description": "The profile whose logins a run, scan or try of the logins plays as; empty for any other work.",
+            "type": "string"
+          },
           "worker": {
             "description": "The worker running it now; empty unless one is.",
             "type": "string"
@@ -34765,6 +34786,7 @@
         "required": [
           "effect",
           "attempts",
+          "profile",
           "worker",
           "lease_until",
           "events",
@@ -34806,6 +34828,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
           },
           "worker": {
             "$ref": "#/components/schemas/_Evidence/properties/worker"

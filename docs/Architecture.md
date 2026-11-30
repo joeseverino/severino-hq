@@ -1939,9 +1939,10 @@ profile (`playbook_reach.login_profile`) on every machine it is written for and
 every one in its `delegates_to`, where the newest scan says the worker has that
 login (`playbook_reach.logins`). Nothing declares them a second time.
 
-HQ's hourly work "Login check" (`host_work`) queues one try per profile,
-"Check logins" asked on one of that profile's playbook records, so only the
-worker lent that profile's keys claims it (`automation.operation:try-logins`).
+HQ's hourly work "Check logins" (`host_work`) queues one try per profile,
+asked on one of that profile's playbook records, so only the worker lent that
+profile's keys claims it (`automation.operation:try-logins`), once for the job
+that asks.
 The worker tries each named machine's login by its key alone
 (`hq_runner/logins.py`): OpenSSH with `-N` and the run's own options, killed
 once it says it authenticated. It opens no session, runs no command or shell,

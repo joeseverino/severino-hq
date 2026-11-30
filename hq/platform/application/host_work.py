@@ -18,7 +18,7 @@ lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
-lazy from hq.domains.control_plane.models import InboundSource
+lazy from hq.domains.control_plane.models import InboundSource, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_FAILED
@@ -95,9 +95,9 @@ def _public_registry(_progress: Any, *, subject: str, principal: Any) -> dict[st
     return refresh(principal=principal)
 
 
-def _logins(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
     del subject
-    return automation_logins.ask_logins(principal)
+    return automation_logins.ask_logins(principal, asked_in=progress.job_id)
 
 
 def _unit_state(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
@@ -192,7 +192,8 @@ def outbound() -> tuple[OutboundWork, ...]:
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         _own(
             automation_logins.TRY,
-            "Login check",
+            # The act it asks of each profile's worker, by that act's name.
+            OperationRequest.Action.TRY_LOGINS.label,
             _logins,
             every=OBSERVATIONS[LOGIN_KIND].every,
             reads=(LOGIN_KIND,),

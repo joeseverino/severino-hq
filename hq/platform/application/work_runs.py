@@ -184,6 +184,9 @@ class RunEvidence:
     records}`` per machine and kind (``stated_readings``)."""
 
     hosts: tuple[str, ...] = ()
+    # The profile whose logins it plays as, for work a profile's worker
+    # claims (a run, a scan, a try of the logins); empty for any other.
+    profile: str = ""
     correlation: str = ""
     worker: str = ""
     lease_until: datetime | None = None
@@ -494,14 +497,38 @@ def on_hosts(hosts: Iterable[str]) -> Q:
 
 
 def work_kinds() -> list[WorkKind]:
-    """Each kind of work that has run, by its latest run, A to Z by what it is
-    called: what the list is filtered by, and what failed on its last run,
-    read once for a page that asks both."""
+    """Each kind of work that has run, once by what it is called, A to Z, by
+    its latest run: what the list is filtered by, and what failed on its last
+    run, read once for a page that asks both.
 
-    return read_once("work_runs.kinds", _kinds)
+    Kinds that share a title are one kind of work to a reader (the job that
+    files a try of the logins and the tries it files), so they stand as one,
+    named by all their kinds as the filter takes several, in the worse of
+    their states."""
+
+    return read_once("work_runs.kinds", _titled)
+
+
+def _titled() -> list[WorkKind]:
+    kinds: dict[str, list[WorkKind]] = {}
+    for found in sorted(_kinds(), key=lambda found: found.kind):
+        kinds.setdefault(found.title, []).append(found)
+    return sorted(
+        (
+            WorkKind(
+                ",".join(found.kind for found in alike),
+                title,
+                next((found.state for found in alike if found.state in ENDED_BADLY), alike[0].state),
+            )
+            for title, alike in kinds.items()
+        ),
+        key=lambda found: found.title.casefold(),
+    )
 
 
 def _kinds() -> list[WorkKind]:
+    """Each kind of work that has run, by its latest run."""
+
     now = timezone.now()
     jobs = (
         Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"))
@@ -523,7 +550,7 @@ def _kinds() -> list[WorkKind]:
         if named not in latest or seen in ENDED_BADLY:
             operation = operation_of(named)
             latest[named] = WorkKind(named, run_title(operation, titles) if operation else title, seen)
-    return sorted(latest.values(), key=lambda found: found.title.casefold())
+    return list(latest.values())
 
 
 def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
@@ -760,6 +787,7 @@ def _run_row(
     started, finished = operation.claimed_at, operation.completed_at
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
+        profile=run_profile(operation) if operation.action in AUTOMATION_WORK else "",
         correlation=str(asked.get("correlation") or ""),
         worker=operation.claimed_by if claimed else "",
         lease_until=operation.lease_expires_at if claimed else None,

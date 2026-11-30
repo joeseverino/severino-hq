@@ -29,6 +29,7 @@ from hq.domains.control_plane.models import (
     SourceProposal,
 )
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.jobs.models import Job
 from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
@@ -41,6 +42,7 @@ from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbea
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from hq.platform.application.machines import machine_catalog
+from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
@@ -900,16 +902,15 @@ REFUSED_KEY = "ssh-ed25519 AAAAExampleRefusedLoginKey"
 
 
 def logins(refused: str = "") -> None:
-    """Each profile's logins tried as HQ asks on its clock, claimed by their
-    workers and reported: the machine named ``refused`` refused the read
-    login's key; every other login let the worker in."""
+    """Each profile's logins tried as HQ asks on its clock, its own work's
+    job asking, claimed by their workers and reported: the machine named
+    ``refused`` refused the read login's key; every other login let the
+    worker in."""
 
     for profile in PROFILES:
         note_automation(profile)
-    hq = internal_principal(doors.CONTROLLER)
-    with doors.controller("sweep"), bindings.audit_operation(operation=automation_logins.TRY, principal=hq):
-        asked = automation_logins.ask_logins(hq)["asked"]
-    for profile in asked:
+    job = run_for_host(automation_logins.TRY)["job"]
+    for profile in Job.objects.get(pk=job).result["asked"]:
         with doors.controller("claim"):
             claimed = claim_next_operation(WORKER, capabilities=((OPERATION_KIND, "try-logins"),), profile=profile)
         operation = OperationRequest.objects.get(pk=claimed["operation"]["id"])

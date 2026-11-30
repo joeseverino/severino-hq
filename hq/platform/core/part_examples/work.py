@@ -68,6 +68,12 @@ def _example_runs():
         ),
         ("Scan playbooks", JobState.QUEUED, "Waiting for HQ to start it.", RunEvidence()),
         (
+            "Check logins",
+            JobState.SUCCEEDED,
+            "",
+            RunEvidence(hosts=("example-01", "example-02"), profile="example.package_admin"),
+        ),
+        (
             "Run example.upgrade_packages",
             JobState.FAILED,
             "The example upgrade failed on one machine.",

@@ -160,8 +160,7 @@ def _launch(job: Job, work: Callable[[Progress], dict[str, Any]]) -> None:
         threading.Thread(target=run_job, args=(job.pk, work), name=f"job:{job.kind}", daemon=True).start()
     except RuntimeError:
         logger.exception("jobs.not_started job=%s kind=%s", job.pk, job.kind)
-        ended = timezone.now()
-        _end(job, "could not start", ended, ok=False)
+        ended = _end(job, "could not start", timezone.now(), ok=False)
         Job.objects.filter(pk=job.pk).update(state=Job.State.FAILED, error=NOT_STARTED, finished_at=ended)
         raise
 
@@ -230,7 +229,7 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
             changed = _changed(counts, written)
             # The rest of the result is recorded beside the counts, which say their own numbers.
             counted = counts[0].as_metadata() if counts else {}
-            _end(
+            ended = _end(
                 job,
                 "finished" if changed else "finished with nothing to change",
                 ended,
@@ -260,8 +259,7 @@ def _work(job_id, work: Callable[[Progress], dict[str, Any]]) -> None:
 
 
 def _fail(job: Job, error: str, failure: Failure) -> None:
-    ended = timezone.now()
-    _end(job, "failed", ended, ok=False, facets=(failure,))
+    ended = _end(job, "failed", timezone.now(), ok=False, facets=(failure,))
     Job.objects.filter(pk=job.pk).update(
         state=Job.State.FAILED,
         error=error,
@@ -319,10 +317,11 @@ def _requester(job: Job) -> OperationContext:
     )
 
 
-def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> None:
+def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> datetime:
     """Record how ``job`` ended, under its own operation: bound here too, since
     a job found lost, or one whose thread never started, ends outside its
-    work's binding."""
+    work's binding. Returns when its row says it ended, which the job's
+    ``finished_at`` takes, so the two never disagree."""
 
     # Measured from the in-memory job's start: the row is not marked finished
     # until after this returns.
@@ -330,9 +329,10 @@ def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> None
     took = f" in {Span(ended - job.started_at)}" if seconds >= 1 else ""
     with own_operation(job, requester=_requester(job)):
         # The row names the job already, so the message is how it ended.
-        work_ended(
+        row = work_ended(
             job, Outcome(message=f"{capfirst(said)}{took}", seconds=seconds, ok=ok, filed_under=AUDIT_TYPE, **outcome)
         )
+    return row.created_at if row is not None else ended
 
 
 # The hourly timer that asks for due work fires a few minutes late or early,

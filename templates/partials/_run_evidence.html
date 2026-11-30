@@ -1,7 +1,8 @@
 {% comment %}
 What a piece of work shows for itself, drawn by {% run_evidence row.evidence %}
 from a work_runs.RunEvidence, or from a run's record (run_reads.RunRecord),
-which names each piece alike: its machines, its correlation id, its claim
+which names each piece alike: its machines, the profile whose logins it
+plays as, its correlation id, its claim
 while a worker holds it, its tries past the first, the tasks under way while
 a worker holds it, each task's outcome, what it said in words or as data and what it warned of (``told``), each reading its playbook stated in
 the words and tone its kind declares (a kind HQ declares none for, named
@@ -13,6 +14,7 @@ fact of the run's own page, inside its {% facts %}. Nothing for work with no
 evidence.
 {% endcomment %}{% if evidence %}
   {% if evidence.hosts %}{% include "partials/_run_evidence.html#piece" with label="Machines" part="partials/_run_evidence.html#machines" %}{% endif %}
+  {% if evidence.profile %}{% include "partials/_run_evidence.html#piece" with label="Profile" part="partials/_run_evidence.html#profile" %}{% endif %}
   {% if evidence.correlation %}{% include "partials/_run_evidence.html#piece" with label="Correlation" part="partials/_run_evidence.html#correlation" %}{% endif %}
   {% if evidence.worker %}{% include "partials/_run_evidence.html#piece" with label="Claimed by" part="partials/_run_evidence.html#lease" %}{% endif %}
   {% if evidence.attempts > 1 %}{% include "partials/_run_evidence.html#piece" with label="Attempts" part="partials/_run_evidence.html#attempts" %}{% endif %}
@@ -24,6 +26,7 @@ evidence.
 {% endif %}
 {% partialdef piece %}{% if facts %}{% fact label %}{% include part %}{% endfact %}{% elif line %}<div><dt>{{ label }}</dt><dd><div class="row-below" data-label="{{ label }}">{% include part %}</div></dd></div>{% else %}<div class="row-below" data-label="{{ label }}">{% include part %}</div>{% endif %}{% endpartialdef %}
 {% partialdef machines %}{% listed evidence.hosts kind="words" of="machine" %}{% endpartialdef %}
+{% partialdef profile %}<code>{{ evidence.profile }}</code>{% endpartialdef %}
 {% partialdef correlation %}<code>{{ evidence.correlation }}</code>{% endpartialdef %}
 {% partialdef lease %}{{ evidence.worker }}, until {{ evidence.lease_until|when:"at" }}{% endpartialdef %}
 {% partialdef attempts %}{{ evidence.attempts }}{% endpartialdef %}

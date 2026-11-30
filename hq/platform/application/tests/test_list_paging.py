@@ -172,7 +172,8 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
             read, key = spec.listing, spec.identifier
             whole = {item[key] for page in walked(name, {}) for item in page["items"]}
             for each in read.filters:
-                chosen = [value for value, _ in each.options()[:2]]
+                # An option may stand for several values, comma-separated, as the read takes them.
+                chosen = [value for option, _ in each.options()[:2] for value in option.split(",")]
                 with self.subTest(name=name, filter=each.name):
                     kept = [item for page in walked(name, {each.name: ",".join(chosen)}) for item in page["items"]]
                     # A filter named for a field keeps only the records holding a value asked.

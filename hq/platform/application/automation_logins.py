@@ -73,9 +73,13 @@ def plays() -> dict[str, dict[str, tuple[str, ...]]]:
     return read_once("automation_logins.plays", build)
 
 
-def ask_logins(principal: Principal) -> dict[str, Any]:
+def ask_logins(principal: Principal, *, asked_in: str) -> dict[str, Any]:
     """Ask each profile's worker to try the logins its playbooks play as,
-    where one reports and none is asked already; what was asked, by profile."""
+    where one reports and none is asked already; what was asked, by profile.
+
+    Each try is queued once for ``asked_in``, the job that asks, so a job
+    that runs its work again files no second try of a profile's logins.
+    """
 
     asked: dict[str, list[str]] = {}
     by_profile = {
@@ -86,7 +90,9 @@ def ask_logins(principal: Principal) -> dict[str, Any]:
             continue
         hosts = list(machines)
         _operation, created = enqueue(
-            OperationRequest.Action.TRY_LOGINS, partial(_try, principal, by_profile[profile], hosts)
+            OperationRequest.Action.TRY_LOGINS,
+            partial(_try, principal, by_profile[profile], hosts),
+            once=f"{TRY}:{profile}:{asked_in}",
         )
         if created:
             asked[profile] = hosts

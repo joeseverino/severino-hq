@@ -138,6 +138,9 @@ class _Evidence(TypedDict):
         str, Describe("What its playbook changes, as its record pins it, which cancelling it takes the authority of.")
     ]
     attempts: Annotated[int, Describe("How many times a worker has taken it up.")]
+    profile: Annotated[
+        str, Describe("The profile whose logins a run, scan or try of the logins plays as; empty for any other work.")
+    ]
     worker: Annotated[str, Describe("The worker running it now; empty unless one is.")]
     lease_until: Annotated[
         str | None,
@@ -193,6 +196,7 @@ def _evidence(run: WorkRun) -> _Evidence:
     return {
         "effect": run.effect,
         "attempts": evidence.attempts,
+        "profile": evidence.profile,
         "worker": evidence.worker,
         "lease_until": iso(evidence.lease_until),
         # The fields a task's line on Runs draws, whatever else the report held.
@@ -210,6 +214,7 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
 
     return RunEvidence(
         hosts=tuple(item["hosts"]),
+        profile=item["profile"],
         correlation=item["correlation"],
         worker=item["worker"],
         lease_until=moment(item["lease_until"]),
