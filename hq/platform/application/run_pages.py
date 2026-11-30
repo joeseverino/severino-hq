@@ -32,8 +32,8 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
     audit log, and, while it has not started because no worker reports, the
     problem that says how to set one up."""
 
-    capability = record["capability"]
-    operation = record["operation_id"]
+    capability = record["kind"]
+    operation = record["id"]
     steps = chain_made(OperationRequest, operation) if offered(user, reverse("core:audit_list")) else ()
     return {
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.

@@ -10,7 +10,7 @@ from typing import Annotated, Any, TypedDict
 from pydantic import Field
 
 from .refusal_status import InputProblem, NextCall
-from .resource_operations import OperationItem
+lazy from .run_reads import OperationItem
 
 
 class MissingConnection(TypedDict):

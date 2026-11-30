@@ -946,77 +946,16 @@
           "id": {
             "type": "string"
           },
-          "resource": {
-            "type": "string"
-          },
           "action": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "requested_actor": {
-            "type": "string"
-          },
-          "requested_interface": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "completed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "claimed_by": {
-            "type": "string"
-          },
-          "lease_expires_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "attempt_count": {
-            "type": "integer"
-          },
-          "result": {
-            "description": "The provider's last result for this operation, as Django stored it.",
-            "x-go-type": "any"
-          },
-          "correlation": {
-            "description": "The asker's own id for finding it later; empty for none.",
             "type": "string"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "required": [
           "id",
-          "resource",
-          "action",
-          "state",
-          "reason",
-          "requested_actor",
-          "requested_interface",
-          "created_at",
-          "completed_at",
-          "claimed_by",
-          "lease_expires_at",
-          "attempt_count",
-          "result",
-          "correlation"
+          "action"
         ],
-        "description": "A queued or claimed operation, as serialize_operation emits it."
+        "description": "The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action."
       },
       "Resource": {
         "type": "object",

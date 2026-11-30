@@ -3179,26 +3179,11 @@ type NPMStreamRecord struct {
 	UDP            bool   `json:"udp,omitempty"`
 }
 
-// Operation A queued or claimed operation, as serialize_operation emits it.
+// Operation The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action.
 type Operation struct {
-	Action       string     `json:"action"`
-	AttemptCount int        `json:"attempt_count"`
-	ClaimedBy    string     `json:"claimed_by"`
-	CompletedAt  *time.Time `json:"completed_at"`
-
-	// Correlation The asker's own id for finding it later; empty for none.
-	Correlation        string     `json:"correlation"`
-	CreatedAt          time.Time  `json:"created_at"`
-	ID                 string     `json:"id"`
-	LeaseExpiresAt     *time.Time `json:"lease_expires_at"`
-	Reason             string     `json:"reason"`
-	RequestedActor     string     `json:"requested_actor"`
-	RequestedInterface string     `json:"requested_interface"`
-	Resource           string     `json:"resource"`
-
-	// Result The provider's last result for this operation, as Django stored it.
-	Result any    `json:"result"`
-	State  string `json:"state"`
+	Action               string         `json:"action"`
+	ID                   string         `json:"id"`
+	AdditionalProperties map[string]any `json:"-"`
 }
 
 // PassDue Whether a controller pass is due, and why; the reason is empty when none is.
@@ -3963,6 +3948,85 @@ func (a Acknowledgement) MarshalJSON() ([]byte, error) {
 	object["ok"], err = runtime.JSONMarshal(a.OK)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'ok': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
+
+// Getter for additional properties for Operation. Returns the specified
+// element and whether it was found
+func (a Operation) Get(fieldName string) (value any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for Operation
+func (a *Operation) Set(fieldName string, value any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for Operation to handle AdditionalProperties
+func (a *Operation) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["action"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Action)
+		if err != nil {
+			return fmt.Errorf("error reading 'action': %w", err)
+		}
+		delete(object, "action")
+	}
+
+	if raw, found := object["id"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.ID)
+		if err != nil {
+			return fmt.Errorf("error reading 'id': %w", err)
+		}
+		delete(object, "id")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for Operation to handle AdditionalProperties
+func (a Operation) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["action"], err = runtime.JSONMarshal(a.Action)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'action': %w", err)
+	}
+
+	object["id"], err = runtime.JSONMarshal(a.ID)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'id': %w", err)
 	}
 
 	for fieldName, field := range a.AdditionalProperties {

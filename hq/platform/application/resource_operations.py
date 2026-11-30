@@ -31,25 +31,11 @@ from .adoption import (
     require_writable,
 )
 from .answer_fields import CallMessage
-from .answers.managed import (
-    AskedAt,
-    AttemptCount,
-    CompletedAt,
-    ConditionPart,
-    ManagedResourceItem,
-    OperationAction,
-    OperationId,
-    OperationReason,
-    OperationState,
-    OperationSummary,
-    RequestedActor,
-    RequestedInterface,
-)
+from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
 from .asks import Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
-from .doors import NOBODY
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
@@ -58,9 +44,8 @@ from .infrastructure import (
     save_managed_resource,
 )
 from .moments import Span
-from .projection import iso
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
-from .records.saves import Created, row
+from .records.saves import Created
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import tailnet, uploads
@@ -68,42 +53,20 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .containers.running import Running
 lazy from .entity_links import record_name
-lazy from .history import asked_by
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
 lazy from .moments import when_day
 lazy from .resource_capabilities import public_dns_enabled
+lazy from .run_reads import OperationItem, work_item
 lazy from .sequences import follow_on
 lazy from .tailnet import POLICY_KIND, device_at, may_reach, observer, policy_allowing
-lazy from .work_runs import WorkRun, run_row, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
     reason: Annotated[str, Field(title="Why"), Describe("Why it is done, kept with the operation it queues.")] = ""
-
-
-class OperationItem(TypedDict):
-    """One operation asked of the controller, as it stands."""
-
-    id: OperationId
-    resource: Annotated[str, Describe("The key of the record it acts on.")]
-    action: OperationAction
-    state: OperationState
-    reason: OperationReason
-    requested_actor: RequestedActor
-    requested_interface: RequestedInterface
-    created_at: AskedAt
-    completed_at: CompletedAt
-    claimed_by: Annotated[str, Describe("The controller working on it; empty while none is.")]
-    lease_expires_at: Annotated[
-        str | None,
-        Describe("When the controller's hold on it lapses, an ISO 8601 date-time; null while none holds it."),
-    ]
-    attempt_count: AttemptCount
-    result: Annotated[dict[str, Any], Describe("What the controller reported of its run; empty until it has run.")]
-    correlation: Annotated[str, Describe("The asker's own id for finding it later; empty for none.")]
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -139,13 +102,20 @@ class RunAsked(OperationAsked):
 
 
 def operation_asked(
-    operation: OperationRequest, *, queued: bool, message: str = "", standing: Standing | None = None
+    operation: OperationRequest,
+    *,
+    queued: bool,
+    message: str = "",
+    standing: Standing | None = None,
+    run: WorkRun | None = None,
 ) -> OperationAsked:
     """What asking for ``operation`` answers: how it stands as a list of work
-    says it (``work_runs.standing_of``) unless the caller words it."""
+    says it (``work_runs.standing_of``) unless the caller words it, read from
+    ``run`` where the caller read it."""
 
-    asked = Asked(standing or standing_of(run_row(operation)), message).answer()
-    return {**asked, "queued": queued, "operation": serialize_operation(operation)}
+    run = run or run_row(operation)
+    asked = Asked(standing or standing_of(run), message).answer()
+    return {**asked, "queued": queued, "operation": serialize_operation(operation, run)}
 
 
 class DeclarationForgotten(TypedDict):
@@ -173,17 +143,24 @@ class UploadsAllowed(ResourceSaved):
     reason: OperationReason
 
 
-def serialize_operation(operation: OperationRequest) -> OperationItem:
-    who = asked_by(OperationRequest, (operation,)).get(str(operation.pk), NOBODY)
-    return row(
-        operation,
-        OperationItem,
-        id=str(operation.id),
-        resource=operation.resource.key,
-        requested_actor=who.actor,
-        requested_interface=who.interface,
-        correlation=str((operation.input or {}).get("correlation", "")),
-    )
+def serialize_operation(operation: OperationRequest, run: WorkRun | None = None) -> OperationItem:
+    """``operation`` as every answer says it: its row of work (``work_runs.run_rows``),
+    which ``run`` is where a caller read it, and what only an operation has."""
+
+    run = run or run_row(operation)
+    result = operation.result or {}
+    return {
+        **work_item(run),
+        "resource": operation.resource.key,
+        "action": operation.action,
+        "playbook": operation_of(run.kind),
+        "reason": operation.reason,
+        "requested_actor": run.by.actor,
+        "requested_interface": run.by.interface,
+        # A condition the controller reported is the part's shape.
+        "condition": cast(ConditionPart | None, next(iter(holding(result.get("conditions"))), None)),
+        "result": shown_result(result),
+    }
 
 
 # How many past operations are read to find the ones that changed something,
@@ -192,46 +169,11 @@ HISTORY_WINDOW = 200
 HISTORY_ROWS = 20
 
 
-def operation_summary(run: WorkRun, operation: OperationRequest) -> OperationSummary:
-    """One operation as its run (``work_runs.run_rows``) says it, with what
-    only an operation has: its action, the condition its result carries, and
-    what each name served of the certificate it checked."""
-
-    who = run.by
-    return {
-        "id": run.id,
-        "action": operation.action,
-        "action_label": operation.get_action_display(),
-        "state": operation.state,
-        "state_label": str(run.word.label),
-        "tone": run.tone,
-        "headline": run.note,
-        "automatic": who.interface == CONTROLLER_INTERFACE,
-        "requested_actor": who.actor,
-        "requested_interface": who.interface,
-        "by": who.words,
-        # Blank for almost everything, and the point when it is not: this is the
-        # person who agreed to a change a credential asked for.
-        "approved_by": who.approved_by,
-        "created_at": iso(run.created_at),
-        "completed_at": iso(run.finished),
-        "attempt_count": operation.attempt_count,
-        "reason": operation.reason,
-        # A condition the controller reported is the part's shape.
-        "condition": cast(ConditionPart | None, next(iter(holding((operation.result or {}).get("conditions"))), None)),
-        "affected": list(run.evidence.affected),
-        "evidence": list(run.evidence.consumers),
-        "matched": run.evidence.matched,
-        "expected_fingerprint_sha256": run.evidence.expected,
-        "raw_result": shown_result(operation.result or {}),
-    }
-
-
-def summaries(operations: Iterable[OperationRequest]) -> list[OperationSummary]:
-    """``operations``, read through ``work_runs.seen_as_runs``, each as ``operation_summary`` says it."""
+def summaries(operations: Iterable[OperationRequest]) -> list[OperationItem]:
+    """``operations``, read through ``work_runs.seen_as_runs``, each as every answer says it."""
 
     found = list(operations)
-    return [operation_summary(run, operation) for run, operation in zip(run_rows(found), found, strict=True)]
+    return [serialize_operation(operation, run) for run, operation in zip(run_rows(found), found, strict=True)]
 
 
 def changes(operations: QuerySet[OperationRequest], limit: int) -> list[OperationRequest]:
@@ -273,7 +215,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
     return kept[:limit]
 
 
-def resource_history(resource: ManagedResource) -> list[OperationSummary]:
+def resource_history(resource: ManagedResource) -> list[OperationItem]:
     """One record's history: each operation that changed something, newest first."""
 
     return summaries(changes(resource.operations.all(), HISTORY_ROWS))

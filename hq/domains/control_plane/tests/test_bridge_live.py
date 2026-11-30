@@ -93,7 +93,7 @@ class ConcurrentCallTests(LiveBridge):
         self.assertEqual(str(leased[0]["id"]), operation)
         stored = OperationRequest.objects.get(pk=operation)
         self.assertEqual(stored.state, OperationRequest.State.CLAIMED)
-        self.assertEqual(stored.claimed_by, leased[0]["claimed_by"])
+        self.assertEqual(stored.claimed_by, leased[0]["worker"])
 
     def test_writes_in_flight_together_all_land(self):
         def record(index: int) -> tuple[int, dict]:

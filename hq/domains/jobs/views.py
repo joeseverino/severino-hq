@@ -130,12 +130,12 @@ class RunView(RecordPageMixin, TemplateView):
         run = self.record
         playbook = run["playbook"]
         cancel = cancel_action(
-            run["operation_id"], playbook, run["state"], run["effect"], web_principal(self.request.user)
+            run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user)
         )
         # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that playbook is adopted.
         again = (
-            PageAction.command(run["capability"], variant=AGAIN, query={"again": str(run["operation_id"])})
-            if not self.following_run and playbook and capability_spec(run["capability"])
+            PageAction.command(run["kind"], variant=AGAIN, query={"again": str(run["id"])})
+            if not self.following_run and playbook and capability_spec(run["kind"])
             else None
         )
         return tuple(action for action in (again, cancel) if action is not None)

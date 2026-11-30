@@ -8,7 +8,7 @@ it, and nothing more.
 import uuid
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
@@ -17,7 +17,14 @@ from django.utils import timezone
 from hq.domains.jobs.models import Job, JobState
 
 from .answer_fields import AsRead
-from .answers.managed import AskedAt
+from .answers.managed import (
+    AskedAt,
+    ConditionPart,
+    OperationAction,
+    OperationReason,
+    RequestedActor,
+    RequestedInterface,
+)
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
@@ -35,7 +42,6 @@ from .work_runs import (
     asked_with,
     hydrated,
     on_hosts,
-    operation_of,
     run_correlations,
     run_hosts,
     run_of,
@@ -43,6 +49,7 @@ from .work_runs import (
     work_kinds,
 )
 lazy from . import sequence_reads
+lazy from .resource_operations import serialize_operation
 
 RUNS = "runs"
 
@@ -146,20 +153,6 @@ class _Evidence(TypedDict):
     matched: Annotated[int, Describe("How many names it found serving the certificate it checked for.")]
 
 
-class RunRecord(_Work, _Evidence):
-    """One run whole: what Jobs says of it, and its evidence."""
-
-    operation_id: Annotated[
-        str, Describe("The run's id: the `operation.id` its command answered, which a read of one names.")
-    ]
-    playbook: Annotated[str, Describe("The id of the playbook it runs; empty for a scan.")]
-    capability: Annotated[
-        str, Describe("The command it was asked for through, by name: a playbook's, or the scan's refresh.")
-    ]
-
-    reason: Annotated[str, Describe("Why its asker asked for it; empty when they gave no reason.")]
-
-
 class WorkItem(_Work, _Evidence):
     """One job or run as Jobs lists it, its evidence beneath."""
 
@@ -228,7 +221,25 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
     )
 
 
-def _item(run: WorkRun) -> dict[str, Any]:
+class OperationItem(WorkItem):
+    """One operation asked of a worker, as Jobs says it, with what only an operation has."""
+
+    resource: Annotated[str, Describe("The key of the record it acts on.")]
+    action: OperationAction
+    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for any other operation.")]
+    reason: OperationReason
+    requested_actor: RequestedActor
+    requested_interface: RequestedInterface
+    condition: Annotated[ConditionPart | None, Describe("The first condition its run reported holding; null for none.")]
+    result: Annotated[
+        dict[str, Any],
+        Describe("What its worker reported of its run, leaving out a certificate's file; empty until then."),
+    ]
+
+
+def work_item(run: WorkRun) -> dict[str, Any]:
+    """A piece of work as every answer says it (``WorkItem``)."""
+
     return {
         **_work(run),
         **_evidence(run),
@@ -248,21 +259,14 @@ def get_run(run_id: str) -> dict[str, Any]:
     if found is None:
         raise RecordNotFound("No run of a playbook or scan of its source has that id.")
     run, operation = found
-    return {
-        **_work(run),
-        **_evidence(run),
-        "operation_id": run.id,
-        "playbook": operation_of(run.kind),
-        "capability": run.kind,
-        "reason": operation.reason,
-    }
+    return serialize_operation(operation, run)
 
 
 def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
     """HQ's jobs and the automation runs it queued, as one list, a page at a time."""
 
     page = page_of(work(query or ""), limit)
-    return {**page, "items": [_item(run) for run in hydrated(page["items"])]}
+    return {**page, "items": [work_item(run) for run in hydrated(page["items"])]}
 
 
 def get_work(work_id: str) -> dict[str, Any]:
@@ -274,7 +278,7 @@ def get_work(work_id: str) -> dict[str, Any]:
         found = []
     if not found:
         raise RecordNotFound("No job or run has that id.")
-    return _item(found[0])
+    return work_item(found[0])
 
 
 class WorkQuery(BoundedQuery):
@@ -361,8 +365,8 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, "
             "its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, RunRecord),
-            identifier="operation_id",
+            detail=DetailRead(get_run, OperationItem),
+            identifier="id",
             web_route="jobs:list",
         ),
         # Each step of a workflow links the run that holds it.

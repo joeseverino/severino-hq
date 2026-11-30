@@ -386,9 +386,9 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     holding = details["holding"]
     playbook = str(details.get("playbook") or "")
     title = run_title(playbook, automation_adoption.playbook_titles())
-    state = OperationRequest.State(holding["state"])
+    stands = lower_first(str(holding["state_label"]))
     asked_at = moment(holding.get("created_at"))
-    since = f"{lower_first(state.as_job.label)} {since_when(asked_at)}" if asked_at else lower_first(state.as_job.label)
+    since = f"{stands} {since_when(asked_at)}" if asked_at else stands
     machines = [str(host) for host in details.get("machines") or ()]
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:

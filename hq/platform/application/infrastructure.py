@@ -50,7 +50,8 @@ lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
-lazy from .resource_operations import OperationItem, ResourceSaved, queue_reconcile
+lazy from .resource_operations import ResourceSaved, queue_reconcile
+lazy from .run_reads import OperationItem
 lazy from .sequences import of_record
 lazy from .ui import ended
 

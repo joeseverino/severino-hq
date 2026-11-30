@@ -5,11 +5,12 @@ from typing import Annotated, Any, NotRequired, TypedDict
 
 from hq.domains.control_plane.models import OperationRequest
 
-from ..answer_fields import AsRead, DateTime, ObservedAt, UpdatedAt
+from ..answer_fields import DateTime, ObservedAt, UpdatedAt
 from ..conditions import DEGRADED, DRIFTED, READY
 from ..describe import Describe, listed
 from ..infrastructure import RecordState
 from ..ui import ended
+lazy from ..run_reads import OperationItem
 
 
 class ConditionPart(TypedDict):
@@ -27,49 +28,10 @@ class ConditionPart(TypedDict):
 
 # What an operation's item and its row of a record's history say alike.
 type OperationReason = Annotated[str, Describe("Why it is done, in the asker's words; empty for none.")]
-type OperationId = Annotated[str, Describe("The operation's id.")]
 type OperationAction = Annotated[str, Describe(ended(f"What it does: {listed(OperationRequest.Action.values)}"))]
-type OperationState = Annotated[str, Describe(ended(f"Where it stands: {listed(OperationRequest.State.values)}"))]
 type RequestedActor = Annotated[str, Describe("Who asked for it, by the name HQ knows them by.")]
 type RequestedInterface = Annotated[str, Describe("Which door it was asked through, such as `api` or `web`.")]
 type AskedAt = Annotated[str, DateTime(), Describe("When it was asked for, an ISO 8601 date-time.")]
-type CompletedAt = Annotated[
-    Annotated[str, DateTime()] | None, Describe("When it finished, an ISO 8601 date-time; null until it has.")
-]
-type AttemptCount = Annotated[int, Describe("How many times a controller has tried it.")]
-
-
-class OperationSummary(TypedDict):
-    """One operation in a record's history: how it ended, in a sentence, and what it found."""
-
-    id: OperationId
-    action: OperationAction
-    action_label: Annotated[str, Describe("What it does, in words.")]
-    state: OperationState
-    state_label: Annotated[str, Describe("How it ended or where it stands, in the words its pill shows.")]
-    tone: Annotated[
-        str, Describe(ended(f"How its pill is colored: {listed(('paused', 'active', 'serious', 'attention', 'good'))}"))
-    ]
-    headline: Annotated[str, Describe("How it ended, in a sentence.")]
-    automatic: Annotated[bool, Describe("Whether the controller ran it on its own, unasked.")]
-    requested_actor: RequestedActor
-    requested_interface: RequestedInterface
-    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as HQ's pages name them.")]
-    approved_by: Annotated[str, Describe("Who agreed to a change a credential asked for; empty for anything else.")]
-    created_at: AskedAt
-    completed_at: CompletedAt
-    attempt_count: AttemptCount
-    reason: OperationReason
-    condition: Annotated[ConditionPart | None, Describe("The first condition its run reported holding; null for none.")]
-    affected: Annotated[list[AsRead], Describe("Those of `evidence` that do not match what HQ expects of them.")]
-    evidence: Annotated[list[AsRead], Describe("What uses the record, each as the controller found it on its run.")]
-    matched: Annotated[int, Describe("How many of `evidence` match what HQ expects of them.")]
-    expected_fingerprint_sha256: Annotated[
-        str, Describe("The SHA-256 fingerprint of the certificate the run expected to find; empty for none.")
-    ]
-    raw_result: Annotated[
-        dict[str, Any], Describe("What the controller reported of its run, leaving out a certificate's file.")
-    ]
 
 
 class HealthPart(TypedDict):
@@ -221,4 +183,4 @@ class ManagedResourceRecord(ManagedResourceListed):
     resolution_error: Annotated[str, Describe("Why a certificate could not be resolved; empty when it was.")]
     used_by: Annotated[list[str], Describe("The hostnames served with a certificate.")]
     unused_names: Annotated[list[str], Describe("The names on a certificate nothing is served under.")]
-    operations: Annotated[list[OperationSummary], Describe("The latest operations that changed it, newest first.")]
+    operations: Annotated[list[OperationItem], Describe("The latest operations that changed it, newest first.")]

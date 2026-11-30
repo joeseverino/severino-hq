@@ -1278,6 +1278,15 @@
           "type": "integer"
         }
       },
+      "IdLookup": {
+        "description": "The `id` to read it for.",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "IdempotencyKey": {
         "in": "header",
         "name": "Idempotency-Key",
@@ -1561,33 +1570,59 @@
               "used_by",
               "unused_names",
               "operations",
-              "operations.id",
-              "operations.action",
-              "operations.action_label",
+              "operations.url",
+              "operations.title",
               "operations.state",
               "operations.state_label",
               "operations.tone",
               "operations.headline",
-              "operations.automatic",
-              "operations.requested_actor",
-              "operations.requested_interface",
+              "operations.hosts",
               "operations.by",
               "operations.approved_by",
+              "operations.approval_url",
+              "operations.correlation",
               "operations.created_at",
-              "operations.completed_at",
-              "operations.attempt_count",
+              "operations.started_at",
+              "operations.finished_at",
+              "operations.duration_seconds",
+              "operations.stated",
+              "operations.stated.host",
+              "operations.stated.kind",
+              "operations.stated.records",
+              "operations.effect",
+              "operations.attempts",
+              "operations.worker",
+              "operations.lease_until",
+              "operations.events",
+              "operations.events.host",
+              "operations.events.task",
+              "operations.events.outcome",
+              "operations.events.message",
+              "operations.events.data",
+              "operations.events.warnings",
+              "operations.events.tone",
+              "operations.expected",
+              "operations.affected",
+              "operations.affected.consumer",
+              "operations.affected.domain",
+              "operations.affected.fingerprint_sha256",
+              "operations.matched",
+              "operations.id",
+              "operations.source",
+              "operations.kind",
+              "operations.resource",
+              "operations.action",
+              "operations.playbook",
               "operations.reason",
+              "operations.requested_actor",
+              "operations.requested_interface",
               "operations.condition",
               "operations.condition.type",
               "operations.condition.status",
               "operations.condition.reason",
               "operations.condition.message",
               "operations.condition.since",
-              "operations.affected",
-              "operations.evidence",
-              "operations.matched",
-              "operations.expected_fingerprint_sha256",
-              "operations.raw_result",
+              "operations.result",
               "*"
             ],
             "type": "string"
@@ -1639,14 +1674,76 @@
           "type": "string"
         }
       },
-      "OperationIdLookup": {
-        "description": "The `operation_id` to read it for.",
-        "in": "path",
-        "name": "identifier",
-        "required": true,
+      "OperationItemFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
         "schema": {
-          "type": "string"
-        }
+          "items": {
+            "enum": [
+              "url",
+              "title",
+              "state",
+              "state_label",
+              "tone",
+              "headline",
+              "hosts",
+              "by",
+              "approved_by",
+              "approval_url",
+              "correlation",
+              "created_at",
+              "started_at",
+              "finished_at",
+              "duration_seconds",
+              "stated",
+              "stated.host",
+              "stated.kind",
+              "stated.records",
+              "effect",
+              "attempts",
+              "worker",
+              "lease_until",
+              "events",
+              "events.host",
+              "events.task",
+              "events.outcome",
+              "events.message",
+              "events.data",
+              "events.warnings",
+              "events.tone",
+              "expected",
+              "affected",
+              "affected.consumer",
+              "affected.domain",
+              "affected.fingerprint_sha256",
+              "matched",
+              "id",
+              "source",
+              "kind",
+              "resource",
+              "action",
+              "playbook",
+              "reason",
+              "requested_actor",
+              "requested_interface",
+              "condition",
+              "condition.type",
+              "condition.status",
+              "condition.reason",
+              "condition.message",
+              "condition.since",
+              "result",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
       },
       "PageLimit": {
         "description": "How many records a page holds, 1 to 100; `page` reads the ones after.",
@@ -2397,65 +2494,6 @@
         "schema": {
           "type": "string"
         }
-      },
-      "RunRecordFields": {
-        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "url",
-              "title",
-              "state",
-              "state_label",
-              "tone",
-              "headline",
-              "hosts",
-              "by",
-              "approved_by",
-              "approval_url",
-              "correlation",
-              "created_at",
-              "started_at",
-              "finished_at",
-              "duration_seconds",
-              "stated",
-              "stated.host",
-              "stated.kind",
-              "stated.records",
-              "effect",
-              "attempts",
-              "worker",
-              "lease_until",
-              "events",
-              "events.host",
-              "events.task",
-              "events.outcome",
-              "events.message",
-              "events.data",
-              "events.warnings",
-              "events.tone",
-              "expected",
-              "affected",
-              "affected.consumer",
-              "affected.domain",
-              "affected.fingerprint_sha256",
-              "matched",
-              "operation_id",
-              "playbook",
-              "capability",
-              "reason",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "style": "form"
       },
       "ScanResultFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
@@ -3992,6 +4030,21 @@
           }
         }
       },
+      "OperationItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OperationItemSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "PanelsRefreshRequestedSuccess": {
         "content": {
           "application/json": {
@@ -4330,21 +4383,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RootDataSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "RunRecordSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/RunRecordSuccess"
             }
           }
         },
@@ -7362,10 +7400,6 @@
         "maxLength": 120,
         "type": "string"
       },
-      "AttemptCount": {
-        "description": "How many times a controller has tried it.",
-        "type": "integer"
-      },
       "AudiencePart": {
         "additionalProperties": false,
         "properties": {
@@ -9487,19 +9521,6 @@
           "data"
         ],
         "type": "object"
-      },
-      "CompletedAt": {
-        "anyOf": [
-          {
-            "format": "date-time",
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "When it finished, an ISO 8601 date-time; null until it has.",
-        "title": "Completed at"
       },
       "ComposeProject": {
         "description": "The compose project it belongs to; empty for one started on its own.",
@@ -20227,7 +20248,7 @@
           "operations": {
             "description": "The latest operations that changed it, newest first.",
             "items": {
-              "$ref": "#/components/schemas/OperationSummary"
+              "$ref": "#/components/schemas/OperationItem"
             },
             "type": "array"
           },
@@ -20403,7 +20424,7 @@
           "operations": {
             "description": "The latest operations that changed it, newest first.",
             "items": {
-              "$ref": "#/components/schemas/OperationSummaryPartial"
+              "$ref": "#/components/schemas/OperationItemPartial"
             },
             "type": "array"
           },
@@ -22176,47 +22197,82 @@
         },
         "type": "object"
       },
-      "OperationId": {
-        "description": "The operation's id.",
-        "type": "string"
-      },
       "OperationItem": {
         "additionalProperties": false,
-        "description": "One operation asked of the controller, as it stands.",
+        "description": "One operation asked of a worker, as Jobs says it, with what only an operation has.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationAction"
           },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
+          "affected": {
+            "$ref": "#/components/schemas/_Evidence/properties/affected"
           },
-          "claimed_by": {
-            "description": "The controller working on it; empty while none is.",
-            "type": "string"
+          "approval_url": {
+            "$ref": "#/components/schemas/_Work/properties/approval_url"
           },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
+          "approved_by": {
+            "$ref": "#/components/schemas/_Work/properties/approved_by"
           },
-          "correlation": {
-            "description": "The asker's own id for finding it later; empty for none.",
-            "type": "string"
+          "attempts": {
+            "$ref": "#/components/schemas/_Evidence/properties/attempts"
           },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
+          "by": {
+            "$ref": "#/components/schemas/_Work/properties/by"
           },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "lease_expires_at": {
+          "condition": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ConditionPart",
+                "title": "Condition part"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "When the controller's hold on it lapses, an ISO 8601 date-time; null while none holds it."
+            "description": "The first condition its run reported holding; null for none."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_Work/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_Work/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_Work/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_Evidence/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_Evidence/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_Evidence/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_Work/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_Work/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItem/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItem/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_Evidence/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_Evidence/properties/matched"
+          },
+          "playbook": {
+            "description": "The id of the playbook a run runs; empty for any other operation.",
+            "type": "string"
           },
           "reason": {
             "$ref": "#/components/schemas/OperationReason"
@@ -22232,28 +22288,211 @@
             "type": "string"
           },
           "result": {
-            "description": "What the controller reported of its run; empty until it has run.",
+            "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
             "type": "object"
           },
+          "source": {
+            "$ref": "#/components/schemas/WorkItem/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_Work/properties/started_at"
+          },
           "state": {
-            "$ref": "#/components/schemas/OperationState"
+            "$ref": "#/components/schemas/_Work/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_Work/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_Work/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_Work/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_Work/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_Work/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_Evidence/properties/worker"
           }
         },
         "required": [
+          "url",
+          "title",
+          "state",
+          "state_label",
+          "tone",
+          "headline",
+          "hosts",
+          "by",
+          "approved_by",
+          "approval_url",
+          "correlation",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "duration_seconds",
+          "stated",
+          "effect",
+          "attempts",
+          "worker",
+          "lease_until",
+          "events",
+          "expected",
+          "affected",
+          "matched",
           "id",
+          "source",
+          "kind",
           "resource",
           "action",
-          "state",
+          "playbook",
           "reason",
           "requested_actor",
           "requested_interface",
-          "created_at",
-          "completed_at",
-          "claimed_by",
-          "lease_expires_at",
-          "attempt_count",
-          "result",
-          "correlation"
+          "condition",
+          "result"
+        ],
+        "type": "object"
+      },
+      "OperationItemPartial": {
+        "additionalProperties": false,
+        "description": "One operation asked of a worker, as Jobs says it, with what only an operation has.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OperationAction"
+          },
+          "affected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
+          },
+          "approval_url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approval_url"
+          },
+          "approved_by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approved_by"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/attempts"
+          },
+          "by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/by"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConditionPartPartial",
+                "title": "Condition part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first condition its run reported holding; null for none."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/OperationItem/properties/playbook"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OperationReason"
+          },
+          "requested_actor": {
+            "$ref": "#/components/schemas/RequestedActor"
+          },
+          "requested_interface": {
+            "$ref": "#/components/schemas/RequestedInterface"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/OperationItem/properties/resource"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OperationItem/properties/result"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/started_at"
+          },
+          "state": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
+          }
+        },
+        "type": "object"
+      },
+      "OperationItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OperationItemPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
         ],
         "type": "object"
       },
@@ -22387,216 +22626,6 @@
           "recovery",
           "retry"
         ],
-        "type": "object"
-      },
-      "OperationState": {
-        "description": "Where it stands: `queued`, `claimed`, `succeeded`, `failed` or `cancelled`.",
-        "type": "string"
-      },
-      "OperationSummary": {
-        "additionalProperties": false,
-        "description": "One operation in a record's history: how it ended, in a sentence, and what it found.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/OperationAction"
-          },
-          "action_label": {
-            "description": "What it does, in words.",
-            "type": "string"
-          },
-          "affected": {
-            "description": "Those of `evidence` that do not match what HQ expects of them.",
-            "items": {
-              "$ref": "#/components/schemas/AsRead"
-            },
-            "type": "array"
-          },
-          "approved_by": {
-            "description": "Who agreed to a change a credential asked for; empty for anything else.",
-            "type": "string"
-          },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
-          },
-          "automatic": {
-            "description": "Whether the controller ran it on its own, unasked.",
-            "type": "boolean"
-          },
-          "by": {
-            "description": "Who asked for it, through which door, and who approved it, as HQ's pages name them.",
-            "type": "string"
-          },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
-          },
-          "condition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConditionPart",
-                "title": "Condition part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The first condition its run reported holding; null for none."
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
-          },
-          "evidence": {
-            "description": "What uses the record, each as the controller found it on its run.",
-            "items": {
-              "$ref": "#/components/schemas/AsRead"
-            },
-            "type": "array"
-          },
-          "expected_fingerprint_sha256": {
-            "description": "The SHA-256 fingerprint of the certificate the run expected to find; empty for none.",
-            "type": "string"
-          },
-          "headline": {
-            "description": "How it ended, in a sentence.",
-            "type": "string"
-          },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "matched": {
-            "description": "How many of `evidence` match what HQ expects of them.",
-            "type": "integer"
-          },
-          "raw_result": {
-            "description": "What the controller reported of its run, leaving out a certificate's file.",
-            "type": "object"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "requested_actor": {
-            "$ref": "#/components/schemas/RequestedActor"
-          },
-          "requested_interface": {
-            "$ref": "#/components/schemas/RequestedInterface"
-          },
-          "state": {
-            "$ref": "#/components/schemas/OperationState"
-          },
-          "state_label": {
-            "description": "How it ended or where it stands, in the words its pill shows.",
-            "type": "string"
-          },
-          "tone": {
-            "description": "How its pill is colored: `paused`, `active`, `serious`, `attention` or `good`.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "action",
-          "action_label",
-          "state",
-          "state_label",
-          "tone",
-          "headline",
-          "automatic",
-          "requested_actor",
-          "requested_interface",
-          "by",
-          "approved_by",
-          "created_at",
-          "completed_at",
-          "attempt_count",
-          "reason",
-          "condition",
-          "affected",
-          "evidence",
-          "matched",
-          "expected_fingerprint_sha256",
-          "raw_result"
-        ],
-        "type": "object"
-      },
-      "OperationSummaryPartial": {
-        "additionalProperties": false,
-        "description": "One operation in a record's history: how it ended, in a sentence, and what it found.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/OperationAction"
-          },
-          "action_label": {
-            "$ref": "#/components/schemas/OperationSummary/properties/action_label"
-          },
-          "affected": {
-            "$ref": "#/components/schemas/OperationSummary/properties/affected"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/OperationSummary/properties/approved_by"
-          },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
-          },
-          "automatic": {
-            "$ref": "#/components/schemas/OperationSummary/properties/automatic"
-          },
-          "by": {
-            "$ref": "#/components/schemas/OperationSummary/properties/by"
-          },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
-          },
-          "condition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConditionPartPartial",
-                "title": "Condition part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The first condition its run reported holding; null for none."
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/OperationSummary/properties/evidence"
-          },
-          "expected_fingerprint_sha256": {
-            "$ref": "#/components/schemas/OperationSummary/properties/expected_fingerprint_sha256"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/OperationSummary/properties/headline"
-          },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/OperationSummary/properties/matched"
-          },
-          "raw_result": {
-            "$ref": "#/components/schemas/OperationSummary/properties/raw_result"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "requested_actor": {
-            "$ref": "#/components/schemas/RequestedActor"
-          },
-          "requested_interface": {
-            "$ref": "#/components/schemas/RequestedInterface"
-          },
-          "state": {
-            "$ref": "#/components/schemas/OperationState"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/OperationSummary/properties/state_label"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/OperationSummary/properties/tone"
-          }
-        },
         "type": "object"
       },
       "OptionalTone": {
@@ -29205,239 +29234,6 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/RunAsked"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
-      "RunRecord": {
-        "additionalProperties": false,
-        "description": "One run whole: what Jobs says of it, and its evidence.",
-        "properties": {
-          "affected": {
-            "$ref": "#/components/schemas/_Evidence/properties/affected"
-          },
-          "approval_url": {
-            "$ref": "#/components/schemas/_Work/properties/approval_url"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/_Work/properties/approved_by"
-          },
-          "attempts": {
-            "$ref": "#/components/schemas/_Evidence/properties/attempts"
-          },
-          "by": {
-            "$ref": "#/components/schemas/_Work/properties/by"
-          },
-          "capability": {
-            "description": "The command it was asked for through, by name: a playbook's, or the scan's refresh.",
-            "type": "string"
-          },
-          "correlation": {
-            "$ref": "#/components/schemas/_Work/properties/correlation"
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/_Work/properties/created_at"
-          },
-          "duration_seconds": {
-            "$ref": "#/components/schemas/_Work/properties/duration_seconds"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/_Evidence/properties/effect"
-          },
-          "events": {
-            "$ref": "#/components/schemas/_Evidence/properties/events"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/_Evidence/properties/expected"
-          },
-          "finished_at": {
-            "$ref": "#/components/schemas/_Work/properties/finished_at"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/_Work/properties/headline"
-          },
-          "hosts": {
-            "$ref": "#/components/schemas/_Work/properties/hosts"
-          },
-          "lease_until": {
-            "$ref": "#/components/schemas/_Evidence/properties/lease_until"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/_Evidence/properties/matched"
-          },
-          "operation_id": {
-            "description": "The run's id: the `operation.id` its command answered, which a read of one names.",
-            "type": "string"
-          },
-          "playbook": {
-            "description": "The id of the playbook it runs; empty for a scan.",
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why its asker asked for it; empty when they gave no reason.",
-            "type": "string"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/_Work/properties/started_at"
-          },
-          "state": {
-            "$ref": "#/components/schemas/_Work/properties/state"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/_Work/properties/state_label"
-          },
-          "stated": {
-            "$ref": "#/components/schemas/_Work/properties/stated"
-          },
-          "title": {
-            "$ref": "#/components/schemas/_Work/properties/title"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/_Work/properties/tone"
-          },
-          "url": {
-            "$ref": "#/components/schemas/_Work/properties/url"
-          },
-          "worker": {
-            "$ref": "#/components/schemas/_Evidence/properties/worker"
-          }
-        },
-        "required": [
-          "url",
-          "title",
-          "state",
-          "state_label",
-          "tone",
-          "headline",
-          "hosts",
-          "by",
-          "approved_by",
-          "approval_url",
-          "correlation",
-          "created_at",
-          "started_at",
-          "finished_at",
-          "duration_seconds",
-          "stated",
-          "effect",
-          "attempts",
-          "worker",
-          "lease_until",
-          "events",
-          "expected",
-          "affected",
-          "matched",
-          "operation_id",
-          "playbook",
-          "capability",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "RunRecordPartial": {
-        "additionalProperties": false,
-        "description": "One run whole: what Jobs says of it, and its evidence.",
-        "properties": {
-          "affected": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
-          },
-          "approval_url": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/approval_url"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/approved_by"
-          },
-          "attempts": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/attempts"
-          },
-          "by": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/by"
-          },
-          "capability": {
-            "$ref": "#/components/schemas/RunRecord/properties/capability"
-          },
-          "correlation": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/created_at"
-          },
-          "duration_seconds": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/duration_seconds"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/effect"
-          },
-          "events": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/events"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/expected"
-          },
-          "finished_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/finished_at"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/headline"
-          },
-          "hosts": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/hosts"
-          },
-          "lease_until": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/lease_until"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
-          },
-          "operation_id": {
-            "$ref": "#/components/schemas/RunRecord/properties/operation_id"
-          },
-          "playbook": {
-            "$ref": "#/components/schemas/RunRecord/properties/playbook"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/RunRecord/properties/reason"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/started_at"
-          },
-          "state": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/state"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/state_label"
-          },
-          "stated": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/stated"
-          },
-          "title": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/title"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/tone"
-          },
-          "url": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/url"
-          },
-          "worker": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
-          }
-        },
-        "type": "object"
-      },
-      "RunRecordSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/RunRecordPartial"
           },
           "ok": {
             "$ref": "#/components/schemas/Outcome",
@@ -46349,15 +46145,15 @@
         "operationId": "getRunsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/OperationIdLookup"
+            "$ref": "#/components/parameters/IdLookup"
           },
           {
-            "$ref": "#/components/parameters/RunRecordFields"
+            "$ref": "#/components/parameters/OperationItemFields"
           }
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/RunRecordSuccess"
+            "$ref": "#/components/responses/OperationItemSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -46391,11 +46187,11 @@
             ]
           }
         ],
-        "summary": "Playbook runs: one by operation id",
+        "summary": "Playbook runs: one by id",
         "tags": [
           "hq.jobs"
         ],
-        "x-hq-identifier": "operation_id",
+        "x-hq-identifier": "id",
         "x-hq-resource": "runs"
       }
     },

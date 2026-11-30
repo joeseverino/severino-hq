@@ -111,9 +111,9 @@ def _ran(operation: OperationRequest, *, ended: str = "") -> Standing:
 def _ended_badly(asked: _Asked) -> bool:
     """Whether the newest approval stopped before its merge landed, so the person may approve again."""
 
-    if asked.merge is None:
-        return asked.preview is not None and asked.preview.state not in _ACTIVE
-    return asked.merge.state == OperationRequest.State.FAILED
+    last = asked.merge or asked.preview
+    stands = standing_of(run_row(last)).state if last is not None else IDLE
+    return stands == FAILED or (asked.merge is None and stands == DONE)
 
 
 def _pull_request(state: UpdateState) -> Read | None:

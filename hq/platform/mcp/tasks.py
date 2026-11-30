@@ -216,8 +216,9 @@ def _held(held: ApprovalRequest) -> tuple[dict[str, Any], dict[str, Any] | None]
 def _run(operation: OperationRequest) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The task of work a call queued, said as Jobs says it, until it ends."""
 
-    now = standing_of(run_row(operation))
-    asked = operation_asked(operation, queued=True, standing=now)
+    run = run_row(operation)
+    now = standing_of(run)
+    asked = operation_asked(operation, queued=True, run=run)
     answer = ran(asked, _QUEUED, operation, failed=f"{ended(now.said)} `details` holds the work as it ended.")
     return {
         "taskId": str(operation.pk),
