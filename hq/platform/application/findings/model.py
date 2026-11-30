@@ -218,6 +218,10 @@ class Finding:
             # runs said by its by_hand, and the rest as written.
             shown = tuple(fix.by_hand if isinstance(fix, Does) else fix for fix in self.fixes)
             object.__setattr__(self, "steps", tuple(step for step in shown if step is not None))
+        # The reading it rests on already saw it open, so it stood by then
+        # whenever a look first recorded it.
+        if self.since is not None and self.observed_at is not None and self.observed_at < self.since:
+            object.__setattr__(self, "since", self.observed_at)
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
         in_words(self.claim, "Finding.claim")
