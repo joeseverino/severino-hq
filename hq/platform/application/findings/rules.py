@@ -16,6 +16,7 @@ lazy from hq.platform.application.freshness import unswept
 from .. import (
     automation_findings,
     certificate_expiry,
+    certificate_renewal,
     deploy_flow,
     docker_estate,
     github_findings,
@@ -74,6 +75,7 @@ RULE_MODULES = (
     filesystem_findings,
     reboot_findings,
     certificate_expiry,
+    certificate_renewal,
     registration_findings,
     zone_findings,
     reference_findings,

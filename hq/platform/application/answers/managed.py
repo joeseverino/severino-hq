@@ -175,12 +175,6 @@ class ReadoutPart(TypedDict):
     observed: Annotated[str, Describe("What was last read of it; empty when not read.")]
 
 
-class ExpiryPart(TypedDict):
-    not_after: Annotated[str, DateTime(), Describe("When the certificate expires, an ISO 8601 date-time.")]
-    days_left: Annotated[int, Describe("Whole days until it expires.")]
-    renewal_at: Annotated[str, DateTime(), Describe("When its renewal window opens, an ISO 8601 date-time.")]
-
-
 class CertificatePart(TypedDict):
     """A certificate as the controller resolves its declaration."""
 
@@ -213,7 +207,6 @@ class ManagedResourceRecord(ManagedResourceListed):
     ]
     services: Annotated[list[ServicePointer], Describe("The services it is part of.")]
     readout: Annotated[list[ReadoutPart], Describe("Its settings, what HQ expects beside what was last read.")]
-    expiry: Annotated[ExpiryPart | None, Describe("A certificate's expiry and renewal; null for anything else.")]
     awaiting_approval: Annotated[int, Describe("How many changes to it wait for an operator's approval.")]
     certificate: Annotated[
         CertificatePart | None, Describe("A certificate as the controller resolves it; null for anything else.")

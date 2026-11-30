@@ -43,9 +43,10 @@ from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
+lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
 lazy from .derivations import present
-lazy from .expiry import certificate_expiry, renewal_opens_at, renewal_window
+lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
@@ -226,15 +227,9 @@ def peek_next_operation(*, capabilities: tuple[tuple[str, str], ...] = ()) -> di
     return result
 
 
-def _certificate_expiry(resource: ManagedResource):
-    """The provider's public expiry observation, parsed once, preserving UTC."""
-
-    return certificate_expiry(resource.status)
-
-
 def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
     not_after = resource.status.get("not_after")
-    if resource.kind == CERTIFICATE_KIND and not_after and _certificate_expiry(resource) is None:
+    if resource.kind == CERTIFICATE_KIND and not_after and certificate_expiry(resource.status) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
     if resource.generation != resource.observed_generation:
         return True, "Automatic: HQ's config for it changed.", "generation"
@@ -256,13 +251,8 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
 
 
 def _automatic_renewal(resource: ManagedResource, now) -> tuple[bool, str, str]:
-    if resource.kind != CERTIFICATE_KIND:
-        return False, "", ""
-    expiry = _certificate_expiry(resource)
-    if expiry is None:
-        return False, "", ""
-
-    if now >= renewal_opens_at(expiry, renewal_window(resource.spec)):
+    opens = Certificate(resource).opens if resource.kind == CERTIFICATE_KIND else None
+    if opens is not None and now >= opens:
         return True, "Automatic renewal window reached.", resource.status["not_after"]
     return False, "", ""
 

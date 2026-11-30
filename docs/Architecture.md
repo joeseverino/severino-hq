@@ -1744,11 +1744,15 @@ its pull request to its health check is one declared sequence
 (`app_update_flow.UPDATE`, through `sequences.SequenceSpec`), each step read
 from the one record that holds it; the card's steps, the line it leads with
 and the `sequences` resource's answer for the key an `app_updates` record
-names are that one value. HQ's deploy is another (`deploy_flow.DEPLOYS`):
-each declaration names its subjects, the read set its page follows while a
-step works, a step's stall (`stalls_after`) and the finding a subject raises
-while it stands at a step (`finds`), and one whose subjects are records
-draws on its record's page and holds that record's health under way. While a step HQ queued works, or once it
+names are that one value. HQ's deploy is another (`deploy_flow.DEPLOYS`),
+and a certificate's renewal a third (`certificate_renewal.RENEWALS`), which
+waits for the window its declaration names (`Read.until`) and is the person's
+to ask for once that opens: each declaration names its subjects, the read set
+its page follows while a step works, a step's stall (`stalls_after`) and the
+finding a subject raises while it stands at a step (`finds`), on the node the
+map holds its record on, offering the press the step takes, and one whose
+subjects are records draws on its record's page and holds that record's
+health under way. While a step HQ queued works, or once it
 applied and until a reading of the containers since says they still run an
 older pin, the update asks nothing of anyone and raises no finding
 (`UpdateState.at_work`). A step that is a playbook's run is said as the run

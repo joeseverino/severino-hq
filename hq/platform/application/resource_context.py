@@ -21,7 +21,6 @@ from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_row
 from .asks import APPLIES_SHORTLY
 from .display_words import as_members
 from .entity_links import entity_link, kind_label, record_name
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
 from .infrastructure import (
     RecordState,
     ResourceState,
@@ -220,24 +219,6 @@ def record_status(resource, *, health: dict[str, str] | None = None) -> RecordSt
     return RecordStatus(RecordState.UNREAD, health["label"], health["message"], None, read_at)
 
 
-@dataclass(frozen=True, slots=True)
-class ExpiryWindow:
-    not_after: datetime
-    days_left: int
-    renewal_at: datetime
-
-
-def expiry_of(resource) -> ExpiryWindow | None:
-    expires = certificate_expiry(resource.status)
-    if expires is None:
-        return None
-    return ExpiryWindow(
-        expires,
-        max(0, days_until(expires)),
-        renewal_opens_at(expires, renewal_window(resource.spec)),
-    )
-
-
 def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], str]:
     """``(resolved spec, names checked at each connection, error)`` of a certificate."""
 
@@ -308,7 +289,6 @@ class ResourceContext:
     provider_machine: dict[str, Any] | None
     service_links: tuple[tuple[str, str], ...]
     readout_rows: tuple[tuple[str, str, str], ...]
-    expiry: ExpiryWindow | None
     awaiting_approval: tuple[Any, ...]
     resolved_spec: dict[str, Any] | None
     checked: dict[str, list[str]]
@@ -319,7 +299,7 @@ class ResourceContext:
     def record(self) -> ManagedResourceRecord:
         """The record whole with what HQ derives from it, as the API, MCP and its page read it."""
 
-        resource, provider, expiry = self.resource, self.provider_machine, self.expiry
+        resource, provider = self.resource, self.provider_machine
         resolved = self.resolved_spec if resource.kind == CERTIFICATE_KIND else None
         return {
             **listed(resource),
@@ -338,15 +318,6 @@ class ResourceContext:
                 {"label": label, "desired": desired, "observed": observed}
                 for label, desired, observed in self.readout_rows
             ],
-            "expiry": (
-                {
-                    "not_after": iso(expiry.not_after),
-                    "days_left": expiry.days_left,
-                    "renewal_at": iso(expiry.renewal_at),
-                }
-                if expiry
-                else None
-            ),
             "awaiting_approval": len(self.awaiting_approval),
             "certificate": (
                 {
@@ -416,7 +387,6 @@ def resource_context(resource: ManagedResource) -> ResourceContext:
         provider_machine=provider_machine(resource),
         service_links=service_links(resource),
         readout_rows=readout_rows(resource),
-        expiry=expiry_of(resource),
         awaiting_approval=awaiting_approval(resource.key),
         resolved_spec=resolved,
         checked=checked,

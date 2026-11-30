@@ -460,6 +460,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             overview=Viewed("hq.platform.application.estate:overview"),
             calendars=_provider("hq.platform.application.calendar_sources:estate_sources"),
             resources=_provider("hq.platform.application.estate:resources"),
+            sequences=_provider("hq.platform.application.certificate_renewal:sequences"),
         ),
     ),
     DomainDescriptor(

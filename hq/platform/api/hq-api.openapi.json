@@ -1551,10 +1551,6 @@
               "readout.label",
               "readout.desired",
               "readout.observed",
-              "expiry",
-              "expiry.not_after",
-              "expiry.days_left",
-              "expiry.renewal_at",
               "awaiting_approval",
               "certificate",
               "certificate.certificate_name",
@@ -15535,46 +15531,6 @@
         "description": "Who was paid.",
         "type": "string"
       },
-      "ExpiryPart": {
-        "additionalProperties": false,
-        "properties": {
-          "days_left": {
-            "description": "Whole days until it expires.",
-            "type": "integer"
-          },
-          "not_after": {
-            "description": "When the certificate expires, an ISO 8601 date-time.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "renewal_at": {
-            "description": "When its renewal window opens, an ISO 8601 date-time.",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "not_after",
-          "days_left",
-          "renewal_at"
-        ],
-        "type": "object"
-      },
-      "ExpiryPartPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "days_left": {
-            "$ref": "#/components/schemas/ExpiryPart/properties/days_left"
-          },
-          "not_after": {
-            "$ref": "#/components/schemas/ExpiryPart/properties/not_after"
-          },
-          "renewal_at": {
-            "$ref": "#/components/schemas/ExpiryPart/properties/renewal_at"
-          }
-        },
-        "type": "object"
-      },
       "ExposurePart": {
         "additionalProperties": false,
         "description": "Who can reach the name, by the worst of its routes.",
@@ -20241,18 +20197,6 @@
           "enabled": {
             "$ref": "#/components/schemas/ManagedResourceRow/properties/enabled"
           },
-          "expiry": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpiryPart",
-                "title": "Expiry part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A certificate's expiry and renewal; null for anything else."
-          },
           "generation": {
             "$ref": "#/components/schemas/ManagedResourceItem/properties/generation"
           },
@@ -20384,7 +20328,6 @@
           "provider_machine",
           "services",
           "readout",
-          "expiry",
           "awaiting_approval",
           "certificate",
           "checked",
@@ -20429,18 +20372,6 @@
           },
           "enabled": {
             "$ref": "#/components/schemas/ManagedResourceRowPartial/properties/enabled"
-          },
-          "expiry": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpiryPartPartial",
-                "title": "Expiry part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A certificate's expiry and renewal; null for anything else."
           },
           "generation": {
             "$ref": "#/components/schemas/ManagedResourceItemPartial/properties/generation"
@@ -40545,6 +40476,7 @@
                 "filesystem-nearly-full",
                 "reboot-pending",
                 "certificate-expiring",
+                "certificate-renewal",
                 "registration-lapsing",
                 "acme-challenge-left-over",
                 "caa-refuses-renewal",

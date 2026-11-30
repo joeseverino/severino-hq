@@ -27,6 +27,7 @@ from hq.platform.application.routes import reverse
 from .absence import NOT_MANAGED, NOT_SET_UP, UNREPORTED, NoneHeld, NotRead, Unreadable
 from .card_items import Badge, ListRow, RowTitle
 from .entity_links import entity_link
+from .expiry import certificate_expiry
 from .facts import Subject, inventory_about, readings as stored_readings, refusals_about
 from .infrastructure import delivery_targets, enabled_resources, resolved_spec
 from .known_hosts import operator, registrable
@@ -35,7 +36,8 @@ from .moments import expiry_words, moment
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
-lazy from .estate import certificates as expiring
+lazy from .certificate_renewal import RENEWAL, RENEWALS, Certificate
+lazy from .estate import edge_certificates
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
 
@@ -161,6 +163,15 @@ def certificates(zone) -> ZoneInsight | None:
     )
 
 
+def _due(resource) -> str:
+    """Where a certificate HQ renews stands in its renewal, once that is due."""
+
+    if resource.kind != CERTIFICATE_KIND:
+        return ""
+    at = RENEWALS.of(Certificate(resource)).at
+    return at.said if at is not None and at.title == RENEWAL.title and at.until is None else ""
+
+
 def _hostnames(provider, spec) -> tuple[str, ...]:
     return tuple(provider.hostnames(spec))
 
@@ -199,8 +210,14 @@ def security(zone) -> ZoneInsight | None:
     # The mode is the answer; the rest is one line of facts. What each mode
     # means and who issued each certificate are the certificates' own pages.
     facts = list(_posture_facts(zone))
-    if found := expiring((zone.zone,), keys={resource.key for resource, _ in covered}):
-        facts.append(f"{counted(len(found), 'certificate')}, first {expiry_words(found[0].expires)}")
+    dated = [
+        *(item.expires for item in edge_certificates((zone.zone,))),
+        *(when for resource, _names in covered if (when := certificate_expiry(resource.status)) is not None),
+    ]
+    if dated:
+        facts.append(f"{counted(len(dated), 'certificate')}, first {expiry_words(min(dated))}")
+    # A renewal HQ makes is said once it is due, which is when the reader acts.
+    facts += dict.fromkeys(due for resource, _names in covered if (due := _due(resource)))
     return ZoneInsight(
         label="Security",
         value=tls.value if tls else never_read(ZONE_KIND),

@@ -237,6 +237,16 @@ def _edge(owner) -> None:
     example_estate.infra.edge()
 
 
+def _certificate(days: int) -> Callable[[Any], None]:
+    """The example estate with its certificate ``days`` from expiring."""
+
+    def seed(owner) -> None:
+        _estate(owner)
+        example_estate.infra.certificate_expires_in(days)
+
+    return seed
+
+
 def _retired(owner) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
@@ -439,6 +449,8 @@ SEEDS: dict[str, Seed] = {
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
     "edge": Seed(_edge, _SET_UP),
     "retired": Seed(_retired, _SET_UP),
+    # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
+    **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
     **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),

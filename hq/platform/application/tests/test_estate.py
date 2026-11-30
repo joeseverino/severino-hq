@@ -88,7 +88,7 @@ def in_days(days):
 
 
 class CertificateListTests(TestCase):
-    """Every certificate that says when it runs out, edge and managed, soonest first."""
+    """Every certificate a person must see to: each HQ renews, and each edge one its issuer missed, soonest first."""
 
     def setUp(self):
         store("cloudflare.zone", {"zone": "example.com", "connection_ref": "example-dns"})
@@ -111,10 +111,10 @@ class CertificateListTests(TestCase):
 
     def certificates(self):
         with projection_scope():
-            return estate_reading().certificates
+            return estate_reading().operator_certificates
 
     def test_only_a_certificate_that_says_when_it_expires_is_listed_soonest_first(self):
-        self.edge(("example.com", in_days(40)), ("www.example.com", None))
+        self.edge(("example.com", in_days(10)), ("www.example.com", None), ("cdn.example.com", in_days(40)))
         declared(
             "example-cert",
             "tls.certificate",
@@ -127,9 +127,8 @@ class CertificateListTests(TestCase):
 
         found = self.certificates()
 
-        # Each named by the names it covers.
-        self.assertEqual([item.subject for item in found], ["api.example.com", "example.com", "app.example.com"])
-        self.assertEqual([item.resource_key for item in found], ["unnamed-cert", "", "example-cert"])
+        # Each named by the names it covers; an edge one its issuer has time to renew is not listed.
+        self.assertEqual([item.subject for item in found], ["example.com", "api.example.com", "app.example.com"])
 
 
 class ActionItemTests(TestCase):

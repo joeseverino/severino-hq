@@ -625,9 +625,11 @@ of its queue key (`findings.derived.finding_id`), so two findings a page tells a
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
-  (`hq/platform/application/certificate_expiry.py`), and a certificate HQ
-  renews, inside its declared renewal window, on its declaration, offering the
-  renewal.
+  (`hq/platform/application/certificate_expiry.py`).
+- `certificate-renewal`: a certificate HQ renews, inside its declared renewal
+  window, on the certificate, offering the renewal; serious inside a week of
+  expiry (`hq/platform/application/certificate_renewal.py`, a step of its
+  renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
 "View on map" (`?focus=<node>`), one "Not readable" line linking to the

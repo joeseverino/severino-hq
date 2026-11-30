@@ -23,12 +23,13 @@ from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .labels import dotted, lower_first
 from .ui import ended
+lazy from .action_links import command_url
 lazy from .domains import host_specs
 lazy from .entity_links import entity_link
-lazy from .findings.model import Finding, FindingEstate, FindingRule, Notice, opens
+lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens
+lazy from .findings.steps import Does
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
-lazy from .references import Kind
 lazy from .routes import reverse
 lazy from .tone import Tone
 lazy from .url_query import with_query
@@ -94,6 +95,8 @@ class Step:
     parts: tuple[Step, ...] = ()
     by: str = PERSON
     told: bool = False
+    # The moment it waits for (``Read.until``) while that is still to come.
+    until: datetime | None = None
 
     @property
     def done(self) -> bool:
@@ -232,6 +235,8 @@ class Finds:
     under_way: str
     failed: str
     notice: bool = False
+    # Whether it is raised while the step waits for its moment (``Read.until``).
+    waiting: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,8 +269,11 @@ class StepSpec[Subject]:
 
         if (read := self.reads(subject)) is None:
             return None
-        standing = read.standing
-        if read.until is not None and not reached(read.until, now=read.as_of):
+        standing, until = (
+            read.standing,
+            read.until if read.until is not None and not reached(read.until, now=read.as_of) else None,
+        )
+        if until is not None:
             standing = replace(standing, state=IDLE, word=f"Until {when_at(read.until)}")
         elif (
             self.stalls_after
@@ -277,7 +285,7 @@ class StepSpec[Subject]:
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
-        return Step(self.title, standing, read.parts, PERSON if yours else self.by, read.told)
+        return Step(self.title, standing, read.parts, PERSON if yours else self.by, read.told, until)
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,8 +379,9 @@ class SequenceSpec[Subject]:
         return tuple(self._rule(finds) for finds in dict.fromkeys(step.finds for step in self.steps if step.finds))
 
     def _rule(self, finds: Finds) -> FindingRule:
-        def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
-            found = (self._found(key, finds) for key in self.subjects())
+        def detect(estate: FindingEstate) -> tuple[Finding, ...]:
+            records = estate.by_key()
+            found = (self._found(key, held, finds) for key in self.subjects() if (held := records.get(key)) is not None)
             return tuple(finding for finding in found if finding is not None)
 
         return FindingRule(
@@ -388,11 +397,14 @@ class SequenceSpec[Subject]:
             gathered=True,
         )
 
-    def _found(self, key: str, finds: Finds) -> Finding | None:
-        """The finding ``finds`` of the subject ``key`` names, while it stands at a step that raises it."""
+    def _found(self, key: str, held: Held, finds: Finds) -> Finding | None:
+        """The finding ``finds`` of the subject ``key`` names, whose record is ``held``, on
+        the node the map draws it on, while it stands at a step that raises
+        it; a step that is the person's offers its press."""
 
-        sequence = self.read(key)
-        if (at := sequence.at) is None:
+        subject = self.subject(key)
+        sequence = self.of(subject)
+        if (at := sequence.at) is None or (at.until is not None and not finds.waiting):
             return None
         declared = next(step for step in self.steps if step.title == at.title)
         if declared.finds != finds:
@@ -404,14 +416,16 @@ class SequenceSpec[Subject]:
             *((("Stalls after", Span(declared.stalls_after)),) if declared.stalls_after and not failed else ()),
         )
         page = at.standing.url or entity_link("resource", key).url
+        press = self.press(subject) if at.by == PERSON else ""
         return Finding(
             rule=finds.rule,
-            subject=Kind.RESOURCE.of(key),
+            **held.placed,
             claim=at.said,
             severity=Tone.SERIOUS if failed else Tone.ATTENTION,
             explanation=ended(at.detail or sequence.about),
             evidence=evidence,
             primary=opens(f"Open {lower_first(at.title)}", page),
+            fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
             since=since,
             notice=Notice(f"{at.title} {since.isoformat() if since else at.standing.label}")
             if finds.notice and not failed

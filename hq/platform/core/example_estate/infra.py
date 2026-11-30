@@ -143,6 +143,15 @@ def _observe_everything():
         )
 
 
+def certificate_expires_in(days: int) -> None:
+    """The certificate HQ issues, as its last issue reported it, ``days`` from expiring."""
+
+    expires = now() + timedelta(days=days)
+    issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
+    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
+    certificate.update(status={**certificate.get().status, **issued})
+
+
 def _answering(ref, provider, endpoint, detail, reaches=()):
     # Each manages, as a set-up HQ's do, so every action is offered. Only a
     # controller applies one, and the estate has none.
