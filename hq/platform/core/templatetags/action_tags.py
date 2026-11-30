@@ -18,7 +18,6 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.routes import reverse
-from hq.platform.application.tone import Tone
 from hq.platform.core.held_values import format_html, format_html_join
 from hq.platform.core.part_examples import tags
 from hq.platform.core.template_literals import Reads
@@ -136,13 +135,6 @@ def families(items, fold):
 @register.filter
 def decision(item):
     return decisions.decision(item)
-
-
-@register.filter
-def urgency(status):
-    """``{{ item.status|urgency }}``: how urgent, in the words every pill says."""
-
-    return Tone(status).urgency
 
 
 @register.filter

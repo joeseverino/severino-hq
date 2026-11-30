@@ -19,7 +19,7 @@ from .json_schemas import ObservedMoment
 from .moments import moment
 from .projection import iso
 from .references import Kind
-from .tone import Tone
+from .tone import Tone, Urgency
 from .ui import ended
 
 
@@ -53,7 +53,7 @@ RELATIONS: dict[str, RelationKind] = {
     # A service to each record HQ keeps that names it: a DNS record, a proxy
     # host or a route is a thing of its own, and may serve several names.
     "served_through": RelationKind("Served through", "Serves", 80),
-    "carries": RelationKind("Holds the connections", "Held on", 85),
+    "carries": RelationKind("Holds", "Held on", 85),
     "used_by": RelationKind("Reads", "Read through", 85),
     "enables": RelationKind("Can read", "Read through", 85),
     "governs": RelationKind("Can change", "Changed through", 85),
@@ -236,6 +236,11 @@ class TopologyRecord:
         ),
     ] = ()
 
+    def __post_init__(self) -> None:
+        # A record is a record of some kind, whose lane and words it takes.
+        if self.kind == Kind.RESOURCE and not self.kind_key:
+            raise ValueError(f"Record {self.id!r} names no kind it is a record of (kind_key).")
+
 
 @dataclass(frozen=True, slots=True)
 class TopologyNode(TopologyRecord):
@@ -283,6 +288,13 @@ class TopologyEdge:
         str,
         Describe(f"What its reading supplies: {listed(READING_RANKS)}; empty for an overlay that supplies none."),
     ] = ""
+
+
+def edge_state(edge: TopologyEdge) -> Urgency | None:
+    """How a link stands, in its tone's words, or None where it is neutral,
+    since a neutral link says nothing a reader acts on."""
+
+    return None if edge.status == Tone.NEUTRAL else Tone(edge.status).urgency
 
 
 def relation_rank(edge: TopologyEdge) -> int:

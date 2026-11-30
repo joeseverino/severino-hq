@@ -62,6 +62,7 @@ def _graph():
             "resource",
             "example-record",
             "Example record",
+            kind_key="adguard.rewrite",
             summary="192.0.2.10",
             url="/example/records/example-record/",
             managed=False,

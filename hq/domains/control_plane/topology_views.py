@@ -36,6 +36,7 @@ from hq.platform.application.topology_model import (
     NODE_KIND_ORDER,
     RELATIONS,
     TopologyTrace,
+    edge_state,
     observable,
     relation_rank,
 )
@@ -203,7 +204,8 @@ class TopologyView(PageMixin, TemplateView):
             topology,
             asked.get("focus", "").strip(),
             direction=asked.get("direction", "both").strip(),
-            depth=asked.get("depth", "2").strip(),
+            # One step, the links a card selected on the page shows.
+            depth=asked.get("depth", "1").strip(),
         )
         context.update(
             topology=topology,
@@ -337,6 +339,7 @@ class TopologyView(PageMixin, TemplateView):
                 "entities": edge.entities,
                 "observed_age": cls._observed_age(edge.observed_at),
                 "observed_at": edge.observed_at,
+                "state": edge_state(edge),
             }
             relation = RELATIONS.get(edge.kind)
             relations[edge.source].append(
@@ -346,7 +349,6 @@ class TopologyView(PageMixin, TemplateView):
                     "label": edge.label,
                     "other": by_id[edge.target],
                     "other_link": node_link(by_id[edge.target]),
-                    "status": edge.status,
                     "url": cls._focus_link(edge.target, lens_name),
                     **evidence,
                 }
@@ -360,7 +362,6 @@ class TopologyView(PageMixin, TemplateView):
                     "label": relation.inverse if relation and relation.phrase else edge.label,
                     "other": by_id[edge.source],
                     "other_link": node_link(by_id[edge.source]),
-                    "status": edge.status,
                     "url": cls._focus_link(edge.source, lens_name),
                     **evidence,
                 }
@@ -468,7 +469,7 @@ def _link_row(edge, source, target) -> Row:
     """One link a trace shows, from one end to the other, which the map finds by its ends."""
 
     return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell.state(Tone(edge.status).urgency)),
+        (_end(source), Cell(edge.label), _end(target), Cell.state(state) if (state := edge_state(edge)) else Cell()),
         data={"topology-edge": f"{edge.source} {edge.target}"},
     )
 

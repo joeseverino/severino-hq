@@ -26,7 +26,7 @@ how many links it has, how it stands and the way to its own page.
         {% fact "HQ could not check" %}{% listed record.unconfirmed_fields kind="codes" %}{% endfact %}
       {% endif %}
     {% endwith %}{% endfor %}
-    {% fact "Reading" %}{% if item.observable %}{% include "partials/_reading_age.html" with at=item.observed_age only %}{% else %}None{% endif %}{% detail %}{% if not item.observable %}<small>HQ does not read this</small>{% endif %}{% endfact %}
+    {% fact "Reading" %}{% if item.observable %}{% include "partials/_reading_age.html" with at=item.observed_age only %}{% else %}None{% endif %}{% detail %}{% if not item.observable %}<small>HQ does not read this</small>{% elif item.node.controller_id %}<small>Reported by the controller on {{ item.node.controller_id }}</small>{% endif %}{% endfact %}
   {% endfacts %}
 
   {% comment %}Every row walks the graph to the other end.{% endcomment %}
