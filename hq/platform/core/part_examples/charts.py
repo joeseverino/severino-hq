@@ -185,5 +185,6 @@ CHART_TABS = Example(
     context=lambda: {
         "charts": (readings("Example pace", "A week of pace.", "Pace"), weeks("Example load", "Load by week.")),
         "group": "example",
+        "heading": "Example training",
     }
 )
