@@ -564,7 +564,10 @@ class DemoBuild(TestCase):
             return None
         file = f"{len(fragments)}.html"
         (OUT / "__fragments__").mkdir(exist_ok=True)
-        (OUT / "__fragments__" / file).write_text(_real_docs(response.content.decode()), encoding="utf-8")
+        # A view that has no part by the region's name answers its whole page,
+        # where fragment.js finds the region by its id; saved, that page is
+        # served as a page is.
+        (OUT / "__fragments__" / file).write_bytes(_inject(response.content.decode(), response))
         fragments[key] = f"/__fragments__/{file}"
         return response.content.decode()
 
