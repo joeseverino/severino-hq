@@ -604,7 +604,8 @@ def _deployment(release: rehearsals.Release) -> dict:
 def releases() -> None:
     """What HQ read of itself once each release went live: the running one's
     as a sweep takes it from the readings just stored, every one before it
-    forty minutes after it went live."""
+    forty minutes after it went live, and the Mac's reports of the releases
+    before those, imported."""
 
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
@@ -615,6 +616,8 @@ def releases() -> None:
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
                 release_snapshots.keep(release.sha, _readings(release, at))
+        for at in range(len(rehearsals.MEASURED_ON_THE_MAC)):
+            release_snapshots.keep(*rehearsals.reported(at))
 
 
 def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:

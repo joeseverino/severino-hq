@@ -15,10 +15,8 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.host import DRIFT_UNIT, REHEARSAL_KIND, RehearsedPage
 from hq.platform.core.page_costs import listed_pages
-lazy from hq.platform.application import release_imports, release_reports
-lazy from hq.platform.application.capabilities import run_capability
-lazy from hq.platform.application.refusal_status import refused
-lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.application.release_reports import ImportedReport, MacRun
+lazy from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
 
 from .names import HQ_REVISION, hexed
 from .sweep import store
@@ -179,28 +177,55 @@ def held(release: Release) -> dict[str, int]:
     }
 
 
-def imported() -> None:
-    """The Mac's reports of ``MEASURED_ON_THE_MAC``, imported by the operator from a
-    checkout, which resolves its commit (docs/Deployment.md)."""
+def reported(at: int) -> tuple[str, ReleaseReadings]:
+    """The ``at``th of ``MEASURED_ON_THE_MAC`` by its commit, as the Mac's report
+    of it was imported, each a few queries more than the release before it."""
 
-    _, report, *_ = release_reports.EXAMPLES[2]
-    for at, release in enumerate(MEASURED_ON_THE_MAC):
-        before = MEASURED_ON_THE_MAC[at + 1] if at + 1 < len(MEASURED_ON_THE_MAC) else None
-        # Each release a few queries more than the one before it.
-        queries = 480 - 4 * at
-        payload = {
-            "markdown": report.replace("0123456789ab", mac_sha(release)[:12])
-            .replace("ba9876543210", mac_sha(before)[:12] if before else "ba9876543210")
-            .replace("| 480 | 480 |", f"| {queries - 4} | {queries} |"),
-            "commit": mac_sha(release),
-            "committed_at": (timezone.now() - ended(release)).isoformat(),
-            "subject": release.subject,
-        }
-        answer = run_capability(
-            release_imports.IMPORT, payload, principal=cli_principal(), idempotency_key=f"example-import-{release.name}"
+    release = MEASURED_ON_THE_MAC[at]
+    before = MEASURED_ON_THE_MAC[at + 1] if at + 1 < len(MEASURED_ON_THE_MAC) else None
+    short, base = mac_sha(release)[:12], mac_sha(before)[:12] if before else "ba9876543210"
+    queries = 480 - 4 * at
+
+    def run(page_queries: int, row_queries: int, idle_mb: float, html_kb: float) -> MacRun:
+        return MacRun(
+            pages=43,
+            memory_idle=round(idle_mb * 1_048_576),
+            queries=page_queries + row_queries,
+            repeated_queries=row_queries,
+            html_bytes=round(html_kb * 1024),
         )
-        if refused(answer.answer):
-            raise RuntimeError(f"The estate's report import was refused: {answer.answer}")
+
+    report = ImportedReport(
+        release=short,
+        base=base,
+        pull=release.pull,
+        mac=run(queries, 79, 87.1, 3547.7),
+        mac_base=run(queries - 4, 78, 87.2, 3506.0),
+        memory=round(150.8 * 1_048_576),
+        memory_peak=round(164.6 * 1_048_576),
+        cpu_time=15_700_000_000,
+        uptime=8.1 * 60,
+        drift_said="The host is its release",
+        markdown=f"""# Release {short}
+
+release {short} beside {base}: 1 of 43 pages moved past their spread (/design/); every reading taken
+
+| measure | {base} | {short} | moved |
+| --- | --- | --- | --- |
+| page q, every page summed | {queries - 4} | {queries} | +4 |
+| row q, every page summed | 78 | 79 | +1 |
+""",
+    )
+    return mac_sha(release), ReleaseReadings(
+        went_live_at=timezone.now() - ended(release),
+        subject=release.subject,
+        imported=report,
+        memory=report.memory,
+        memory_basis="anon",
+        memory_peak=report.memory_peak,
+        cpu_time=report.cpu_time,
+        units=(UnitRun(unit=DRIFT_UNIT, status=report.drift_said),),
+    )
 
 
 def kept_at(commit: str) -> datetime:

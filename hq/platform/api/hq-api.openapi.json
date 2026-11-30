@@ -4253,21 +4253,6 @@
           }
         }
       },
-      "ReportImportedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ReportImportedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "RequestTooLarge": {
         "content": {
           "application/json": {
@@ -28305,69 +28290,6 @@
         ],
         "type": "object"
       },
-      "ReleaseImportRequest": {
-        "additionalProperties": false,
-        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
-        "properties": {
-          "expected_updated_at": {
-            "$ref": "#/components/schemas/ExpectedUpdatedAt"
-          },
-          "payload": {
-            "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
-            "properties": {
-              "commit": {
-                "default": "",
-                "description": "Its release's whole commit, for one GitHub's reading of the releases no longer holds.",
-                "pattern": "^([0-9a-f]{40})?$",
-                "type": "string",
-                "x-hq-rules": [
-                  "The commit the call names is not the report's release.",
-                  "A commit the call names needs its time, which `git show -s --format='%H%n%cI%n%s' <commit>` in a checkout of HQ gives with it."
-                ]
-              },
-              "committed_at": {
-                "anyOf": [
-                  {
-                    "format": "date-time",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "That commit's time, an ISO 8601 date-time, where it names the commit.",
-                "x-hq-rules": [
-                  "A commit the call names needs its time, which `git show -s --format='%H%n%cI%n%s' <commit>` in a checkout of HQ gives with it."
-                ]
-              },
-              "markdown": {
-                "contentMediaType": "text/markdown",
-                "description": "The report's file, as the Mac wrote it.",
-                "format": "hq-release-report",
-                "maxLength": 262144,
-                "minLength": 1,
-                "type": "string"
-              },
-              "subject": {
-                "default": "",
-                "description": "That commit's subject line.",
-                "maxLength": 200,
-                "type": "string"
-              }
-            },
-            "required": [
-              "markdown"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "payload"
-        ],
-        "type": "object"
-      },
       "ReleaseItem": {
         "additionalProperties": false,
         "description": "One release of HQ: a deployment to production, as GitHub records it.",
@@ -29036,45 +28958,6 @@
             "$ref": "#/components/schemas/RemovalPart/properties/reason"
           }
         },
-        "type": "object"
-      },
-      "ReportImported": {
-        "additionalProperties": false,
-        "description": "The release the report was kept as, and whether this call kept it.",
-        "properties": {
-          "commit": {
-            "description": "The commit of the release it is of, whole.",
-            "type": "string"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          }
-        },
-        "required": [
-          "created",
-          "commit",
-          "message"
-        ],
-        "type": "object"
-      },
-      "ReportImportedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ReportImported"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
         "type": "object"
       },
       "Repository": {
@@ -40360,81 +40243,6 @@
         "x-hq-effect": "remote_write"
       }
     },
-    "/api/v2/capabilities/release.import/": {
-      "post": {
-        "description": "Keep a release report the Mac wrote as its release's readings, for a release HQ kept none of. A release HQ kept stays as it was kept.",
-        "operationId": "releaseImportV2",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ReleaseImportRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "$ref": "#/components/responses/ReportImportedSuccess"
-          },
-          "202": {
-            "$ref": "#/components/responses/AwaitingApprovalAccepted"
-          },
-          "400": {
-            "$ref": "#/components/responses/UntargetedChangeBadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/ChangeForbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/ChangeNotFound"
-          },
-          "405": {
-            "$ref": "#/components/responses/MethodNotAllowed"
-          },
-          "409": {
-            "$ref": "#/components/responses/ChangeConflict"
-          },
-          "413": {
-            "$ref": "#/components/responses/RequestTooLarge"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/ChangeTooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        },
-        "security": [
-          {
-            "bearer": [
-              "manage_infrastructure"
-            ]
-          }
-        ],
-        "summary": "Import a release report",
-        "tags": [
-          "hq.self"
-        ],
-        "x-hq-capability": "release.import",
-        "x-hq-effect": "remote_write"
-      }
-    },
     "/api/v2/capabilities/tailnet.policy.remove_empty_groups/": {
       "post": {
         "description": "Remove the groups with no members that the tailnet policy still grants.",
@@ -40809,7 +40617,6 @@
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
-                "release.import",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
                 "tailnet.routes.approve",

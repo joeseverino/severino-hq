@@ -650,23 +650,9 @@ production's data, which grows between releases.
 
 #### The releases before HQ kept them
 
-`release.import` takes one release report the Mac wrote before HQ measured
-its own releases, as the text of its markdown file. A pure parse
-(`release_reports.parse`, whose `EXAMPLES` hold one report of each format)
-reads it into the readings it holds, and refuses a file that is no such
-report. It is kept as its release's snapshot, marked imported, with the file
-whole a click deeper on its page. An imported report never replaces a
-snapshot HQ took, and importing the same file again changes nothing.
-
-A report names its commit by 8 to 12 characters and says nothing of when it
-went live. Where GitHub's reading holds the release, its whole commit and
-time are that reading's. Otherwise the call names them as a checkout of HQ
-resolves them, `git show -s --format='%H%n%cI%n%s' <commit>` giving its whole
-commit, its time and its subject, so a release older than any GitHub's
-reading holds keeps its place on the list. A report HQ cannot place, or a
-commit that is not the report's release, is refused, saying which. The call
-goes through `manage.py hq_call` on the host, as any capability's
-(`execute_capability` with the name `release.import`).
+A release from before HQ measured its own keeps the report the Mac wrote of
+it as its snapshot (`release_reports.ImportedReport`), marked imported, with
+the file whole a click deeper on its page.
 
 A report is one of four:
 
