@@ -101,6 +101,19 @@ remove one only in a later release), or that rollback starts from a backup
 ([Backup](Backup.md)). `tools/pipeline/host-boot-drill.sh` deploys a migrating
 release that cannot serve and proves the previous one comes back on its schema.
 
+A release's migrations meet data before it merges, as GitLab's migration
+pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
+the checks `mise run build` runs (Build verify on a pull request), pulls the
+host image of the commit production runs (`tools/pipeline/production.py
+running`). That release migrates a new volume and seeds it with the bench's
+synthetic estate at a scale whose search index is about twice production's
+(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). The candidate's release phase then migrates it,
+its web must come up healthy, and every stored value must load through its
+shapes (`manage.py stored_json`). The job's summary says how long the release
+phase and the start took; neither is held to a bound. `UPGRADE_FROM` names
+another image to upgrade from. With no release live, or one whose seed takes
+no scale, there is nothing to drill.
+
 ### Checked once
 
 When a pull request merges, the push to `main` asks

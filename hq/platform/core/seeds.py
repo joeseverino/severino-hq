@@ -51,6 +51,8 @@ class Seed:
 
     plant: Callable[[Any], object]
     settings: Mapping[str, str] = frozendict()
+    # Writes the set with every count multiplied by a scale, for a set that has one.
+    at_scale: Callable[[Any, float], object] | None = None
 
 
 def records_held() -> dict[str, int]:
@@ -450,7 +452,7 @@ SEEDS: dict[str, Seed] = {
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.
-    "scale": Seed(lambda owner: bench.seed(owner=owner)),
+    "scale": Seed(lambda owner: bench.seed(owner=owner), at_scale=lambda owner, scale: bench.seed(scale, owner=owner)),
 }
 
 
@@ -466,9 +468,10 @@ def get(name: str) -> Seed:
     return SEEDS[name]
 
 
-def plant(name: str, owner) -> None:
-    """The named set written into this database, owned by ``owner``; refused
-    whole, before anything is written, by a database that holds a record."""
+def plant(name: str, owner, scale: float | None = None) -> None:
+    """The named set written into this database, owned by ``owner``, at
+    ``scale`` where given; refused whole, before anything is written, by a
+    database that holds a record or a scale the set does not have."""
 
     seed = get(name)
     # Merging example rows into real ones would leave a database that is
@@ -478,7 +481,12 @@ def plant(name: str, owner) -> None:
             f"This database already holds records, so nothing was seeded: {counted(held)}. "
             "seed fills an empty database and never merges, so a new database takes this set."
         )
-    seed.plant(owner)
+    if scale is None:
+        seed.plant(owner)
+    elif seed.at_scale is None:
+        raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
+    else:
+        seed.at_scale(owner, scale)
 
 
 @contextmanager

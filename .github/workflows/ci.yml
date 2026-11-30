@@ -488,6 +488,8 @@ jobs:
       # in the certificate, which is the whole point: the signature says which
       # workflow, in which repository, at which commit, produced this image.
       id-token: write
+      # The upgrade drill reads which commit production runs (image:verify:upgrade).
+      deployments: read
     # The host image and the automation worker's image (the Dockerfile's
     # runner stage), built from one tree and published, promoted, signed and
     # attested together: a release pins the worker image CI built beside its
@@ -550,6 +552,8 @@ jobs:
         env:
           IMAGE: ${{ steps.build.outputs.image }}
           RUNNER_IMAGE: ${{ steps.build.outputs.runner }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: mise run build
       - name: Publish
         id: publish
@@ -651,13 +655,17 @@ jobs:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'pull_request' }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: read
+      # The upgrade drill reads which commit production runs (image:verify:upgrade).
+      deployments: read
     env:
       IMAGE: ${{ needs.build.outputs.image }}
       RUNNER_IMAGE: ${{ needs.build.outputs.runner }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
