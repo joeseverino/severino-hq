@@ -134,6 +134,8 @@ code :is(.token, .whole) { --share: initial; }
    It holds its neighbor with no box of its own, so nothing about it can reach
    past a cell or open a break where the part around it is held whole. */
 .joined { display: contents; white-space: nowrap; }
+/* A link held to the dot after it (`labels.dot_after`) wraps inside as it does anywhere: only the break before the dot is held. */
+.joined > a { white-space: normal; }
 /* Words that lead a name (`{% entity lead=... %}`, "at" before a commit) stay on its line: the
    break between them is the lead's, and the name wraps as it does anywhere. */
 .led { white-space: nowrap; & > :last-child { white-space: normal; } }

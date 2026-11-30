@@ -151,10 +151,13 @@ def dotted_html(*parts: object) -> SafeString:
 # open the next line. A painted box (a pill, a chip) and a link are the
 # exceptions: the dot inside would be drawn on the paint or underlined and
 # pressed with the link, so it goes after it, inside whatever box holds it,
-# the two held together (`.joined`, base.css).
+# the two held together (`.joined`, base.css). A link that ends on a name's
+# box (a token) keeps the dot inside that box: a name as long as its line
+# fills it, and a dot after it would open the next.
 _CLOSING = re.compile(r"(?:</(?:span|a|strong)>)*$")
 _TAG = re.compile(r"<(/?)([a-z]+)\b([^>]*)>")
 _PAINTED = re.compile(r'\bclass="(?:pill|tag)\b')
+_NAME = re.compile(r'\bclass="(?:token|whole)\b')
 _VOID = frozenset({"br", "img", "input", "wbr"})
 
 
@@ -162,14 +165,20 @@ def _dot_at(drawn: str) -> tuple[int, int]:
     """Where the dot after ``drawn`` goes, inside its last box, and where the
     painted box or link it follows starts, or -1 where it follows none."""
 
-    at, held = len(_CLOSING.sub("", drawn)), -1
-    opened: list[tuple[bool, int]] = []
+    at, held, named = len(_CLOSING.sub("", drawn)), -1, False
+    opened: list[tuple[str, int]] = []
     for tag in _TAG.finditer(drawn):
         if not tag[1]:
             if tag[2] not in _VOID:
-                opened.append((tag[2] == "a" or bool(_PAINTED.search(tag[3])), tag.start()))
-        elif (box := opened.pop())[0] and tag.start() >= at:
-            at, held = tag.end(), box[1]
+                kind = "painted" if _PAINTED.search(tag[3]) else "name" if _NAME.search(tag[3]) else tag[2]
+                opened.append((kind, tag.start()))
+        elif tag.start() < at:
+            opened.pop()
+        else:
+            kind, start = opened.pop()
+            named = named or kind == "name"
+            if kind == "painted" or (kind == "a" and not named):
+                at, held, named = tag.end(), start, False
     return at, held
 
 
