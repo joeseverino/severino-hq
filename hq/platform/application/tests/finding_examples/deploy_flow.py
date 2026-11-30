@@ -7,12 +7,11 @@ from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, 
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import AT, Ago, Example, Examples, Raised, Says, ago
+from . import AT, Example, Examples, Raised, Says
 
 # The stage the controller words an extension production runs at.
 LIVE_STAGE = "live"
 RUN = "https://github.example.com/example/host/actions/runs/9"
-REPOSITORY = "github.repository"
 # Past the longest a run may compose, or a run wait on a reviewer, before it stalls.
 STALLED = timedelta(hours=2)
 
@@ -56,14 +55,6 @@ def delivery(stage: str, state: str, **said) -> Example:
     return Example(readings={KIND: ()}, given=lambda: delivered(stage, state, **said))
 
 
-def held(since: Ago) -> Example:
-    """The host's deploy run held for production's reviewer since ``since``, nothing behind on the delivery."""
-
-    run = {"id": 9, "name": "Deploy", "environments": ["production"], "created_at": since, "url": RUN}
-    record = {"connection_ref": "github", "repository": "example/host", "head": {"sha": "c" * 40}, "waiting": [run]}
-    return Example(readings={KIND: (), REPOSITORY: (record,)}, given=lambda: delivered(LIVE_STAGE, ""))
-
-
 def raising(example: Example, *raised: Says) -> Example:
     return replace(example, raises=raised)
 
@@ -74,12 +65,6 @@ def deploy(claim: str, *, since: timedelta = timedelta(minutes=1), severity: Ton
     step = claim.split(" ", 1)[0]
     notice = None if severity else f"{step} {(AT - since).isoformat()}"
     return Raised((f"HQ deploys: {claim}", claim), severity=severity, notice=notice)
-
-
-def review(claim: str, *, severity: Tone | None = None) -> Raised:
-    """What HQ's deploy says while it waits on a reviewer, never news."""
-
-    return Raised((f"HQ deploys: {claim}", claim), severity=severity)
 
 
 RUNNING = delivery("Compose run 9 is running", "running")
@@ -100,15 +85,5 @@ EXAMPLES = (
             ),
         ),
         quiet=(WAITING, LIVE),
-    ),
-    Examples(
-        "github-waiting",
-        # Held for hours, it is serious.
-        fires=(
-            raising(WAITING, review("Approval waiting on a reviewer")),
-            raising(held(ago(minutes=5)), review("Approval waiting on a reviewer")),
-            raising(held(ago(hours=3)), review("Approval stalled", severity=Tone.SERIOUS)),
-        ),
-        quiet=(RUNNING, LIVE),
     ),
 )

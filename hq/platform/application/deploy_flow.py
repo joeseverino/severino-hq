@@ -263,20 +263,11 @@ ON_ITS_WAY = Finds(
     failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",
     notice=True,
 )
-REVIEWER = Finds(
-    "github-waiting",
-    "Deployments awaiting approval",
-    operator_action="Approve or reject the run on GitHub, as one of its required reviewers.",
-    no_help_reason="Only a required reviewer can approve a deployment.",
-    clears="a reviewer approves or rejects the run",
-    under_way="a run waits on a reviewer",
-    failed=f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
-)
 
 MERGED = StepSpec("Merged", _merged, GITHUB)
 COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
-    "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value, finds=REVIEWER
+    "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval")
 REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER)
