@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from django.db import transaction
 from django.db.models import Max
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter
 
 from hq.domains.control_plane.glance_shapes import Hour, Machine, Weather
 from hq.domains.control_plane.models import (
@@ -38,7 +38,7 @@ from .security import Capability, Principal
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
 lazy from .entity_links import record_name
-lazy from .facts import kept_by, record_read_at
+lazy from .facts import kept_by
 lazy from .glance_refresh import refresh_ask
 lazy from .machines import machine as machine_named
 lazy from .projection import read_once
@@ -529,24 +529,10 @@ def weather_words(weather: Weather) -> dict[str, Any]:
     return words
 
 
-def stored_reading[Shape: BaseModel](shape: type[Shape], value: Any) -> Shape | None:
-    """A stored reading's value as the shape the controller reports, or None.
-
-    A reading kept in an older shape is none: it keeps its time, so the panel
-    falls due as it would have and the dashboard asks for it again.
-    """
-
-    try:
-        return shape.model_validate(value) if value is not None else None
-    except ValidationError:
-        return None
-
-
-def machine_metrics(telemetry: Any) -> list[dict[str, str]]:
+def machine_metrics(telemetry: MachineReading | None) -> list[dict[str, str]]:
     """A machine's stored telemetry as the metrics its page lists."""
 
-    machine = stored_reading(MachineReading, telemetry)
-    return machine_words(machine)["metrics"] if machine else []
+    return machine_words(telemetry)["metrics"] if telemetry else []
 
 
 def _head(shown: tuple[dict[str, Any], ...], spec: DashboardPanelSpec) -> dict[str, Any]:
@@ -576,8 +562,8 @@ def dashboard_panels(
     machine_resources = dashboard_machines()
     routes = machine_routes(machine_resources) if machine_resources else {}
     point = configuration.weather_point
-    telemetry = kept_by(MACHINE_KIND, "key")
-    weather = kept_by(WEATHER_KIND, "point").get(point) if point else None
+    telemetry = kept_by(MACHINE_KIND, "key", MachineReading)
+    weather = kept_by(WEATHER_KIND, "point", WeatherReading).get(point) if point else None
     # Each panel a reading is on its way for: whether a person waits on it, and when it was asked.
     pending = {
         panel_id: (awaited, asked_at)
@@ -601,7 +587,7 @@ def dashboard_panels(
                 else "HQ has no way to read this machine yet."
             ),
         )
-        machine = stored_reading(MachineReading, reading)
+        machine = reading
         found = machine_named(str(resource.spec.get("name") or resource.key))
         panels.append(
             _panel(
@@ -610,7 +596,7 @@ def dashboard_panels(
                 payload=machine_words(machine, found.container_count if found and found.containers else None)
                 if machine
                 else {},
-                observed_at=record_read_at(reading) if reading else None,
+                observed_at=reading.read_at if reading else None,
                 # A request nothing can answer is not a refresh in progress.
                 pending=pending.get(panel_id) if resource.pk in routes else None,
                 refreshable=resource.pk in routes,
@@ -620,13 +606,13 @@ def dashboard_panels(
     # Nothing empty takes space: with no machine chosen there is no machine
     # reading to draw, and Get started's step is what asks for one.
     if "weather" in specs:
-        forecast = stored_reading(WeatherReading, weather)
+        forecast = weather
         panels.append(
             _panel(
                 specs["weather"],
                 WEATHER_KIND,
                 payload=weather_words(forecast) if forecast else {},
-                observed_at=record_read_at(weather) if weather else None,
+                observed_at=weather.read_at if weather else None,
                 pending=pending.get("weather") if routes else None,
                 # Weather rides with a machine's refresh, so it can be asked
                 # for only when a controller reaches one of them.

@@ -13,7 +13,7 @@ from typing import Any
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMETRY_KIND
+from hq.domains.control_plane.observations.glance import MACHINE_KIND as TELEMETRY_KIND, MachineReading
 from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
 
@@ -34,7 +34,7 @@ lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, kept_by, record_read_at, snapshots_of
+lazy from .facts import Subject, kept_by, snapshots_of
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
 lazy from .projection import read_once
@@ -100,7 +100,7 @@ class Machine:
     # Controller readings belong to the declaration for this machine. Keeping
     # them on the read model means the dashboard, machine page, and adapters all
     # project the same observation instead of each owning a cache.
-    telemetry: dict[str, Any] = field(default_factory=dict)
+    telemetry: MachineReading | None = None
     telemetry_observed_at: Any = None
 
     @property
@@ -449,7 +449,7 @@ class Declared:
     role: str = ""
     key: str = ""
     addresses: tuple[str, ...] = ()
-    telemetry: dict[str, Any] = field(default_factory=dict)
+    telemetry: MachineReading | None = None
     telemetry_observed_at: Any = None
 
 
@@ -461,7 +461,7 @@ def _declarations() -> dict[str, Declared]:
         for resource in enabled_resources()
         if resource.kind == MACHINE_KIND and resource.spec.get("name")
     ]
-    telemetry = kept_by(TELEMETRY_KIND, "key")
+    telemetry = kept_by(TELEMETRY_KIND, "key", MachineReading)
     result = {}
     for key, spec in declared:
         reading = telemetry.get(key)
@@ -469,8 +469,8 @@ def _declarations() -> dict[str, Declared]:
             role=str(spec.get("role", "")),
             key=key,
             addresses=tuple(spec.get("addresses") or ()),
-            telemetry=dict(reading) if reading else {},
-            telemetry_observed_at=record_read_at(reading) if reading else None,
+            telemetry=reading,
+            telemetry_observed_at=reading.read_at if reading else None,
         )
     return result
 

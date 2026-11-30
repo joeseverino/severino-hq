@@ -5,7 +5,7 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.observations.public_registry import REVERSE_DNS_KIND
+from hq.domains.control_plane.observations.public_registry import REVERSE_DNS_KIND, ReverseDnsRecord
 from hq.platform.application.facts import kept_by
 from hq.platform.application.lookup import LOOK_UP_ADDRESS
 from hq.platform.application.plugin_testing import form_keyed
@@ -16,7 +16,7 @@ from hq.platform.core.testing import operator
 
 
 def held():
-    return kept_by(REVERSE_DNS_KIND, "address").get(ADDRESS)
+    return kept_by(REVERSE_DNS_KIND, "address", ReverseDnsRecord).get(ADDRESS)
 
 
 def nobody_asked():

@@ -14,6 +14,7 @@ from typing import Any
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
+from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_record
@@ -512,11 +513,15 @@ def inventory_records(kind: str) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
     )
 
 
-def kept_by(kind: str, key: str) -> dict[str, Mapping[str, Any]]:
+def kept_by[R](kind: str, key: str, shape: type[R]) -> dict[str, R]:
     """Each record of a reading kept per subject (one machine, one address),
-    by its ``key`` field (``inventory.keep``)."""
+    by its ``key`` field (``inventory.keep``), as its kind's schema reads it."""
 
-    return {str(record.get(key, "")): record for row in _stored().get(kind, ()) for record in row.records}
+    return {
+        str(record.get(key, "")): stored_record(kind, record, shape)
+        for row in _stored().get(kind, ())
+        for record in row.records
+    }
 
 
 def inventory_about(kind: str, subject: Subject) -> tuple[tuple[Any, Mapping[str, Any]], ...]:

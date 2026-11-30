@@ -9,7 +9,7 @@ are ``read`` capabilities, so every interface reaches this one implementation.
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
@@ -24,6 +24,7 @@ lazy from hq.domains.control_plane.observations.public_registry import (
     ADDRESS_KIND,
     REVERSE_DNS_KIND,
     AddressHolderRecord,
+    ReverseDnsRecord,
 )
 
 from .answer_fields import ObservedAt
@@ -34,7 +35,7 @@ from .projection import iso
 from .reach import is_documentation, is_public, network_of
 from .security import Capability, Principal
 from .tables import Cell, DataTable, TableColumn
-lazy from .facts import kept_by, record_read_at
+lazy from .facts import kept_by
 lazy from .inventory import keep
 lazy from .public_registry import read_address
 
@@ -288,13 +289,13 @@ def _address_answer(command: AddressCommand) -> tuple[Any, AddressLookedUp | Non
             "hostnames": [],
             "note": _unrouted(str(parsed)),
         }
-    named = kept_by(REVERSE_DNS_KIND, "address").get(str(parsed))
+    named = kept_by(REVERSE_DNS_KIND, "address", ReverseDnsRecord).get(str(parsed))
     if named is None:
         return parsed, None
-    return parsed, _answer(parsed, named, kept_by(ADDRESS_KIND, "address").get(str(parsed)))
+    return parsed, _answer(parsed, named, kept_by(ADDRESS_KIND, "address", AddressHolderRecord).get(str(parsed)))
 
 
-def _answer(parsed: Any, named: Mapping[str, Any], held: Mapping[str, Any] | None) -> AddressLookedUp:
+def _answer(parsed: Any, named: ReverseDnsRecord, held: AddressHolderRecord | None) -> AddressLookedUp:
     """One address's answer from its two readings: what its reverse DNS names
     it, and who the registry says holds it."""
 
@@ -302,22 +303,18 @@ def _answer(parsed: Any, named: Mapping[str, Any], held: Mapping[str, Any] | Non
         "ok": True,
         "address": str(parsed),
         "version": parsed.version,
-        "hostnames": list(named.get("hostnames") or ()),
-        "note": str(named.get("note") or named.get("unread") or ""),
+        "hostnames": list(named.hostnames),
+        "note": named.note or named.unread,
     }
-    if not named.get("unread"):
-        answer["arpa"] = str(named.get("arpa") or "")
-        answer["resolver"] = str(named.get("resolver") or "")
+    if not named.unread:
+        answer["arpa"] = named.arpa
+        answer["resolver"] = named.resolver
     # Every field the registry's answer has, its default where the record left one out.
-    answered = (
-        stored_record(ADDRESS_KIND, held, AddressHolderRecord).model_dump(mode="json")
-        if held and not held.get("unread")
-        else {}
-    )
+    answered = held.model_dump(mode="json") if held and not held.unread else {}
     answer["allocation"] = cast(
         Allocation, {field: answered[field] for field in Allocation.__annotations__ if answered}
     )
-    read = [at for record in (named, held) if record is not None and (at := record_read_at(record)) is not None]
+    read = [record.read_at for record in (named, held) if record is not None and record.read_at is not None]
     if read:
         answer["observed_at"] = iso(max(read))
     return answer
@@ -403,17 +400,18 @@ def look_up_address(
     # asking for again a second later, and `refresh` is how an operator says
     # the stored one is not good enough.
     keep(REVERSE_DNS_KIND, "address", named, read_at=observed_at, failed=str(named.get("unread", "")))
-    held: Mapping[str, Any] | None
+    held: AddressHolderRecord | None
     try:
         with outbound_allowed.allowed("lookup"):
-            held = read_address(address, allocations)
+            read = read_address(address, allocations)
     except LookupUnavailable:
         # A failed read never replaces who the registry said holds it.
-        held = kept_by(ADDRESS_KIND, "address").get(address)
+        held = kept_by(ADDRESS_KIND, "address", AddressHolderRecord).get(address)
     else:
-        keep(ADDRESS_KIND, "address", held, read_at=observed_at)
-        held = {**held, "read_at": iso(observed_at)}
-    return _answer(parsed, {**named, "read_at": iso(observed_at)}, held)
+        keep(ADDRESS_KIND, "address", read, read_at=observed_at)
+        held = stored_record(ADDRESS_KIND, {**read, "read_at": iso(observed_at)}, AddressHolderRecord)
+    named_read = stored_record(REVERSE_DNS_KIND, {**named, "read_at": iso(observed_at)}, ReverseDnsRecord)
+    return _answer(parsed, named_read, held)
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:

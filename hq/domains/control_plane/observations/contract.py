@@ -354,7 +354,7 @@ def stored_records(kind: str, records: Iterable[Any]) -> tuple[ObservationRecord
     return () if observation is None else _records(observation.record).validate_python(records)
 
 
-def stored_record[R: ObservationRecord](kind: str, record: Any, shape: type[R]) -> R:
+def stored_record[R](kind: str, record: Any, shape: type[R]) -> R:
     """One record of ``kind`` as ``stored_records`` reads each of its snapshot's,
     for a reader that holds it as stored; ``shape`` is the type the reader
     takes, refused where the kind's schema is another."""
