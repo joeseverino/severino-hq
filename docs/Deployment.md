@@ -237,7 +237,10 @@ before then need the old identity.
 The controller opens a failed job's artifact, `failure-logs-<check run id>`,
 with the `failure_log_identity` field of the GitHub App connection
 ([Connections](Connections.md#github-app)), whose public half is
-`FAILURE_LOG_CONTROLLER_RECIPIENT`. That identity opens only these artifacts,
+`FAILURE_LOG_CONTROLLER_RECIPIENT`, made with `age-keygen -pq` as the
+operator's is: age refuses to seal to a classic key beside a post-quantum one,
+so a run whose controller recipient it refuses is sealed for the operator
+alone, with a warning. That identity opens only these artifacts,
 which the operator's identity opens too, and lives only in the controller's
 connections on the host. The artifact is read with the repository's read
 token, opened in memory, and only each log's last lines are kept, which may

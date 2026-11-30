@@ -20,11 +20,19 @@ fi
 # age is one of the pinned tools (mise.toml); the workflow installs it.
 command -v age >/dev/null || { echo "age is not installed (mise install age)." >&2; exit 1; }
 
-recipients=(--recipient "$FAILURE_LOG_RECIPIENT")
-if [ -n "${FAILURE_LOG_CONTROLLER_RECIPIENT:-}" ]; then
-  recipients+=(--recipient "$FAILURE_LOG_CONTROLLER_RECIPIENT")
+tarball="$(mktemp)"
+trap 'rm -f "$tarball"' EXIT
+(cd "$dir" && find . -type f -size +0 -print0) | tar -czf "$tarball" -C "$dir" --null -T -
+
+# The controller's recipient is optional, so a key age refuses beside the
+# operator's (a classic one beside the post-quantum one) costs only the
+# controller's copy: the operator's is sealed either way.
+controller="${FAILURE_LOG_CONTROLLER_RECIPIENT:-}"
+if [ -n "$controller" ] && ! refused="$(age --encrypt --recipient "$FAILURE_LOG_RECIPIENT" --recipient "$controller" --output "$out" "$tarball" 2>&1)"; then
+  echo "::warning::Sealed for the operator alone: age refused FAILURE_LOG_CONTROLLER_RECIPIENT ($(printf '%s\n' "$refused" | head -n 1)). Make the controller's key with age-keygen -pq."
+  controller=""
 fi
-(cd "$dir" && find . -type f -size +0 -print0) \
-  | tar -czf - -C "$dir" --null -T - \
-  | age --encrypt "${recipients[@]}" --output "$out"
+if [ -z "$controller" ]; then
+  age --encrypt --recipient "$FAILURE_LOG_RECIPIENT" --output "$out" "$tarball"
+fi
 echo "sealed $(find "$dir" -type f -size +0 | wc -l | tr -d ' ') withheld log(s)"
