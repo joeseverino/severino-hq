@@ -1133,6 +1133,9 @@ work stands and links to its page.
 `status_pill`'s `tone`: words in a tone are a `hq_sdk.ui.Phrase`, the words
 and their tone as one value, so a fact or a state is drawn only in the tone
 of the words it leads with.
+`PLUGIN_API_VERSION` 36 retires `line_chart`'s `in_order`: a chart of events
+whose order is the question passes `steps`, each event's name by the instant
+its readings are dated by, and draws each one step after the one before.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

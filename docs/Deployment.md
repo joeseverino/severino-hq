@@ -601,41 +601,48 @@ own, so its deployment says production's state is unknown.
 
 ### After a release
 
-HQ keeps each release itself. `/hq/releases/` lists each by its commit's
-subject, with what moved since the release production ran before it (pages
-heavier or lighter in its rehearsal, more or less memory, units failing or
+HQ keeps each release itself. `/hq/releases/` opens with DORA's delivery
+measures over the last thirty days (`release_delivery`), derived on read from
+production's deployments: the releases that went live, the change fail rate
+(the share of approved deploys whose check failed) and the median time from a
+failed deploy to the next clean one. Change lead time waits on a commit time
+in the deployment's payload. A strip of charts per testbed follows, then each
+release by its commit's subject, with what moved since the release production
+ran before it (pages heavier or lighter in its rehearsal, units failing or
 recovered, server errors while it was live), or that it redeployed or retried
-a commit, and how its deploy ended: Live for the one production runs, Replaced
-once a later deploy settled production. A release's page opens with its
-findings and its own readings: its container's memory, peak and CPU as HQ read
-them once it went live, and each timed unit's last run since then, or, while
-it runs, when a unit yet to run will. The trend of each measure across the
-releases HQ kept follows, this one marked, once two releases kept it; then the
-pages whose cost moved, each with how and by how much, the unchanged ones
-folded beneath, or why its rehearsal's pages were not read; each server error
-raised while it was live, once, with how often and since when and the release that went
-live after it was last raised; and its commit, pull request and Deploy run.
-Each error's page and row name the release production ran when it failed. A
-release that went live with a check failed, the server errors since it went
-live, and the pages it drew heavier are findings. The rehearsal's verdict line
-in the Deploy job's log says whether each check passed.
+a commit, and how its deploy ended: Live for the one production runs,
+Replaced once a later deploy settled production.
+
+A release's page opens with how it ended, when it deployed and what moved
+since the release before; then its findings, its measures beside the previous
+release's with the change between them, grouped by testbed, and the charts of
+each testbed it was measured on, this release marked; then the pages whose
+cost moved, each with how and by how much, the unchanged ones folded beneath,
+or why its rehearsal's pages were not read; each server error raised while it
+was live, once, with how often and since when and the release that went live
+after it was last raised; and its commit, pull request, Deploy run and
+extensions. Each error's page and row name the release production ran when it
+failed. A release that went live with a check failed, the server errors since
+it went live, and the pages it drew heavier are findings. The rehearsal's
+verdict line in the Deploy job's log says whether each check passed.
 
 #### What a release keeps
 
-A snapshot keeps when its release went live and its commit's subject, so the
-history outlives the ten releases GitHub's reading holds. Each measure, where
-it is read, and whether it may raise a finding:
+A snapshot is a header (when its release went live, its commit's subject, its
+failed units, the extensions composed, why no page was read) and a flat list
+of measurements, each `{measure, subject, value, unit, testbed}`, the shape
+continuous-benchmarking stores keep (Bencher's, github-action-benchmark's), so
+the history outlives the releases GitHub's reading holds. Every measure is
+declared once in `release_measures.MEASURES`, named as OpenTelemetry's
+semantic conventions name it where they have one (`container.memory.usage`)
+and under `hq.` where they do not, with its unit in UCUM. A testbed is where a
+figure was taken, and two testbeds never meet on one axis or in one verdict:
 
-| Measure | Read from | Finding |
-| --- | --- | --- |
-| Each page's queries, repeated queries, rows, HTML and row HTML | the rehearsal's walk (`page_costs`) | more queries on a page, or more than 10% more bytes |
-| Pages walked, and the extensions composed (each one's id and version) | the walk's document | none |
-| The rehearsal container's memory before the walk, and its peak after | its cgroup's `memory.current` and `memory.peak`, read by `docker exec` | none |
-| The rehearsal's time to ready | from the container's `State.StartedAt` to its first ready answer, asked every quarter second | none |
-| Production's memory and CPU since it started | its container's runtime reading | none |
-| Production's memory peak since it started | HQ's own cgroup's `memory.peak`, read by the web process | none |
-| Failed units, and the controller's, glance's and drift's last runs | the `host.unit` reading | the units findings already raise |
-| The drift check's verdict line | the drift unit's `StatusText` in the same reading | none |
+| Testbed | Its measures, read from |
+| --- | --- |
+| `rehearsal` | each page's queries, repeated queries, rows, HTML and row HTML, from the walk (`page_costs`); the pages walked; the container's memory before the walk and its peak after, from its cgroup's `memory.current` and `memory.peak` by `docker exec`; its time to ready, from `State.StartedAt` to its first ready answer, asked every quarter second |
+| `production` | its container's memory and CPU since it started, from the runtime reading; its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
+| `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
@@ -643,38 +650,22 @@ the daemon runs each container in its own cgroup namespace
 the container's cgroup, and Docker's stats carry no peak on cgroup v2. Both
 include the page cache the container touched, and the peak includes the
 walk's own process, which draws every page; the migrations ran in the release
-phase's container before it. Memory and time move with load, so they are shown and never judged.
-Queries are exact and compared so. Bytes are held to 10%: a page's bytes on
-a fixed seed repeat within a quarter of a percent, but the rehearsal draws
-production's data, which grows between releases.
+phase's container before it.
 
-#### The releases before HQ kept them
-
-A release from before HQ measured its own keeps the report the Mac wrote of
-it as its snapshot (`release_reports.ImportedReport`), marked imported, with
-the file whole a click deeper on its page.
-
-A report is one of four:
-
-- **history**: its own release, every reading taken;
-- **marked**: history with what makes it unlike its neighbors (another page
-  set, a base carried forward, no perf run, the host unread, figures that
-  conflict);
-- **raw**: a release that was never deployed, whose production readings are
-  the release before's; kept, never drawn;
-- **record**: measured another commit; kept, never drawn.
-
-The Mac measured the showcase seed and the rehearsal measures production's
-data, so an imported figure is drawn as a series of its own beside the one
-that replaced it, never joined to it, and neither the comparison with the
-release before nor a finding reads one.
+Only a `judged` measure raises a finding or moves a verdict, and only between
+two releases HQ rehearsed. Queries are exact and compared so. Bytes are held
+to 10%: a page's bytes on a fixed seed repeat within a quarter of a percent,
+but the rehearsal draws production's data, which grows between releases.
+Memory, CPU and time move with load, so they are shown and never judged. A
+change is worked from the two figures as the page writes them, and is empty
+where they read alike.
 
 #### The trend
 
-`/hq/releases/` draws each kept measure across every snapshot, in the order
-the releases went live, through the same line charts a release's page draws
-with that release marked. A rule marks each change in the pages walked,
-since the totals step with the page set rather than the code.
+Each chart's steps are the releases that kept its measure, named by commit, in
+the order they went live, and a rule marks each change in the pages walked,
+since the totals step with the page set rather than the code. A measure of a
+page is drawn as every page summed.
 
 ### The bridge
 
