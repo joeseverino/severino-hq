@@ -133,7 +133,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		case "":
 			err = deployer(stdout).Install(ctx)
 		case "--check":
-			err = machine(stdout).CheckSetup(ctx, host.Lib, "ansible.builtin.default", stdout)
+			var drift []string
+			if drift, err = machine(stdout).SetupDrift(ctx, host.Lib); err == nil {
+				return drifted(drift, stdout, stderr, "An install would change nothing.")
+			}
 		default:
 			fmt.Fprintln(stderr, usage)
 			return 2
@@ -163,14 +166,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		err = machine(stdout).Sync(ctx, args[1])
 	case "verify":
 		var drift []string
-		if drift, err = machine(stdout).Verify(ctx); err == nil && len(drift) > 0 {
-			for _, line := range drift {
-				fmt.Fprintln(stderr, "drift:", line)
-			}
-			return 1
-		}
-		if err == nil {
-			fmt.Fprintln(stdout, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
+		if drift, err = machine(stdout).Verify(ctx); err == nil {
+			return drifted(drift, stdout, stderr, "The host is its release: the tree, its setup, the runner's sudo rules and nothing else.")
 		}
 	case "backup":
 		err = machine(stdout).Backup(ctx, getenv)
@@ -186,6 +183,19 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 		_ = host.Notify(getenv("NOTIFY_SOCKET"), "STATUS="+failure)
 		return exitStatus(err)
 	}
+	return 0
+}
+
+// drifted reports a check of the host: each line of drift, failing, or clean
+// when there is none.
+func drifted(drift []string, stdout, stderr io.Writer, clean string) int {
+	for _, line := range drift {
+		fmt.Fprintln(stderr, "drift:", line)
+	}
+	if len(drift) > 0 {
+		return 1
+	}
+	fmt.Fprintln(stdout, clean)
 	return 0
 }
 

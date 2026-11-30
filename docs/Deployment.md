@@ -410,10 +410,10 @@ installs. `controller/host/setup.go` states its security properties.
   `community.docker.nsenter` and runs on the host's own `python3`,
   `systemctl` and `visudo`. Its output goes to
   `/var/log/severino-hq/setup.log`, since a drop-in names the vault.
-- **A check** (`hq-host install --check`, verify, the rehearsal) runs with no
-  capability, no network and a read-only root, lent only the tree and the
-  directories the playbook writes, read-only at their own paths. It reports
-  each file an apply would change.
+- **A check** (`SetupDrift`, which `hq-host install --check`, verify and the
+  rehearsal read) runs with no capability, no network and a read-only root,
+  lent only the tree and the directories the playbook writes, read-only at
+  their own paths. It reports each file an apply would change.
 - **host.json** is validated by `hq-host` and reaches the playbook in a file of
   root's, read through a lookup: Ansible never renders a template in a
   lookup's text, so a value is written as it is.

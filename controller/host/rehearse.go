@@ -49,7 +49,7 @@ import (
 //     sandbox, as a transient unit of a name no shipped drop-in reaches, so
 //     the live tree's drop-ins do not widen it.
 //   - The image's setup playbook runs only in check mode, in a container with
-//     no capability and the host's directories read-only (CheckSetup).
+//     no capability and the host's directories read-only (SetupDrift).
 //   - It is lent no sealing key (SealDir), and its web no public key, so
 //     nothing in it seals a secret or opens one.
 //   - Only the verdict line reaches the public log; each step's output is
@@ -435,16 +435,20 @@ func (r *rehearsing) sandboxes(ctx context.Context) string {
 
 // setup checks the image's own playbook against this host from the tree
 // sandboxes extracted: "ok" when Ansible runs it to its end, which changes
-// nothing, else "failed".
+// nothing, else "failed". What the release's install would change is logged.
 func (r *rehearsing) setup(ctx context.Context) string {
 	tree := filepath.Join(r.scratch, "tree")
 	if _, err := os.Stat(filepath.Join(tree, SetupPlaybook)); err != nil {
 		fmt.Fprintln(r.log, err)
 		return "unread"
 	}
-	if err := r.CheckSetup(ctx, tree, "ansible.builtin.default", r.log); err != nil {
+	changes, err := r.SetupDrift(ctx, tree)
+	if err != nil {
 		fmt.Fprintln(r.log, err)
 		return "failed"
+	}
+	for _, change := range changes {
+		fmt.Fprintln(r.log, "setup would change:", change)
 	}
 	return "ok"
 }

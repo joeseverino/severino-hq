@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,12 +165,14 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 	return m.start(ctx, units, starters)
 }
 
-// CheckSetup runs the playbook in tree in check mode, in a container that reads
-// and cannot write, writing what Ansible's callback prints to out.
-func (m *Machine) CheckSetup(ctx context.Context, tree, callback string, out io.Writer) error {
+// SetupDrift is what an apply of the playbook in tree would change on this
+// host, one line for each file, by the task that writes it: the playbook run
+// in check mode, in a container that reads and cannot write. It is the one
+// check of the setup, which verify, the rehearsal and `install --check` read.
+func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error) {
 	image, err := pinnedRunner(tree)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// copy (and template, through it) refuses a destination its process may
 	// not write before it asks whether anything would change, even in check
@@ -179,21 +180,27 @@ func (m *Machine) CheckSetup(ctx context.Context, tree, callback string, out io.
 	// lets it past that refusal (ansible.builtin.copy's main); a check writes
 	// nothing, so it only ever reads.
 	confine := []string{"--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-		"--env", "ANSIBLE_REMOTE_TMP=/tmp/ansible/remote", "--env", "ANSIBLE_STDOUT_CALLBACK=" + callback, "--env", "ANSIBLE_JSON_INDENT=0",
+		"--env", "ANSIBLE_REMOTE_TMP=/tmp/ansible/remote", "--env", "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json", "--env", "ANSIBLE_JSON_INDENT=0",
 		"--env", "ANSIBLE_UNSAFE_WRITES=1"}
 	for _, dir := range []string{tree, m.Systemd, m.Tmpfiles, m.Sudoers} {
 		confine = append(confine, "--mount", readOnly(dir, dir))
 	}
 	play := []string{"--connection", "local", "--check", "--diff", "--tags", "files"}
-	return m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
+	var report bytes.Buffer
+	err = m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
 		var said bytes.Buffer
 		command := m.Command(ctx, "docker", args...)
-		command.Stdout, command.Stderr = out, &said
+		command.Stdout, command.Stderr = &report, &said
 		if err := command.Run(); err != nil {
-			return fmt.Errorf("the setup's check failed: %w: %s", err, strings.TrimSpace(said.String()))
+			// The report names the task that failed and why.
+			return fmt.Errorf("the setup's check failed: %w: %s\n%s", err, strings.TrimSpace(said.String()), report.Bytes())
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return setupChanges(report.Bytes())
 }
 
 // setupRun runs the playbook in tree with image as one run of HQ's, confined
@@ -218,16 +225,6 @@ func (m *Machine) setupRun(ctx context.Context, image, tree string, confine, pla
 		"--env", "ANSIBLE_HOME=/tmp/ansible", "--env", "ANSIBLE_LOCAL_TEMP=/tmp/ansible/local"}, confine...)
 	args = append(append(args, "--entrypoint", "ansible-playbook", image, "--inventory", "host,", "--extra-vars", "setup_vars="+vars), play...)
 	return run(ctx, append(args, filepath.Join(tree, SetupPlaybook)))
-}
-
-// SetupDrift is what an apply of the playbook in tree would change on this
-// host: one line for each file, by the task that writes it.
-func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error) {
-	var report bytes.Buffer
-	if err := m.CheckSetup(ctx, tree, "ansible.posix.json", &report); err != nil {
-		return nil, err
-	}
-	return setupChanges(report.Bytes())
 }
 
 // setupResult is one task's result on the host, as ansible.posix.json writes
