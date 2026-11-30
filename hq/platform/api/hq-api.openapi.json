@@ -22066,7 +22066,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
         "type": "string"
       },
       "OperationAsked": {

@@ -1213,7 +1213,7 @@
             "items": {
               "$ref": "#/components/schemas/AutomationLoginRecord"
             },
-            "description": "Whether each login a scan of a playbook's record tried let the worker in, one per machine it names; an operation other than that scan reports none."
+            "description": "Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none."
           }
         },
         "additionalProperties": false,

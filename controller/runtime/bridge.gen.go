@@ -2144,7 +2144,7 @@ type ControllerReport struct {
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
 
-	// Logins Whether each login a scan of a playbook's record tried let the worker in, one per machine it names; an operation other than that scan reports none.
+	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
 	Logins []AutomationLoginRecord `json:"logins,omitempty"`
 
 	// Message How the work ended, in a line; a run says only what its report leaves out, beside its outcome.

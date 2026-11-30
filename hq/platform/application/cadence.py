@@ -323,8 +323,10 @@ AUTOMATION_SILENT_AFTER = 2 * AUTOMATION_FLOOR
 # A worker claims until nothing waits, so one pass claims several times, and
 # a write a minute says all an age is worded in.
 _AUTOMATION_NOTED_EVERY = timedelta(minutes=1)
-# The work only HQ's playbook workers claim.
-AUTOMATION_WORK = (OperationRequest.Action.SCAN, OperationRequest.Action.RUN)
+# The work only HQ's playbook workers claim, each with a page of its own: a
+# playbook's runs and the tries of its logins, and the source's scans. The
+# controller takes the rest.
+AUTOMATION_WORK = (OperationRequest.Action.SCAN, OperationRequest.Action.TRY_LOGINS, OperationRequest.Action.RUN)
 
 
 def _automation(profile: str) -> str:

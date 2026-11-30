@@ -4,8 +4,8 @@ Which logins are tried is derived from the adopted playbooks alone: each plays
 as its privilege's profile (``playbook_reach.login_profile``) on every machine
 it is written for and every one it delegates tasks to, where the worker has a
 login (``playbook_reach.logins``). HQ asks each profile's worker to try them on
-the reading's own clock, as a scan of one of that profile's playbook records,
-so the claim reaches the worker lent that profile's keys and no other. The
+the reading's own clock, as a try asked on one of that profile's playbook
+records, so the claim reaches the worker lent that profile's keys and no other. The
 worker offers each login's key alone, opens no session and closes the
 connection (hq_runner/logins.py), so nothing runs on the machine, it holds no
 key beyond the ones its runs use, and a refused key is tried once a clock's
@@ -31,7 +31,6 @@ from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
-from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 
 from .findings.model import FindingRule
 from .findings.steps import Do
@@ -87,7 +86,7 @@ def ask_logins(principal: Principal) -> dict[str, Any]:
             continue
         hosts = list(machines)
         _operation, created = enqueue(
-            OperationRequest.Action.SCAN, partial(_try, principal, by_profile[profile], hosts)
+            OperationRequest.Action.TRY_LOGINS, partial(_try, principal, by_profile[profile], hosts)
         )
         if created:
             asked[profile] = hosts
@@ -102,12 +101,6 @@ def _try(principal: Principal, manifest: Any, hosts: list[str]) -> Any:
 
     resource = adopted_record(manifest)
     return resource, asked_fields(principal, reason="", generation=resource.generation, hosts=hosts)
-
-
-def tries_logins(operation: OperationRequest) -> bool:
-    """Whether ``operation`` is a try of the logins a playbook's runs play as: a scan of its record."""
-
-    return operation.action == OperationRequest.Action.SCAN and operation.resource.kind == OPERATION_KIND
 
 
 def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> None:

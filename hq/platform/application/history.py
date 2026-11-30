@@ -52,6 +52,7 @@ from .routes import reverse
 from .tables import Cell, DataTable, Group, Row, TableColumn
 from .ui import counted
 from .url_query import with_query
+lazy from .cadence import AUTOMATION_WORK
 lazy from .github_estate import repositories
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
@@ -670,9 +671,8 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, fewest: int = 2) -> d
         if (held := next((row.object_id for row in rows if row.object_type == approval), ""))
     }
     steps = {operation for steps in several for operation in steps if operation and operation not in pages}
-    listed = (OperationRequest.Action.RUN, OperationRequest.Action.SCAN)
     found = (
-        OperationRequest.objects.filter(pk__in=_uuids(steps), action__in=listed).values_list("pk", flat=True)
+        OperationRequest.objects.filter(pk__in=_uuids(steps), action__in=AUTOMATION_WORK).values_list("pk", flat=True)
         if steps
         else ()
     )

@@ -1,5 +1,6 @@
 """A claim, read from the bridge's answer, and what it binds the worker to: a
-run of one procedure, or a scan of their source.
+run of one procedure, a try of the logins its runs play as, or a scan of
+their source.
 
 What runs is decided here alone, from the worker's own configuration and the
 procedure's record; nothing in a claim names a module, a callback, a connection
@@ -17,6 +18,8 @@ from .connections import PROFILE, READ_PROFILE, ConnectionsError, Target, profil
 
 RUN_KIND = "automation.operation"
 RUN_ACTION = "run"
+# A try of the logins a procedure's runs play as, asked on its record.
+TRY_LOGINS_ACTION = "try-logins"
 # A scan reads which procedures the worker's own repository offers at the tip
 # of its default branch (``catalog``); it names nothing of the repository.
 SCAN_KIND = "automation.source"
@@ -26,11 +29,11 @@ _REVISION = re.compile(r"[0-9a-f]{40}")
 
 def capabilities(profile: str) -> tuple[str, ...]:
     """What a worker lent ``profile``'s logins claims: its runs and the tries
-    of its logins (a scan of a playbook's record), and only the read
-    profile's worker the source's scans, which need no login and report
-    every worker's (``connections.runner_targets``)."""
+    of its logins, and only the read profile's worker the source's scans,
+    which need no login and report every worker's
+    (``connections.runner_targets``)."""
 
-    own = (f"{RUN_KIND}:{RUN_ACTION}", f"{RUN_KIND}:{SCAN_ACTION}")
+    own = (f"{RUN_KIND}:{RUN_ACTION}", f"{RUN_KIND}:{TRY_LOGINS_ACTION}")
     return (*own, f"{SCAN_KIND}:{SCAN_ACTION}") if profile == READ_PROFILE else own
 
 
@@ -96,22 +99,11 @@ class Claimed:
     generation: int
     pending: Mapping[str, Any]
 
-    def _scan_of(self, kind: str) -> bool:
-        resource = self.pending.get("resource")
-        named = resource.get("kind") if isinstance(resource, Mapping) else None
-        return named == kind and self.pending["operation"].get("action") == SCAN_ACTION
-
     @property
-    def scans(self) -> bool:
-        """Whether this is a scan of the source rather than a run."""
+    def action(self) -> str:
+        """What the claimed work is: ``RUN_ACTION``, ``TRY_LOGINS_ACTION`` or ``SCAN_ACTION``."""
 
-        return self._scan_of(SCAN_KIND)
-
-    @property
-    def tries_logins(self) -> bool:
-        """Whether this is a scan of a playbook's record: a try of the logins its runs play as."""
-
-        return self._scan_of(RUN_KIND)
+        return _text(self.pending["operation"].get("action"))
 
 
 def claimed(pending: Mapping[str, Any]) -> Claimed | None:

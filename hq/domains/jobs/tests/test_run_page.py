@@ -158,7 +158,11 @@ class RunHereTests(TestCase):
         from hq.platform.application.work_runs import RUN as LISTED_RUN, hydrated, work
         from hq.platform.core.models import AuditLog
 
-        titled = {*playbook_titles().values(), OperationRequest.Action.SCAN.label}
+        titled = {
+            *playbook_titles().values(),
+            OperationRequest.Action.SCAN.label,
+            OperationRequest.Action.TRY_LOGINS.label,
+        }
         listed = {
             row.id: row.title for row in hydrated(work().kept()) if row.source == LISTED_RUN and row.title in titled
         }

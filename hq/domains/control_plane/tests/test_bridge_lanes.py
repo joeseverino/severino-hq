@@ -11,6 +11,7 @@ from typing import Any
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.bridge_actions import WORKER_WORK
 from hq.domains.control_plane.bridge_contract import operations
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
@@ -29,7 +30,7 @@ def claimed(kind: str, action: str = OperationRequest.Action.RUN) -> OperationRe
 
     now = timezone.now()
     return OperationRequest.objects.create(
-        resource=declare(f"example-{kind.replace('.', '-')}", kind),
+        resource=declare(f"example-{kind.replace('.', '-')}-{action}", kind),
         action=action,
         idempotency_key=f"example-{kind}-{action}",
         input={"generation": 1},
@@ -129,9 +130,9 @@ class EventsSocketTests(LaneTestCase):
 
 class ControllerSocketTests(LaneTestCase):
     def test_it_claims_renews_and_reports_none_of_the_automation_kinds(self):
-        for kind, action in (("automation.operation", "run"), ("automation.source", "scan")):
+        for kind, action in WORKER_WORK:
             operation = claimed(kind, action)
-            with self.subTest(kind=kind):
+            with self.subTest(kind=kind, action=action):
                 self.refused(claim(bridge_client.application, kind, action))
                 self.refused(ask(bridge_client.application, "renew", operation), operation)
                 self.refused(

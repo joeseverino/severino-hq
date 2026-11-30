@@ -36,7 +36,7 @@ from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import automation_standing, swept
+lazy from .cadence import AUTOMATION_WORK, automation_standing, swept
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
@@ -120,9 +120,6 @@ RECENT = 10
 # ``capability_name`` puts before and after the procedure's id. Any other
 # operation is named by its action.
 _RUN_KIND = tuple(capability_name("\0").split("\0"))
-# The automation work HQ's playbook worker takes, each with a page of its
-# own: a procedure's runs and the source's scans. The controller takes the rest.
-_LISTED = (OperationRequest.Action.RUN, OperationRequest.Action.SCAN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,13 +343,11 @@ class WorkRun:
 
     @property
     def url(self) -> str:
-        """Its own page, for a run or a scan; "" for a job or any other
-        operation (a merge, a reconcile), which has none."""
+        """Its own page, for a run, a scan or a try of the logins; "" for a job
+        or any other operation (a merge, a reconcile), which has none."""
 
         return (
-            run_url(self.id)
-            if self.source == RUN and (operation_of(self.kind) or self.kind == OperationRequest.Action.SCAN)
-            else ""
+            run_url(self.id) if self.source == RUN and (operation_of(self.kind) or self.kind in AUTOMATION_WORK) else ""
         )
 
 
@@ -543,7 +538,7 @@ def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) 
     playbook worker that takes it does not report; "" while it does, or
     for anything else. ``said`` keeps each profile's, so a list asks once."""
 
-    if seen != JobState.QUEUED or operation.action not in _LISTED:
+    if seen != JobState.QUEUED or operation.action not in AUTOMATION_WORK:
         return ""
     profile = run_profile(operation)
     if profile not in said:
@@ -576,7 +571,7 @@ def controllers_waiting(limit: int = 50) -> list[WorkRun]:
     """The operations the controller has to take or is taking, oldest first:
     every action but a run or a scan, which HQ's playbook worker takes."""
 
-    waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=_LISTED)
+    waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
     return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
 
 
@@ -585,7 +580,7 @@ def run_of(operation_id: str, now: datetime | None = None) -> tuple[WorkRun, Ope
     record; None for an id no listed run has."""
 
     now = now or timezone.now()
-    listed = OperationRequest.objects.filter(pk=operation_id, action__in=_LISTED).select_related("resource")
+    listed = OperationRequest.objects.filter(pk=operation_id, action__in=AUTOMATION_WORK).select_related("resource")
     found = seen_as_runs(listed, now).first()
     if found is None:
         return None
@@ -622,7 +617,7 @@ def asked_with(correlations: Iterable[str]) -> Q:
 def run_correlations() -> list[str]:
     """Each correlation id a run was asked with, A to Z."""
 
-    said = OperationRequest.objects.filter(action__in=_LISTED).values_list("input__correlation", flat=True)
+    said = OperationRequest.objects.filter(action__in=AUTOMATION_WORK).values_list("input__correlation", flat=True)
     return sorted({str(each) for each in said.distinct() if each})
 
 
@@ -689,7 +684,7 @@ def standing_of(run: WorkRun) -> Standing:
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
-    controllers = run.kind in OperationRequest.Action.values and run.kind not in _LISTED
+    controllers = run.kind in OperationRequest.Action.values and run.kind not in AUTOMATION_WORK
     waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
     return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
@@ -775,7 +770,7 @@ def _run_row(
         consumers=tuple(status.get("consumers") or ()),
         # A run or a scan has a page of its own, where its record is.
         raw=""
-        if operation.action in _LISTED or not result
+        if operation.action in AUTOMATION_WORK or not result
         else json.dumps(shown_result(result), indent=2, sort_keys=True, default=str),
     )
     return WorkRun(

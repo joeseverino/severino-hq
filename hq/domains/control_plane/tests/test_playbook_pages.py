@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import AdoptedCatalog, ApprovalRequest, OperationRequest, SourceProposal
+from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import select, with_class
 from hq.platform.core import seeds
@@ -259,7 +260,7 @@ class PlaybooksPageTests(TestCase):
         from hq.platform.core.models import UpstreamReading
 
         now = timezone.now()
-        work = OperationRequest.objects.filter(action__in=("scan", "run"))
+        work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
         work.filter(state=OperationRequest.State.CLAIMED).update(lease_expires_at=now - timedelta(minutes=1))
         heartbeat = UpstreamReading.objects.filter(key__startswith="automation.", key__endswith="-heartbeat")
         if seen is None:

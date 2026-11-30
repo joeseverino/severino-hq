@@ -132,10 +132,10 @@ def _renew(lane: Lane) -> Run:
 
 
 # What HQ's playbook worker claims: a playbook's runs and the tries of the
-# logins they play as (a scan of its record), and the source's scans.
+# logins they play as, and the source's scans.
 WORKER_WORK = (
     (OPERATION_KIND, OperationRequest.Action.RUN),
-    (OPERATION_KIND, OperationRequest.Action.SCAN),
+    (OPERATION_KIND, OperationRequest.Action.TRY_LOGINS),
     (SOURCE_KIND, OperationRequest.Action.SCAN),
 )
 

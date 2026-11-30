@@ -911,7 +911,7 @@ def logins(refused: str = "") -> None:
         asked = automation_logins.ask_logins(hq)["asked"]
     for profile in asked:
         with doors.controller("claim"):
-            claimed = claim_next_operation(WORKER, capabilities=((OPERATION_KIND, "scan"),), profile=profile)
+            claimed = claim_next_operation(WORKER, capabilities=((OPERATION_KIND, "try-logins"),), profile=profile)
         operation = OperationRequest.objects.get(pk=claimed["operation"]["id"])
         tried = [
             _tried(host, profile, refused=host == refused and profile == "read") for host in operation.input["hosts"]

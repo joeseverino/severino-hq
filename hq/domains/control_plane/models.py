@@ -600,6 +600,10 @@ class OperationRequest(TimestampedModel):
         # repository's default branch moves past the newest scan's commit
         # (``automation_sources.scan_when_due``), never on a timer.
         SCAN = "scan", "Scan playbooks"
+        # A try of the logins a playbook's runs play as, asked on one of its
+        # records so only the worker lent that profile's keys claims it
+        # (``automation_logins.ask_logins``).
+        TRY_LOGINS = "try-logins", "Check logins"
         # A pull request merged once, at the head a person approved, by the
         # controller through HQ's GitHub App (``provider_adapters.github``).
         MERGE = "merge", "Merge"
@@ -676,13 +680,13 @@ class OperationRequest(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        # A run and a scan by the title Runs and their own pages give them.
+        # A run, a scan and a try of the logins by the title Runs and their own pages give them.
         if self.action == self.Action.RUN:
             asked = self.input or {}
             return run_title(
                 str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
             )
-        if self.action == self.Action.SCAN:
+        if self.action in (self.Action.SCAN, self.Action.TRY_LOGINS):
             return self.get_action_display()
         return f"{self.get_action_display()}: {self.resource.key}"
 

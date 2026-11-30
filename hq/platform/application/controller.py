@@ -40,7 +40,7 @@ from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
-lazy from .automation_logins import record_logins, tries_logins
+lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
@@ -634,16 +634,15 @@ def report_operation(
             raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
     scan = operation.action == OperationRequest.Action.SCAN
-    # A scan of a playbook's record tries the logins its runs play as.
-    tries = scan and tries_logins(operation)
-    if report.catalog is not None and (not scan or tries):
+    tries = operation.action == OperationRequest.Action.TRY_LOGINS
+    if report.catalog is not None and not scan:
         raise ValueError("Only a scan of the playbooks' source reports the playbooks it found.")
     if report.logins is not None and not tries:
         raise ValueError("Only a try of a playbook's logins reports what each login found.")
-    if scan and report.status:
-        raise ValueError("A scan reports what it found, never a status for its record.")
-    if scan and report.success and (report.logins if tries else report.catalog) is None:
-        raise ValueError("A scan that succeeded reports what it found.")
+    if (scan or tries) and report.status:
+        raise ValueError("A scan or a try of the logins reports what it found, never a status for its record.")
+    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is None:
+        raise ValueError("A scan or a try of the logins that succeeded reports what it found.")
 
     with own_operation(operation):
         if run:

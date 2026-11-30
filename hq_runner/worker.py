@@ -12,7 +12,18 @@ from typing import Any, Protocol
 
 from . import logins, tracing
 from .bridge import BridgeError
-from .claim import Claimed, Installed, Reach, Refused, Run, bind, capabilities, claimed
+from .claim import (
+    SCAN_ACTION,
+    TRY_LOGINS_ACTION,
+    Claimed,
+    Installed,
+    Reach,
+    Refused,
+    Run,
+    bind,
+    capabilities,
+    claimed,
+)
 from .events import (
     ELSEWHERE,
     LOGIN_REFUSED,
@@ -383,9 +394,9 @@ def _pass(
     if claim is None:
         journal.clear()
         return None
-    if claim.scans:
+    if claim.action == SCAN_ACTION:
         report = scan_claimed(claim, scan, secrets)
-    elif claim.tries_logins:
+    elif claim.action == TRY_LOGINS_ACTION:
         report = logins_claimed(claim, profile, reach, secrets)
     elif entry.operation == claim.operation:
         report = entry.report or _ran(claim.generation, ending(UNKNOWN))

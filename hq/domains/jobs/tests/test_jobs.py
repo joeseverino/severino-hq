@@ -448,6 +448,8 @@ class JobsListRunsTests(TestCase):
         return self.client.get(reverse("jobs:list"), query)
 
     def test_every_run_and_scan_is_listed_beside_the_jobs(self):
+        from hq.domains.control_plane.models import OperationRequest
+        from hq.platform.application.cadence import AUTOMATION_WORK
         from hq.platform.application.resources import every_item
         from hq.platform.application.security import web_principal
         from hq.platform.application.work_runs import seen_as_runs
@@ -456,7 +458,10 @@ class JobsListRunsTests(TestCase):
 
         self.assertEqual(
             {row["id"] for row in rows if row["source"] == "run"},
-            {str(pk) for pk in (*self.runs().values_list("pk", flat=True), *self.scans().values_list("pk", flat=True))},
+            {
+                str(pk)
+                for pk in OperationRequest.objects.filter(action__in=AUTOMATION_WORK).values_list("pk", flat=True)
+            },
         )
         self.assertTrue(self.scans().exists())
         self.assertTrue(any(row["source"] == "job" for row in rows))
