@@ -126,8 +126,10 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
     pressed = ""
     asking = ""
     on = ""
-    # The streams the page opened since the press, held until it shows its
-    # work under way, so the reading lands after, as a real one does.
+    # The streams the page opened, held until it shows its work under way, so
+    # the reading lands after, as a real one does. One a live part of the page
+    # opened before the press is the page's one stream, which hears the press
+    # land too.
     streams: list
     under_way = False
 
@@ -150,9 +152,7 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
 
     @override
     def stream(self, route):
-        if not self.pressed:
-            super().stream(route)
-        elif self.under_way:
+        if self.under_way:
             streamed(route, _CHANGED)
         else:
             self.streams.append(route)
