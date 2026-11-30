@@ -3,7 +3,6 @@
 from io import StringIO
 
 from django.core.management import CommandError, call_command
-from django.db import transaction
 from django.test import TestCase
 
 from hq.domains.control_plane.models import AdoptedCatalog, ManagedResource
@@ -24,12 +23,11 @@ def _checked() -> tuple[str, bool]:
 
 class StoredValuesTests(TestCase):
     def test_every_seeded_estate_loads_through_its_declared_shapes(self):
-        for name in tuple(seeds.SEEDS):
-            with self.subTest(estate=name), throwaway_media(), transaction.atomic():
-                with seeds.built(name):
+        with throwaway_media():
+            for name, _owner in seeds.each_built(tuple(seeds.SEEDS)):
+                with self.subTest(estate=name):
                     said, refused = _checked()
-                transaction.set_rollback(True)
-                self.assertFalse(refused, said)
+                    self.assertFalse(refused, said)
 
     def test_a_catalog_stored_with_fields_its_shape_retired_is_refused_by_name(self):
         with throwaway_media(), seeds.built("standard"):

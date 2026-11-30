@@ -6,7 +6,7 @@ sandboxed process, so production never takes one.
 """
 
 import os
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -16,6 +16,8 @@ from uuid import uuid7
 
 from django.apps import apps
 from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
@@ -29,6 +31,7 @@ lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import update_steps
+lazy from hq.platform.core.example_estate.testing import clock_at
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -45,14 +48,18 @@ class SeedRefused(Exception):
 
 @dataclass(frozen=True)
 class Seed:
-    """``plant`` writes the set into an empty database, owned by the user it
-    is given. Each setting is read from the environment variable of its name,
-    so a server takes them as its environment and a test as settings."""
+    """``plant`` writes the set, owned by the user it is given: into an empty
+    database, or onto the example estate where ``on_estate``. Each setting is
+    read from the environment variable of its name, so a server takes them as
+    its environment and a test as settings."""
 
     plant: Callable[[Any], object]
     settings: Mapping[str, str] = frozendict()
     # Writes the set with every count multiplied by a scale, for a set that has one.
     at_scale: Callable[[Any, float], object] | None = None
+    # Written after the example estate, so sets that differ only in what they
+    # write onto it share one build of it (``each_built``).
+    on_estate: bool = False
 
 
 def records_held() -> dict[str, int]:
@@ -115,7 +122,6 @@ def _read_empty(owner) -> None:
     """The example estate the moment its Docker environment answered a read
     with no containers, so the claim HQ makes about that is drawn."""
 
-    _estate(owner)
     example_estate.docker.read_empty()
 
 
@@ -124,7 +130,6 @@ def _reading(owner) -> None:
     credentials may not make changes runs: each page that offers a change
     says what it needs instead."""
 
-    _estate(owner)
     apps.get_model("control_plane", "ProviderConnection").objects.update(manages=False)
 
 
@@ -133,7 +138,6 @@ def _images_left(owner) -> None:
     finding about those HQ can remove, and its silence about those it keeps,
     are drawn."""
 
-    _estate(owner)
     example_estate.docker.images_left()
 
 
@@ -142,7 +146,6 @@ def _advised(owner) -> None:
     releases, so each upgrade a card can offer, or say is not worth making,
     is drawn."""
 
-    _estate(owner)
     example_estate.docker.advised()
 
 
@@ -150,7 +153,6 @@ def _rescanned(owner) -> None:
     """The example estate once a later scan found the commit adopted, so
     the procedures page has nothing to adopt."""
 
-    _estate(owner)
     example_estate.automation.rescanned()
 
 
@@ -158,7 +160,6 @@ def _unadoptable(owner) -> None:
     """The example estate once a later scan read a commit HQ can't adopt,
     so the Playbooks page says why for the commit and each playbook."""
 
-    _estate(owner)
     example_estate.automation.unadoptable()
 
 
@@ -166,7 +167,6 @@ def _partly_adoptable(owner) -> None:
     """The example estate once a later scan read a commit HQ can adopt all
     but one playbook of, so the Playbooks page offers adopting the rest."""
 
-    _estate(owner)
     example_estate.automation.partly_adoptable()
 
 
@@ -174,7 +174,6 @@ def _unattended(owner) -> None:
     """The example estate once its playbook worker stopped reporting, so the
     Playbooks page and the run that waits say what is missing."""
 
-    _estate(owner)
     example_estate.automation.unattended()
 
 
@@ -182,14 +181,12 @@ def _unreached(owner) -> None:
     """The example estate with a machine the playbook worker has no login
     to, and a second shell connection whose sweep reads no Caddy route."""
 
-    _estate(owner)
     example_estate.infra.unreached()
 
 
 def _fix_from_finding(owner) -> None:
     """The example estate once a playbook that fixes a finding ran from it, and left it standing."""
 
-    _estate(owner)
     example_estate.automation.fixed_from_finding(owner)
 
 
@@ -198,7 +195,6 @@ def _worker_image_missing(owner) -> None:
     playbook worker's image is not there, so its unit failed and it stopped
     reporting, and the journal's mount never started."""
 
-    _estate(owner)
     _short_release()
 
 
@@ -222,7 +218,6 @@ def _neglected_domain(owner) -> None:
     """The example estate with its domain left to drift, so each finding
     about a domain is drawn on its page and its Email page."""
 
-    _estate(owner)
     example_estate.network.neglected()
 
 
@@ -231,7 +226,6 @@ def _readings_aged(owner) -> None:
     read with a part refused, so each standing the Controller page lists a
     reading in is drawn, and the images' readings out of date."""
 
-    _estate(owner)
     example_estate.work.readings_aged()
 
 
@@ -239,7 +233,6 @@ def _events_unread(owner) -> None:
     """The example estate with an event whose read is still to come and one
     whose read never came, so each way an event stands in is drawn."""
 
-    _estate(owner)
     example_estate.events.unread()
 
 
@@ -248,7 +241,6 @@ def _demo(owner) -> None:
     exit node whose Caddy serves two names, so its page, its container's and
     the topology are drawn with what it serves."""
 
-    _estate(owner)
     with example_estate.history.dated(owner):
         example_estate.infra.edge()
 
@@ -257,7 +249,6 @@ def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
     def seed(owner) -> None:
-        _estate(owner)
         example_estate.infra.certificate_expires_in(days)
 
     return seed
@@ -267,14 +258,12 @@ def _renewal(ended: str) -> Callable[[Any], None]:
     """The example estate with its certificate's renewal left as ``ended`` says (``example_estate.infra.certificate_renewal``)."""
 
     def seed(owner) -> None:
-        _estate(owner)
         example_estate.infra.certificate_renewal(ended)
 
     return seed
 
 
 def _not_saved(owner) -> None:
-    _estate(owner)
     example_estate.infra.certificate_not_saved()
 
 
@@ -283,7 +272,6 @@ def _retired(owner) -> None:
     removed, each still proxied by name, so the machine's page and its
     containers are drawn with only what is listed there placed."""
 
-    _estate(owner)
     example_estate.infra.retired()
 
 
@@ -292,7 +280,6 @@ def _short_named(owner) -> None:
     names a service, so the machine's page is drawn beside a DNS name
     spelled as one of its own names."""
 
-    _estate(owner)
     example_estate.network.short_named()
 
 
@@ -302,7 +289,6 @@ def _loopback_granted(owner) -> None:
     policy page and the finding draw a port that reaches nothing, and the
     agent's ask to remove it is held."""
 
-    _estate(owner)
     example_estate.network.loopback_granted()
     example_estate.agents.asks_to_remove_loopback_ports()
 
@@ -311,7 +297,6 @@ def _glance_aged(owner) -> None:
     """The example estate as the dashboard finds it after nobody looked for a
     while: the machine's reading due again, nothing asked yet."""
 
-    _estate(owner)
     example_estate.infra.glance_aged()
 
 
@@ -319,7 +304,6 @@ def _glance_unanswered(owner) -> None:
     """The example estate with the dashboard's ask for the machine's reading
     left unanswered, so the reading is out of date."""
 
-    _estate(owner)
     example_estate.infra.glance_unanswered()
 
 
@@ -328,7 +312,6 @@ def _glance_asked(owner) -> None:
     reading a day old and the forecast never read, each asked for by the
     dashboard itself and still under way."""
 
-    _estate(owner)
     example_estate.infra.glance_asked()
 
 
@@ -336,7 +319,6 @@ def _refreshes_asked(owner) -> None:
     """The example estate with refreshes asked of the controller and not
     yet answered beside the changes queued for it."""
 
-    _estate(owner)
     example_estate.infra.refreshes_asked()
 
 
@@ -345,7 +327,6 @@ def _policy_change(owner) -> None:
     one that opens a port and drops the test that kept it shut, so the
     approval says so first."""
 
-    _estate(owner)
     example_estate.agents.asks_to_open_the_policy()
 
 
@@ -368,7 +349,6 @@ def _approved(ended: str) -> Callable[[Any], None]:
     container's Upgrade card draws that standing."""
 
     def seed(owner) -> None:
-        _estate(owner)
         example_estate.automation.applies_updates(web_principal(owner), (example_estate.names.MACHINE,))
         update_steps.approval(owner, ended)
 
@@ -376,7 +356,6 @@ def _approved(ended: str) -> Callable[[Any], None]:
 
 
 def _unlisted(owner) -> None:
-    _estate(owner)
     example_estate.work.unlisted()
 
 
@@ -385,33 +364,36 @@ def _deploying(state: str) -> Callable[[Any], None]:
     (``example_estate.work.deploying``), or live given ""."""
 
     def seed(owner) -> None:
-        _estate(owner)
         example_estate.work.deploying(state)
 
     return seed
 
 
 def _rehearsal_refused(owner) -> None:
-    _estate(owner)
     example_estate.work.rehearsal_refused()
 
 
-def _updates(on: str = "") -> Callable[[Any], None]:
+def _updates(owner, on: str = "") -> None:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``), applied by a playbook written
     for its machine, or, given ``on``, only for that other machine; the
     agent's approval of the DNS server's update waits for a person."""
 
+    example_estate.docker.updates_out()
+    example_estate.work.update_states(example_estate.docker.UPDATES)
+    example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
+    update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
+    example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
+
+
+def _updates_elsewhere(on: str) -> Callable[[Any], None]:
+    """The updates (``_updates``) applied only by a playbook written for ``on``,
+    a machine declared before the estate, so every scan it reports reaches it."""
+
     def seed(owner) -> None:
-        # Declared first, so every scan the estate reports reaches it.
-        if on:
-            apps.get_model("control_plane", "ManagedResource").objects.create(key=on, kind="machine", spec={"name": on})
+        apps.get_model("control_plane", "ManagedResource").objects.create(key=on, kind="machine", spec={"name": on})
         _estate(owner)
-        example_estate.docker.updates_out()
-        example_estate.work.update_states(example_estate.docker.UPDATES)
-        example_estate.automation.applies_updates(web_principal(owner), (on or example_estate.names.MACHINE,))
-        update = example_estate.work.resolver_update(example_estate.docker.UPDATES)
-        example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
+        _updates(owner, on)
 
     return seed
 
@@ -421,7 +403,7 @@ def _opening(at: str) -> Callable[[Any], None]:
     open and left as ``at`` says (``update_steps.opening``)."""
 
     def seed(owner) -> None:
-        _updates()(owner)
+        _updates(owner)
         update_steps.opening(owner, at)
 
     return seed
@@ -431,12 +413,12 @@ def _login_refused(owner) -> None:
     """The update of each app (``_updates``), on a machine that refused the
     login its apply plays as when the worker last tried it."""
 
-    _updates()(owner)
+    _updates(owner)
     example_estate.automation.logins(refused=example_estate.names.MACHINE)
 
 
 def _checks_running(owner) -> None:
-    _updates()(owner)
+    _updates(owner)
     update_steps.checks_running()
 
 
@@ -465,50 +447,57 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
 # The example estate is a set-up HQ, so public DNS changes are on, as its installer sets them.
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
 
+
+def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
+    """The set ``plant`` writes onto the example estate, set up, with ``settings`` besides."""
+
+    return Seed(plant, frozendict({**_SET_UP, **settings}), on_estate=True)
+
+
 SEEDS: dict[str, Seed] = {
-    "showcase": Seed(_demo, frozendict({**_SET_UP, "SEVERINO_POSTURE": "advanced"})),
-    "standard": Seed(_demo, _SET_UP),
-    "reading": Seed(_reading, _SET_UP),
-    "read-empty": Seed(_read_empty, _SET_UP),
-    "advised": Seed(_advised, _SET_UP),
-    "images-left": Seed(_images_left, _SET_UP),
-    "rescanned": Seed(_rescanned, _SET_UP),
-    "unadoptable": Seed(_unadoptable, _SET_UP),
-    "partly-adoptable": Seed(_partly_adoptable, _SET_UP),
-    "unattended": Seed(_unattended, _SET_UP),
-    "unreached": Seed(_unreached, _SET_UP),
+    "showcase": _on_estate(_demo, SEVERINO_POSTURE="advanced"),
+    "standard": _on_estate(_demo),
+    "reading": _on_estate(_reading),
+    "read-empty": _on_estate(_read_empty),
+    "advised": _on_estate(_advised),
+    "images-left": _on_estate(_images_left),
+    "rescanned": _on_estate(_rescanned),
+    "unadoptable": _on_estate(_unadoptable),
+    "partly-adoptable": _on_estate(_partly_adoptable),
+    "unattended": _on_estate(_unattended),
+    "unreached": _on_estate(_unreached),
     # A fresh install whose playbook worker stopped reporting: the one serious
     # item, so the dashboard's Needs you card holds it alone, with its actions.
     "playbooks-stopped": Seed(lambda _owner: example_estate.automation.unattended()),
     "told-again": Seed(_told_again),
-    "worker-image-missing": Seed(_worker_image_missing, _SET_UP),
-    "fix-from-finding": Seed(_fix_from_finding, _SET_UP),
+    "worker-image-missing": _on_estate(_worker_image_missing),
+    "fix-from-finding": _on_estate(_fix_from_finding),
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
-    "policy-change": Seed(_policy_change, _SET_UP),
-    "readings-aged": Seed(_readings_aged, _SET_UP),
-    "events-unread": Seed(_events_unread, _SET_UP),
-    "short-named": Seed(_short_named, _SET_UP),
-    "loopback-granted": Seed(_loopback_granted, _SET_UP),
-    "retired": Seed(_retired, _SET_UP),
+    "policy-change": _on_estate(_policy_change),
+    "readings-aged": _on_estate(_readings_aged),
+    "events-unread": _on_estate(_events_unread),
+    "short-named": _on_estate(_short_named),
+    "loopback-granted": _on_estate(_loopback_granted),
+    "retired": _on_estate(_retired),
     # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
-    **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
+    **{f"certificate-{at}": _on_estate(_certificate(days)) for at, days in (("waiting", 60), ("overdue", 5))},
     # The certificate's renewal, queued by the controller inside its window,
     # under way, under way with 5 days left, failed or done.
     **{
-        f"certificate-{ended}": Seed(_renewal(ended), _SET_UP)
+        f"certificate-{ended}": _on_estate(_renewal(ended))
         for ended in ("renewing", "renewal-stuck", "renewal-failed", "renewed")
     },
     # The certificate whose last pass could not write its facts to its vault item.
-    "certificate-not-saved": Seed(_not_saved, _SET_UP),
-    **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
-    "neglected-domain": Seed(_neglected_domain, _SET_UP),
-    "glance-aged": Seed(_glance_aged, _SET_UP),
-    "glance-asked": Seed(_glance_asked, _SET_UP),
-    "glance-unanswered": Seed(_glance_unanswered, _SET_UP),
-    "refreshes-asked": Seed(_refreshes_asked, _SET_UP),
+    "certificate-not-saved": _on_estate(_not_saved),
+    **{f"start-{ended}": _on_estate(_started(ended)) for ended in ("queued", "running", "done", "failed")},
+    "neglected-domain": _on_estate(_neglected_domain),
+    "glance-aged": _on_estate(_glance_aged),
+    "glance-asked": _on_estate(_glance_asked),
+    "glance-unanswered": _on_estate(_glance_unanswered),
+    "refreshes-asked": _on_estate(_refreshes_asked),
     **{
-        f"update-{ended}": Seed(_approved(ended), _SET_UP)
+        f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
             "queued",
             "preview-failed",
@@ -520,21 +509,21 @@ SEEDS: dict[str, Seed] = {
         )
     },
     # The open app update's new image, whose publisher attaches no package list.
-    "update-unlisted": Seed(_unlisted, _SET_UP),
+    "update-unlisted": _on_estate(_unlisted),
     # The open app update on a machine that refuses the login its playbook runs as.
-    "update-login-refused": Seed(_login_refused, _SET_UP),
-    "app-updates": Seed(_updates(), _SET_UP),
+    "update-login-refused": _on_estate(_login_refused),
+    "app-updates": _on_estate(_updates),
     **{
-        f"deploy-{at}": Seed(_deploying(state), _SET_UP)
+        f"deploy-{at}": _on_estate(_deploying(state))
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
     },
     # HQ's newest deploy refused by its rehearsal on production's copy.
-    "deploy-rehearsal-failed": Seed(_rehearsal_refused, _SET_UP),
-    **{f"app-update-{at}": Seed(_opening(at), _SET_UP) for at in ("asked", "running", "failed", "opened")},
+    "deploy-rehearsal-failed": _on_estate(_rehearsal_refused),
+    **{f"app-update-{at}": _on_estate(_opening(at)) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
-    "app-update-checks-running": Seed(_checks_running, _SET_UP),
+    "app-update-checks-running": _on_estate(_checks_running),
     # Applied only by a playbook written for another machine.
-    "app-updates-elsewhere": Seed(_updates("edge-01"), _SET_UP),
+    "app-updates-elsewhere": Seed(_updates_elsewhere("edge-01"), _SET_UP),
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.
@@ -554,12 +543,7 @@ def get(name: str) -> Seed:
     return SEEDS[name]
 
 
-def plant(name: str, owner, scale: float | None = None) -> None:
-    """The named set written into this database, owned by ``owner``, at
-    ``scale`` where given; refused whole, before anything is written, by a
-    database that holds a record or a scale the set does not have."""
-
-    seed = get(name)
+def _refuse_held() -> None:
     # Merging example rows into real ones would leave a database that is
     # neither, so one that already holds a record is refused and left as it was.
     if held := records_held():
@@ -567,12 +551,57 @@ def plant(name: str, owner, scale: float | None = None) -> None:
             f"This database already holds records, so nothing was seeded: {counted(held)}. "
             "seed fills an empty database and never merges, so a new database takes this set."
         )
+
+
+def plant(name: str, owner, scale: float | None = None) -> None:
+    """The named set written into this database, owned by ``owner``, at
+    ``scale`` where given; refused whole, before anything is written, by a
+    database that holds a record or a scale the set does not have."""
+
+    seed = get(name)
+    _refuse_held()
     if scale is None:
+        if seed.on_estate:
+            _estate(owner)
         seed.plant(owner)
     elif seed.at_scale is None:
         raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
     else:
         seed.at_scale(owner, scale)
+
+
+def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
+    """Each named set in turn in this database, with the example owner it
+    yields and its settings in force, rolled back before the next.
+
+    Sets written on the estate under the same settings share one build of it,
+    inside a savepoint, and each writes onto it inside a savepoint of its own:
+    what a set holds is the estate and its own writes, as ``built`` gives it.
+    The clock ticks only as the walk reads it (``clock_at``), so a set
+    planted long after the estate it shares was built stands as it would the
+    moment after.
+    """
+
+    groups: dict[tuple[bool, frozendict[str, str]], list[str]] = {}
+    for name in names:
+        seed = get(name)
+        groups.setdefault((seed.on_estate, frozendict(seed.settings)), []).append(name)
+    with clock_at(timezone.now(), ticking=True):
+        for (on_estate, held), members in groups.items():
+            with override_settings(**held), transaction.atomic():
+                owner = example_estate.example_owner()
+                if on_estate:
+                    _refuse_held()
+                    _estate(owner)
+                for name in members:
+                    with transaction.atomic():
+                        if on_estate:
+                            get(name).plant(owner)
+                        else:
+                            plant(name, owner)
+                        yield name, owner
+                        transaction.set_rollback(True)
+                transaction.set_rollback(True)
 
 
 @contextmanager

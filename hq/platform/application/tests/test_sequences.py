@@ -1,8 +1,5 @@
 """Every declared workflow walked through its examples (``sequences.SequenceSpec.examples``)."""
 
-from itertools import groupby
-
-from django.db import transaction
 from django.test import TestCase
 
 from hq.platform.core import seeds
@@ -16,17 +13,18 @@ class SequenceExampleTests(TestCase):
     def test_each_example_stands_at_its_step(self):
         """Each seed leaves its subject at the step its example names, in its state."""
 
+        at_seed: dict[str, list] = {}
         for spec in declared():
-            by_seed = groupby(sorted(spec.examples.items(), key=lambda each: each[1].seed), lambda each: each[1].seed)
-            for seed, examples in by_seed:
-                with self.subTest(spec.name, seed=seed), transaction.atomic():
-                    with throwaway_media(), seeds.built(seed), projection_scope():
-                        for name, example in examples:
-                            sequence = spec.read(example.key)
-                            at = sequence.at
-                            self.assertEqual(
-                                (at.title, at.standing.state) if at else ("", ""),
-                                (example.at.title if example.at else "", example.state),
-                                f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
-                            )
-                    transaction.set_rollback(True)
+            for name, example in spec.examples.items():
+                at_seed.setdefault(example.seed, []).append((spec, name, example))
+        with throwaway_media():
+            for seed, _owner in seeds.each_built(sorted(at_seed)):
+                for spec, name, example in at_seed[seed]:
+                    with self.subTest(spec.name, seed=seed, example=name), projection_scope():
+                        sequence = spec.read(example.key)
+                        at = sequence.at
+                        self.assertEqual(
+                            (at.title, at.standing.state) if at else ("", ""),
+                            (example.at.title if example.at else "", example.state),
+                            f"{name}: {[(step.title, step.standing.label) for step in sequence.steps]}",
+                        )

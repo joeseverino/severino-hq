@@ -1,6 +1,6 @@
 """Holding the clock every derivation reads, or its cache, for a test."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import Token
 from datetime import datetime
@@ -21,11 +21,19 @@ def frozen(moment: datetime | None = None) -> Iterator[datetime]:
     """
 
     at = moment or timezone.now()
+    with following(lambda: at):
+        yield at
+
+
+@contextmanager
+def following(clock: Callable[[], datetime]) -> Iterator[None]:
+    """Every derivation's clock read from ``clock`` for the block."""
+
     # The wall clock, so a read ``pinned`` inside the block still reads its pin.
     held = derivations._wall
-    derivations._wall = lambda: at
+    derivations._wall = clock
     try:
-        yield at
+        yield
     finally:
         derivations._wall = held
 
