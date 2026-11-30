@@ -166,12 +166,15 @@ def keep(
     subject failing never hides the others' records.
     """
 
-    found, refused = OBSERVATIONS[kind].clean([{**record, "read_at": read_at.isoformat()}])
+    reading = OBSERVATIONS[kind]
+    found, refused = reading.clean([{**record, "read_at": read_at.isoformat()}])
     if refused:
         raise ValueError(f"A {kind} record is not the shape its reading declares.")
     fields = (key,) if isinstance(key, str) else key
     subject = tuple(found[0].get(field) for field in fields)
     row = ProviderInventory.objects.filter(kind=kind).first()
+    if reading.from_last is not None:
+        found = reading.from_last(row.records if row else (), found)
     others = [held for held in (row.records if row else ()) if tuple(held.get(field) for field in fields) != subject]
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)

@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from ....findings.steps import ByHand, Why
 from ....freshness import stale_after
-from .. import Example, Examples, Raised, on, stored
+from .. import NOW, Example, Examples, Raised, ago, on, stored
 from .reboot import edge
 
 KIND = "host.health"
@@ -73,8 +73,14 @@ EXAMPLES = (
     Examples(
         "security-upgrades-waiting",
         fires=(
+            # Still waiting a daily reading after one first stated them.
             on_edge(
-                health(upgrades_waiting=12, security_upgrades=3),
+                health(
+                    upgrades_waiting=12,
+                    security_upgrades=3,
+                    security_since=ago(days=1).written(),
+                    read_at=NOW.written(),
+                ),
                 raises=(
                     Raised(
                         on(EDGE, "3 security upgrades waiting"),
@@ -91,7 +97,11 @@ EXAMPLES = (
                 ),
             ),
         ),
-        # Upgrades waiting that fix no flaw.
-        quiet=(on_edge(health(upgrades_waiting=12)),),
+        quiet=(
+            # Upgrades waiting that fix no flaw.
+            on_edge(health(upgrades_waiting=12)),
+            # First stated by this reading: a host installs them itself by the next.
+            on_edge(health(security_upgrades=3, security_since=NOW.written(), read_at=NOW.written())),
+        ),
     ),
 )

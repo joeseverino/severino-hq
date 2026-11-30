@@ -1,10 +1,12 @@
 """Readings a controller takes of the machine it runs on and the edges it can see."""
 
 import re
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application.labels import human_bytes
@@ -400,9 +402,10 @@ HEALTH_ITEMS = 64
 
 class HostHealthRecord(ObservationRecord):
     """What the host health playbook read of one machine, as its last task
-    states it: the host.health reading's record. Every field is required, so
-    a record a read left short is refused whole and never read as a zero.
-    It holds counts, unit and file names, and no text a program logged."""
+    states it: the host.health reading's record. Every field a run states is
+    required, so a record a read left short is refused whole and never read
+    as a zero. It holds counts, unit and file names, and no text a program
+    logged."""
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
@@ -423,6 +426,22 @@ class HostHealthRecord(ObservationRecord):
     ntp_enabled: bool = Field(description="Whether NTP is on.")
     uptime_seconds: int = Field(ge=0, description="Seconds since the machine started.")
     read_at: Stamp = None
+    # When security upgrades were first stated waiting, in a run of readings
+    # that each stated some: HQ's, set as it keeps the record
+    # (``security_waiting_since``), so no run states it.
+    security_since: SkipJsonSchema[str | None] = None
+
+
+def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each health record with when its security upgrades were first stated
+    waiting, from the same machine's record kept last."""
+
+    earlier = {record.get("machine"): record for record in last}
+    for record in records:
+        before = earlier.get(record.get("machine")) or {}
+        waited = before.get("security_since") if before.get("security_upgrades") else None
+        record["security_since"] = (waited or record.get("read_at")) if record.get("security_upgrades") else None
+    return records
 
 
 # A page as the rehearsal's walk names one: its path in printable ASCII. A
@@ -648,6 +667,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         read_by="run",
         # A run of the host health playbook states it; a day's runs keep it current.
         every=timedelta(days=1),
+        from_last=security_waiting_since,
     ),
 )
 

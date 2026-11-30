@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from hq.domains.control_plane.observations.host import HEALTH_KIND, SystemdName
 
+from ..moments import moment
 from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
@@ -32,6 +33,8 @@ class HostHealth(ReadingRow):
     upgrades_waiting: int = 0
     security_upgrades: int = 0
     sources_disabled: tuple[str, ...] = ()
+    read_at: str | None = None
+    security_since: str | None = None
 
     @property
     def through(self) -> str:
@@ -40,6 +43,15 @@ class HostHealth(ReadingRow):
     @property
     def failed(self) -> tuple[SystemdName, ...]:
         return tuple(map(SystemdName, self.units_failed))
+
+    @property
+    def security_waited(self) -> bool:
+        """Whether security upgrades a reading before this one stated still
+        wait: one a host installs itself on its own clock is gone by the
+        next daily reading."""
+
+        since, read = moment(self.security_since), moment(self.read_at)
+        return self.security_upgrades > 0 and since is not None and read is not None and since < read
 
 
 def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
@@ -73,7 +85,7 @@ _sources_disabled = OnEachMachine(
 _security_waiting = OnEachMachine(
     rule="security-upgrades-waiting",
     row=HostHealth,
-    picked=lambda row: row.security_upgrades > 0,
+    picked=lambda row: row.security_waited,
     severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
     explanation=lambda rows: agreed(rows[0].security_upgrades, "It fixes a known flaw.", "Each fixes a known flaw."),
@@ -102,6 +114,6 @@ RULES: tuple[FindingRule, ...] = (
         gathered=True,
         operator_action="Install the waiting upgrades.",
         no_help_reason=cannot_run_commands(),
-        bars={Tone.ATTENTION: "a security upgrade waits to be installed"},
+        bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),
 )

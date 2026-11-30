@@ -348,8 +348,9 @@ def edge():
 
 
 def stated_health(machine, **said):
-    """What a run of the host health playbook stated of ``machine`` two hours
-    ago: up two weeks with its clock kept, and what ``said`` adds."""
+    """What the daily runs of the host health playbook stated of ``machine``
+    a day and two hours ago, and two hours ago: up two weeks with its clock
+    kept, and what ``said`` adds."""
 
     record = {
         "journal_errors": 0,
@@ -363,7 +364,8 @@ def stated_health(machine, **said):
         "uptime_seconds": 14 * 86400,
         **said,
     }
-    keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - timedelta(hours=2))
+    for ago in (timedelta(days=1, hours=2), timedelta(hours=2)):
+        keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
 
 
 # Two host-network containers on the machine started only on demand, each

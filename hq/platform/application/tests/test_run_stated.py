@@ -4,11 +4,14 @@ and names only the run's own machines; the run's row and its read carry
 each reading it stated with its records. Every procedure here is a synthetic
 ``example.*`` one."""
 
+from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 from hq.domains.control_plane.models import OperationRequest, ProviderInventory
 
 from ..controller import ControllerReport, claim_next_operation, report_operation
+from ..inventory import keep_stated
+from ..moments import moment
 from ..run_outcome import Ending, ended_as
 from .procedures import APP
 from .test_work_runs import WORKER, WorkRunsTestCase
@@ -129,6 +132,16 @@ class KeptTests(RunStatedTestCase):
         self.assertEqual(record["machine"], APP)
         self.assertEqual(record["units_failed"], ["example-agent.service"])
         self.assertFalse(ProviderInventory.objects.filter(kind="host.filesystem").exists())
+
+    def test_security_upgrades_are_dated_from_the_first_reading_still_stating_them(self):
+        def kept(upgrades: int, at: datetime) -> dict:
+            keep_stated({APP: {"host.health": [{**HEALTH, "security_upgrades": upgrades}]}}, read_at=at)
+            return ProviderInventory.objects.get(kind="host.health").records[0]
+
+        first = datetime(2026, 11, 12, 12, tzinfo=UTC)
+        kept(1, first)
+        self.assertEqual(moment(kept(2, first + timedelta(days=1))["security_since"]), first)
+        self.assertIsNone(kept(0, first + timedelta(days=2)).get("security_since"))
 
     def test_a_record_short_of_a_field_is_left_out_never_read_as_zero(self):
         run = self.claimed(self.run_of(APP))

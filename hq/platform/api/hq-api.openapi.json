@@ -45564,6 +45564,7 @@
                   "scope",
                   "search_paths",
                   "security_opt",
+                  "security_since",
                   "security_upgrades",
                   "selection",
                   "serves",
