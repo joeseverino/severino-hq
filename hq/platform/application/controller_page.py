@@ -12,13 +12,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
-from django.utils import timezone
-
 from hq.domains.control_plane.models import InboundSource
 from hq.domains.jobs.models import JobState
 
 from .cadence import CONTROLLER_REFRESH, WorkerStanding, controller_standing, every_sweep
 from .connections.credential_sight import Standing
+from .derivations import clock
 from .doors import NOBODY, Attribution
 from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
@@ -70,8 +69,8 @@ class ControllerPage:
         return Phrase("Overdue", Tone.SERIOUS)
 
 
-def controller_page(now: datetime | None = None) -> ControllerPage:
-    now = now or timezone.now()
+def controller_page() -> ControllerPage:
+    now = clock()
     verdict: dict[str, Any] = sweep_due()
     # Every reading tried, as HQ's page lists them, with when.
     readings = sight().rows

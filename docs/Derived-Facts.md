@@ -971,12 +971,12 @@ request reads GitHub.
 
 A project opted in by `project.dependency_updates.set` has its repository
 updated by Renovate once a day and when somebody asks
-(`project.dependency_updates.run`), and Open PR asks a run of one
+(`project.dependency_updates.run`), and Create PR asks a run of one
 repository (`dependency_updates.request_open`), its ask's subject naming the
 repository and the branch Renovate is to open.
 `hq.platform.application.dependency_updates.plan` hands the controller the
 opted-in repositories, grouped by owner, whether a run is due, and
-`last_started_at`, the latest run HQ holds; for Open PR's ask, the one
+`last_started_at`, the latest run HQ holds; for Create PR's ask, the one
 repository and its branches. When one is due the controller
 mints one installation token per owner. Each names exactly that owner's
 repositories and exactly the Renovate grant (`DependencyUpdates` in
