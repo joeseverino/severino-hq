@@ -2,7 +2,7 @@
 
 HQ holds no credential, so it only plans: ``plan`` tells the controller each
 repository a project opts in to (``project.dependency_updates.set``), by owner, and
-whether a run is due, once a day and on ``request_run``. Open PR asks a run of
+whether a run is due, once a day and on ``request_run``. Create PR asks a run of
 one repository instead, with the branch Renovate is to open in it
 (``request_open``). The controller runs it
 (``controller/providers/github_dependency_run.go``), and the hand-off and the
@@ -196,7 +196,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
 
     Due when somebody asked, or when the oldest repository's latest run is a
     day old. A hand-off that failed was an attempt, so it is not made again on
-    every sweep. Open PR's ask is a run of its one repository, with the
+    every sweep. Create PR's ask is a run of its one repository, with the
     branches asked of it, one repository an owner (``_scoped``).
     ``last_started_at`` is the latest run: a result the controller reads is
     news only when it started after it.
@@ -227,7 +227,7 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
 
 
 def _scoped(covered: dict[str, list[str]], asked: list[str]) -> list[dict[str, Any]]:
-    """Each owner's run Open PR asked, oldest ask first: one opted-in
+    """Each owner's run Create PR asked, oldest ask first: one opted-in
     repository and the branches asked of it, since Renovate checks a branch
     by name in every repository it is given."""
 

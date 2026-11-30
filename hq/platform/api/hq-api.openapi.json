@@ -35546,7 +35546,7 @@
             ]
           }
         ],
-        "summary": "Open PR",
+        "summary": "Create PR",
         "tags": [
           "hq.infrastructure"
         ],
@@ -47313,7 +47313,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else last run failed first.",
+            "description": "The order the records come in; absent, the best match first for a search, else still failing first.",
             "explode": true,
             "in": "query",
             "name": "sort",

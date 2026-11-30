@@ -1,4 +1,4 @@
-"""Open PR: have Renovate open the pull request of an app's newer release.
+"""Create PR: have Renovate open the pull request of an app's newer release.
 
 The press asks a run of the app's one repository (``request_open``). Where
 the last run's report says Renovate holds the app's branch, the run names it
@@ -34,6 +34,8 @@ lazy from .refusal_status import RefusalEnvelope
 lazy from .ui import ended
 
 OPEN = "app_update.open"
+# What its button says: it has a pull request made, where "Open" opens a page.
+LABEL = "Create PR"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +75,7 @@ def open_update(command: OpenUpdateCommand, *, principal: Principal) -> AskedAns
 
 
 def open_standing(repository: str, app: str) -> Standing | None:
-    """How the last Open PR of ``app`` stands, as the one fact its card says
+    """How the last Create PR of ``app`` stands, as the one fact its card says
     it under: the run asked, running, failed, or ended having opened the
     app's pull request, which its outcome names. None before one is asked,
     and once the run left the app's branch held, when the update's state
@@ -95,16 +97,16 @@ def open_standing(repository: str, app: str) -> Standing | None:
     return _opening(f"Renovate opened pull request #{branch.pull_request}", "HQ reads it next")
 
 
-# How an Open PR stands, as its card says it.
+# How a Create PR stands, as its card says it.
 OPENING = "Opening"
 RENOVATE = "Renovate's run"
-ASKS_AGAIN = "Open PR asks again"
+ASKS_AGAIN = f"{LABEL} asks again"
 ASKED = "Renovate is asked to open its pull request."
 OPENED = "Renovate has opened its pull request."
 
 
 def _opening(*lines: str) -> Standing:
-    """An Open PR under way, and the step it is at."""
+    """A Create PR under way, and the step it is at."""
 
     return Standing(RUNNING, dotted(*lines), word=OPENING)
 
@@ -124,7 +126,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                 "Where Renovate holds its branch, the run opens it, as if its box on the Dependency Dashboard were ticked.",
                 "The run's outcome names the pull request it opened, which comes back with the repository's next read.",
             ),
-            label="Open PR",
+            label=LABEL,
             wants="have Renovate open an app update's pull request",
         ),
     )

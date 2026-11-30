@@ -1753,7 +1753,7 @@ not run (the repository record's `compose_images`) is Apply, which queues the
 playbook at that head on the machines the app runs on (`app_update.apply`, through
 `apply_of`). A branch Renovate holds with no pull request (a branch of the last
 dependency run's report, `dependency_updates.Branch`), or a release Renovate
-has not seen, is Open PR (`app_update.open`, `app_update_open.py`): it asks a
+has not seen, is Create PR (`app_update.open`, `app_update_open.py`): it asks a
 dependency run of that one repository, naming the held branch as Renovate's
 `checkedBranches`, and its card follows the run's outcome, which names the
 pull request the run opened. A repository that holds the app's directory but
