@@ -25,17 +25,19 @@ from .cadence import CONTROLLER_REFRESH
 from .certificates import UPLOAD, UploadCertificateCommand, store_certificate
 from .command_fields import named_records
 from .contracts import Effect
-from .entity_links import record_name
+from .entity_links import page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
 from .policy_fixes import request_empty_groups_removal
 from .records.commands import EDIT, KEPT
+from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
 from .resource_refusals import INFRASTRUCTURE
 from .resources import BoundedQuery, one_of
 from .search_contracts import SearchDefinition, search_lines
 from .security import Capability
 from .tailnet import POLICY_KIND as TAILNET_POLICY_KIND, TAILNET_KIND
+lazy from .topology_estate import machine_nodes, stood_for
 
 
 def _acting(action: str) -> tuple[str, ...]:
@@ -332,11 +334,13 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
 
 
 class ResourceSearchDefinition(SearchDefinition):
-    """A declaration's result opens the machine, service or domain it belongs to."""
+    """A declaration's result opens the real thing it is a record of, else
+    the machine, service or domain it belongs to."""
 
     @override
     def url(self, instance: Any) -> str:
-        return services.home_url(instance)
+        entity = Reference.parse(stood_for(instance, machine_nodes()))
+        return page_url(entity.kind, entity.identity) if entity else services.home_url(instance)
 
     @override
     def listed(self, instance: Any) -> bool:

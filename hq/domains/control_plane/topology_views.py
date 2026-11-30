@@ -337,6 +337,8 @@ class TopologyView(PageMixin, TemplateView):
                     "relations": rows,
                     "observed_age": cls._observed_age(node.observed_at),
                     "observable": observable(node),
+                    # Each record HQ keeps of it, the node itself where it is one.
+                    "records": tuple({"node": record, "link": node_link(record)} for record in node.held),
                     "hop": hops.get(node.id),
                     "focus_url": cls._focus_link(node.id, lens_name),
                     "body_url": (

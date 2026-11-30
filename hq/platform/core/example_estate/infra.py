@@ -97,17 +97,22 @@ def declare():
             "renewal_window_days": 30,
         },
     )
+    # The machine's tailnet device, a second record of the one machine.
     ManagedResource.objects.create(
-        key=f"{PROXY_REF}-certificate-target",
-        kind="tls.delivery_target",
-        spec={
-            "kind": "npm",
-            "connection_ref": PROXY_REF,
-            "name": CERTIFICATE,
-            "certificate_resource": CERTIFICATE,
-            "verify_domains": [HQ],
-        },
+        key=f"{MACHINE}-device", kind="tailscale.device", spec={"connection_ref": TAILSCALE, "name": MACHINE}
     )
+    # One certificate installed in three places: the proxy, a Caddy on the
+    # machine reached over SSH, and a vault item.
+    for ref, place in (
+        (PROXY_REF, {"kind": "npm", "verify_domains": [HQ]}),
+        (SSH, {"kind": "caddy", "certificate_directory": "/etc/caddy/certificates"}),
+        ("onepassword", {"kind": "onepassword", "vault": "Certificates", "item": CERTIFICATE}),
+    ):
+        ManagedResource.objects.create(
+            key=f"{ref}-certificate-target",
+            kind="tls.delivery_target",
+            spec={"connection_ref": ref, "name": CERTIFICATE, "certificate_resource": CERTIFICATE, **place},
+        )
     network.declare_zone()
     _observe_everything()
 

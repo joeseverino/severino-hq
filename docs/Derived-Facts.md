@@ -526,9 +526,20 @@ destructive, so a finding never offers it as a remedy.
 
 ## Topology
 
-Machines, services and domains are nodes of their own
+Machines, services, domains and certificates are nodes of their own
 (`hq.platform.application.topology_estate`). A controller or target that names
-one folds into it; anything else a connection reaches stays a target. A machine
+one folds into it; anything else a connection reaches stays a target. One real
+thing is one node however many providers keep a record of it: a provider
+declares what its record stands for (`ProviderSpec.stands_for`, an entity
+reference as Backstage names one), and the record attaches to that node's
+`records`, keeping its own revision, state and facts. A machine holds its
+declaration and its tailnet device, a domain its zone record, and a
+certificate its own record and each record of where it is installed, with an
+`installs` edge to each connection an install goes through. A finding about an
+attached record sits on the node, naming the record as its part. A record
+whose provider declares nothing is a node of its own: a service is served
+through its DNS records, proxy hosts and routes, which may serve several
+names. A machine
 is reached through the connections the machine catalog names. A domain's join
 keys are every name under it. HQ's own service is a service node, running on
 the machine the catalog names (`hq.platform.application.hq_self`), the same
@@ -542,7 +553,7 @@ the declarations:
   its names, its addresses and its tailnet device's lock key (`Machine.subject`). The edge comes from the connection that read
   it, labeled with the reading's `relation` and carrying its kind, its age and
   each record as a linked entity; it exists only while the reading does. A
-  tailnet device is a subject by its addresses too. A reading HQ takes itself
+  reading HQ takes itself
   comes from its public registry's node; one whose connection no controller
   reports now comes from a node naming that connection.
 - A kind that mirrors live records (`from_record`) is used by the connection
@@ -556,8 +567,8 @@ the declarations:
 
 An estate node's last observed time is the newest of what describes it. For a
 domain that is the zone record; for a machine, the device reading, telemetry
-and containers; for every node, its joined readings and the declarations that
-name it. A node no sweep or reading can observe says so; one that can but has not
+and containers; for every node, its joined readings and the records it holds
+or is served through. A node no sweep or reading can observe says so; one that can but has not
 been read says it is not observed yet.
 
 ## Relationships

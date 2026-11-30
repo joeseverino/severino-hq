@@ -19,11 +19,10 @@ from .action_links import command_url
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
-from .findings.model import Finding, FindingEstate, FindingRule, opens
+from .findings.model import Finding, FindingEstate, FindingRule, Held, opens
 from .findings.steps import Does
 from .labels import lower_first
 from .moments import expiry_words, moment
-from .references import Kind
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
@@ -259,33 +258,34 @@ _SERVING_EXPLANATION = "Every name it serves breaks when it expires."
 _UNUSED_EXPLANATION = "It serves no name, so delete it."
 
 
-def _renewals(estate: FindingEstate) -> Iterator[tuple[TopologyNode, Expiry]]:
-    """Each certificate HQ renews, with its declaration's node."""
+def _renewals(estate: FindingEstate) -> Iterator[tuple[Held, Expiry]]:
+    """Each certificate HQ renews, with its record."""
 
-    nodes = {node.id: node for node in estate.nodes()}
+    records = estate.by_key()
     for expiry in managed_certificates():
-        if (node := nodes.get(Kind.RESOURCE.of(expiry.resource_key))) is not None:
-            yield node, expiry
+        if (held := records.get(expiry.resource_key)) is not None:
+            yield held, expiry
 
 
-def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple[Finding, ...]:
+def renewals_judged(found: Iterable[tuple[Held, Expiry]], now: datetime) -> tuple[Finding, ...]:
     """A certificate HQ renews, inside its renewal window as of ``now``: the renewal has not run."""
 
     findings = []
-    for node, expiry in found:
+    for held, expiry in found:
         if (days := days_until(expiry.expires, now)) > expiry.renewal_window_days:
             continue
+        key = held.record.label
         findings.append(
             Finding(
                 rule=RULE,
-                subject=node.id,
+                **held.placed,
                 severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
                 claim=capfirst(expiry_words(days)),
                 part_label=expiry.subject,
                 explanation="Its renewal has not run.",
                 evidence=(("Expires", expiry_phrase(expiry.expires)),),
                 primary=opens("Open certificate", expiry.url),
-                fixes=(Does("certificate.renew", node.label, url=command_url("certificate.renew", node.label)),),
+                fixes=(Does("certificate.renew", key, url=command_url("certificate.renew", key)),),
             )
         )
     return tuple(findings)

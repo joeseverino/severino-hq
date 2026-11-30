@@ -90,6 +90,12 @@ NODE_KINDS: Mapping[str, NodeKind] = {
     ),
     Kind.SERVICE: NodeKind("service", "services", _service_page),
     Kind.ZONE: NodeKind("domain", "domains", lambda zone: reverse("zones:detail", kwargs={"zone": zone})),
+    # Named by its certificate record's key, whose page is the certificate's.
+    Kind.CERTIFICATE: NodeKind(
+        "certificate",
+        "certificates",
+        lambda key: reverse("control_plane:detail", kwargs={"key": key}),
+    ),
     Kind.ABILITY: NodeKind("reading", "readings"),
     Kind.RESOURCE: NodeKind(
         "record",

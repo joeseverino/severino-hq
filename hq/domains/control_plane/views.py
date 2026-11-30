@@ -426,7 +426,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     def home(self):
         """The machine, service or domain this declaration belongs to, if any."""
 
-        return next(
+        return self.all_relationships.of or next(
             (
                 item.entity
                 for group in self.all_relationships.groups
@@ -516,7 +516,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         relations = {group.phrase for group in self.relationships.groups}
         context["service_links"] = (
             ()
-            if RELATIONS["declared_by"].inverse in relations
+            if RELATIONS["served_through"].inverse in relations
             else [service["hostname"] for service in record["services"]]
         )
         # A DNS record answers with an address; a proxy sends requests on.

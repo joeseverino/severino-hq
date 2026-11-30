@@ -346,13 +346,13 @@ class TransportTests(SentinelMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         topology = response.json()["data"]
         self.assertEqual(topology["schema_version"], TOPOLOGY_SCHEMA_VERSION)
-        self.assertEqual(topology["trace"]["focus"], "resource:api-zone")
+        self.assertEqual(topology["trace"]["focus"], "zone:example.com")
         self.assertEqual(topology["trace"]["direction"], "inbound")
         self.assertEqual(topology["trace"]["depth"], 2)
-        self.assertEqual(topology["trace"]["hops"][0], {"node": "resource:api-zone", "hop": 0})
-        self.assertIn("resource:api-zone", {node["id"] for node in topology["nodes"]})
+        self.assertEqual(topology["trace"]["hops"][0], {"node": "zone:example.com", "hop": 0})
         self.assertTrue(topology["edges"])
-        resource = next(node for node in topology["nodes"] if node["id"] == "resource:api-zone")
+        zone = next(node for node in topology["nodes"] if node["id"] == "zone:example.com")
+        resource = next(record for record in zone["records"] if record["id"] == "resource:api-zone")
         self.assertEqual([action["name"] for action in resource["actions"]], ["open"])
 
     def test_a_projection_refuses_a_caller_without_read_before_it_judges_input_or_derives_state(self):

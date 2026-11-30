@@ -74,7 +74,8 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found: list[Finding] = []
-    for node in estate.nodes():
+    for held in estate.records():
+        node = held.record
         # Every entry shares one key, so a dictionary of the node's facts would
         # report one unreachable name however many there were.
         names = fact_values(node, UNREACHABLE)
@@ -88,7 +89,7 @@ def _unreachable_consumer(estate: FindingEstate) -> tuple[Finding, ...]:
         found.append(
             Finding(
                 rule="unreachable-consumer",
-                subject=node.id,
+                **held.placed,
                 claim=f"Could not check it on {names[0]}"
                 if len(names) == 1
                 else f"Could not check it in {len(names)} places",

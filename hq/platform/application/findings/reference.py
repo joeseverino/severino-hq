@@ -16,11 +16,10 @@ from hq.domains.control_plane.providers import PROVIDERS, read_record
 
 from ..connections.lifecycle import UNREPORTED_NODE
 from ..entity_links import entity_link
-from ..references import Kind
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted
-from .model import Finding, FindingEstate, FindingRule
+from .model import Finding, FindingEstate, FindingRule, Held
 from .steps import Does
 lazy from ..facts import snapshots_of
 lazy from ..infrastructure import declared_resources
@@ -93,10 +92,10 @@ def _edit(node: TopologyNode) -> tuple[Does, ...]:
     return (Does("infrastructure.resource.update", node.label),)
 
 
-def _no_connection(node: TopologyNode, ref: str, reported: tuple[str, ...]) -> Finding:
+def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
     return Finding(
         rule=RULE,
-        subject=node.id,
+        **held.placed,
         claim="Uses a connection no controller has",
         severity=Tone.ATTENTION,
         explanation="Nothing reads it or applies its settings.",
@@ -104,20 +103,20 @@ def _no_connection(node: TopologyNode, ref: str, reported: tuple[str, ...]) -> F
             ("Connection it names", entity_link("connection", ref)),
             ("Connections the controllers have", counted(len(reported), "connection")),
         ),
-        fixes=_edit(node),
+        fixes=_edit(held.record),
     )
 
 
-def _no_parent(node: TopologyNode, kind: str, missing: str) -> Finding:
+def _no_parent(held: Held, kind: str, missing: str) -> Finding:
     what = PROVIDERS[kind].label.lower()
     return Finding(
         rule=RULE,
-        subject=node.id,
+        **held.placed,
         claim=f"In {missing}, which HQ does not have",
         severity=Tone.ATTENTION,
         explanation="It cannot be applied anywhere.",
         evidence=((f"{what.capitalize()} it names", missing),),
-        fixes=_edit(node),
+        fixes=_edit(held.record),
     )
 
 
@@ -129,16 +128,17 @@ def _names_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
     listed = declared_resources()
     parents = _missing_parents(listed)
     found: list[Finding] = []
+    records = estate.by_key()
     for resource in listed:
-        node = nodes.get(Kind.RESOURCE.of(resource.key))
-        if node is None or node.kind != "resource" or not node.managed:
+        held = records.get(resource.key)
+        if held is None or not held.record.managed:
             continue
         ref = resource.connection_ref
         if ref and reported and ref not in reported:
-            found.append(_no_connection(node, ref, tuple(sorted(reported))))
+            found.append(_no_connection(held, ref, tuple(sorted(reported))))
         kind, missing = parents.get(resource.key, ("", ""))
         if kind in PROVIDERS and missing:
-            found.append(_no_parent(node, kind, missing))
+            found.append(_no_parent(held, kind, missing))
     return tuple(sorted(found, key=lambda finding: (finding.said, finding.subject)))
 
 

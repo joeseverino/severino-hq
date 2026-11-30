@@ -125,10 +125,7 @@ def _policy_remedy(estate: FindingEstate, capability: str) -> tuple[Does, ...]:
     through the gated policy kind, so a person still consents.
     """
 
-    policy = next(
-        (node for node in estate.nodes() if node.kind == "resource" and node.kind_key == TAILNET_POLICY_KIND),
-        None,
-    )
+    policy = next((held.record for held in estate.records() if held.record.kind_key == TAILNET_POLICY_KIND), None)
     if policy is None:
         return ()
     url = command_url(capability, policy.label)

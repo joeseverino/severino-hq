@@ -592,17 +592,6 @@ class SearchView(PageMixin, TemplateView):
         # One scope, so records search and discovery share the machine and
         # connection reads they both make.
         with projection_scope():
-            if q and (not palette_request or len(q) >= 2):
-                outcome = global_search(
-                    q,
-                    principal=principal,
-                    limit_per_scope=(self.palette_search_limit if palette_request else self.result_limit),
-                )
-                groups = outcome["groups"]
-                total = outcome["total"]
-                if not palette_request:
-                    contacts = inbox.search(q, limit=self.result_limit)
-                    total += len(contacts)
             # With nothing asked, the palette opens on where to go, every page
             # as declared, and the page on every command beside them.
             if q:
@@ -611,6 +600,18 @@ class SearchView(PageMixin, TemplateView):
                 every = command_center(q, principal=principal)
                 starts = ("resources",) if palette_request else STARTING_GROUPS
                 discovery = {**dict.fromkeys(DISCOVERY_GROUPS, ()), **{key: every[key] for key in starts}}
+            if q and (not palette_request or len(q) >= 2):
+                outcome = global_search(
+                    q,
+                    principal=principal,
+                    limit_per_scope=(self.palette_search_limit if palette_request else self.result_limit),
+                    found=frozenset(item.url for item in discovery["estate"]),
+                )
+                groups = outcome["groups"]
+                total = outcome["total"]
+                if not palette_request:
+                    contacts = inbox.search(q, limit=self.result_limit)
+                    total += len(contacts)
         # A page to go to: a resource with no page of its own is the API's.
         discovery = {
             **discovery,

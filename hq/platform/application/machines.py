@@ -93,10 +93,6 @@ class Machine:
     # asked.
     addresses: tuple[str, ...] = ()
     containers: tuple[Running, ...] = ()
-    # The tailnet device declaration this machine has, when it has one. A verb
-    # offered here acts on that record, and its key is not the tailnet's name
-    # for the device.
-    route_approval_key: str = ""
     # Controller readings belong to the declaration for this machine. Keeping
     # them on the read model means the dashboard, machine page, and adapters all
     # project the same observation instead of each owning a cache.
@@ -222,7 +218,7 @@ def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machin
     # The same index every other surface places an address through.
     addresses = _host_addresses(containers)
     index = machines_index([{"name": name, "addresses": entry.addresses} for name, entry in declared.items()])
-    resources, device_keys = _resources_by_host()
+    resources = _resources_by_host()
     # A declared machine counts on its own; declaring one is a deliberate act.
     names = set(containers) | set(reached) | set(resources) | set(declared) | set(present)
     answered = {connection.connection_ref for connection in connections if connection_standing(connection) in WORKING}
@@ -249,14 +245,6 @@ def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machin
             or next(
                 (present[alias] for alias, target in aliases.items() if target == name and alias in present),
                 None,
-            ),
-            # Keyed by the tailnet's name for the device, for the same reason
-            # presence is: a declaration adopted from a sweep carries the name
-            # the tailnet used, not the one HQ lists the machine under.
-            route_approval_key=device_keys.get(name)
-            or next(
-                (device_keys[alias] for alias, target in aliases.items() if target == name and alias in device_keys),
-                "",
             ),
             telemetry=declared.get(name, Declared()).telemetry,
             telemetry_observed_at=declared.get(name, Declared()).telemetry_observed_at,
@@ -486,28 +474,15 @@ def declares_host(kind: str) -> bool:
     return provider is not None and "host" in provider.spec_type.model_fields
 
 
-def _resources_by_host() -> tuple[dict[str, set[str]], dict[str, str]]:
-    """Declarations that name a machine (:func:`declares_host`), and the
-    tailnet device keys, in one pass.
-
-    A verb offered on a machine page needs the key of the declaration it acts
-    on, which is not the tailnet's name for the device and must not be guessed
-    from it; the keys ride along because this loop already reads every resource.
-    """
+def _resources_by_host() -> dict[str, set[str]]:
+    """Declarations that name a machine (:func:`declares_host`)."""
 
     found: dict[str, set[str]] = {}
-    devices: dict[str, str] = {}
     for resource in enabled_resources():
-        if resource.kind == TAILNET_KIND:
-            declared_name = str(resource.spec.get("name", "")).strip()
-            if declared_name:
-                devices[declared_name] = resource.key
-        if not declares_host(resource.kind):
-            continue
-        host = str(resource.spec.get("host", "")).strip()
+        host = str(resource.spec.get("host", "")).strip() if declares_host(resource.kind) else ""
         if host:
             found.setdefault(host, set()).add(resource.key)
-    return found, devices
+    return found
 
 
 # What a request for a name passes through on its way, by the facet of the

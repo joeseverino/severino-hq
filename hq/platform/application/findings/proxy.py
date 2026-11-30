@@ -7,7 +7,6 @@ every file field composed (``uploads``).
 
 from hq.domains.control_plane.providers import PROVIDERS
 
-from ..references import Kind
 from ..tone import Tone
 from .model import Finding, FindingEstate, FindingRule
 from .steps import Does
@@ -16,7 +15,7 @@ lazy from ..infrastructure import enabled_resources
 lazy from ..resource_operations import ALLOW_UPLOADS
 
 
-def _refusing(_estate: FindingEstate) -> tuple[Finding, ...]:
+def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
     """Each proxy declared for one of HQ's names whose body limit is below the largest request HQ takes."""
 
     serving = uploads.proxies_in_front()
@@ -24,15 +23,16 @@ def _refusing(_estate: FindingEstate) -> tuple[Finding, ...]:
         return ()
     needed = uploads.proxy_body_mib()
     found = []
+    records = estate.by_key()
     for resource in enabled_resources():
         field = PROVIDERS[resource.kind].body_limit if resource.kind in PROVIDERS else ""
         limit = int(resource.spec.get(field) or 0) if field and resource.key in serving else 0
-        if not limit or limit >= needed:
+        if not limit or limit >= needed or (held := records.get(resource.key)) is None:
             continue
         found.append(
             Finding(
                 rule="proxy-refuses-uploads",
-                subject=Kind.RESOURCE.of(resource.key),
+                **held.placed,
                 claim=f"Refuses uploads over {limit} MB",
                 severity=Tone.SERIOUS,
                 explanation="A larger upload fails before it reaches HQ.",

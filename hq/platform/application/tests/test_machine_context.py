@@ -23,7 +23,7 @@ from ..security import Capability, Principal
 OPERATOR = Principal("example-operator", "web", frozenset({Capability.READ}))
 
 
-def a_machine(*hostnames, resources=(), name="probe", declaration="", device=""):
+def a_machine(*hostnames, resources=(), name="probe"):
     """The attributes the resolvers read, and nothing else.
 
     Deliberately not a real Machine: a section must depend on what a machine
@@ -34,8 +34,6 @@ def a_machine(*hostnames, resources=(), name="probe", declaration="", device="")
         name=name,
         hostnames=tuple(hostnames),
         resources=tuple(resources),
-        declaration=declaration,
-        route_approval_key=device,
         aliases=(),
         addresses=(),
         runs_hq=False,
@@ -181,7 +179,7 @@ class IdentityTests(TestCase):
         declare("box", "machine", {"name": "box"})
         declare("box-2", "tailscale.device", {"name": "box"})
 
-        rows = by_id(a_machine(name="box", declaration="box", device="box-2"))["identity"].records
+        rows = by_id(a_machine(name="box"))["identity"].records
 
         self.assertEqual([row[0].url.rstrip("/").rsplit("/", 1)[-1] for row in rows], ["box", "box-2"])
         self.assertEqual([row[0].lines[0].text for row in rows], ["Machine", "Tailnet device"])
@@ -192,7 +190,7 @@ class IdentityTests(TestCase):
     def test_a_machine_declared_once_is_its_own_page_and_grows_no_band(self):
         declare("box", "machine", {"name": "box"})
 
-        self.assertNotIn("identity", by_id(a_machine(name="box", declaration="box")))
+        self.assertNotIn("identity", by_id(a_machine(name="box")))
 
 
 class RegistryTests(TestCase):

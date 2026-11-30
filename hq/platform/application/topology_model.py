@@ -48,8 +48,11 @@ RELATIONS: dict[str, RelationKind] = {
     # A target a connection names as an estate node, kept apart from it by
     # its gate: the inverse is the fact a folded target leaves on that node.
     "stands_for": RelationKind("Stands for", "Reached as", 71),
-    "on_tailnet": RelationKind("Tailnet device", "Machine", 75),
-    "declared_by": RelationKind("Record in HQ", "For", 80),
+    # A certificate to each connection one of its installs goes through.
+    "installs": RelationKind("Installed through", "Installs", 50),
+    # A service to each record HQ keeps that names it: a DNS record, a proxy
+    # host or a route is a thing of its own, and may serve several names.
+    "served_through": RelationKind("Served through", "Serves", 80),
     "carries": RelationKind("Holds the connections", "Held on", 85),
     "used_by": RelationKind("Reads", "Read through", 85),
     "enables": RelationKind("Can read", "Read through", 85),
@@ -76,11 +79,12 @@ NODE_KIND_ORDER = {
     "machine": 2,
     "service": 3,
     "zone": 4,
-    "ability": 5,
-    "resource": 6,
-    "registry": 7,
-    "target": 8,
-    "dependency": 9,
+    "certificate": 5,
+    "ability": 6,
+    "resource": 7,
+    "registry": 8,
+    "target": 9,
+    "dependency": 10,
 }
 
 
@@ -230,6 +234,21 @@ class TopologyNode:
             "its connection family's own."
         ),
     ] = ()
+    # One real thing is one node however many providers keep a record of it.
+    records: Annotated[
+        tuple[TopologyNode, ...],
+        Describe(
+            "Each record HQ keeps of the thing this node is, such as a machine's declaration and its "
+            "tailnet device, as a `resource` node of its own; empty on a node that is itself a record."
+        ),
+    ] = ()
+
+    @property
+    def held(self) -> tuple[TopologyNode, ...]:
+        """Every record this node stands for: those attached to it, or itself
+        where it is a record. What a reader of HQ's records iterates."""
+
+        return (self,) if self.kind == "resource" else self.records
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +298,11 @@ class Topology:
     # kind last read" is answered from here, carried so a rule costs no query.
     kinds_read: tuple[tuple[str, datetime], ...] = ()
 
+    def holding(self, node_id: str) -> str:
+        """The node that draws ``node_id``: itself, or the real thing it is a record of."""
+
+        return next((node.id for node in self.nodes for record in node.records if record.id == node_id), node_id)
+
 
 @dataclass(frozen=True, slots=True)
 class TopologyTrace:
@@ -292,7 +316,7 @@ class TopologyTrace:
 
 # Node kinds whose ``observed_at`` is the newest of the readings joined to
 # them rather than one sweep's stamp, so siblings are not compared by it.
-JOINED_KINDS = frozenset({"machine", "service", "zone", "registry", "controller"})
+JOINED_KINDS = frozenset({"machine", "service", "zone", "certificate", "registry", "controller"})
 
 # Node kinds a sweep or a reading can observe, beside a declaration or an
 # ability whose kind is observed.
@@ -315,8 +339,10 @@ def read_kind(ability: str) -> str:
 def observable(node: TopologyNode) -> bool:
     """Whether anything can observe this node, so "never observed" is a gap."""
 
+    if any(not unswept(record.kind_key) for record in node.held):
+        return True
     if node.kind == "resource":
-        return not unswept(node.kind_key)
+        return False
     if node.kind == "ability":
         return bool(read_kind(node.id))
     return node.kind in _OBSERVABLE_KINDS

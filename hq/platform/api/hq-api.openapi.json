@@ -32917,7 +32917,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `on_tailnet`, `declared_by`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
+            "description": "The relation: `runs_on`, `runs`, `talks_to`, `contains`, `redirects_to`, `reaches`, `stands_for`, `installs`, `served_through`, `carries`, `used_by`, `enables`, `governs` or `reading`, the last for one a reading supports.",
             "type": "string"
           },
           "label": {
@@ -33024,7 +33024,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "What sort of thing it is: `controller`, `connection`, `machine`, `service`, `zone`, `ability`, `resource`, `registry`, `target` or `dependency`.",
+            "description": "What sort of thing it is: `controller`, `connection`, `machine`, `service`, `zone`, `certificate`, `ability`, `resource`, `registry`, `target` or `dependency`.",
             "type": "string"
           },
           "kind_key": {
@@ -33097,6 +33097,14 @@
             "description": "The reason on its current condition, verbatim. A live read sets it, or applying HQ's copy before a read confirms it.",
             "type": "string"
           },
+          "records": {
+            "default": [],
+            "description": "Each record HQ keeps of the thing this node is, such as a machine's declaration and its tailnet device, as a `resource` node of its own; empty on a node that is itself a record.",
+            "items": {
+              "$ref": "#/components/schemas/TopologyNode"
+            },
+            "type": "array"
+          },
           "status": {
             "default": "neutral",
             "description": "How it stands: `serious`, `attention`, `neutral` or `good`.",
@@ -33168,7 +33176,8 @@
           "pageviews",
           "visits",
           "actions",
-          "read_capabilities"
+          "read_capabilities",
+          "records"
         ],
         "type": "object"
       },

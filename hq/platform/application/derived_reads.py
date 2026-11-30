@@ -46,9 +46,11 @@ lazy from .request import context as request_context
 lazy from .request.path import request_path, serialize_request_path
 lazy from .search import global_search
 lazy from .service_list import served_on, services_by_zone
+lazy from .tailnet import TAILNET_KIND
 lazy from .tailnet_ports import ports_of
 lazy from .tailnet_signers import signer_of
 lazy from .topology import relation_graph
+lazy from .topology_estate import machine_nodes, stood_for
 lazy from .zones import ZONE_KIND, find_zone, told_apart
 
 
@@ -131,7 +133,17 @@ def serialize_machine(machine: Any) -> MachineRecord:
         running=machine.container_count.running,
         state=machine.state.label,
         tone=machine.state.tone,
-        tailnet_device=machine.route_approval_key,
+        # A verb offered on its page acts on that record, whose key is not the
+        # tailnet's name for the device.
+        tailnet_device=next(
+            (
+                resource.key
+                for resource in enabled_resources()
+                if resource.kind == TAILNET_KIND
+                and stood_for(resource, machine_nodes()) == Kind.MACHINE.of(machine.name)
+            ),
+            "",
+        ),
         hostnames=list(served_on(machine.name)),
         header_addresses=[
             {"label": kind, "address": address, "holder": holder} for kind, address, holder in header_addresses(machine)
@@ -454,6 +466,7 @@ def search(query: str = "", *, limit: int = 20, principal: Principal) -> dict[st
     if not query.strip():
         return page_of([])
     with projection_scope():
+        estate = estate_search(query, principal=principal)
         items = [
             {
                 "kind": item.kind,
@@ -463,11 +476,14 @@ def search(query: str = "", *, limit: int = 20, principal: Principal) -> dict[st
                 "url": item.url,
                 "group": item.destination_label,
             }
-            for item in estate_search(query, principal=principal)
+            for item in estate
         ]
         # Each scope is cut one past the page before merging, so a full page
         # says whether more follow, though the merged length counts nothing.
-        for group in global_search(query, principal=principal, limit_per_scope=page_size(limit) + 1)["groups"]:
+        found = frozenset(item.url for item in estate)
+        for group in global_search(query, principal=principal, limit_per_scope=page_size(limit) + 1, found=found)[
+            "groups"
+        ]:
             items.extend(
                 {
                     "kind": group["scope"],

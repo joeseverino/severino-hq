@@ -14,13 +14,18 @@ how many links it has, how it stands and the way to its own page.
     {% if item.node.pageviews is not None %}
       {% fact "Traffic" %}{{ item.node.pageviews|counted:"pageview" }} from {{ item.node.visits|counted:"visit" }}{% detail %}in the last {{ traffic_window_days|span }}{% endfact %}
     {% endif %}
-    {% if not item.node.managed %}{% fact "Changes" value="Read only" detail="HQ does not change it" %}{% endif %}
-    {% if item.node.declared_revision or item.node.observed_revision %}
-      {% fact "Settings" %}{% if not item.node.observed_revision %}{% status "Applied, not yet checked" tone="attention" %}{% elif item.node.observed_revision == item.node.declared_revision %}{% status "Applied and checked" tone="good" %}{% else %}{% status "Your last change is not applied yet" tone="attention" %}{% endif %}{% endfact %}
-    {% endif %}
-    {% if item.node.unconfirmed_fields %}
-      {% fact "HQ could not check" %}{% listed item.node.unconfirmed_fields kind="codes" %}{% endfact %}
-    {% endif %}
+    {% for held in item.records %}{% with record=held.node %}
+      {% if record.id != item.node.id %}
+        {% fact "Record" %}{% entity held.link %}{% if record.status_label %} {% status record.status_label tone=record.status %}{% endif %}{% endfact %}
+      {% endif %}
+      {% if not record.managed %}{% fact "Changes" value="Read only" detail="HQ does not change it" %}{% endif %}
+      {% if record.declared_revision or record.observed_revision %}
+        {% fact "Settings" %}{% if not record.observed_revision %}{% status "Applied, not yet checked" tone="attention" %}{% elif record.observed_revision == record.declared_revision %}{% status "Applied and checked" tone="good" %}{% else %}{% status "Your last change is not applied yet" tone="attention" %}{% endif %}{% endfact %}
+      {% endif %}
+      {% if record.unconfirmed_fields %}
+        {% fact "HQ could not check" %}{% listed record.unconfirmed_fields kind="codes" %}{% endfact %}
+      {% endif %}
+    {% endwith %}{% endfor %}
     {% fact "Reading" %}{% if item.observable %}{% include "partials/_reading_age.html" with at=item.observed_age only %}{% else %}None{% endif %}{% detail %}{% if not item.observable %}<small>HQ does not read this</small>{% endif %}{% endfact %}
   {% endfacts %}
 

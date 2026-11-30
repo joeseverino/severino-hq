@@ -34,6 +34,9 @@ class Relationships:
     unreadable: tuple[str, ...] = ()
     # Whether the relation graph holds the node at all.
     known: bool = True
+    # The real thing the record asked for is a record of, whose
+    # relationships these are; None where they are the node's own.
+    of: EntityLink | None = None
 
     def __bool__(self) -> bool:
         return bool(self.groups or self.unreadable)
@@ -66,6 +69,7 @@ class Relationships:
             readouts=self.readouts,
             unreadable=self.unreadable,
             known=self.known,
+            of=self.of,
         )
 
 
@@ -102,10 +106,16 @@ def _stated_between_services(edge: TopologyEdge) -> bool:
 
 
 def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
-    """Every edge of one node, grouped by what it says from that node."""
+    """Every edge of one node, grouped by what it says from that node; for a
+    record of a real thing the map draws once, that thing's."""
 
     graph = relation_graph(principal=principal)
     nodes = {node.id: node for node in graph.topology.nodes}
+    held = {record.id: (node, record) for node in nodes.values() for record in node.records}
+    holder, record = held.get(node_id, (None, None))
+    # A certificate's own record has the certificate's page, which is its own.
+    of = node_link(holder) if holder is not None and record is not None and holder.url != record.url else None
+    node_id = holder.id if holder is not None else node_id
     if node_id not in nodes:
         return Relationships(node_id=node_id, known=False)
     # An end whose page is this page (a zone's own declaration) says nothing here.
@@ -136,6 +146,7 @@ def relationships_for(node_id: str, *, principal: Principal) -> Relationships:
         focus_url=topology_url(node_id),
         readouts=_readouts(graph.subjects.get(node_id)),
         unreadable=_unreadable_for(graph.subjects.get(node_id)),
+        of=of,
     )
 
 
