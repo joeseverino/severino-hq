@@ -362,7 +362,7 @@ func (r Receiver) writeRoutes(ctx context.Context, body []byte, stdout, stderr i
 		return refuse("Refusing: the routes file is empty.")
 	}
 	copyIn := r.process(ctx, r.Docker, "cp", "-", caddyContainer+":"+candidateDir)
-	copyIn.Stdin = bytes.NewReader(candidateArchive(body))
+	hostcore.Feed(copyIn, candidateArchive(body))
 	copyIn.Stdout, copyIn.Stderr = stdout, stderr
 	if err := copyIn.Run(); err != nil {
 		return err

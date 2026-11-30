@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/joeseverino/severino-hq/controller/api"
+	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 )
 
 // A confined container's network is a bridge of its own, so its egress table
@@ -164,8 +165,7 @@ func (c confinement) confine(ctx context.Context, m *Machine) error {
 	if err != nil {
 		return err
 	}
-	load := m.Command(ctx, "nft", "-f", "-")
-	load.Stdin = strings.NewReader(c.load())
+	load := hostcore.Feed(m.Command(ctx, "nft", "-f", "-"), []byte(c.load()))
 	if output, err := load.CombinedOutput(); err != nil {
 		return fmt.Errorf("the egress table %s could not be loaded: %w: %s", c.table, err, output)
 	}

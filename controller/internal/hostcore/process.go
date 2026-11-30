@@ -1,6 +1,7 @@
 package hostcore
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -30,6 +31,17 @@ func Process(ctx context.Context, env []string, name string, args ...string) *ex
 	command := exec.CommandContext(ctx, name, args...)
 	command.WaitDelay = ProcessWaitDelay
 	command.Env = append([]string{}, env...)
+	return command
+}
+
+// Feed hands a program input on its standard input, and leaves a program
+// with none reading the null device, as os/exec gives a nil Stdin. An empty
+// pipe is not the same: a tool that reads a piped stdin as its request, as
+// `op item edit` reads a JSON template, refuses an empty one.
+func Feed(command *exec.Cmd, input []byte) *exec.Cmd {
+	if len(input) > 0 {
+		command.Stdin = bytes.NewReader(input)
+	}
 	return command
 }
 

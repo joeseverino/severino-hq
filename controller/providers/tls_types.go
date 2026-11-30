@@ -148,7 +148,9 @@ type TLSDeployment struct {
 	CPanelSites            *cpanelSites            `json:"cpanel_sites,omitempty"`
 }
 
-// PublishedFact is the outcome of writing a certificate's facts to one item.
+// PublishedFact is the outcome of writing a certificate's facts to one item:
+// written, already current (neither Written nor a Detail), or not written for
+// the reason Detail says, which HQ raises as a finding.
 type PublishedFact struct {
 	Target   string    `json:"target"`
 	Written  bool      `json:"written"`
