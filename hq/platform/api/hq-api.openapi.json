@@ -22066,7 +22066,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan` or `merge`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -40379,6 +40379,8 @@
                 "credential-expiring",
                 "github-others-spent",
                 "github-webhook",
+                "github-unreached",
+                "github-ungranted",
                 "render-failing",
                 "render-stale",
                 "connect-sync-stalled",
@@ -40409,6 +40411,7 @@
                 "reporting-a-fault",
                 "reconciled-but-still-wrong",
                 "weakly-verified",
+                "fact-not-saved",
                 "never-observed",
                 "resource-unchecked",
                 "tag-granted-to-nobody",
