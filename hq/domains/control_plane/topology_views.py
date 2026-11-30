@@ -1,7 +1,7 @@
 """The topology workspace and the drill-in for one node."""
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from typing import Any, override
 
@@ -35,6 +35,8 @@ from hq.platform.application.topology_lenses import (
 from hq.platform.application.topology_model import (
     NODE_KIND_ORDER,
     RELATIONS,
+    Applied,
+    TopologyRecord,
     TopologyTrace,
     edge_state,
     observable,
@@ -77,6 +79,34 @@ _LANES: dict[str, tuple[str, str, str]] = {
 }
 if repeated := [heading for heading, count in Counter(nouns[0] for nouns in _LANES.values()).items() if count > 1]:
     raise ImproperlyConfigured(f"Map lanes share a heading: {', '.join(repeated)}. Name each kind apart.")
+
+
+@dataclass(frozen=True, slots=True)
+class Standing:
+    """What a node's details say of how one record stands; each field at its
+    default says nothing."""
+
+    read_only: bool = False
+    applied: Applied | None = None
+    unchecked: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, record: TopologyRecord) -> Standing:
+        return cls(not record.managed, record.applied, record.unconfirmed_fields)
+
+
+def said_once(records: tuple[TopologyRecord, ...]) -> tuple[Standing, tuple[Standing, ...]]:
+    """What every record of a thing agrees on, said once for the thing, and
+    what each says apart from that, said under its own name."""
+
+    standings = tuple(Standing.of(record) for record in records)
+    agreed = {
+        each.name: getattr(standings[0], each.name)
+        for each in fields(Standing)
+        if standings and len({getattr(standing, each.name) for standing in standings}) == 1
+    }
+    unsaid = {name: getattr(Standing(), name) for name in agreed}
+    return Standing(**agreed), tuple(replace(standing, **unsaid) for standing in standings)
 
 
 def lane_of(node) -> str:
@@ -381,6 +411,7 @@ class TopologyView(PageMixin, TemplateView):
             )
             link = node_link(node)
             lane = lane_of(node)
+            standing, apart = said_once(node.held)
             items.append(
                 {
                     "node": node,
@@ -398,8 +429,12 @@ class TopologyView(PageMixin, TemplateView):
                     "relations": rows,
                     "observed_age": cls._observed_age(node.observed_at),
                     "observable": observable(node),
+                    "standing": standing,
                     # Each record HQ keeps of it, the node itself where it is one.
-                    "records": tuple({"node": record, "link": node_link(record)} for record in node.held),
+                    "records": tuple(
+                        {"node": record, "link": node_link(record), "standing": own}
+                        for record, own in zip(node.held, apart, strict=True)
+                    ),
                     "hop": hops.get(node.id),
                     "focus_url": cls._focus_link(node.id, lens_name),
                     "body_url": (

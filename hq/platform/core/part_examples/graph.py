@@ -7,7 +7,7 @@ from hq.platform.core.template_parts import Example
 lazy from hq.domains.control_plane.topology_views import TopologyView
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.topology_lenses import apply_trace
-lazy from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode
+lazy from hq.platform.application.topology_model import Topology, TopologyEdge, TopologyNode, TopologyRecord
 lazy from hq.platform.core.included_parts import TOPOLOGY_MAP as PARTS_MAP
 
 
@@ -29,6 +29,34 @@ def _graph():
             detail="An example line on why it stands as it does.",
             url="/example/machines/example-host-01/",
             observed_at=read,
+            # Two records of one machine, agreeing on their settings, said
+            # once, and the second read only and unchecked, said under it.
+            records=(
+                TopologyRecord(
+                    "resource:example-host-01-declared",
+                    "resource",
+                    "example-host-01",
+                    "Example machine",
+                    kind_key="adguard.rewrite",
+                    status="good",
+                    status_label="Working",
+                    declared_revision=3,
+                    observed_revision=3,
+                ),
+                TopologyRecord(
+                    "resource:example-host-01-device",
+                    "resource",
+                    "example-host-01",
+                    "Example device",
+                    kind_key="tailscale.device",
+                    status="good",
+                    status_label="Working",
+                    managed=False,
+                    declared_revision=2,
+                    observed_revision=2,
+                    unconfirmed_fields=("hostname",),
+                ),
+            ),
         ),
         TopologyNode(
             "machine:example-host-02",

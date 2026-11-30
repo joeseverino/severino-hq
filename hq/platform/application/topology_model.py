@@ -19,7 +19,7 @@ from .json_schemas import ObservedMoment
 from .moments import moment
 from .projection import iso
 from .references import Kind
-from .tone import Tone, Urgency
+from .tone import Tone, Toned, Urgency
 from .ui import ended
 
 
@@ -86,6 +86,14 @@ NODE_KIND_ORDER = {
     "target": 9,
     "dependency": 10,
 }
+
+
+class Applied(Toned):
+    """Where HQ's copy of a record stands against what was last confirmed back."""
+
+    UNCHECKED = "Applied, not yet checked", Tone.ATTENTION
+    CHECKED = "Applied and checked", Tone.GOOD
+    BEHIND = "Your last change is not applied yet", Tone.ATTENTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +243,16 @@ class TopologyRecord:
             "its connection family's own."
         ),
     ] = ()
+
+    @property
+    def applied(self) -> Applied | None:
+        """How its declared revision stands, or None on a record HQ keeps no copy of."""
+
+        if not (self.declared_revision or self.observed_revision):
+            return None
+        if not self.observed_revision:
+            return Applied.UNCHECKED
+        return Applied.CHECKED if self.observed_revision == self.declared_revision else Applied.BEHIND
 
     def __post_init__(self) -> None:
         # A record is a record of some kind, whose lane and words it takes.

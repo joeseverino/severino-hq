@@ -484,6 +484,13 @@ td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); 
    of them keeps its own small print. */
 :where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list { row-gap: var(--space-2); }
 :where(details:not(.section-fold), .section-body .section-fold, [popover], dialog, form) .facts-list:last-child { margin-bottom: 0; }
+/* Facts grouped under what they are about: the heading sits closer to its
+   facts than the group sits to the next, at the list's own edge, and groups
+   that are a heading alone stand as a list's rows do. */
+.facts-group { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
+.facts-group:has(> .facts-list) { margin-bottom: var(--stack-gap); }
+.facts-heading { margin: 0; overflow-wrap: anywhere; }
+.facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* Addresses, one to a line, each beside its network: the networks in one
    column and the addresses in the next. */
 .address-list { display: grid; grid-template-columns: max-content minmax(0, max-content); gap: var(--space-1) var(--space-3); align-items: baseline; }
