@@ -37,6 +37,7 @@ from .tone import Tone
 from .ui import ended
 from .work_runs import (
     RunEvidence,
+    Source,
     TaskOutcome,
     WorkRun,
     asked_with,
@@ -157,13 +158,13 @@ class WorkItem(_Work, _Evidence):
     """One job or run as Jobs lists it, its evidence beneath."""
 
     id: Annotated[str, Describe("Its id: a run's `operation.id`, or a job's.")]
-    source: Annotated[Literal["job", "run"], Describe("Whether it is one of HQ's own jobs or a run of automation.")]
+    source: Annotated[Source, Describe("Whether it is one of HQ's own jobs or a run of automation.")]
     kind: Annotated[
         str, Describe("What the `kind` filter names it by: a job's kind, or the command a run was asked through.")
     ]
 
 
-def _work(run: WorkRun) -> dict[str, Any]:
+def _work(run: WorkRun) -> _Work:
     return {
         "url": run.url,
         "title": run.title,
@@ -185,7 +186,7 @@ def _work(run: WorkRun) -> dict[str, Any]:
     }
 
 
-def _evidence(run: WorkRun) -> dict[str, Any]:
+def _evidence(run: WorkRun) -> _Evidence:
     evidence = run.evidence
     return {
         "effect": run.effect,
@@ -237,7 +238,7 @@ class OperationItem(WorkItem):
     ]
 
 
-def work_item(run: WorkRun) -> dict[str, Any]:
+def work_item(run: WorkRun) -> WorkItem:
     """A piece of work as every answer says it (``WorkItem``)."""
 
     return {

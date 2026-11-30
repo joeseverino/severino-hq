@@ -129,9 +129,7 @@ class RunView(RecordPageMixin, TemplateView):
     def get_page_actions(self):
         run = self.record
         playbook = run["playbook"]
-        cancel = cancel_action(
-            run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user)
-        )
+        cancel = cancel_action(run["id"], playbook, run["state"], run["effect"], web_principal(self.request.user))
         # Its playbook again as it was asked (``findings.runs.run_again``), once it has ended, while that playbook is adopted.
         again = (
             PageAction.command(run["kind"], variant=AGAIN, query={"again": str(run["id"])})

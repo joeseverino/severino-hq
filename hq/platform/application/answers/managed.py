@@ -32,6 +32,8 @@ type OperationAction = Annotated[str, Describe(ended(f"What it does: {listed(Ope
 type RequestedActor = Annotated[str, Describe("Who asked for it, by the name HQ knows them by.")]
 type RequestedInterface = Annotated[str, Describe("Which door it was asked through, such as `api` or `web`.")]
 type AskedAt = Annotated[str, DateTime(), Describe("When it was asked for, an ISO 8601 date-time.")]
+# An alias, read when a schema is built, since the operation's shape imports this module.
+type Operations = Annotated[list[OperationItem], Describe("The latest operations that changed it, newest first.")]
 
 
 class HealthPart(TypedDict):
@@ -183,4 +185,4 @@ class ManagedResourceRecord(ManagedResourceListed):
     resolution_error: Annotated[str, Describe("Why a certificate could not be resolved; empty when it was.")]
     used_by: Annotated[list[str], Describe("The hostnames served with a certificate.")]
     unused_names: Annotated[list[str], Describe("The names on a certificate nothing is served under.")]
-    operations: Annotated[list[OperationItem], Describe("The latest operations that changed it, newest first.")]
+    operations: Operations

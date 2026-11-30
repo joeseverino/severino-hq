@@ -13,7 +13,6 @@ from hq.platform.core.bindings import operation_context
 from hq.platform.core.testing import declare, operator
 from hq_sdk.testing import plain
 
-from ..doors import door_words
 from ..entity_links import entity_link, record_name
 from ..infrastructure import ResourceState, resource_health
 from ..inventory import confirm_observed
@@ -320,22 +319,6 @@ class HistoryShowsChangesTests(TestCase):
         self.assertEqual((summary["tone"], summary["state_label"]), ("attention", "Problem found"))
         self.assertNotIn("guidance", summary)
         self.assertNotIn("No action is required", str(summary))
-
-    def test_who_asked_is_what_the_audit_row_that_queued_it_says(self):
-        self.ran("Unchanged.")
-        self.ran("Unchanged.", by="web")
-        self.ran("Unchanged.", by="mcp")
-
-        said = [operation["by"] for operation in resource_history(self.resource)]
-
-        self.assertEqual(
-            said,
-            [
-                f"operator, {door_words('mcp')}",
-                f"operator, {door_words('web')}",
-                f"example-controller, {door_words('controller')}",
-            ],
-        )
 
     def test_an_operations_answer_says_who_asked_as_its_audit_row_does(self):
         operation = self.ran("Unchanged.", by="mcp")

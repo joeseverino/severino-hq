@@ -20246,11 +20246,7 @@
             "$ref": "#/components/schemas/ManagedResourceItem/properties/observed_generation"
           },
           "operations": {
-            "description": "The latest operations that changed it, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/OperationItem"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/Operations"
           },
           "origin_machine": {
             "$ref": "#/components/schemas/ManagedResourceListed/properties/origin_machine"
@@ -20422,11 +20418,7 @@
             "$ref": "#/components/schemas/ManagedResourceItemPartial/properties/observed_generation"
           },
           "operations": {
-            "description": "The latest operations that changed it, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/OperationItemPartial"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/OperationsPartial"
           },
           "origin_machine": {
             "$ref": "#/components/schemas/ManagedResourceListedPartial/properties/origin_machine"
@@ -22627,6 +22619,20 @@
           "retry"
         ],
         "type": "object"
+      },
+      "Operations": {
+        "description": "The latest operations that changed it, newest first.",
+        "items": {
+          "$ref": "#/components/schemas/OperationItem"
+        },
+        "type": "array"
+      },
+      "OperationsPartial": {
+        "description": "The latest operations that changed it, newest first.",
+        "items": {
+          "$ref": "#/components/schemas/OperationItemPartial"
+        },
+        "type": "array"
       },
       "OptionalTone": {
         "description": "How it stands: `serious`, `attention`, `neutral` or `good`, or empty for no state.",
@@ -30987,6 +30993,13 @@
         "description": "Its address in HQ; blank derives one from the name.",
         "type": "string"
       },
+      "Source": {
+        "enum": [
+          "job",
+          "run"
+        ],
+        "type": "string"
+      },
       "SourceSpec": {
         "additionalProperties": false,
         "description": "Where the source's repository is named: the host's configuration\n(``automation`` in its host.json), never HQ's, which holds no repository.",
@@ -34263,12 +34276,8 @@
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
           "source": {
-            "description": "Whether it is one of HQ's own jobs or a run of automation.",
-            "enum": [
-              "job",
-              "run"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/Source",
+            "description": "Whether it is one of HQ's own jobs or a run of automation."
           },
           "started_at": {
             "$ref": "#/components/schemas/_Work/properties/started_at"

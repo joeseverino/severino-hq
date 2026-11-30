@@ -46,6 +46,7 @@ from .infrastructure import (
 from .moments import Span
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
+from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import tailnet, uploads
@@ -57,7 +58,6 @@ lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
 lazy from .moments import when_day
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .run_reads import OperationItem, work_item
 lazy from .sequences import Flow, follow_on
 lazy from .tailnet import POLICY_KIND, device_at, may_reach, observer, policy_allowing
 lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
