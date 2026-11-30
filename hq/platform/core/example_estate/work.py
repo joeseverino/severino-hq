@@ -245,6 +245,21 @@ def repositories():
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
+    # The App's hourly allowance as this sweep began, and what the sweep spent.
+    store(
+        ALLOWANCE_KIND,
+        {
+            "connection_ref": GITHUB,
+            "installation": 41,
+            "account": "example",
+            "limit": 5000,
+            "used": 212,
+            "remaining": 4788,
+            "resets_at": iso(-timedelta(minutes=38)),
+            "started_at": iso(timedelta(minutes=4)),
+            "spent": 37,
+        },
+    )
     # This morning's update run of the opted-in repositories, finished cleanly.
     started = timedelta(hours=5)
     store(

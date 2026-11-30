@@ -13,26 +13,32 @@
 # Used for the host image (CI) and the composed image (Compose), so both are
 # held to the same check.
 #
-# With UPGRADE_FROM naming the release IMAGE follows, it is an upgrade: that
-# release migrates the database and seeds it at UPGRADE_SCALE times the bench's
-# counts (`manage.py seed scale`, hq/platform/core/bench.py), IMAGE's release phase migrates what it
-# left, and once IMAGE serves, every stored value loads through its shapes
-# (`manage.py stored_json`). It says how long the release phase and the start
-# took, and fails on neither. A release that seeds no scaled estate has no
-# upgrade to drill.
+# With UPGRADE_FROM naming the release IMAGE follows, it is an upgrade. That
+# release writes its example estate (`manage.py seed standard`,
+# hq/platform/core/example_estate), which holds a snapshot of every reading kind
+# it declares and the rest of what HQ stores, and IMAGE's release phase
+# migrates it and loads every stored value through its shapes (`manage.py
+# stored_json`), so a shape that tightens refuses here what it would refuse on
+# a host. A release that seeds a scaled estate also seeds the database the web
+# serves at UPGRADE_SCALE times the bench's counts (`manage.py seed scale`,
+# hq/platform/core/bench.py), which IMAGE's release phase migrates and its web
+# loads the same way, saying how long the release phase and the start took and
+# failing on neither.
 set -euo pipefail
 
 image="${1:?usage: image-health.sh IMAGE}"
 root=$(cd "$(dirname "$0")/../.." && pwd)
 name="severino-hq-health-$$"
 data="$name-data"
+examples="$name-examples"
+volume=$data
 # Under the checkout, which Colima's VM mounts, as it mounts nothing in /tmp.
 mkdir -p "$root/var"
 scratch=$(mktemp -d "$root/var/image-health.XXXXXX")
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
   docker rm --force --volumes "$name" "$name-release" >/dev/null 2>&1 || true
-  docker volume rm --force "$data" >/dev/null 2>&1 || true
+  docker volume rm --force "$data" "$examples" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
 trap cleanup EXIT
@@ -45,10 +51,10 @@ printf '%s\n' "DJANGO_SECRET_KEY='ci-only-container-key-0123456789abcdef01234567
 chmod 0644 "$scratch/app.env"
 
 # The docker arguments IMAGE's hq-host gives a web or release phase
-# (`web IMAGE` or `release IMAGE [COMMAND...]`).
+# (`web IMAGE` or `release IMAGE [COMMAND...]`) on the database in $volume.
 host_run() {
   docker run --rm --network none --entrypoint /app/deploy/bin/hq-host "$image" drill \
-    --name "$name" --data "$data" --run-dir "$scratch/bell" --app-env "$scratch/app.env" "$@" >"$scratch/args"
+    --name "$name" --data "$volume" --run-dir "$scratch/bell" --app-env "$scratch/app.env" "$@" >"$scratch/args"
   run=()
   while IFS= read -r arg; do run+=("$arg"); done <"$scratch/args"
 }
@@ -69,19 +75,32 @@ failed() {
 }
 
 if [ -n "${UPGRADE_FROM:-}" ]; then
+  volume=$examples
+  host_run release "$UPGRADE_FROM" python manage.py seed standard --owner drill
+  docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not write its example estate."
+  host_run release "$image"
+  docker "${run[@]}" >"$log" 2>&1 || failed "Image not migrated" "The release phase failed on $UPGRADE_FROM's example estate."
+  # Each refusal names its table, row, field and the shape's errors: the seed's
+  # synthetic rows, never a person's.
+  host_run release "$image" python manage.py stored_json
+  docker "${run[@]}" >"$log" 2>&1 ||
+    failed "Stored values refused" "A value $UPGRADE_FROM's example estate stored does not load through this release's shapes."
+  volume=$data
+
   scale="${UPGRADE_SCALE:?UPGRADE_SCALE says how many times the bench counts to seed}"
   host_run release "$UPGRADE_FROM" python manage.py seed --help
   case "$(docker "${run[@]}" 2>/dev/null)" in
-    *--scale*) ;;
+    *--scale*)
+      started=$SECONDS
+      host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+      docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+      echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s"
+      ;;
     *)
-      echo "$UPGRADE_FROM seeds no scaled estate, so there is no upgrade to drill from it."
-      exit 0
+      echo "$UPGRADE_FROM seeds no scaled estate, so its example estate alone is drilled."
+      scale=""
       ;;
   esac
-  started=$SECONDS
-  host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
-  docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-  echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s"
 fi
 
 # As a host starts it: the release phase migrates in a container of its own,
@@ -114,8 +133,10 @@ if [ -z "${UPGRADE_FROM:-}" ]; then
   echo "the image came up healthy in ${healthy}s"
   exit 0
 fi
-# Each refusal names its table, row, field and the shape's errors: the seed's
-# synthetic rows, never a person's.
+if [ -z "$scale" ]; then
+  echo "The upgrade from $UPGRADE_FROM loaded every value its example estate stored, and came up healthy in ${healthy}s."
+  exit 0
+fi
 docker exec "$name" python manage.py stored_json ||
   failed "Stored values refused" "A value $UPGRADE_FROM stored does not load through this release's shapes."
 said="The upgrade from $UPGRADE_FROM migrated in ${migrated}s and came up healthy in ${healthy}s, every stored value loading."

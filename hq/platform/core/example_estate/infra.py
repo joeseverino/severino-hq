@@ -466,6 +466,14 @@ def host():
             "read_at": iso(timedelta(hours=3)),
         },
     )
+    store(
+        "dns.reverse",
+        {
+            "address": PUBLIC,
+            "hostnames": ["static-198-51-100-7.example.net"],
+            "read_at": iso(timedelta(hours=3)),
+        },
+    )
     # Last night's archive, copied off-site by the pass after it, beside the
     # three months the bucket's lock keeps.
     archived = timedelta(hours=7)
