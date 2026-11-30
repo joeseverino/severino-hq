@@ -528,7 +528,7 @@ HQ is installed.
   credential or a missing permission, is a finding. It appears under
   **Needs you** (`/action-items/`, and the count in the header) and in full
   on **Findings** (`/infrastructure/findings/`), each with what fixes it.
-- **HQ's standard.** The Connections page lists checks beyond what every HQ
+- **HQ's standard.** Your connection lists checks beyond what every HQ
   enforces, such as tailnet lock. `SEVERINO_POSTURE=advanced` on the env item
   lists each unmet one in Needs you ([Posture](Posture.md)).
 - **Releases.** A merge to `main` reaches this host through

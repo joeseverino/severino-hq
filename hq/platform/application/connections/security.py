@@ -368,17 +368,6 @@ class ConnectionSecurityPosture:
             return 0
         return self.connection.facts.forwarding.proxies
 
-    @property
-    def check_summary(self) -> str:
-        """The checks counted by answer: "7 pass, 1 fail, 2 unknown"."""
-
-        answers = Tally(result.answer for result in self.results)
-        return ", ".join(
-            f"{answers[answer]} {words}"
-            for answer, words in (("Yes", "pass"), ("No", "fail"), ("Unknown", "unknown"), ("By design", "by design"))
-            if answers[answer]
-        )
-
 
 def connection_security_posture(
     inputs: Inputs, standard: Measurement, *, connection: Any = None

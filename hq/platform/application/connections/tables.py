@@ -1,29 +1,10 @@
-"""The connection page's tables: what HQ could not read, the addresses on
-each side, the headers each way, and what a hop's request carried."""
+"""The connection page's tables: the addresses on each side, the headers
+each way, and what a hop's request carried."""
 
 from typing import Any
 
 from ..pieces import Partial
 from ..tables import Cell, DataTable, Piece, Row, TableColumn
-from ..ui import ended
-
-
-def _unread(result: Any) -> Row:
-    """A check HQ could not judge, its reason and how to fix it."""
-
-    reading = result.reading
-    if reading.fix:
-        reason = Cell(f"{reading.evidence}:", role="prose", parts=(Cell(ended(reading.fix), reading.fix_url),))
-    else:
-        reason = Cell(ended(reading.evidence), role="prose")
-    return Row((Cell(result.check.label), reason), data={"posture-unread": result.check.id})
-
-
-def unread(posture: Any) -> DataTable:
-    """Each posture check HQ could not judge, with why."""
-
-    rows = tuple(_unread(result) for result in posture.results if result.state == "unavailable")
-    return DataTable("Not read", (TableColumn("Check"), TableColumn("Reason")), rows)
 
 
 def evidence(hop: Any) -> DataTable:
@@ -94,11 +75,10 @@ def headers_sent(path: Any) -> DataTable:
     return DataTable("Headers HQ sent", columns, rows, data={"response-headers": ""})
 
 
-def panel(posture: Any, path: Any) -> dict[str, DataTable]:
+def panel(path: Any) -> dict[str, DataTable]:
     """Every table of the connection panel but a hop's, which its hop draws."""
 
     return {
-        "unread": unread(posture),
         "yours": addresses("Your addresses", path.addresses, "yours", known=True),
         "hq": addresses("HQ answers at", path.hq_addresses, "hq", known=False),
         "read": headers_read(path),

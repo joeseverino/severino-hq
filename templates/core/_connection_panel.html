@@ -14,13 +14,6 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
 
   {% include "partials/_connection_peering.html" with connection=connection posture=posture only %}
 
-  {% comment %}Each posture check HQ could not judge, with why: folded, since the line above already counts them.{% endcomment %}
-  {% if posture.unread %}
-    {% section "Not read" counts=tables.unread.things fold=True lede="Checks HQ could not read, and why" %}
-        {% data_table tables.unread %}
-    {% endsection %}
-  {% endif %}
-
   {% comment %}Who you are, the link and the path to HQ: as many side by side as the panel holds.{% endcomment %}
   {% layout %}
   {% section "Identity" %}
@@ -142,6 +135,8 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
   {% endsection %}
   {% endlayout %}
 
+  {% if posture %}{% include "core/_connection_panel.html#posture" with posture=posture guide=posture_guide only %}{% endif %}
+
   {% section "Addresses" fold=True open=True lede="Yours and HQ's" %}
       {% section "Your addresses" %}
         {% data_table tables.yours %}
@@ -180,3 +175,18 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
   {% endsection %}
 
 </div>
+{% comment %}
+HQ's standard (application.posture), in a section, given its ``posture``
+(a standards.Measurement) and the ``guide`` that says how to enforce it. Each check
+is its own statement, so nothing above the list restates it: a met check's
+sentence is its tooltip, and how to enforce the standard is in the docs the
+heading links to. An unread check says what would read it.
+{% endcomment %}{% partialdef posture %}{% section posture.enforced|yesno:"Advanced HQ posture,HQ's standard" id="posture" %}
+  {% steps %}
+    {% for result in posture.results %}
+      {% step icon=result.icon tone=result.tone title=result.met|then:result.check.holds %}
+        <strong>{{ result.check.label }}</strong> {% muted %}{% if result.reading.evidence %}{% if result.reading.fix %}{{ result.reading.evidence }}: {% if result.reading.fix_url %}<a href="{{ result.reading.fix_url }}">{{ result.reading.fix }}.</a>{% else %}{{ result.reading.fix }}.{% endif %}{% else %}{{ result.reading.evidence }}.{% endif %} {% endif %}Stops {{ result.check.why }}.{% endmuted %}{% endstep %}
+    {% endfor %}
+  {% endsteps %}
+{% aside %}{{ posture.count_line }}{% if guide %}{% dot %}{% entity guide|outside label="Checks guide" %}{% endif %}
+{% endsection %}{% endpartialdef %}

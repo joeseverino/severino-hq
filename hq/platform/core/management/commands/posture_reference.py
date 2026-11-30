@@ -46,8 +46,8 @@ The deploy and the host enforce the rest, which no request can show:
 
 ## HQ's standard
 
-Declared in `STANDARD` (`hq/platform/application/posture.py`). The panel, the
-findings, the Connections page and its API read it.
+Declared in `STANDARD` (`hq/platform/application/posture.py`). The Your
+connection panel, the findings and the connections API read it.
 
 """
 

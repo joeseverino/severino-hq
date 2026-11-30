@@ -50,7 +50,7 @@ lazy from hq.platform.application.approvals import awaiting_ids, entry_event
 lazy from hq.platform.application.connections import tables as connection_tables
 lazy from hq.platform.application.connections.catalog import connection_catalog
 lazy from hq.platform.application.hq_context import hq_context
-lazy from hq.platform.application.posture import estate_posture
+lazy from hq.platform.application.posture import estate_posture, guide as posture_guide
 lazy from hq.platform.application.request.path import request_path
 lazy from hq.platform.application.visit_refresh import worth_asking
 lazy from hq.platform.mcp import listing
@@ -688,7 +688,8 @@ class ConnectionPageView(PageMixin, TemplateView):
         context["request_path"] = found
         context["connection"] = found.connection
         context["posture"] = estate_posture(connection_catalog(principal=web_principal(self.request.user)))
-        context["tables"] = connection_tables.panel(context["posture"], found)
+        context["posture_guide"] = posture_guide()
+        context["tables"] = connection_tables.panel(found)
         # Whoever opened the panel is looking at these readings now, so it
         # asks for those that are due once it is showing.
         context["ask_readings"] = worth_asking("page", "connection")

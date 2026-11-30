@@ -184,7 +184,7 @@ playbook's command), `host`, `correlation` and `state`.
 - Each is a read under the caller's own `read` grant.
 - A hold is its asker's alone (`approvals.own_held_request`, as a task is): another
   caller's id answers `not_found`, as an id nothing holds does.
-- A run shows what Jobs shows of it: its machines, who asked and approved it,
+- A run shows what Runs shows of it: its machines, who asked and approved it,
   its worker while one runs it, and each task's host, name, outcome and
   message (`run_reads`), never the rest of the worker's report.
 
@@ -415,11 +415,12 @@ is the scheduled `registry.refresh` job (`manage.py refresh_public_registry
 --force` by hand). It runs daily and when a sweep finds an image it has not
 read, and no caller triggers it.
 
-`connections` returns the estate half of the connections page. The
-page also shows how the request being answered reached HQ (network admission,
-transport, proxy identity and the caller's first hop). A read has no such
-request, so its `request` is null. Everything else is the same object the page
-renders, and a parity test holds the two equal.
+`connections` returns the estate half of the connections page. How the
+request being answered reached HQ (network admission, transport, proxy
+identity and the caller's first hop) is Your connection's, which
+`request.path` reads. A read has no such request, so its `request` is null.
+Everything else is the same object the page renders, and a parity test holds
+the two equal.
 
 Every list and detail read takes `fields`, a field mask in the AIP-161
 convention: `?fields=observed_at,items.waiting` over HTTP, a list of paths to
@@ -1162,7 +1163,7 @@ call's answer.
 Every answer carries a `statusMessage`, since a client shows the last one it
 was sent. A hold's is the sentence the approval card and the audit log say the
 hold by (`approval_review.asked`), then where it stands. Queued work's is how
-Jobs says it stands (`work_runs.standing_of`). While it waits, it adds the
+Runs says it stands (`work_runs.standing_of`). While it waits, it adds the
 review page's absolute address (`hq_self.site_url`, built from the declared
 site host, never from the request).
 
