@@ -17,9 +17,11 @@ from .moments import moment
 from .sequences import Example, Read, SequenceSpec, StepSpec
 lazy from .facts import stored_snapshots
 lazy from .findings import unit as units
-lazy from .infrastructure import enabled_resources
+lazy from .projection import read_once
 
 if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ManagedResource
+
     from .findings.unit import UnitState
 
 # The rule that raises a timer whose step failed or stalled, which groups
@@ -91,23 +93,19 @@ def _rows() -> dict[str, UnitState]:
     return {row.unit: row for row in rows if row.unit}
 
 
-def _way(rows: dict[str, UnitState], name: str) -> UnitWay:
+def _way(record: ManagedResource) -> UnitWay:
+    rows = read_once("unit_flow.rows", _rows)
+    name = str((record.spec or {}).get("unit", ""))
     unit = rows.get(name) or units.unit_state({"unit": name})
     return UnitWay(unit, rows.get(unit.activates) if unit.activates else None)
-
-
-def _subjects() -> dict[str, UnitWay]:
-    rows = _rows()
-    records = (record for record in enabled_resources() if record.kind == UNIT_KIND)
-    return {record.key: _way(rows, str((record.spec or {}).get("unit", ""))) for record in records}
 
 
 UNIT_WAY = SequenceSpec(
     "unit",
     (SCHEDULE, RUN),
     about=lambda way: way.unit.label,
-    subjects=_subjects,
     record=UNIT_KIND,
+    subject=_way,
     finds=STALLED_RULE,
     examples={
         "due": Example("standard", "severino-hq-backup-timer", SCHEDULE, IDLE),

@@ -34,7 +34,6 @@ from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
-lazy from .infrastructure import enabled_resources
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -240,10 +239,8 @@ def _about(_deploy: Deploy) -> str:
     return "Deploy"
 
 
-def _subjects() -> dict[str, Deploy]:
-    found = repositories()
-    records = (record for record in enabled_resources() if record.kind == KIND)
-    return {record.key: Deploy(record, found.get(str((record.spec or {}).get("repository", "")))) for record in records}
+def _subject(record: ManagedResource) -> Deploy:
+    return Deploy(record, repositories().get(str((record.spec or {}).get("repository", ""))))
 
 
 def _carried(deploy: Deploy) -> str:
@@ -286,8 +283,8 @@ DEPLOYS = SequenceSpec(
     "deploy",
     (MERGED, COMPOSE, APPROVAL, CHECKS, REHEARSE, DEPLOY, PRODUCTION),
     about=_about,
-    subjects=_subjects,
     record=KIND,
+    subject=_subject,
     finds=ON_ITS_WAY,
     explains=frozenset({"NotDelivered"}),
     examples={

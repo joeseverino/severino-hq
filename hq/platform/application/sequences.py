@@ -13,11 +13,11 @@ its workflows as it declares its commands, through its integration's
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import Annotated, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 
 from django.db.models import QuerySet
 
-lazy from hq.domains.control_plane.models import ManagedResource, OperationFlow, OperationRequest
+lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing, StandingAnswer
@@ -32,6 +32,7 @@ lazy from .domains import host_specs
 lazy from .entity_links import entity_link
 lazy from .findings.model import Finding, FindingEstate, FindingRule, Held, Notice, opens
 lazy from .findings.steps import Does
+lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import read_once
@@ -39,6 +40,9 @@ lazy from .routes import reverse
 lazy from .tone import Tone
 lazy from .url_query import with_query
 lazy from .work_runs import run_url
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ManagedResource
 
 # What a step queues once the operation it asked ends, however it ended:
 # handed that operation and what it carries, the record of what it queued.
@@ -425,8 +429,9 @@ class SequenceSpec[Subject]:
     name: str
     steps: tuple[StepSpec[Subject], ...]
     about: Callable[[Subject], str]
-    # Each subject on its way, or that was, by its key, now: one read for them all.
-    subjects: Callable[[], Mapping[str, Subject]]
+    # Each subject on its way, or that was, by its key, now: one read for them
+    # all. A workflow of records declares ``subject`` instead.
+    subjects: Callable[[], Mapping[str, Subject]] | None = None
     examples: Mapping[str, Example] = field(default_factory=dict)
     # The one press a subject offers, by its capability's name, which only
     # the step that takes it (``StepSpec.takes``) makes the person's.
@@ -444,6 +449,8 @@ class SequenceSpec[Subject]:
     # draws the subject's way, its health reads under way while that is,
     # and a step's finding is about it.
     record: str = ""
+    # The subject each enabled record of that kind is, under the record's key.
+    subject: Callable[[ManagedResource], Subject] | None = None
     # The key a subject's operations are filed under (``flow``), where its steps are operations.
     filed_as: Callable[[Subject], str] | None = None
     # What speaks of a step that failed and declares no finding of its own,
@@ -455,6 +462,8 @@ class SequenceSpec[Subject]:
     explains: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
+        if (self.subjects is None) == (self.subject is None) or (self.subject and not self.record):
+            raise ValueError(f"{self.name} declares its subjects, or its record and the subject each one is.")
         if strays := [name for name, each in self.examples.items() if each.at and each.at not in self.steps]:
             raise ValueError(f"The examples {strays} of {self.name} stand at a step it does not declare.")
         declares = self.finds or any(step.finds for step in self.steps) or self.explains
@@ -472,7 +481,13 @@ class SequenceSpec[Subject]:
     def now(self) -> Mapping[str, Subject]:
         """Each subject by its key, read once for every reader in a projection scope."""
 
-        return read_once(f"sequences.{self.name}", self.subjects)
+        return read_once(f"sequences.{self.name}", self.subjects or self._records)
+
+    def _records(self) -> Mapping[str, Subject]:
+        made = self.subject
+        if made is None:
+            return {}
+        return {record.key: made(record) for record in enabled_resources() if record.kind == self.record}
 
     def read(self, key: str) -> Sequence:
         """The way of the subject ``key`` names."""
