@@ -157,7 +157,7 @@ READING_AGE = Part(
 TOPOLOGY_MAP = _part(
     "topology_map",
     "The map of how things connect, laid out and filtered by its own script, each node's edges stated from it.",
-    *("topology-detail", "topology-kind-*", "topology-kind-mark", "topology-lane", "topology-map"),
+    *("topology-detail", "topology-lane", "topology-map"),
     *("topology-node", "topology-node-*", "topology-node-degree", "topology-node-link", "topology-node-list"),
     *("topology-node-select", "topology-node-title", "topology-workspace"),
     *("relation-arrow", "relation-kind", "relation-link", "relation-list", "relation-other", "relation-reading"),
@@ -166,8 +166,9 @@ TOPOLOGY_MAP = _part(
     drawing_of="control_plane/topology.html",
     rules="""
     **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
-    that narrows it, a lane of cards for each kind, and the one panel beside the lanes that holds the
-    selected node, never a card. The lanes share one grid of card-wide tracks: a lane spans the row,
+    that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
+    and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
+    its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks: a lane spans the row,
     its heading over its cards in those tracks, so a heading always stands over what it heads, and a
     lane of one card takes one track beside the next. The edges a node stands at the end of are
     `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to

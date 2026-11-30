@@ -24,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted, field_label
+from hq.platform.application.labels import dotted, field_label, plural
 from hq.platform.application.moments import span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
@@ -891,6 +891,12 @@ class ProviderSpec:
         anchor of its history and is listed nowhere."""
 
         return self.sourced is not None and not self.sourced(resource)
+
+    @property
+    def many(self) -> str:
+        """What many of them are called."""
+
+        return self.label_plural or plural(self.label)
 
     @property
     def sweeps(self) -> bool:

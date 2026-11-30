@@ -130,10 +130,6 @@
   --cat-other: light-dark(#6b6b73, #a4a4ad);
 
   /* Topology node kinds: the same kind of set as --cat-*, for the graph. */
-  --topology-controller: light-dark(#6c7480, #9aa2ae);
-  --topology-ability: light-dark(#7b68a6, #a996d8);
-  --topology-target: light-dark(#b5762d, #d99a52);
-  --topology-resource: var(--ok);
   --topology-lane-head: 44px;
 
   /* Print is a different medium: its ink is ink, not the screen palette. */

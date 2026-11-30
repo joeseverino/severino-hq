@@ -1,7 +1,8 @@
 {% comment %}
 The map of a graph, drawn by {% include "partials/_topology_map.html" %} from
 what TopologyView hands its page: the bar that narrows it, its lanes of node
-cards (topology_groups, a lane for each kind), and beside them the one panel
+cards (topology_groups, a lane for each kind) under the legend of their edges'
+tones (topology_legend), and beside them the one panel
 that holds the selected node's details (topology_detail, drawn by
 control_plane/_topology_node_body.html), never inside a card. It is useful
 HTML before any script: a card's select control is a link that focuses the
@@ -33,6 +34,8 @@ drawn from it, and a page of one map takes the topology page's own.
 
   <div class="topology-workspace">
   <div class="topology-map" id="{{ map_region }}" tabindex="-1" role="region" aria-label="Map lanes">
+    {% comment %}What each card's edge color says, from the tones the cards stand in.{% endcomment %}
+    {% if topology_legend.legend_keys %}{% include "partials/_chart_legend.html" with drawing=topology_legend only %}{% endif %}
     {% for group in topology_groups %}{% if group.items %}
       {% comment %}
         A card names the node and selects it. Its details render once, in the
@@ -45,7 +48,7 @@ drawn from it, and a page of one map takes the topology page's own.
             <article
               class="topology-node topology-node-{{ item.node.kind }} {{ item.node.status|tone_class }}"
               data-topology-node="{{ item.node.id }}"
-              data-topology-node-kind="{{ item.node.kind }}"
+              data-topology-node-kind="{{ item.lane }}"
               data-topology-neighbors="{{ item.neighbors }}"
               data-topology-search-text="{{ item.node.label }} {{ item.node.name }} {{ item.node.subtitle }} {{ item.node.summary }} {{ item.node.detail }}"
               data-topology-body="{{ item.body_url }}"
@@ -59,7 +62,6 @@ drawn from it, and a page of one map takes the topology page's own.
             </article>
           {% endfor %}
         </div>
-      {% aside %}<span class="swatch topology-kind-mark topology-kind-{{ group.kind }}" aria-hidden="true"></span>
       {% endsection %}
     {% endif %}{% empty %}
       {% if active_lens %}

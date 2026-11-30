@@ -160,6 +160,8 @@ span.row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2) va
   border-radius: var(--radius-pill); background: var(--slot, currentColor);
 }
 .swatch-key, .brand::before { border-radius: var(--radius-sm); }
+/* A mark keying a state takes the color its tone draws a mark in. */
+:is(.swatch, .swatch-key):is(.tone-good, .tone-attention, .tone-serious, .tone-neutral) { --slot: var(--tone-mark); }
 /* `.chart-scroll` has no rule on purpose: a chart has no floor, so there is nothing to scroll, and an end label hangs into the card's padding. */
 /* Fills the card at a height this sheet decides: its parts are rectangles and rules, so `preserveAspectRatio="none"` stretches them truthfully, the labels are HTML so no type stretches, and a floor could only ever turn into a scrollbar. */
 .bar-chart {

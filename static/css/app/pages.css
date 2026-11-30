@@ -41,13 +41,7 @@
 .topology-lane { grid-column: 1 / -1; min-width: 0; }
 .topology-lane:not(:has(.topology-node:not([hidden]) ~ .topology-node:not([hidden]))) { grid-column: auto; }
 .topology-lane:not(:has(.topology-node:not([hidden]))) { display: none; }
-.topology-kind-mark { background: var(--muted); }
-.topology-kind-controller { background: var(--topology-controller); }
-.topology-kind-connection { background: var(--accent-2); }
-.topology-kind-ability { background: var(--topology-ability); }
-.topology-kind-resource { background: var(--topology-resource); }
-.topology-kind-target { background: var(--topology-target); }
-.topology-kind-dependency { background: var(--muted-2); }
+.topology-map > .chart-legend { grid-column: 1 / -1; margin: 0; }
 /* A node's name is its identity, so it is never cut: it takes the card's
    whole width and wraps only at its seams or spaces. The count of its links
    stands at the end of the line under it, beside what kind of thing it is, so

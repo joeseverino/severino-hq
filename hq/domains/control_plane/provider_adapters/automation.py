@@ -170,7 +170,7 @@ SOURCE = ProviderSpec(
         # repository moves, and HQ's runner, which holds its token, claims it.
         "reconcile": locked("Nothing to apply. HQ scans it when its default branch moves."),
     },
-    label="Playbooks",
+    label="Playbook repository",
     declaration_only=True,
     hostnames=None,
     # The Playbooks page draws everything about the source: its scans, its

@@ -19935,7 +19935,7 @@
         "x-enumDescriptions": {
           "adguard.rewrite": "Internal DNS record",
           "automation.operation": "Playbook",
-          "automation.source": "Playbooks",
+          "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
           "cloudflare.dns_record": "Public DNS record",
           "cloudflare.zone": "Domain",
@@ -31757,7 +31757,7 @@
           "adguard.query_summary": "DNS lookups",
           "adguard.rewrite": "Internal DNS record",
           "automation.operation": "Playbook",
-          "automation.source": "Playbooks",
+          "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
           "cloudflare.access_app": "Access application",
           "cloudflare.access_service_token": "Access service token",
