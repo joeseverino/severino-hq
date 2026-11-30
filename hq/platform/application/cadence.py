@@ -53,7 +53,7 @@ from .action_links import READ_NOW_CAPABILITY
 from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
-from .derivations import asked_ahead, holds_until, passed, present, since
+from .derivations import asked_ahead, passed, present, since
 from .integration_specs import CapabilitySpec, requested
 from .moments import Span
 from .projection import read_once
@@ -174,10 +174,9 @@ def recently_used(now: float | None = None) -> bool:
         touched = marker.stat().st_mtime
     except OSError:
         return False
-    if (time.time() if now is None else now) - touched > window:
-        return False
-    holds_until(datetime.fromtimestamp(touched + window, tz=UTC))
-    return True
+    # On the derivations' clock, which holds the answer until the window closes.
+    at = None if now is None else datetime.fromtimestamp(now, tz=UTC)
+    return not passed(datetime.fromtimestamp(touched + window, tz=UTC), now=at)
 
 
 def note_controller() -> None:

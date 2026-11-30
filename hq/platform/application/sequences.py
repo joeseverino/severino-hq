@@ -243,6 +243,13 @@ class Read:
         if self.by and not _admitted(self.by):
             raise ValueError(f"A step is moved by {self.by!r}, which is no admitted provider.")
 
+    def reached(self, moment: datetime) -> bool:
+        """Whether ``moment`` had come when the record was read: a fact of the
+        record, which holds no answer on the clock. Held until a moment that
+        passed after the read, an answer would be spent before it was stored."""
+
+        return self.as_of >= moment if self.as_of is not None else reached(moment)
+
 
 @dataclass(frozen=True, slots=True)
 class Lines:
@@ -351,7 +358,7 @@ class StepSpec[Subject]:
             return None
         standing, until = (
             read.standing,
-            read.until if read.until is not None and not reached(read.until, now=read.as_of) else None,
+            read.until if read.until is not None and not read.reached(read.until) else None,
         )
         if until is not None:
             standing = replace(standing, state=IDLE, word=f"Until {when_at(read.until)}")
@@ -359,7 +366,7 @@ class StepSpec[Subject]:
             self.stalls_after
             and standing.state in _UNDER_WAY
             and standing.since
-            and reached(standing.since + self.stalls_after, now=read.as_of)
+            and read.reached(standing.since + self.stalls_after)
         ):
             stood = f"{standing.label} for more than {Span(self.stalls_after)}"
             standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))

@@ -2,12 +2,14 @@
 with its own Adopt and Reject, and Adopt all and Reject all, each press writing
 what it says; and where a worker is missing, how to set one up."""
 
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from hq.domains.control_plane.models import AdoptedCatalog, ApprovalRequest, OperationRequest, SourceProposal
 from hq.platform.application.derivation_testing import frozen
@@ -79,8 +81,9 @@ class PlaybooksPageTests(TestCase):
         return SourceProposal.objects.order_by("-pk").first()
 
     def test_the_page_reads_the_adopted_catalog_once_within_its_query_budget(self):
-        # Held still, so a minute turning between the two asks expires nothing.
-        with frozen():
+        # Held still, so a minute turning between the two asks expires nothing,
+        # and an hour after the estate was read, which no answer may outlast.
+        with frozen(timezone.now() + timedelta(hours=1)):
             self.page()
             with CaptureQueriesContext(connection) as queries:
                 self.page()
