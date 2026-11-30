@@ -12,7 +12,7 @@ from dataclasses import replace
 from datetime import timedelta
 
 from hq.domains.control_plane.names import normalized_hostname
-from hq.platform.application.labels import dotted
+from hq.platform.application.labels import dotted, lower_first
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.providers import service_facets
 
@@ -198,7 +198,8 @@ def machine_links(record: MachineRecord) -> dict[str, object]:
     presence = record["presence"]
     links: dict[str, object] = {
         "reached_links": tuple(
-            (_reached_through(record, ref), ref in record["unanswered"]) for ref in record["reached_by"]
+            (_reached_through(record, ref), lower_first(record["troubled"].get(ref, "")))
+            for ref in record["reached_by"]
         ),
         "labeled_addresses": (),
         "tailscale_version": "",

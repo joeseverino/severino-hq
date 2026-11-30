@@ -10,6 +10,7 @@ from django.views.generic import TemplateView
 from hq.platform.application.containers.state import ContainerCount
 from hq.platform.application.entity_links import entity_link
 from hq.platform.application.hq_self import LABEL as HQ_LABEL
+from hq.platform.application.labels import lower_first
 from hq.platform.application.machine_context import (
     machine_links,
     problem_parts,
@@ -70,7 +71,7 @@ class MachineListView(RecordListMixin, TemplateView):
         "state",
         "tone",
         "reached_by",
-        "unanswered",
+        "troubled",
         "containers.name",
         "running",
         "containers_visible",
@@ -108,7 +109,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
 
     roles = tuple(Cell.chip(role["label"], role["detail"]) for role in item["roles"])
     name = Cell.of(entity_link("machine", item["name"]))
-    unanswered = set(item["unanswered"])
+    troubled = item["troubled"]
     if item["containers"]:
         containers = Cell(ContainerCount(item["running"], len(item["containers"])).said)
     else:
@@ -126,7 +127,7 @@ def _machine_cells(item: dict) -> tuple[Cell, ...]:
             lines=tuple(
                 replace(
                     Cell.of(entity_link("connection", ref)),
-                    parts=(Cell("not answering", muted=True),) if ref in unanswered else (),
+                    parts=(Cell(lower_first(troubled[ref]), muted=True),) if ref in troubled else (),
                 )
                 for ref in item["reached_by"]
             )

@@ -1377,7 +1377,7 @@
               "hq_hostnames",
               "reached_by",
               "opened_by",
-              "unanswered",
+              "troubled",
               "resources",
               "containers",
               "containers.name",
@@ -19434,12 +19434,12 @@
           "tone": {
             "$ref": "#/components/schemas/MachineRow/properties/tone"
           },
-          "unanswered": {
-            "description": "Those of `reached_by` that did not answer their last check.",
-            "items": {
+          "troubled": {
+            "additionalProperties": {
               "type": "string"
             },
-            "type": "array"
+            "description": "Each of `reached_by` that is not working, to its state.",
+            "type": "object"
           },
           "url": {
             "$ref": "#/components/schemas/MachineRow/properties/url"
@@ -19465,7 +19465,7 @@
           "hq_hostnames",
           "reached_by",
           "opened_by",
-          "unanswered",
+          "troubled",
           "resources",
           "containers",
           "running",
@@ -19603,8 +19603,8 @@
           "tone": {
             "$ref": "#/components/schemas/MachineRowPartial/properties/tone"
           },
-          "unanswered": {
-            "$ref": "#/components/schemas/MachineRecord/properties/unanswered"
+          "troubled": {
+            "$ref": "#/components/schemas/MachineRecord/properties/troubled"
           },
           "url": {
             "$ref": "#/components/schemas/MachineRowPartial/properties/url"
@@ -22065,7 +22065,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
         "type": "string"
       },
       "OperationAsked": {

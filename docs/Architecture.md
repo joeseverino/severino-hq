@@ -1914,6 +1914,39 @@ after the next one. That list is the worker's word, so a worker that lies can
 only make the early refusal wrong. The worker's own check at the claim still
 holds.
 
+#### Whether each machine lets the login in
+
+A login the worker holds can still be refused by the machine, which a scan
+cannot see, so HQ asks before a run needs it (`automation_logins`). The pairs
+come from the adopted manifests alone: each playbook plays as its privilege's
+profile (`playbook_reach.login_profile`) on every machine it is written for and
+every one in its `delegates_to`, where the newest scan says the worker has that
+login (`playbook_reach.logins`). Nothing declares them a second time.
+
+HQ's hourly work "Login check" (`host_work`) queues one try per profile, a
+scan of one of that profile's playbook records, so only the worker lent that
+profile's keys claims it (`automation.operation:scan`).
+The worker tries each named machine's login by its key alone
+(`hq_runner/logins.py`): OpenSSH with `-N` and the run's own options, killed
+once it says it authenticated. It opens no session, runs no command or shell,
+never escalates, and holds no key beyond the ones its runs use. A refused key
+is tried once an hour, never in a loop, so a host's ban on failed logins is
+never tripped.
+
+The probe lives in the worker because the worker alone holds these keys: no
+controller pass is lent a runner transport's identity (`Pass.lends` in
+`controller/host/controller.go`), and that invariant is not to change.
+
+What it finds is the `automation.login` reading, one record per machine and
+profile, each naming the runner connection it tried, and HQ refuses a record
+for a login it did not ask that worker to try. A refused login, while a
+playbook still plays as it there, is the `login-refused` finding on its
+machine, naming the playbooks it blocks and the `authorized_keys` line to add.
+It refuses a run there before it starts (`playbook_reach.reached`, the refused
+pairs in `details.refused`), holds an app update's approval, and makes the SSH
+connection to that machine read Credential refused, since a connection is only
+as good as the weakest login HQ needs of it (`connections.lifecycle`).
+
 A run through the `read` login never escalates. The worker sets
 `ansible_become` to false as an extra var, after the run's parameters, so no
 parameter can turn it back on (`ansible.extravars`). An extra var is the one
