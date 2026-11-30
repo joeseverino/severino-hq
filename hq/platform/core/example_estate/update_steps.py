@@ -20,7 +20,9 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
 )
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
+from hq.platform.core.audit import stamped
 
+from . import doors
 from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import store
 from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
@@ -33,6 +35,10 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # run installs.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 APPLIED, MERGED_SINCE, HOST_CHANGED = "applied", "not-applied-merged-since", "applied-host-changed"
+# The approval's steps in the order each queues the next, and how long each
+# waits for its worker and then takes.
+_PREVIEW, _MERGE, _APPLY = range(3)
+_CLAIMED, _TOOK = timedelta(seconds=5), timedelta(seconds=40)
 # What the machine says only a host run installs, and the command that runs it.
 _HOST_HALF = {"host_changed": ["roles/apps_pull"], "host_run": f"ansible-playbook host.yml --limit {MACHINE}"}
 # The steps a run stops on when the host refuses to start the pull.
@@ -161,7 +167,7 @@ def approval(owner, ended: str) -> None:
     queued as its approval queues it and ended as its worker leaves it."""
 
     from hq.domains.control_plane.models import OperationRequest
-    from hq.platform.application.app_update_approval import applier, updates_of
+    from hq.platform.application.app_update_approval import APPLY, applier, updates_of
     from hq.platform.application.app_update_deployments import UNNAMED
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
@@ -192,13 +198,30 @@ def approval(owner, ended: str) -> None:
         {"host": MACHINE, "task": task, "outcome": outcome, "message": said, "warnings": [], "data": ""}
         for task, outcome, said in _REFUSED
     ]
-    at = timezone.now() - timedelta(minutes=5)
+    # The press five minutes ago, and each step after it queued a minute after the one before.
+    pressed = timezone.now() - timedelta(minutes=5)
+    queued = {step: pressed + timedelta(minutes=step) for step in (_PREVIEW, _MERGE, _APPLY)}
 
-    def record(resource, action, state, *, asked, result):
+    def queue(resource, action, asked, step):
+        """``asked`` queued as ``step``'s door queues it: the press is the
+        person's on the web, each later step HQ's as the controller reports
+        the one before it ended (``resource_operations.follow``)."""
+
         fields = asked_fields(web_principal(owner), reason="", **asked)
-        operation, _ = enqueue(action, lambda: (resource, fields), flow=filed)
-        finished = {"state": state, "result": result, "claimed_at": at, "completed_at": at}
-        OperationRequest.objects.filter(pk=operation.pk).update(**finished)
+        press = step == _PREVIEW
+        door = doors.page("command", name=APPLY) if press else doors.controller("report")
+        stamp = {"created_at": queued[step], **({"user": owner} if press else {})}
+        with stamped(lambda *_: stamp), door:
+            operation, _ = enqueue(action, lambda: (resource, fields), flow=filed)
+        return operation
+
+    def record(resource, action, state, *, step, asked, result):
+        operation = queue(resource, action, asked, step)
+        claimed = queued[step] + _CLAIMED
+        finished = {"state": state, "result": result, "claimed_at": claimed, "completed_at": claimed + _TOOK}
+        OperationRequest.objects.filter(pk=operation.pk).update(
+            created_at=queued[step], updated_at=claimed + _TOOK, **finished
+        )
         return operation
 
     carried = dict(applies)
@@ -209,10 +232,17 @@ def approval(owner, ended: str) -> None:
     }
     previewed = {**applies, "parameters": {"revision": update["head"]}, CHECK: True, THEN: UPDATE.then(**merging)}
     if ended == PREVIEW_QUEUED:
-        enqueue("run", lambda: (playbook, asked_fields(web_principal(owner), reason="", **previewed)), flow=filed)
+        queue(playbook, "run", previewed, _PREVIEW)
         return
     if ended == PREVIEW_FAILED:
-        record(playbook, "run", "failed", asked=previewed, result={"message": "A task failed.", "events": events})
+        record(
+            playbook,
+            "run",
+            "failed",
+            step=_PREVIEW,
+            asked=previewed,
+            result={"message": "A task failed.", "events": events},
+        )
         return
     # The machine has never pulled, as a host first applied to says.
     first = {"revision": update["head"], "last_attempt": "", "ok": False}
@@ -220,6 +250,7 @@ def approval(owner, ended: str) -> None:
         playbook,
         "run",
         "succeeded",
+        step=_PREVIEW,
         asked=previewed,
         result={"stated": {"readings": {MACHINE: {"apps.receipt": [first]}}}},
     )
@@ -235,6 +266,7 @@ def approval(owner, ended: str) -> None:
         playbook,
         "run",
         "failed" if failed else "succeeded",
+        step=_APPLY,
         asked={**applies, "parameters": {"revision": merged}, THEN: UPDATE.then(repository=repository)},
         result={"message": "A task failed.", "events": events, **refused}
         if failed
@@ -274,6 +306,7 @@ def approval(owner, ended: str) -> None:
         pull,
         "merge",
         "succeeded",
+        step=_MERGE,
         asked=merging,
         result={"status": {"merge_sha": merged}, THEN: {"run": str(applied.pk)}},
     )
