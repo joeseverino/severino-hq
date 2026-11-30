@@ -274,6 +274,14 @@ is refused the audit log (`read_audit_log`) and the calendar
   data, so System, Errors and the `server_errors` read take `read_audit_log`,
   as the audit log does, and the 500 page links its request id to the error's
   page only for a reader who may open it.
+- A tool the controller runs, locally or over SSH, that exits non-zero
+  reaches HQ as its step, its exit code and the last line it wrote to stderr
+  (`Commands.result` in `controller/providers/commands.go`). That line is
+  clipped and has every secret the controller learned struck
+  (`runtime.LastLine`, [Architecture](Architecture.md#the-controller)), then
+  shows on HQ's pages and to agents as the failure's reason, so a value the
+  tool prints that the controller never learned shows with it. Nothing else
+  the tool writes to stderr leaves the controller.
 - Anonymous liveness and readiness probes disclose only component state;
   readiness fails on database, migration, or writable-storage problems.
 - SQLite is opened with `journal_mode=WAL`, `foreign_keys=ON`,
