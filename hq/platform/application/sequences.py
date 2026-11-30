@@ -435,6 +435,9 @@ class SequenceSpec[Subject]:
     # operation's action: handed the operation and what it carries (its
     # ``then``), it answers what it queued (``resource_operations.follow``).
     follow_ons: Mapping[str, FollowOn] = field(default_factory=dict)
+    # What a step asks for as the operation it asked starts, by that
+    # operation's action, handed the same (``resource_operations.follow``).
+    starts: Mapping[str, FollowOn] = field(default_factory=dict)
     # The read set (``core.live``) a page asks again on while a step is under way.
     follows: str = "estate"
     # The kind of record each subject is, by its key, where one is: its page
@@ -598,11 +601,12 @@ class SequenceSpec[Subject]:
         return self.now().get(resource.key) if reasons and reasons <= self.explains else None
 
 
-def follow_on(then: dict[str, Any], action: str) -> FollowOn | None:
-    """The step the workflow ``then`` names (``SequenceSpec.then``) follows an operation of ``action`` with."""
+def follow_on(then: dict[str, Any], action: str, *, started: bool = False) -> FollowOn | None:
+    """The step the workflow ``then`` names (``SequenceSpec.then``) follows an
+    operation of ``action`` with, or asks for as it starts where ``started``."""
 
     found = named(str(then.get(SEQUENCE) or ""))
-    return found.follow_ons.get(action) if found else None
+    return (found.starts if started else found.follow_ons).get(action) if found else None
 
 
 def named(name: str) -> SequenceSpec | None:

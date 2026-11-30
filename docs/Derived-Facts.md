@@ -900,6 +900,17 @@ moves. The record's status is the merge commit (`merge_sha`), or a refused
 merge's reason (`refused`): `head_moved`, `not_mergeable`, `checks_failing`,
 `checks_pending` or `not_installed`.
 
+A `github.deployment` record is an app update's newest apply on one machine:
+its repository, the environment named for the machine, the commit, the run
+and the state its status is to say. Its `reconcile` finds that commit's
+deployment to the environment whose payload names the run, makes one where
+none does (the default branch never merged in, no status context required),
+and posts the state with the run's page as its log, unless its newest status
+says it already, under a token for that one repository with Deployments
+write. It reports no status: GitHub's `deployment_status` event and the
+repository's reading, whose deployments each name the run their payload
+carries (`run`), say how it stands.
+
 `hq.platform.application.github_estate` joins a project to its repository by
 URL and queues what waits on a person: a deploy held for approval, a failing
 default branch, a deploy that failed its own verification, serious alerts, an

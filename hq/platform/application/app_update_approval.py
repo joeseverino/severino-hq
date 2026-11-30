@@ -32,12 +32,12 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
-from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
+from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
 from .work_runs import StatedKind
-lazy from . import cadence
+lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
@@ -396,7 +396,7 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            THEN: SEQUENCE.then(),
+            THEN: SEQUENCE.then(repository=command.repository),
         },
         reason="",
         consented=consented,
@@ -413,7 +413,11 @@ def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
     if (run.input or {}).get(CHECK) is True:
         return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
-    return {"read": list(CONTAINER_CHANGED)}
+    try:
+        deployed = deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
+    except PolicyError as refused:
+        deployed = {"refused": str(refused)}
+    return {"read": list(CONTAINER_CHANGED), **deployed}
 
 
 def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
@@ -428,9 +432,12 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
         raise PolicyError("The pull request was approved at another head since, so nothing merged.")
     # The merge is a step of each update its preview is.
     filed = SEQUENCE.flow(*preview.flows.filter(sequence=SEQUENCE.name).values_list("key", flat=True))
-    merge = queue_carried_merge(
+    # Keyed on the preview, so a merge GitHub refused is asked again by the next approval at the same head.
+    merge = queue_carried(
         pull,
+        OperationRequest.Action.MERGE,
         asked=preview,
+        once=f"merge:{pull.pk}:{pull.spec['head_sha']}:{preview.pk}",
         carries={"head_sha": pull.spec["head_sha"], "apps": then.get("apps"), THEN: then.get(THEN)},
         flow=filed,
     )
@@ -456,7 +463,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         "revision": manifest.revision,
         "parameters": _parameters(manifest, sha),
         "hosts": hosts,
-        THEN: SEQUENCE.then(),
+        THEN: SEQUENCE.then(repository=str(then.get("repository", ""))),
     }
     filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}

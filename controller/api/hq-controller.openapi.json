@@ -4379,6 +4379,68 @@
         ],
         "type": "object"
       },
+      "GitHubDeploymentSpec": {
+        "additionalProperties": false,
+        "description": "A github.deployment declaration: the deployment an apply makes, and the state its status is to say.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/GitHubDeploymentSpecRepository"
+          },
+          "environment": {
+            "description": "The environment, named for the machine the apply runs on.",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit the apply runs.",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "run": {
+            "description": "The apply's run, by its ID, which its deployment's payload names.",
+            "pattern": "^[0-9a-f-]{36}$",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GitHubDeploymentState"
+          },
+          "log_url": {
+            "description": "The run's page, which its status links as the log.",
+            "maxLength": 2000,
+            "pattern": "^https://",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "environment",
+          "sha",
+          "run",
+          "state",
+          "log_url"
+        ],
+        "type": "object"
+      },
+      "GitHubDeploymentSpecRepository": {
+        "description": "The repository, as owner/name.",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+        "type": "string"
+      },
+      "GitHubDeploymentState": {
+        "type": "string",
+        "description": "The state HQ asks a github.deployment's newest status to say.",
+        "enum": [
+          "in_progress",
+          "success",
+          "failure"
+        ],
+        "x-enum-varnames": [
+          "GitHubDeploymentStateInProgress",
+          "GitHubDeploymentStateSuccess",
+          "GitHubDeploymentStateFailure"
+        ]
+      },
       "GitHubFailingConclusion": {
         "type": "string",
         "description": "A conclusion that fails a check, a job or a run, as GitHub words it.",
@@ -7956,6 +8018,7 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.deployment",
           "github.installation",
           "github.open_pull_request",
           "github.profile",
@@ -8032,6 +8095,7 @@
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
+          "ResourceKindGitHubDeployment",
           "ResourceKindGitHubInstallation",
           "ResourceKindGitHubOpenPullRequest",
           "ResourceKindGitHubProfile",

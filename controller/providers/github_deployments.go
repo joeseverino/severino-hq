@@ -9,6 +9,7 @@ import (
 
 	"github.com/joeseverino/severino-hq/controller/host"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 )
 
 // What the GitHub App reads of a repository's deployments: the newest to each
@@ -40,6 +41,9 @@ type GitHubDeployment struct {
 	// merged pull request that brought the commit, nil where none did.
 	Subject     string             `json:"subject,omitempty"`
 	PullRequest *GitHubReleasePull `json:"pull_request,omitempty"`
+	// Run is the HQ run its payload names, as an app update's apply makes
+	// one (githubDeploy); "" for a deployment another tool made.
+	Run string `json:"run,omitempty"`
 }
 
 // GitHubReleasePull is the merged pull request a release's commit came from.
@@ -85,7 +89,8 @@ func (g *githubRepository) deployments(ctx context.Context) ([]GitHubDeployment,
 // and the pull request that merged it. A release keeps its
 // outcome once a newer one goes live and GitHub marks it inactive.
 func (g *githubRepository) deployment(ctx context.Context, deployment githubapi.Deployment, release bool) (GitHubDeployment, error) {
-	record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payloadImage(deployment.Payload), Verified: []GitHubVerification{}}
+	payload := payloadOf(deployment.Payload)
+	record := GitHubDeployment{Environment: deployment.Environment, SHA: deployment.Sha, CreatedAt: deployment.CreatedAt, Image: payload.Image, Run: payload.Run, Verified: []GitHubVerification{}}
 	statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(deployment.ID), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(githubStatusesPage)}))
 	if err != nil {
 		return record, err
@@ -155,16 +160,21 @@ func (g *githubRepository) approver(ctx context.Context, link string) (string, e
 	return approver, nil
 }
 
-// payloadImage is the image a deployment's payload names, or "" for a payload
-// of another shape: a creator may send any object or a string.
-func payloadImage(payload json.RawMessage) string {
-	var named struct {
-		Image string `json:"image"`
-	}
+// deploymentPayload is what a deployment's payload names: the image Deploy
+// asked production to run, or the HQ run an apply's deployment is of.
+type deploymentPayload struct {
+	Image string `json:"image,omitempty"`
+	Run   string `json:"run,omitempty"`
+}
+
+// payloadOf is what a deployment's payload names, empty for a payload of
+// another shape: a creator may send any object or a string.
+func payloadOf(payload json.RawMessage) deploymentPayload {
+	var named deploymentPayload
 	if json.Unmarshal(payload, &named) != nil {
-		return ""
+		return deploymentPayload{}
 	}
-	return named.Image
+	return named
 }
 
 // verifications is what the job that made a deployment verified before it
@@ -189,4 +199,85 @@ func (g *githubRepository) verifications(ctx context.Context, link string) ([]Gi
 		}
 	}
 	return verified, nil
+}
+
+// An app update's apply on one machine as a GitHub deployment: HQ asks it to
+// stand at a state, and GitHub's deployment_status event, which HQ reads
+// back, is the record of how it stands. The deployment is found by the run
+// its payload names before one is made, so asking again reuses it.
+
+// githubDeploymentWrite is what a deployment's token holds: Deployments
+// write, to make the deployment and post its statuses.
+var githubDeploymentWrite = githubapi.AppPermissions{Deployments: githubapi.AppPermissionsDeploymentsWrite}
+
+// GitHubDeploymentSpec is a github.deployment declaration.
+type GitHubDeploymentSpec = runtime.GitHubDeploymentSpec
+
+// githubDeploy makes the run's deployment where none is yet, then posts its
+// declared state unless its newest status says it already.
+func (r *Registry) githubDeploy(ctx context.Context, spec GitHubDeploymentSpec, _ Object, apply bool) (Result, error) {
+	which := short(spec.Sha, 7) + " of " + spec.Repository + " to " + spec.Environment
+	if !apply {
+		return Result{Changed: true, Message: "Would mark the deployment of " + which + " " + string(spec.State) + "."}, nil
+	}
+	c, err := r.githubConnection("")
+	if err != nil {
+		return Result{}, err
+	}
+	g := r.githubRepository(ctx, c, spec.Repository)
+	write := r.githubAs(ctx, c, []string{spec.Repository}, githubDeploymentWrite)
+	id, err := g.deploymentOfRun(ctx, spec)
+	if err != nil {
+		return Result{}, err
+	}
+	if id == 0 {
+		payload, _ := json.Marshal(deploymentPayload{Run: spec.Run})
+		body := githubapi.ReposCreateDeploymentJSONRequestBody{
+			Ref:         spec.Sha,
+			Environment: spec.Environment,
+			Payload:     payload,
+			Task:        "deploy",
+			Description: "Applied by HQ",
+			// The commit's checks passed before its merge; the default branch
+			// is never merged into it.
+			AutoMerge:        new(false),
+			RequiredContexts: new([]string{}),
+		}
+		made, err := json201(write.ReposCreateDeploymentWithResponse(ctx, g.owner, g.repo, body))
+		if err != nil {
+			return Result{}, err
+		}
+		if made.ID == 0 {
+			return Result{}, &ProviderError{Message: "GitHub made no deployment of " + which + "."}
+		}
+		id = made.ID
+	} else {
+		statuses, err := json200(g.api.ReposListDeploymentStatusesWithResponse(ctx, g.owner, g.repo, strconv.Itoa(id), &githubapi.ReposListDeploymentStatusesParams{PerPage: new(1)}))
+		if err != nil {
+			return Result{}, err
+		}
+		if len(statuses) > 0 && string(statuses[0].State) == string(spec.State) && statuses[0].LogURL == spec.LogURL {
+			return Result{Message: "The deployment of " + which + " is " + string(spec.State) + "."}, nil
+		}
+	}
+	body := githubapi.ReposCreateDeploymentStatusJSONRequestBody{State: githubapi.ReposCreateDeploymentStatusJSONBodyState(spec.State), LogURL: spec.LogURL}
+	if _, err := json201(write.ReposCreateDeploymentStatusWithResponse(ctx, g.owner, g.repo, strconv.Itoa(id), body)); err != nil {
+		return Result{}, err
+	}
+	return Result{Changed: true, Message: "Marked the deployment of " + which + " " + string(spec.State) + "."}, nil
+}
+
+// deploymentOfRun is the ID of the deployment of spec's commit to its
+// environment whose payload names its run, 0 where none does.
+func (g *githubRepository) deploymentOfRun(ctx context.Context, spec GitHubDeploymentSpec) (int, error) {
+	listed, err := json200(g.api.ReposListDeploymentsWithResponse(ctx, g.owner, g.repo, &githubapi.ReposListDeploymentsParams{Sha: new(spec.Sha), Environment: new(spec.Environment), PerPage: new(githubDeploymentsPage)}))
+	if err != nil {
+		return 0, err
+	}
+	for _, deployment := range listed {
+		if payloadOf(deployment.Payload).Run == spec.Run {
+			return deployment.ID, nil
+		}
+	}
+	return 0, nil
 }

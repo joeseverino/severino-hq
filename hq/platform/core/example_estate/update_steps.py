@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.github import (
 )
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
-from .names import GITHUB, MACHINE, hexed, iso
+from .names import GITHUB, HQ, MACHINE, hexed, iso
 from .sweep import store
 from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
@@ -65,6 +65,52 @@ def _moved_on(merged: str) -> None:
         REPOSITORY_KIND,
         *(
             {**each, "head": {"sha": hexed("since", merged, length=40)}}
+            if each.get("repository") == repository
+            else each
+            for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
+        ),
+    )
+
+
+def _deployed(applied, merged: str, state: str, *, told: bool = False) -> None:
+    """``applied``'s deployment to its machine on GitHub, as the apply asked
+    for it and GitHub says it stands at ``state``: in the repository's read,
+    or told by GitHub's deployment_status event since that read."""
+
+    from hq.platform.application.work_runs import run_url
+
+    repository, run = f"example/{APPS}", str(applied.pk)
+    log = f"https://{HQ}{run_url(run)}"
+    spec = {"repository": repository, "environment": MACHINE, "sha": merged, "run": run, "log_url": log}
+    ManagedResource.objects.create(
+        key=f"example-deployment-{APPS}-{MACHINE}", kind=delivery.DEPLOYMENT_KIND, spec={**spec, "state": state}
+    )
+    if told:
+        status = INBOUND[PROVIDER].facts["deployment_status"]
+        InboundEvent.objects.create(
+            provider=PROVIDER,
+            event="deployment_status.created",
+            subject=repository,
+            delivery_id=hexed("deployment", run, length=36),
+            source=InboundSource.WORKER,
+            received_at=timezone.now(),
+            outcome=InboundOutcome.APPLIED,
+            about=merged,
+            said_at=timezone.now(),
+            fact={
+                **status.read(status.example)["fact"],
+                "environment": MACHINE,
+                "run": run,
+                "state": state,
+                "url": log,
+            },
+        )
+        return
+    held = {"environment": MACHINE, "sha": merged, "run": run, "state": state, "url": log, "created_at": iso()}
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**each, "deployments": [{**held, "verified": [], "check_failed": False}, *each.get("deployments", [])]}
             if each.get("repository") == repository
             else each
             for each in ProviderInventory.objects.get(kind=REPOSITORY_KIND).records
@@ -186,7 +232,7 @@ def approval(owner, ended: str) -> None:
         playbook,
         "run",
         "failed" if failed else "succeeded",
-        asked={**applies, "parameters": {"revision": merged}},
+        asked={**applies, "parameters": {"revision": merged}, THEN: UPDATE.then(repository=repository)},
         result={"message": "A task failed.", "events": events}
         if failed
         else {
@@ -213,6 +259,13 @@ def approval(owner, ended: str) -> None:
         _stopped()
     if ended == MERGED_SINCE:
         _moved_on(merged)
+    # GitHub's event tells of the apply under way before any read holds it.
+    _deployed(
+        applied,
+        merged,
+        "in_progress" if ended == APPLYING else "failure" if failed else "success",
+        told=ended == APPLYING,
+    )
     record(
         pull,
         "merge",

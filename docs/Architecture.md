@@ -1695,14 +1695,30 @@ that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
 follow-on for the step's action once the step ends, however it ended
 (`_end`): the worker's report of a passing
 preview queues the merge once for that preview, as its requester and
-approver (`resource_operations.queue_carried_merge`), so a replayed report
+approver (`resource_operations.queue_carried`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
 at the same head; the controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
 (`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
-containers as, a failed apply's among them. An update's card keeps each
+containers as, a failed apply's among them.
+An apply is a GitHub deployment on each machine it runs on
+(`app_update_deployments`). As its run is claimed, the workflow's `starts`
+asks for one, and as it ends, its follow-on asks for how it ended: each
+writes the `github.deployment` record of the repository and the machine (the
+commit, the run, the state `in_progress`, `success` or `failure`, and the
+run's page) as the run's requester and approver
+(`infrastructure.save_carried`), and queues its reconcile once per change
+(`queue_carried`). The controller finds the deployment of that commit to the
+environment named for the machine whose payload names the run, makes one
+where none does, and posts the state unless its newest status says it,
+under a token for that repository with Deployments write alone. Its
+reconcile is automatic, so a state written while the last one was under
+way is asked again. The record is the ask: how each deployment stands is
+GitHub's `deployment_status` event, told as it arrives, else the
+repository's reading, which the apply step draws as its parts, each linking
+GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
 Every operation of an update is filed under its identity
 (`app_update_approval.update_id`), an `OperationFlow` row HQ writes as it

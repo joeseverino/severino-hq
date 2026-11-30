@@ -49,6 +49,24 @@ actions:
       x-go-type: json.RawMessage
       x-go-type-import:
         path: encoding/json
+  # HQ creates a deployment with a payload of its own, and the defaults it
+  # must override travel only when sent: GitHub merges the default branch into
+  # the ref unless auto_merge is false, and verifies every status context
+  # unless required_contexts is an empty list, so each is a pointer an empty
+  # value of which is still sent.
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.payload.oneOf
+    remove: true
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.payload
+    update:
+      x-go-type: json.RawMessage
+      x-go-type-import:
+        path: encoding/json
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.auto_merge
+    update:
+      x-go-type-skip-optional-pointer: false
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.required_contexts
+    update:
+      x-go-type-skip-optional-pointer: false
   # An alert's dependency is an inline object the slice cannot narrow; its
   # enums go, since nothing reads them and they generate bare package-level names.
   - target: $.components.schemas['dependabot-alert'].properties.dependency.properties.scope

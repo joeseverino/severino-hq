@@ -188,7 +188,54 @@ PULL_REQUEST = ProviderSpec(
     declaration_only=True,
     unobserved_reason="Each merge reports the commit it made.",
 )
-DEFINITIONS = (DEFINITION, PULL_REQUEST)
+DEPLOYMENT_KIND = "github.deployment"
+# What HQ asks a deployment to say of its apply: under way while the run
+# runs, then how it ended, in GitHub's words for a deployment's state.
+DeploymentState = Literal["in_progress", "success", "failure"]
+
+
+def deployments_page(repository: str, environment: str) -> str:
+    """GitHub's page of the deployments to ``environment`` of ``repository``."""
+
+    return f"https://github.com/{repository}/deployments/{environment}"
+
+
+class GitHubDeploymentSpec(ProviderModel):
+    """The newest apply of a repository's commit on one machine, as a GitHub
+    deployment to the environment named for the machine: one deployment per
+    run, named by its payload, so asking again reuses it."""
+
+    repository: Repository
+    environment: Annotated[str, Describe("", api="The environment, named for the machine the apply runs on.")] = Field(
+        pattern=r"^[A-Za-z0-9_.-]+$", max_length=255, title="Environment"
+    )
+    sha: Annotated[str, Describe("", api="The commit the apply runs.")] = Field(pattern=COMMIT, title="Commit")
+    run: Annotated[str, Describe("", api="The apply's run, by its ID, which its deployment's payload names.")] = Field(
+        pattern=r"^[0-9a-f-]{36}$", title="Run"
+    )
+    state: Annotated[DeploymentState, Describe("", api="The state its newest status is to say.")] = Field(title="State")
+    log_url: Annotated[str, Describe("", api="The run's page, which its status links as the log.")] = Field(
+        pattern=r"^https://", max_length=2000, title="Run page"
+    )
+
+
+DEPLOYMENT = ProviderSpec(
+    DEPLOYMENT_KIND,
+    "An app update's apply on one machine, as a deployment on GitHub at the commit it runs.",
+    GitHubDeploymentSpec,
+    # Automatic, so a state written while its last ask was under way is asked again.
+    actions={"reconcile": applies(automatic=True)},
+    label="Deployment",
+    name=lambda spec: f"{spec.get('repository', '')} to {spec.get('environment', '')}",
+    connection_providers=(PROVIDER,),
+    identity=lambda spec: (str(spec["repository"]), str(spec["environment"])),
+    key_hint=lambda spec: f"{spec.get('repository', '')}-{spec.get('environment', '')}".replace("/", "-"),
+    console=lambda spec: deployments_page(str(spec.get("repository", "")), str(spec.get("environment", ""))),
+    console_label="Open deployments on GitHub",
+    declaration_only=True,
+    unobserved_reason="GitHub's deployment_status event and the repository's reading say how each stands.",
+)
+DEFINITIONS = (DEFINITION, PULL_REQUEST, DEPLOYMENT)
 OBSERVATIONS = readings.OBSERVATIONS
 
 SHARED = (
@@ -219,6 +266,17 @@ SHARED = (
         "What a github.pull_request merge reports: the commit it made, or why GitHub refused it.",
         mode="validation",
         refs=(("refused", "GitHubMergeRefusal"),),
+    ),
+    SharedValue(
+        "GitHubDeploymentState",
+        get_args(DeploymentState),
+        "The state HQ asks a github.deployment's newest status to say.",
+    ),
+    SharedValue(
+        "GitHubDeploymentSpec",
+        GitHubDeploymentSpec,
+        "A github.deployment declaration: the deployment an apply makes, and the state its status is to say.",
+        refs=(("state", "GitHubDeploymentState"),),
     ),
     SharedValue(
         "GitHubFailingConclusion",
@@ -326,6 +384,46 @@ INBOUND = {
                     },
                     "ref": "refs/pull/11/merge",
                     "commit_oid": "0123456789abcdef0123456789abcdef01234567",
+                    "repository": {"full_name": "example/app"},
+                },
+            ),
+            # A deployment's new status, as GitHub's webhook payload says it
+            # (docs.github.com, webhook events and payloads,
+            # deployment_status): about the commit deployed, naming the
+            # environment and the run its payload carries, so an app update's
+            # apply reads how its own deployment stands.
+            "deployment_status": EventFact(
+                readings.DeploymentStatus,
+                {
+                    "environment": "/deployment/environment",
+                    "run": "/deployment/payload/run",
+                    "state": "/deployment_status/state",
+                    "url": "/deployment_status/log_url",
+                },
+                about="/deployment/sha",
+                said_at=("/deployment_status/updated_at", "/deployment_status/created_at"),
+                example={
+                    "action": "created",
+                    "deployment_status": {
+                        "id": 3,
+                        "state": "success",
+                        "description": "",
+                        "environment": "web-01",
+                        "target_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",
+                        "log_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",
+                        "created_at": "2026-01-15T12:01:05Z",
+                        "updated_at": "2026-01-15T12:01:05Z",
+                    },
+                    "deployment": {
+                        "id": 2,
+                        "sha": "0123456789abcdef0123456789abcdef01234567",
+                        "ref": "0123456789abcdef0123456789abcdef01234567",
+                        "task": "deploy",
+                        "payload": {"run": "00000000-0000-4000-8000-000000000001"},
+                        "environment": "web-01",
+                        "created_at": "2026-01-15T12:00:00Z",
+                        "updated_at": "2026-01-15T12:01:05Z",
+                    },
                     "repository": {"full_name": "example/app"},
                 },
             ),

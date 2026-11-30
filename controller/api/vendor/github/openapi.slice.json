@@ -2067,6 +2067,27 @@
       }
      },
      {
+      "name": "sha",
+      "description": "The SHA recorded at creation time.",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
+      "name": "environment",
+      "description": "The name of the environment that was deployed to (e.g., `staging` or `production`).",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "nullable": true,
+       "x-go-type-skip-optional-pointer": false
+      }
+     },
+     {
       "name": "per_page",
       "description": "The number of results per page (max 100). For more information, see \"[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api).\"",
       "in": "query",
@@ -2087,6 +2108,117 @@
           "$ref": "#/components/schemas/deployment"
          }
         }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "repos/create-deployment",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/deployment"
+        }
+       }
+      }
+     },
+     "202": {
+      "description": "Merged branch response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "message": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ref": {
+          "type": "string",
+          "description": "The ref to deploy. This can be a branch, tag, or SHA."
+         },
+         "task": {
+          "type": "string",
+          "description": "Specifies a task to execute (e.g., `deploy` or `deploy:migrations`)."
+         },
+         "auto_merge": {
+          "type": "boolean",
+          "description": "Attempts to automatically merge the default branch into the requested ref, if it's behind the default branch."
+         },
+         "required_contexts": {
+          "type": "array",
+          "description": "The [status](https://docs.github.com/rest/commits/statuses) contexts to verify against commit status checks. If you omit this parameter, GitHub verifies all unique contexts before creating a deployment. To bypass checking entirely, pass an empty array. Defaults to all unique contexts.",
+          "items": {
+           "type": "string"
+          }
+         },
+         "payload": {
+          "oneOf": [
+           {
+            "type": "object",
+            "additionalProperties": true
+           },
+           {
+            "type": "string",
+            "description": "JSON payload with extra information about the deployment."
+           }
+          ]
+         },
+         "environment": {
+          "type": "string",
+          "description": "Name for the target deployment environment (e.g., `production`, `staging`, `qa`)."
+         },
+         "description": {
+          "type": "string",
+          "description": "Short description of the deployment.",
+          "nullable": true
+         },
+         "transient_environment": {
+          "type": "boolean",
+          "description": "Specifies if the given environment is specific to the deployment and will no longer exist at some point in the future. Default: `false`"
+         },
+         "production_environment": {
+          "type": "boolean",
+          "description": "Specifies if the given environment is one that end-users directly interact with. Default: `true` when `environment` is `production` and `false` otherwise."
+         }
+        },
+        "required": [
+         "ref"
+        ]
        }
       }
      }
@@ -2142,6 +2274,99 @@
           "$ref": "#/components/schemas/deployment-status"
          }
         }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "operationId": "repos/create-deployment-status",
+    "parameters": [
+     {
+      "name": "owner",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "repo",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "deployment_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/deployment-status"
+        }
+       }
+      }
+     }
+    },
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "state": {
+          "type": "string",
+          "description": "The state of the status. When you set a transient deployment to `inactive`, the deployment will be shown as `destroyed` in GitHub.",
+          "enum": [
+           "error",
+           "failure",
+           "inactive",
+           "in_progress",
+           "queued",
+           "pending",
+           "success"
+          ]
+         },
+         "target_url": {
+          "type": "string",
+          "description": "The target URL to associate with this status. This URL should contain output to keep the user updated while the task is running or serve as historical information for what happened in the deployment.\n\n> [!NOTE]\n> It's recommended to use the `log_url` parameter, which replaces `target_url`."
+         },
+         "log_url": {
+          "type": "string",
+          "description": "The full URL of the deployment's output. This parameter replaces `target_url`. We will continue to accept `target_url` to support legacy uses, but we recommend replacing `target_url` with `log_url`. Setting `log_url` will automatically set `target_url` to the same value. Default: `\"\"`"
+         },
+         "description": {
+          "type": "string",
+          "description": "A short description of the status. The maximum description length is 140 characters."
+         },
+         "environment": {
+          "type": "string",
+          "description": "Name for the target deployment environment, which can be changed when setting a deploy status. For example, `production`, `staging`, or `qa`. If not defined, the environment of the previous status on the deployment will be used, if it exists. Otherwise, the environment of the deployment will be used."
+         },
+         "environment_url": {
+          "type": "string",
+          "description": "Sets the URL for accessing your environment. Default: `\"\"`"
+         },
+         "auto_inactive": {
+          "type": "boolean",
+          "description": "Adds a new `inactive` status to all prior non-transient, non-production environment deployments with the same repository and `environment` name as the created status's deployment. An `inactive` status is only added to deployments that had a `success` state. Default: `true`"
+         }
+        },
+        "required": [
+         "state"
+        ]
        }
       }
      }

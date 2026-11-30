@@ -378,22 +378,26 @@ def acting_for(asked: OperationRequest) -> Principal:
     )
 
 
-def queue_carried_merge(
-    resource: ManagedResource, *, asked: OperationRequest, carries: dict[str, Any], flow: Flow
+def queue_carried(
+    resource: ManagedResource,
+    action: str,
+    *,
+    asked: OperationRequest,
+    once: str,
+    carries: dict[str, Any] | None = None,
+    flow: Flow | None = None,
 ) -> OperationRequest:
-    """Queue the merge ``asked`` carries as its next step, once for ``asked``,
-    as its requester and its approver, whose consent is held as a capability's
-    is (``Consent.require``). Keyed on the step that carries it, so a replay
-    of that step queues nothing and a merge GitHub refused is asked again by
-    the next approval at the same head."""
+    """Queue the ``action`` on ``resource`` that ``asked`` carries as its next
+    step, once for ``once``, as its requester and its approver, whose consent
+    is held as a capability's is (``Consent.require``). A key naming the step
+    that carries it means a replay of that step queues nothing."""
 
     acting = acting_for(asked)
-    action = OperationRequest.Action.MERGE
     with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
         operation, queued = enqueue(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
-            once=f"merge:{resource.pk}:{resource.spec.get('head_sha', '')}:{asked.pk}",
+            once=once,
             flow=flow,
         )
     if queued:
@@ -760,13 +764,14 @@ def request_certificate_renewal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def follow(operation: OperationRequest) -> None:
+def follow(operation: OperationRequest, *, started: bool = False) -> None:
     """Queue the step the workflow ``operation`` carries follows it with now
     that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
-    and say on it what was queued or why nothing was."""
+    and say on it what was queued or why nothing was; where ``started``, what
+    it asks for as it starts (``starts``), which its end's result replaces."""
 
     then = (operation.input or {}).get(THEN)
-    step = follow_on(then, operation.action) if isinstance(then, dict) else None
+    step = follow_on(then, operation.action, started=started) if isinstance(then, dict) else None
     if step is None:
         return
     try:
@@ -774,7 +779,7 @@ def follow(operation: OperationRequest) -> None:
             said = step(operation, then)
     except PolicyError as refused:
         said = {"refused": str(refused)}
-    if not said:
+    if not said or started:
         return
     operation.result = {**(operation.result or {}), THEN: said}
     OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)

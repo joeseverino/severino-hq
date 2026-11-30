@@ -43,7 +43,7 @@ lazy from .absence import NOT_CHECKED
 lazy from .answers.managed import HealthPart, ManagedResourceItem
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
-lazy from .capabilities import Consented, consent
+lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
@@ -499,6 +499,19 @@ def save_managed_resource(
         expected_updated_at=expected_updated_at,
         sent=sent,
     )
+
+
+@transaction.atomic
+def save_carried(command: ManagedResourceCommand, *, principal: Principal, current_key: str | None = None) -> None:
+    """Write a declaration the work a principal asked carries as its next
+    step, as that work's requester and approver
+    (``resource_operations.acting_for``), held to the consent and the
+    connection an authored write is. It applies nothing: the caller queues
+    the step (``resource_operations.queue_carried``)."""
+
+    Consent(principal).require(command.kind)
+    require_writable(command.kind, command.spec)
+    _save(command, principal=principal, consented=None, current_key=current_key)
 
 
 @transaction.atomic

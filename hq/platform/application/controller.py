@@ -459,6 +459,7 @@ def claim_next_operation(
                 "updated_at",
             )
         )
+        follow(operation, started=True)
     result = _pending(operation, claimed=True)
     result.update(contract)
     return result

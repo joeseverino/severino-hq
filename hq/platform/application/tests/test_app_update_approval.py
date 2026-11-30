@@ -561,6 +561,60 @@ class ApproveUpdateTests(TestCase):
         container = self.container_page().context["container"]
         self.assertEqual((container["state"].flow.at_work, container["act"]), (True, None))
 
+    def test_an_apply_is_one_deployment_on_github_whose_event_its_step_reads(self):
+        from django.utils import timezone
+
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
+        from hq.domains.control_plane.provider_adapters import INBOUND
+
+        from ..app_updates import merged_of, update_state
+        from ..resource_operations import follow
+
+        self.merged()
+        run = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))["operation"]["id"]
+
+        # Its start asks GitHub for a deployment of the commit to the machine, as the person who approved.
+        (deployment,) = ManagedResource.objects.filter(kind="github.deployment")
+        asked = {name: deployment.spec[name] for name in ("repository", "environment", "sha", "run", "state")}
+        self.assertEqual(
+            asked,
+            {"repository": "example/alpha", "environment": APP, "sha": MERGED, "run": run, "state": "in_progress"},
+        )
+        asks = OperationRequest.objects.filter(resource=deployment, action=OperationRequest.Action.RECONCILE)
+        self.assertEqual([each.requested_actor for each in asks], [PERSON.actor])
+        made = claim_next_operation(CONTROLLER, capabilities=(("github.deployment", "reconcile"),))["operation"]
+        generation = asks.get().input["generation"]
+        report_operation(
+            made["id"], ControllerReport(success=True, observed_generation=generation), controller_id=CONTROLLER
+        )
+        # Its end asks the same deployment for how it ended, once however often its end is told.
+        run_ended(run, WORKER, ending="task_failed", task="Start the pull unit", host=APP)
+        follow(OperationRequest.objects.get(pk=run))
+        deployment.refresh_from_db()
+        self.assertEqual((deployment.spec["run"], deployment.spec["state"], asks.all().count()), (run, "failure", 2))
+
+        # What GitHub's event says of it is what the apply step reads.
+        status = INBOUND["github_app"].facts["deployment_status"]
+        told = {**status.read(status.example)["fact"], "environment": APP, "run": run, "state": "failure"}
+        for about, fact in ((MERGED, {**told, "run": "0" * 36}), (MERGED, told)):
+            InboundEvent.objects.create(
+                provider="github_app",
+                event="deployment_status.created",
+                subject="example/alpha",
+                delivery_id=fact["run"],
+                source=InboundSource.WORKER,
+                received_at=timezone.now(),
+                outcome=InboundOutcome.APPLIED,
+                about=about,
+                said_at=timezone.now(),
+                fact=fact,
+            )
+        self.merged_on_main()
+        steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
+        (part,) = steps["Apply"].parts
+        self.assertEqual((part.title, part.standing.state, part.told), (APP, "failed", True))
+        self.assertEqual(part.standing.url, f"https://github.com/example/alpha/deployments/{APP}")
+
     def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
         from ..app_updates import app_updates, update_state
         from .procedures import RESTART_RUN

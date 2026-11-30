@@ -244,6 +244,17 @@ class CodeScanningAlert(ObservationRecord):
     url: str = ""
 
 
+class DeploymentStatus(ObservationRecord):
+    """One deployment's newest status as its event says it, in GitHub's
+    words: the environment it went to, the run its payload names, its state
+    and the page of its log."""
+
+    environment: str = ""
+    run: str = ""
+    state: str = ""
+    url: str = ""
+
+
 class PullRequestRecord(ObservationRecord):
     """One open pull request. ``check_runs`` is every check on its head, and
     ``mergeable_state`` and ``review_state`` GitHub's own words for whether it

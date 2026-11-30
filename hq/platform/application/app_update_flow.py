@@ -16,6 +16,7 @@ from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
 from .app_update_approval import APPLY as APPLY_PRESS, APPROVE as APPROVE_PRESS, apply_merged, run_ended
+from .app_update_deployments import deployed, run_started
 from .app_update_open import OPEN as OPEN_PRESS
 from .app_updates import UpdateKind, UpdateState, of_app, update_state
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -223,21 +224,23 @@ def _apply(state: UpdateState) -> Read | None:
             return Read(Standing(IDLE, state.said, word="Waiting" if state.reason else "Yours now"), yours=True)
         return WAITING
     apply = asked.apply
+    # Each machine's deployment on GitHub, as GitHub says it stands.
+    parts = deployed(apply)
     if apply.state in _ACTIVE:
-        return Read(_ran(apply))
+        return Read(_ran(apply), parts)
     if apply.state != OperationRequest.State.SUCCEEDED:
-        return Read(_ran(apply, ended="Failed"), yours=True)
+        return Read(_ran(apply, ended="Failed"), parts, yours=True)
     # Applied only where every machine's pull released every app.
     if not pull_applied(run_row(apply).evidence.stated):
-        return Read(_ran(apply, ended="Incomplete"), yours=True)
+        return Read(_ran(apply, ended="Incomplete"), parts, yours=True)
     # A merge that changed a machine's own half waits on a host run the pull never makes.
     if host := host_runs(run_row(apply).evidence.stated):
-        return Read(Standing(FAILED, host, word="Needs a host run", url=run_row(apply).url), yours=True)
+        return Read(Standing(FAILED, host, word="Needs a host run", url=run_row(apply).url), parts, yours=True)
     # Still merged and not applied, so a container read since it ended runs the pin from before it.
     if state.kind == UpdateKind.MERGED and (behind := _read_since(_items(state), apply.completed_at)):
         said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
-        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), yours=True)
-    return Read(Standing(DONE, word="Done", url=run_row(apply).url))
+        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), parts, yours=True)
+    return Read(Standing(DONE, word="Done", url=run_row(apply).url), parts)
 
 
 def _items(state: UpdateState) -> tuple[Container, ...]:
@@ -330,6 +333,7 @@ UPDATE = SequenceSpec(
     subjects=_subjects,
     press=_press,
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
+    starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
     examples={
         "held": Example("app-updates", _HELD, PULL_REQUEST, IDLE),

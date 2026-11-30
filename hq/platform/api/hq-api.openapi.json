@@ -12481,6 +12481,19 @@
         },
         "type": "object"
       },
+      "DeclaredGitHubDeploymentSpec": {
+        "properties": {
+          "kind": {
+            "const": "github.deployment",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/GitHubDeploymentSpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredGitHubPullRequestSpec": {
         "properties": {
           "kind": {
@@ -16167,6 +16180,60 @@
         ],
         "type": "object"
       },
+      "GitHubDeploymentSpec": {
+        "additionalProperties": false,
+        "description": "The newest apply of a repository's commit on one machine, as a GitHub\ndeployment to the environment named for the machine: one deployment per\nrun, named by its payload, so asking again reuses it.",
+        "properties": {
+          "environment": {
+            "description": "The environment, named for the machine the apply runs on.",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Environment",
+            "type": "string"
+          },
+          "log_url": {
+            "description": "The run's page, which its status links as the log.",
+            "maxLength": 2000,
+            "pattern": "^https://",
+            "title": "Run page",
+            "type": "string"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "run": {
+            "description": "The apply's run, by its ID, which its deployment's payload names.",
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Run",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit the apply runs.",
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Commit",
+            "type": "string"
+          },
+          "state": {
+            "description": "The state its newest status is to say.",
+            "enum": [
+              "in_progress",
+              "success",
+              "failure"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "environment",
+          "sha",
+          "run",
+          "state",
+          "log_url"
+        ],
+        "type": "object"
+      },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
         "description": "One pull request, at the head commit a person approved merging.",
@@ -18010,6 +18077,10 @@
                 "title": "Declared git hub pull request spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
+                "title": "Declared git hub deployment spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredPortainerContainerSpec",
                 "title": "Declared portainer container spec"
               },
@@ -18266,6 +18337,10 @@
               {
                 "$ref": "#/components/schemas/DeclaredGitHubPullRequestSpec",
                 "title": "Declared git hub pull request spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
+                "title": "Declared git hub deployment spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredPortainerContainerSpec",
@@ -19900,6 +19975,7 @@
           "npm.proxy_host",
           "github.delivery",
           "github.pull_request",
+          "github.deployment",
           "portainer.container",
           "tailscale.device",
           "tailscale.policy",
@@ -19924,6 +20000,7 @@
           "cloudflare.dns_record": "Public DNS record",
           "cloudflare.zone": "Domain",
           "github.delivery": "HQ deploys",
+          "github.deployment": "Deployment",
           "github.pull_request": "Pull request",
           "host.unit": "HQ unit",
           "machine": "Machine",
@@ -31518,6 +31595,7 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.deployment",
           "github.installation",
           "github.open_pull_request",
           "github.profile",
@@ -31595,6 +31673,7 @@
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
+          "github.deployment": "Deployment",
           "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",
           "github.profile": "GitHub profile",
@@ -43868,6 +43947,7 @@
                 "npm.proxy_host",
                 "github.delivery",
                 "github.pull_request",
+                "github.deployment",
                 "portainer.container",
                 "tailscale.device",
                 "tailscale.policy",
@@ -43896,7 +43976,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },

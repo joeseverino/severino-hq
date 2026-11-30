@@ -212,6 +212,27 @@ func (e GitHubDeliveryProduction) Valid() bool {
 	}
 }
 
+// Defines values for GitHubDeploymentState.
+const (
+	GitHubDeploymentStateFailure    GitHubDeploymentState = "failure"
+	GitHubDeploymentStateInProgress GitHubDeploymentState = "in_progress"
+	GitHubDeploymentStateSuccess    GitHubDeploymentState = "success"
+)
+
+// Valid indicates whether the value is a known member of the GitHubDeploymentState enum.
+func (e GitHubDeploymentState) Valid() bool {
+	switch e {
+	case GitHubDeploymentStateFailure:
+		return true
+	case GitHubDeploymentStateInProgress:
+		return true
+	case GitHubDeploymentStateSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubFailingConclusion.
 const (
 	GitHubFailingConclusionActionRequired GitHubFailingConclusion = "action_required"
@@ -1036,6 +1057,7 @@ const (
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
+	ResourceKindGitHubDeployment             ResourceKind = "github.deployment"
 	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
@@ -1138,6 +1160,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubDelivery:
 		return true
 	case ResourceKindGitHubDependencyRun:
+		return true
+	case ResourceKindGitHubDeployment:
 		return true
 	case ResourceKindGitHubInstallation:
 		return true
@@ -2248,6 +2272,33 @@ type GitHubDependencyRunRecord struct {
 	Repositories []string                    `json:"repositories,omitempty"`
 	StartedAt    string                      `json:"started_at,omitempty"`
 }
+
+// GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.
+type GitHubDeploymentSpec struct {
+	// Environment The environment, named for the machine the apply runs on.
+	Environment string `json:"environment"`
+
+	// LogURL The run's page, which its status links as the log.
+	LogURL string `json:"log_url"`
+
+	// Repository The repository, as owner/name.
+	Repository GitHubDeploymentSpecRepository `json:"repository"`
+
+	// Run The apply's run, by its ID, which its deployment's payload names.
+	Run string `json:"run"`
+
+	// Sha The commit the apply runs.
+	Sha string `json:"sha"`
+
+	// State The state HQ asks a github.deployment's newest status to say.
+	State GitHubDeploymentState `json:"state"`
+}
+
+// GitHubDeploymentSpecRepository The repository, as owner/name.
+type GitHubDeploymentSpecRepository = string
+
+// GitHubDeploymentState The state HQ asks a github.deployment's newest status to say.
+type GitHubDeploymentState string
 
 // GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
 type GitHubFailingConclusion string
