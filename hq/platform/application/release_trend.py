@@ -94,8 +94,8 @@ def figures_table(release: Mapping[str, Any]) -> DataTable:
     columns = (
         TableColumn("Measure", kind="prose", cell=lambda row: Cell(row["label"])),
         TableColumn("This release", kind="numeric", css="key-col", cell=lambda row: Cell(row["written"])),
-        TableColumn(previous, kind="numeric", drop=1, cell=lambda row: Cell(row["before"])),
-        TableColumn("Change", kind="numeric", drop=2, cell=lambda row: Cell(row["change"])),
+        TableColumn(previous, kind="numeric", cell=lambda row: Cell(row["before"])),
+        TableColumn("Change", kind="numeric", cell=lambda row: Cell(row["change"])),
     )
     groups = []
     for testbed in Testbed:
