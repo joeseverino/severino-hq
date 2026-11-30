@@ -493,8 +493,12 @@ SEEDS: dict[str, Seed] = {
     "retired": Seed(_retired, _SET_UP),
     # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
     **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
-    # The certificate's renewal, queued by the controller inside its window, under way, failed or done.
-    **{f"certificate-{ended}": Seed(_renewal(ended), _SET_UP) for ended in ("renewing", "renewal-failed", "renewed")},
+    # The certificate's renewal, queued by the controller inside its window,
+    # under way, under way with 5 days left, failed or done.
+    **{
+        f"certificate-{ended}": Seed(_renewal(ended), _SET_UP)
+        for ended in ("renewing", "renewal-stuck", "renewal-failed", "renewed")
+    },
     # The certificate whose last pass could not write its facts to its vault item.
     "certificate-not-saved": Seed(_not_saved, _SET_UP),
     **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},

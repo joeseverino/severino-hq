@@ -36,7 +36,7 @@ from .moments import expiry_words, moment
 from .ui import counted, ended
 from .zones import ZONE_KIND, ZoneInsight
 lazy from . import zones
-lazy from .certificate_renewal import RENEWAL, RENEWALS, Certificate
+lazy from .certificate_renewal import RENEWAL, RENEWALS
 lazy from .estate import edge_certificates
 lazy from .freshness import never_read
 lazy from .service_list import services_by_zone
@@ -168,7 +168,8 @@ def _due(resource) -> str:
 
     if resource.kind != CERTIFICATE_KIND:
         return ""
-    at = RENEWALS.of(Certificate(resource)).at
+    subject = RENEWALS.now().get(resource.key)
+    at = RENEWALS.of(subject).at if subject is not None else None
     return at.said if at is not None and at.title == RENEWAL.title and at.until is None else ""
 
 

@@ -161,7 +161,8 @@ def certificate_expires_in(days: int) -> None:
 def certificate_renewal(ended: str) -> None:
     """The certificate HQ issues, 20 days from expiring, its renewal queued by
     the controller as its window opened and left as ``ended`` says: taken
-    (``renewing``), or reported failed (``renewal-failed``) or ``renewed``."""
+    (``renewing``), taken and never reported until 5 days are left
+    (``renewal-stuck``), or reported failed (``renewal-failed``) or ``renewed``."""
 
     certificate_expires_in(20)
     with doors.controller("schedule"):
@@ -172,7 +173,9 @@ def certificate_renewal(ended: str) -> None:
         claimed = claim_next_operation(CONTROLLER, capabilities=(("tls.certificate", "renew"),))["operation"]
     if claimed is None:
         raise RuntimeError("The estate's certificate renewal was not claimed.")
-    if ended == "renewing":
+    if ended == "renewal-stuck":
+        certificate_expires_in(5)
+    if ended in ("renewing", "renewal-stuck"):
         return
     record = ManagedResource.objects.get(key=CERTIFICATE)
     if ended == "renewed":

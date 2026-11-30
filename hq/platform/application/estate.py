@@ -32,7 +32,7 @@ from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
-lazy from .certificate_renewal import renewing
+lazy from .certificate_renewal import RENEWALS
 lazy from .connections.catalog import ConnectionTotal, connection_total
 lazy from .connections.lifecycle import connection_standing, refusal
 lazy from .connections.rows import connection_rows
@@ -138,7 +138,7 @@ def _estate() -> Estate:
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
-        renewals=renewing(),
+        renewals=tuple(RENEWALS.now().values()),
         missed=tuple(item for item in edge_certificates(domains, hostnames) if item.days <= WARN_DAYS.value),
     )
 
