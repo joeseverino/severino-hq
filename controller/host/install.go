@@ -26,12 +26,12 @@ func (d *Deployer) Install(ctx context.Context) (err error) {
 	if err := d.pullVerified(ctx, runner); err != nil {
 		return err
 	}
-	restore, err := d.SnapshotUnits()
+	units, err := d.installedUnits()
 	if err != nil {
 		return err
 	}
 	if err := d.Setup(ctx, runner, d.Lib); err != nil {
-		return errors.Join(err, restore(), d.run(context.WithoutCancel(ctx), "systemctl", "daemon-reload"))
+		return errors.Join(err, d.putUnits(units), d.run(context.WithoutCancel(ctx), "systemctl", "daemon-reload"))
 	}
 	fmt.Fprintln(d.Out, "Severino HQ installed, preflighted, and enabled.")
 	return nil
@@ -48,36 +48,33 @@ func (m *Machine) Record(image string) error {
 	return atomicfile.WriteFile(m.ReleasePath(), []byte(image+"\n"), 0o644)
 }
 
-// SnapshotUnits saves every unit file and drop-in of this repository's in
-// the systemd directory, and returns what puts the directory back as it was:
-// each saved file restored, each one added since removed.
-func (m *Machine) SnapshotUnits() (func() error, error) {
-	saved, err := m.installedUnits()
+// unitFiles is every unit file and drop-in of this repository's in the
+// systemd directory, by its path there.
+type unitFiles map[string][]byte
+
+// putUnits puts the systemd directory back as saved: each saved file
+// restored, each one added since removed.
+func (m *Machine) putUnits(saved unitFiles) error {
+	now, err := m.installedUnits()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return func() error {
-		now, err := m.installedUnits()
-		if err != nil {
-			return err
+	var errs []error
+	for name := range now {
+		if _, kept := saved[name]; !kept {
+			errs = append(errs, os.Remove(filepath.Join(m.Systemd, name)))
 		}
-		var errs []error
-		for name := range now {
-			if _, kept := saved[name]; !kept {
-				errs = append(errs, os.Remove(filepath.Join(m.Systemd, name)))
-			}
-		}
-		for name, data := range saved {
-			target := filepath.Join(m.Systemd, name)
-			errs = append(errs, os.MkdirAll(filepath.Dir(target), 0o755), atomicfile.WriteFile(target, data, 0o644))
-		}
-		return errors.Join(errs...)
-	}, nil
+	}
+	for name, data := range saved {
+		target := filepath.Join(m.Systemd, name)
+		errs = append(errs, os.MkdirAll(filepath.Dir(target), 0o755), atomicfile.WriteFile(target, data, 0o644))
+	}
+	return errors.Join(errs...)
 }
 
 // installedUnits reads every severino-hq unit and drop-in installed.
-func (m *Machine) installedUnits() (map[string][]byte, error) {
-	units := map[string][]byte{}
+func (m *Machine) installedUnits() (unitFiles, error) {
+	units := unitFiles{}
 	entries, err := os.ReadDir(m.Systemd)
 	if err != nil {
 		return nil, err
