@@ -31,8 +31,8 @@ func (m *Machine) askHQ(ctx context.Context, answer any, args ...string) error {
 // Web is the web container as the host runs it, and its release phase, the
 // container that migrates before it. Everything about how they are run is
 // here, in one typed place: the unit runs `hq-host run-web`, which runs these
-// arguments, the rehearsal runs them on a copy (Copy), and nothing else
-// starts either container.
+// arguments, the rehearsal and CI's drills run them on a copy (Copy), and
+// nothing else starts either container.
 type Web struct {
 	// Image is the digest-pinned reference ReleaseFile names.
 	Image string
@@ -53,12 +53,14 @@ type Web struct {
 	Copy *Copy
 }
 
-// Copy is how a rehearsal's containers differ from the live ones: each
-// difference is one field, and everything else is the live run's.
+// Copy is how a rehearsal's containers differ from the live ones, and a
+// drill's (`hq-host drill`, CI's boot of an image): each difference is one
+// field, and everything else is the live run's.
 type Copy struct {
 	// Name is the web container's; the release phase's adds ReleaseSuffix.
 	Name string
-	// Label marks each container as one run's (ownRun.label).
+	// Label marks each container as one run's (ownRun.label); a drill's has
+	// none.
 	Label string
 	// Volumes stand in for the declared Volumes, by target. A target it does
 	// not name is given a volume with no name, which goes with its container.
@@ -135,13 +137,17 @@ func (w Web) Args() []string {
 // ReleaseArgs are the release phase's: the release's image on the web's own
 // mounts and limits, with no network, running `manage.py release` to its end
 // before a web starts on what it migrated. Live, it keeps the database first
-// where a release that fails puts it back (SchemaSnapshot).
-func (w Web) ReleaseArgs() []string {
+// where a release that fails puts it back (SchemaSnapshot). A drill's may run
+// command in its place, as the upgrade drill seeds its database.
+func (w Web) ReleaseArgs(command ...string) []string {
 	args := w.run("run", "--rm", "--name", w.name()+ReleaseSuffix, "--network", "none")
 	if w.Copy == nil {
 		args = append(args, "--env", "SEVERINO_SCHEMA_SNAPSHOT=/data/"+SchemaSnapshot)
 	}
-	return append(args, w.Image, "python", "manage.py", "release")
+	if len(command) == 0 {
+		command = []string{"python", "manage.py", "release"}
+	}
+	return append(append(args, w.Image), command...)
 }
 
 // run is what both containers share, after head.
@@ -170,7 +176,10 @@ func (w Web) run(head ...string) []string {
 	runDir, appEnvSource := hostcore.RunDir, filepath.Join(WebSecretDir, hostcore.AppEnvName)
 	if w.Copy != nil {
 		// Only the image Deploy verified and pulled, never one fetched in its place.
-		args = append(args, "--pull", "never", w.Copy.Label)
+		args = append(args, "--pull", "never")
+		if w.Copy.Label != "" {
+			args = append(args, w.Copy.Label)
+		}
 		runDir, appEnvSource = w.Copy.RunDir, w.Copy.AppEnv
 	}
 	for _, volume := range Volumes {

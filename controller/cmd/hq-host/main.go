@@ -22,6 +22,8 @@
 //	hq-host edge-receiver    the tree's edge receiver, for an edge, as any account
 //	hq-host dry-run          read what a unit's run reads of the host, and nothing else
 //	hq-host verified DIR     the units in DIR install verifies, one per line, as any account
+//	hq-host drill ... web|release IMAGE [COMMAND...]
+//	                         the docker arguments of IMAGE's web or release phase on a copy, one per line, as any account
 package main
 
 import (
@@ -49,7 +51,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
 )
 
-const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | check | edge-receiver | dry-run | verified DIR"
+const usage = "usage: hq-host run-web | controller [--apply | --glance | --events] | events | renovate | automation | install [--check] | setup RUNNER | deploy IMAGE | release [--stage DIR] IMAGE | sync IMAGE | verify | backup | unit --serve | check | edge-receiver | dry-run | verified DIR | drill --name NAME --data VOLUME --run-dir DIR --app-env FILE web|release IMAGE [COMMAND...]"
 
 // passes are the controller passes `hq-host controller` launches, by flag.
 var passes = map[string]host.Pass{"": host.Plan, "--apply": host.Apply, "--glance": host.Glance, "--events": host.Listen}
@@ -88,6 +90,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 	// CI's lint:units verifies the set install verifies, from this list.
 	if args[0] == "verified" {
 		return verified(args[1:], stdout, stderr)
+	}
+	// CI runs an image as a host does from this, in the image itself.
+	if args[0] == "drill" {
+		return drill(args[1:], stdout, stderr)
 	}
 	if euid != 0 {
 		fmt.Fprintln(stderr, "hq-host must run as root.")
@@ -266,6 +272,40 @@ func verified(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, path := range host.Verified(args[0], shipped) {
 		fmt.Fprintln(stdout, path)
+	}
+	return 0
+}
+
+// drill prints the docker arguments of the web or its release phase for an
+// image on a copy (host.Copy), one per line: the image check and the upgrade
+// drill run an image through them, so the host's flag list is the only one.
+// A release phase's command, when given, runs in place of the release.
+func drill(args []string, stdout, stderr io.Writer) int {
+	options := flag.NewFlagSet("drill", flag.ContinueOnError)
+	options.SetOutput(stderr)
+	name := options.String("name", "", "the web container's name; the release phase's adds "+host.ReleaseSuffix)
+	data := options.String("data", "", "the volume at /data")
+	runDir := options.String("run-dir", "", "the directory bound as the doorbell's")
+	appEnv := options.String("app-env", "", "the application environment, bound read-only")
+	if err := options.Parse(args); err != nil || options.NArg() < 2 || *name == "" || *data == "" || *runDir == "" || *appEnv == "" {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	web := host.Web{Image: options.Arg(1), Copy: &host.Copy{
+		Name: *name, Volumes: map[string]string{"/data": *data}, RunDir: *runDir, AppEnv: *appEnv,
+	}}
+	var run []string
+	switch {
+	case options.Arg(0) == "web" && options.NArg() == 2:
+		run = web.Args()
+	case options.Arg(0) == "release":
+		run = web.ReleaseArgs(options.Args()[2:]...)
+	default:
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	for _, arg := range run {
+		fmt.Fprintln(stdout, arg)
 	}
 	return 0
 }

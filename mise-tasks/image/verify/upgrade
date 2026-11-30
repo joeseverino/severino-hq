@@ -32,14 +32,4 @@ if [ -z "${previous}" ]; then
     # machine of another runs it emulated.
     docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
 fi
-# A release from before the drill cannot seed at a scale.
-seeds="$(docker run --rm --network none --env DJANGO_SECRET_KEY=ci-only-container-key-0123456789abcdef \
-    "${previous}" python manage.py seed --help 2>/dev/null)"
-case "${seeds}" in
-    *--scale*) ;;
-    *)
-        echo "${previous} seeds no scaled estate, so there is no upgrade to drill from it."
-        exit 0
-        ;;
-esac
 UPGRADE_FROM="${previous}" UPGRADE_SCALE="${scale}" exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"
