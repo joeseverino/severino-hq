@@ -265,11 +265,13 @@ runs:
 
     # The admission is retained above, so the composition it starts can read
     # it. Last, so a failed dispatch fails this run where it happened: nothing
-    # waits on a schedule to notice. The input names no extension, because the
-    # host repository is public and its run list is too.
+    # waits on a schedule to notice. It starts it after a step failed too: the
+    # composition reads this run as failed and composes past it, so a release
+    # that waits on this admission composes either way. The input names no
+    # extension, because the host repository is public and its run list is too.
     - name: Mint a token that can only start the host's composition
       id: dispatch
-      if: inputs.dispatch == 'true'
+      if: ${{ !cancelled() && inputs.dispatch == 'true' }}
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
         client-id: ${{ inputs.app-client-id }}
@@ -279,7 +281,7 @@ runs:
         permission-actions: write
 
     - name: Start the host's composition
-      if: inputs.dispatch == 'true'
+      if: ${{ !cancelled() && inputs.dispatch == 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ steps.dispatch.outputs.token }}

@@ -2,7 +2,8 @@ name: Extension reader
 description: >-
   Read the composition set into composition-set.json, mask every name an
   extension goes by for the rest of the job, and mint a token from HQ's app
-  that can only read the extensions' repositories.
+  that can only read the extensions' repositories, and for a release a second
+  that can only start their admissions.
 
 inputs:
   extensions:
@@ -16,7 +17,7 @@ inputs:
     required: true
   admits:
     description: >-
-      "true" for a release, whose token also starts an extension's admission
+      "true" for a release, which may start an extension's admission
       (tools/pipeline/admissions.sh).
     required: false
     default: "false"
@@ -24,7 +25,12 @@ inputs:
 outputs:
   token:
     description: The reader token, which lapses within the hour.
-    value: ${{ steps.reader.outputs.token || steps.admitter.outputs.token }}
+    value: ${{ steps.reader.outputs.token }}
+  admitter:
+    description: >-
+      A release's token that can only start an extension's admission, which
+      lapses within the hour; empty for any other run.
+    value: ${{ steps.admitter.outputs.token }}
 
 runs:
   using: composite
@@ -52,7 +58,6 @@ runs:
     # shows only that repositories were named.
     - name: Mint a token that can only read the extensions
       id: reader
-      if: inputs.admits != 'true'
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
       with:
         client-id: ${{ inputs.app-client-id }}
@@ -64,8 +69,9 @@ runs:
         permission-contents: read
         permission-pull-requests: read
 
-    # A release's, the same reader that can also start an admission.
-    - name: Mint a token that reads the extensions and starts their admissions
+    # A release's one write: starting an admission it waits on, as a workflow
+    # dispatch, which needs nothing else.
+    - name: Mint a token that can only start the extensions' admissions
       id: admitter
       if: inputs.admits == 'true'
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -75,5 +81,3 @@ runs:
         owner: ${{ github.repository_owner }}
         repositories: ${{ steps.set.outputs.repositories }}
         permission-actions: write
-        permission-contents: read
-        permission-pull-requests: read

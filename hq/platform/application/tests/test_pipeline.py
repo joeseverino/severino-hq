@@ -934,7 +934,7 @@ class OneRepositoryManyExtensionsTests(SimpleTestCase):
         self.assertGreaterEqual(len(reaching), 4)
         for step in reaching:
             with self.subTest(step=label(step)):
-                self.assertEqual(condition(step), "inputs.dispatch == 'true'")
+                self.assertIn("inputs.dispatch == 'true'", condition(step))
 
     def test_every_input_an_admission_dispatches_is_one_compose_declares(self):
         declared = triggers(workflow("compose.yml"))["workflow_dispatch"]["inputs"]

@@ -19,18 +19,21 @@ gamma_head=$(printf 'c%.0s' $(seq 40))
 # status, conclusion). api .../workflows/<file>/runs: the shared repository's
 # newest runs, newest first: a success on a branch and one from a pull
 # request, which never count; then on main TEST_INFLIGHT in progress,
-# TEST_SHARED_NEWEST failed unless it is TEST_SHARED_SUCCESS, and
-# TEST_SHARED_SUCCESS, each of the shared head; none on main when TEST_NO_MAIN
-# is set, and a failed call when TEST_API_FAILS is. Any other repository's
-# newest is 300, a success of its head. api .../commits/main: the shared
-# repository's head is TEST_HEAD. The --jq filter runs in jq. api
-# .../runs/<id>: a run is the shared repository's, described by TEST_STARTED.
-# run download: an artifact exists when its name is in TEST_ARTIFACTS, its
-# statement under TEST_SIGNED's policy for those in TEST_STALE. workflow run
-# starts an admission. Every call is logged.
+# TEST_SHARED_NEWEST failed unless it is TEST_SHARED_SUCCESS, TEST_CANCELLED
+# cancelled, and TEST_SHARED_SUCCESS, each of the shared head; none on main
+# when TEST_NO_MAIN is set, and a failed call when TEST_API_FAILS is. Any
+# other repository's newest is 300, a success of its head. api
+# .../commits/main: the shared repository's head is TEST_HEAD. The --jq filter runs in jq. api
+# .../runs/<id>: a run is the shared repository's, described by TEST_STARTED,
+# and .../runs/<id>/jobs answers TEST_JOBS, `failure` when one failed. run
+# download: an artifact exists when its name is in TEST_ARTIFACTS, its
+# statement under TEST_SIGNED's policy for those in TEST_STALE. A POST to
+# .../dispatches starts an admission. Every call is logged after the token it
+# carries.
 cat >"$bin/gh" <<'STUB'
 #!/usr/bin/env bash
-echo "$*" >>"$TEST_CALLS"
+echo "$GH_TOKEN|$*" >>"$TEST_CALLS"
+[ "$1 $2 $3" = "api --method POST" ] && exit 0
 if [ "$1" = api ]; then
   case "$2" in
     repos/example/extensions/actions/workflows/*/runs\?*)
@@ -40,7 +43,7 @@ if [ "$1" = api ]; then
       fi
       [ "$3" = --jq ] || exit 2
       jq -n --arg success "$TEST_SHARED_SUCCESS" --arg newest "$TEST_SHARED_NEWEST" --arg none "$TEST_NO_MAIN" \
-            --arg inflight "$TEST_INFLIGHT" --arg sha "$TEST_SHARED_HEAD" '
+            --arg inflight "$TEST_INFLIGHT" --arg cancelled "$TEST_CANCELLED" --arg sha "$TEST_SHARED_HEAD" '
         def run($id; $branch; $event; $status; $conclusion):
           {id: $id, head_branch: $branch, head_sha: $sha, event: $event, status: $status, conclusion: $conclusion};
         {workflow_runs: (
@@ -48,6 +51,7 @@ if [ "$1" = api ]; then
           if $none != "" then [] else
             (if $inflight != "" then [run($inflight | tonumber; "main"; "push"; "in_progress"; null)] else [] end) +
             (if $newest != "" and $newest != $success then [run($newest | tonumber; "main"; "push"; "completed"; "failure")] else [] end) +
+            (if $cancelled != "" then [run($cancelled | tonumber; "main"; "push"; "completed"; "cancelled")] else [] end) +
             (if $success != "" then [run($success | tonumber; "main"; "push"; "completed"; "success")] else [] end)
           end)}' | jq -r "$4"
       exit ;;
@@ -58,11 +62,11 @@ if [ "$1" = api ]; then
       exit ;;
     repos/example/extensions/commits/main) printf '%s\n' "$TEST_HEAD"; exit 0 ;;
     repos/*/commits/main) printf '%s\n' "$TEST_GAMMA_HEAD"; exit 0 ;;
+    repos/example/extensions/actions/runs/*/jobs\?*) printf '%s\n' "$TEST_JOBS"; exit 0 ;;
     repos/example/extensions/actions/runs/*) printf '%s\n' "$TEST_STARTED"; exit 0 ;;
     *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   esac
 fi
-[ "$1 $2" = "workflow run" ] && exit 0
 [ "$1 $2" = "run download" ] || exit 2
 repository="" name="" dir=""
 while [ "$#" -gt 0 ]; do
@@ -101,6 +105,7 @@ admissions() {
     GITHUB_OUTPUT="$work/output" GITHUB_STEP_SUMMARY="$work/summary" IS_RELEASE="${RELEASE-true}" \
     TEST_SHARED_SUCCESS="${SUCCESS-200}" TEST_SHARED_NEWEST="${NEWEST-200}" TEST_INFLIGHT="${INFLIGHT-}" \
     TEST_NO_MAIN="${NO_MAIN-}" TEST_API_FAILS="${API_FAILS-}" TEST_SHARED_HEAD="$shared_head" \
+    TEST_CANCELLED="${CANCELLED-}" TEST_JOBS="${JOBS--}" GH_TOKEN=reader ADMIT_TOKEN=admitter \
     TEST_HEAD="${HEAD-$shared_head}" TEST_GAMMA_HEAD="$gamma_head" \
     TEST_ARTIFACTS="${ARTIFACTS-$every_artifact}" TEST_POLICY="$policy_sha" TEST_STALE="${STALE-}" \
     ADMISSION_RUN="${STARTED_RUN-}" \
@@ -114,7 +119,8 @@ quiet() {
   done
 }
 settled() { [ "$(cat "$work/output")" = "settled=$1" ] || fail "$2: settled is not $1"; }
-readmitted() { grep -c '^workflow run admit-plugin.yml --repo example/extensions --ref main' "$work/calls" || true; }
+dispatch='api --method POST repos/example/extensions/actions/workflows/admit-plugin.yml/dispatches'
+readmitted() { grep -c "|$dispatch" "$work/calls" || true; }
 
 admissions "$two_in_one" || fail "two extensions in one repository did not resolve"
 [ "$(cat "$work/admissions.txt")" = "$(printf '%s\t%s\t%s\n' \
@@ -175,6 +181,10 @@ other_head=$(printf 'b%.0s' $(seq 40))
 HEAD=$other_head admissions "$two_in_one" || fail "a release of a head with no admission failed"
 settled false "a head with no admission"
 [ "$(readmitted)" = 1 ] || fail "a head with no admission run was not admitted"
+[ "$(grep '^admitter|' "$work/calls")" = "admitter|$dispatch -f ref=main -f inputs[compose]=true" ] ||
+  fail "an admission was not started with the token that only starts one, or that token read"
+HEAD=$other_head CANCELLED=201 admissions "$two_in_one" || fail "a release past a cancelled admission failed"
+[ "$(readmitted)" = 1 ] || fail "a cancelled admission read as a failed one, and its head was not admitted"
 RELEASE=false HEAD=$other_head admissions "$two_in_one" || fail "a pull request was held back by a head with no admission"
 settled true "a pull request past a head with no admission"
 [ "$(readmitted)" = 0 ] || fail "a pull request admitted a head"
@@ -219,9 +229,19 @@ grep -q "example.beta	example/extensions	200" "$work/admissions.txt" || fail "an
 
 SUCCESS="" STARTED_RUN=250 INFLIGHT=250 admissions "$two_in_one" || fail "a repository's first admission was not composed"
 
+# A failed admission starts the composition as it ends, which composes past it.
+for failing in "failure -" "- failure"; do
+  read -r jobs conclusion <<<"$failing"
+  JOBS=$jobs STARTED=$(printf '%s\t%s\t%s\t%s' "$workflow" main push "$conclusion") STARTED_RUN=250 INFLIGHT=250 \
+    admissions "$two_in_one" ||
+    fail "a release that a failed admission started did not compose"
+  settled true "a release a failed admission started"
+  grep -q "example.beta	example/extensions	200" "$work/admissions.txt" || fail "a failed admission was composed"
+  grep -q '::warning::' "$work/out" || fail "a release past a failed admission did not warn"
+done
+
 for wrong in "$(printf '%s\t%s\t%s\t%s' "$workflow" feature push -)" \
              "$(printf '%s\t%s\t%s\t%s' "$workflow" main pull_request -)" \
-             "$(printf '%s\t%s\t%s\t%s' "$workflow" main push failure)" \
              "$(printf '%s\t%s\t%s\t%s' .github/workflows/other.yml main push -)"; do
   if STARTED_RUN=250 STARTED="$wrong" admissions "$two_in_one"; then
     fail "a starting run that is not a passing admission on main was composed: $wrong"

@@ -13,11 +13,14 @@
 # successful run on main. Each extension's artifact, `admission-<id>`, is read
 # from that run (.github/actions/admit-plugin/action.yml names it).
 #
-# An admission starts its composition while its run is still finishing, so that
-# run is not yet a successful one. ADMISSION_RUN names it: the repository it
-# belongs to is composed from it when it is that repository's admission on
-# main, not failed, and newer than its newest successful run. Its signatures
-# are verified like any other's.
+# An admission starts its composition as its run ends, while that run is still
+# finishing, so it is not yet a successful one. ADMISSION_RUN names it: the
+# repository it belongs to is composed from it when it is that repository's
+# admission on main, not failed, and newer than its newest successful run. Its
+# signatures are verified like any other's. One that failed starts the
+# composition too, and a job or step of it that failed marks it failed while it
+# finishes: the composition passes over it as over any failed admission, so a
+# release that deferred to it composes either way.
 #
 # A composition is made of a settled set: each repository's admission is for
 # its main head and under POLICY, with none newer in flight. A release
@@ -26,8 +29,9 @@
 # repository whose head has no run or whose admission is under another policy
 # has one started here. That one is built against host main, so it settles
 # main's composition; a repository that has tried since and failed refuses
-# instead. A pull request never starts one: it composes past an admission in
-# flight, which its merge composes again, and refuses one under another policy.
+# instead; a run cancelled, as a newer push cancels the one before, is no try.
+# A pull request never starts one: it composes past an admission in flight,
+# which its merge composes again, and refuses one under another policy.
 #
 # OUT is the whole input to Compose's "has anything changed?": a new wheel
 # cannot exist without a new run, and a listed extension is a line of its own,
@@ -36,7 +40,7 @@
 # This runs in a public log, so nothing it prints names an extension or a
 # repository; what failed is written to $WITHHELD_DIR, which is sealed. Needs
 # GH_TOKEN able to read the extensions' runs and contents, and in a release
-# to start their admissions.
+# ADMIT_TOKEN, which only starts their admissions.
 set -euo pipefail
 
 usage() { echo "usage: $0 find SET POLICY OUT DIR" >&2; exit 2; }
@@ -47,8 +51,8 @@ mkdir -p "$withheld"
 log="$withheld/admissions.log"
 
 # Whether RUN is REPOSITORY's admission by WORKFLOW on main, finishing or
-# finished well. Not that repository's run at all is "no"; anything else
-# unexpected fails.
+# finished well. Not that repository's run at all is "no", and so is one that
+# failed, which it also names as `ended`; anything else unexpected fails.
 admitting() {
   local repository=$1 workflow=$2 run=$3 found path branch event conclusion
   if ! found=$(gh api "repos/$repository/actions/runs/$run" \
@@ -58,11 +62,21 @@ admitting() {
     fail "could not ask an extension repository for the admission run that started this composition"
   fi
   IFS=$'\t' read -r path branch event conclusion <<<"$found"
-  if [ "${path%%@*}" != "$workflow" ] || [ "$branch" != main ] || [ "$event" = pull_request ] ||
-     [[ "$conclusion" != - && "$conclusion" != success ]]; then
+  if [ "${path%%@*}" != "$workflow" ] || [ "$branch" != main ] || [ "$event" = pull_request ]; then
     echo "run $run of $repository: $found" >>"$log"
-    fail "the admission run that started this composition is not a passing admission on main"
+    fail "the admission run that started this composition is not an admission on main"
   fi
+  # Called as a condition, where set -e stops nothing: a failed call ends the
+  # script here, having said why.
+  if [ "$conclusion" = - ]; then
+    conclusion=$(asked "$repository" "reading the jobs of the admission run of" \
+      "repos/$repository/actions/runs/$run/jobs?per_page=100" \
+      --jq 'if any(.jobs[]; .conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))
+            then "failure" else "-" end') || exit 1
+  fi
+  [[ "$conclusion" = - || "$conclusion" = success ]] && return
+  ended=$run
+  return 1
 }
 
 # `gh api` for one of REPOSITORY's answers, which fails here with the API's own
@@ -80,18 +94,22 @@ asked() {
 # REPOSITORY's WORKFLOW runs on main among its newest 100, as five words: how
 # many there are; the run to compose (CLAIMED when newer than the newest
 # successful one), `-` for none; the newest run after it still in flight, `-`
-# for none; how many after it finished, every one a failure; and whether HEAD
-# has a run. Filtered here: the API's status and branch parameters can answer
-# an empty list with success for runs that exist.
+# for none; how many after it failed, ENDED among them and a cancelled or
+# skipped run none; and whether HEAD has a run. Filtered here: the API's status
+# and branch parameters can answer an empty list with success for runs that
+# exist.
 main_runs() {
-  local repository=$1 workflow=$2 claimed=$3 head=$4
+  local repository=$1 workflow=$2 claimed=$3 head=$4 ended=${5:-0}
   asked "$repository" "listing the admission runs of" \
     "repos/$repository/actions/workflows/${workflow##*/}/runs?per_page=100" --jq "
       [.workflow_runs[] | select(.head_branch == \"main\" and .event != \"pull_request\")] as \$runs |
       ([\$runs[] | select(.conclusion == \"success\").id] + [${claimed:-empty}] | max) as \$run |
       [\$runs[] | select(.id > (\$run // 0) and .id != \$run)] as \$after |
-      \"\(\$runs | length) \(\$run // \"-\") \(\$after | map(select(.status != \"completed\"))[0].id // \"-\")\" +
-      \" \(\$after | map(select(.status == \"completed\")) | length) \(any(\$runs[]; .head_sha == \"$head\"))\""
+      [\$after[] | select(.id == $ended or (.status == \"completed\" and
+        .conclusion != \"cancelled\" and .conclusion != \"skipped\"))] as \$failed |
+      \"\(\$runs | length) \(\$run // \"-\")\" +
+      \" \(\$after | map(select(.status != \"completed\" and .id != $ended))[0].id // \"-\")\" +
+      \" \(\$failed | length) \(any(\$runs[]; .head_sha == \"$head\"))\""
 }
 
 # The policy each of REPOSITORY's extensions was admitted under in RUN, one
@@ -116,10 +134,13 @@ defer() {
   settled=false
 }
 
-# Start REPOSITORY's admission on main, which starts the composition when it ends.
+# Start REPOSITORY's admission on main, which starts the composition when it
+# ends, through the dispatch endpoint, the one call ADMIT_TOKEN may make.
 readmit() {
   local repository=$1 workflow=$2 why=$3
-  if ! gh workflow run "${workflow##*/}" --repo "$repository" --ref main -f compose=true 2>>"$log"; then
+  if ! GH_TOKEN="${ADMIT_TOKEN:?a release starts an admission with ADMIT_TOKEN}" gh api --method POST \
+       "repos/$repository/actions/workflows/${workflow##*/}/dispatches" -f ref=main -f 'inputs[compose]=true' \
+       >/dev/null 2>>"$log"; then
     echo "starting the admission of $repository failed" >>"$log"
     fail "could not start an extension repository's admission"
   fi
@@ -128,7 +149,7 @@ readmit() {
 
 find_admissions() {
   local set=$1 policy=$2 out=$3 dir=$4 repository workflow listed count run inflight failed headed head
-  local started=${ADMISSION_RUN:-} claimed release=${IS_RELEASE:-false} wanted signed
+  local started=${ADMISSION_RUN:-} claimed ended release=${IS_RELEASE:-false} wanted signed
   [[ -z "$started" || "$started" =~ ^[0-9]+$ ]] || fail "the admission run that started this composition is not a run id"
   jq -e '.extensions | type == "array"' "$set" >/dev/null 2>&1 ||
     fail "the composition set has no extensions list"
@@ -139,12 +160,12 @@ find_admissions() {
   : >"$out"
   mkdir -p "$dir"
   while IFS=$'\t' read -r repository workflow; do
-    claimed=""
+    claimed="" ended=""
     if [ -n "$started" ] && admitting "$repository" "$workflow" "$started"; then claimed=$started; fi
     # A failed call stops the script here, with the API's error.
     head=$(asked "$repository" "reading the main head of" "repos/$repository/commits/main" --jq .sha)
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || fail "an extension repository's main head is not a commit"
-    listed=$(main_runs "$repository" "$workflow" "$claimed" "$head")
+    listed=$(main_runs "$repository" "$workflow" "$claimed" "$head" "$ended")
     read -r count run inflight failed headed <<<"$listed"
     if [ "$run" = - ] && [ "$count" = 0 ]; then
       echo "$repository has no admission run on main among its newest 100" >>"$log"

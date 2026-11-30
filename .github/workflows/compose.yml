@@ -164,7 +164,7 @@ jobs:
 
       # The reader is for the extensions' admissions and branches: minted per
       # run and lapsing within the hour, where a personal token would have to
-      # be renewed by hand. A release's also starts an admission.
+      # be renewed by hand. A release's second token only starts an admission.
       - name: Read the extensions and mint their reader
         id: reader
         uses: ./.github/actions/extension-reader
@@ -193,8 +193,9 @@ jobs:
         if: steps.coordinated.outputs.found != 'true'
         env:
           # The extensions' admission runs and their signed bundles and
-          # wheels, and in a release the start of an admission.
+          # wheels; in a release, apart, the start of an admission.
           GH_TOKEN: ${{ steps.reader.outputs.token }}
+          ADMIT_TOKEN: ${{ steps.reader.outputs.admitter }}
           ADMISSION_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.admission-run || '' }}
         # A release of a set still settling defers to the admission it waits
         # on, which starts it again; a pull request reports one
