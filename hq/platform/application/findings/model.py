@@ -383,6 +383,15 @@ class FindingEstate:
     controllers_by_kind: dict[str, frozenset[str]]
     # Whom it was narrowed for, so a gathered rule reads only what they may.
     principal: Principal | None = None
+    # Each connection's node id by its ref, the first where controllers share one.
+    connections: Mapping[str, str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        found: dict[str, str] = {}
+        for node in self.topology.nodes:
+            if node.kind == "connection" and node.connection_ref:
+                found.setdefault(node.connection_ref, node.id)
+        object.__setattr__(self, "connections", found)
 
     def nodes(self) -> tuple[TopologyNode, ...]:
         return self.topology.nodes

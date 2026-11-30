@@ -100,18 +100,17 @@ def _copies() -> tuple[OffSiteCopy, ...]:
 
 
 def _late(estate: FindingEstate) -> tuple[Finding, ...]:
-    nodes = {node.connection_ref: node for node in estate.nodes() if node.kind == "connection" and node.connection_ref}
     found = []
     for copy in off_site_copies():
         if not copy.late(estate.now):
             continue
-        node = nodes.get(copy.connection_ref)
+        node = estate.connections.get(copy.connection_ref, "")
         found.append(
             Finding(
                 rule=RULE,
-                subject=node.id if node is not None else "",
-                part="" if node is not None else copy.connection_ref,
-                part_label="" if node is not None else copy.connection_ref,
+                subject=node,
+                part="" if node else copy.connection_ref,
+                part_label="" if node else copy.connection_ref,
                 claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
                 severity=Tone.ATTENTION,
                 explanation="Losing HQ's machine would lose the backups no off-site copy holds.",

@@ -45,19 +45,11 @@ def _silent(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
-def _connection(estate: FindingEstate, ref: str) -> str:
-    """The node of the connection the Worker was read through, or ""."""
-
-    return next(
-        (node.id for node in estate.nodes() if node.kind == "connection" and node.connection_ref == ref and ref), ""
-    )
-
-
 def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
     worker = events_worker()
     if not worker.behind:
         return ()
-    subject = _connection(estate, worker.connection_ref)
+    subject = estate.connections.get(worker.connection_ref, "")
     return (
         Finding(
             rule=BEHIND,
@@ -89,7 +81,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
 
 def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
     worker = events_worker()
-    subject = _connection(estate, worker.connection_ref)
+    subject = estate.connections.get(worker.connection_ref, "")
     return tuple(
         Finding(
             rule=REFUSING,
