@@ -133,6 +133,7 @@ func TestAFailingJobSaysWhyFromItsStepsLog(t *testing.T) {
 			"Use '-show verbose' for more details.",
 		}},
 		{"a secret the controller learned", githubLog("token example-learned-secret", "##[error]Process completed with exit code 1."), "Process completed with exit code 1.", []string{"token " + mask.Redacted}},
+		{"a line over any read's buffer", githubLog("before", "##[debug]"+strings.Repeat("x", 2<<20), "after", "##[error]Process completed with exit code 1."), "Process completed with exit code 1.", []string{"before", "after"}},
 		{"a log longer than its bound", githubLog(append(long, "##[error]Process completed with exit code 1.")...), "Process completed with exit code 1.", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {

@@ -3,7 +3,6 @@ package providers
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -140,28 +139,12 @@ func openWithheld(zipped []byte, identities ...age.Identity) ([]GitHubWithheld, 
 		if header.Typeflag != tar.TypeReg {
 			continue
 		}
-		lines := githubLogTail(read)
+		// A tarball cut at its bound ends its last log: what was read stands.
+		lines, _ := githubLogTail(read, func(line string) (bool, bool) { return strings.TrimSpace(line) != "", false })
 		if len(lines) > 0 {
 			logs = append(logs, GitHubWithheld{Name: runtime.Line(githubLogLine(path.Clean(header.Name))), Log: lines})
 		}
 	}
 	slices.SortFunc(logs, func(a, b GitHubWithheld) int { return strings.Compare(a.Name, b.Name) })
 	return logs, nil
-}
-
-// githubLogTail is a log's last githubLogLines lines that say something, each
-// as a step's log line is kept.
-func githubLogTail(body io.Reader) []string {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	lines := []string{}
-	for scanner.Scan() {
-		if line := githubLogLine(scanner.Text()); strings.TrimSpace(line) != "" {
-			lines = append(lines, runtime.Line(line))
-			if len(lines) > githubLogLines {
-				lines = lines[1:]
-			}
-		}
-	}
-	return lines
 }

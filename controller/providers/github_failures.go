@@ -55,10 +55,12 @@ type GitHubAnnotation struct {
 var githubAnnotationsKept = api.MustLimit("GitHubOpenPullRequestJobFailure", "properties", "annotations", "maxItems")
 
 // The bounds of what a failure keeps: lines of output before the error, each
-// said as runtime.Line, and the bytes of a step's log read to find them.
+// said as runtime.Line, the bytes of a step's log read to find them, and of
+// one line read before the rest of it is skipped.
 const (
 	githubLogLines = 30
 	githubLogRead  = 4 << 20
+	githubLineRead = 64 << 10
 )
 
 var (
@@ -150,32 +152,64 @@ func (g *githubRepository) stepLog(ctx context.Context, job, step int) (string, 
 // before it. The command a step runs, which GitHub writes as a group headed
 // "Run", and GitHub's own markers are not output.
 func githubLogError(body io.Reader) (string, []string, error) {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	lines := []string{}
-	command := false
-	for scanner.Scan() {
-		line := githubLogLine(scanner.Text())
+	said, command := "", false
+	lines, err := githubLogTail(body, func(line string) (bool, bool) {
 		switch {
 		case strings.HasPrefix(line, "##[error]"):
-			return runtime.Line(strings.TrimPrefix(line, "##[error]")), lines, nil
+			said = runtime.Line(strings.TrimPrefix(line, "##[error]"))
+			return false, true
 		case strings.HasPrefix(line, "##[group]"):
 			command = strings.HasPrefix(line, "##[group]Run ")
 		case strings.HasPrefix(line, "##[endgroup]"):
 			command = false
 		case command, strings.HasPrefix(line, "##["), strings.TrimSpace(line) == "":
 		default:
-			lines = append(lines, runtime.Line(line))
+			return true, false
+		}
+		return false, false
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return said, lines, nil
+}
+
+// githubLogTail reads a log line by line, each as githubLogLine says it, to
+// its end or the line read says stops it, and is the last githubLogLines
+// lines read says to keep, each as runtime.Line. A line longer than the read's
+// buffer is cut there and the lines after it are still read, so its last lines
+// are the log's own; on an error, what was kept before it.
+func githubLogTail(body io.Reader, read func(line string) (keep, stop bool)) ([]string, error) {
+	reader := bufio.NewReaderSize(body, githubLineRead)
+	lines := []string{}
+	for {
+		line, cut, err := reader.ReadLine()
+		if err != nil {
+			return lines, githubLogEnd(err)
+		}
+		text := githubLogLine(string(line))
+		for cut && err == nil {
+			_, cut, err = reader.ReadLine()
+		}
+		keep, stop := read(text)
+		if keep {
+			lines = append(lines, runtime.Line(text))
 			if len(lines) > githubLogLines {
 				lines = lines[1:]
 			}
 		}
+		if stop || err != nil {
+			return lines, githubLogEnd(err)
+		}
 	}
-	// A line too long to scan, or a log cut at its bound, ends what is read.
-	if err := scanner.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
-		return "", nil, err
+}
+
+// githubLogEnd is a log's read error, none for its end.
+func githubLogEnd(err error) error {
+	if errors.Is(err, io.EOF) {
+		return nil
 	}
-	return "", lines, nil
+	return err
 }
 
 // githubLogLine is a log's line as text: without its time, a terminal's
