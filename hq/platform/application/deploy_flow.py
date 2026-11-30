@@ -1,11 +1,13 @@
 """HQ's deploy, declared as a sequence (``sequences.SequenceSpec``): what is
 on its way to production, the run that composes it, the approval GitHub's
 required reviewer gives, the checks the Deploy job runs before deploying, the
-deploy and the production HQ reads after it. Each step is read from a record
-HQ already keeps: the delivery the controller reports (``github.delivery``,
-each extension's admitted and running commit and its stage) and the
-repository's reading (the runs held for a reviewer, production's
-deployments). HQ only shows the approval; GitHub alone takes it."""
+rehearsal on a copy of production's data, the deploy and the production HQ
+reads after it. Each step is read from a record HQ already keeps: the
+delivery the controller reports (``github.delivery``, each extension's
+admitted and running commit and its stage), the repository's reading (the
+runs held for a reviewer, production's deployments) and the host's record of
+the last rehearsal (``host.rehearsal``). HQ only shows the approval; GitHub
+alone takes it."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,6 +17,12 @@ from typing import Any
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
+from hq.domains.control_plane.observations.host import (
+    PROVIDER as HOST,
+    REHEARSAL_FAILED,
+    REHEARSAL_KIND,
+    REHEARSAL_RUNNING,
+)
 from hq.domains.control_plane.provider_adapters.github import KIND
 
 from . import deploy_outcomes
@@ -24,6 +32,7 @@ from .github_estate import WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
+lazy from .facts import stored_snapshots
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -98,6 +107,15 @@ class Deploy:
         return next(
             (each for each in releases if started and (at := moment(each.get("created_at"))) and at >= started), None
         )
+
+    @cached_property
+    def rehearsal(self) -> Mapping[str, Any] | None:
+        """The host's record of the rehearsal of the image ``release`` deploys."""
+
+        image = (self.release or {}).get("image")
+        stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
+        records = (stored.records or ()) if stored is not None and image else ()
+        return next((each for each in records if isinstance(each, Mapping) and each.get("image") == image), None)
 
     @property
     def reviewed(self) -> bool:
@@ -180,6 +198,34 @@ def _checks(deploy: Deploy) -> Read | None:
     return Read(Standing(FAILED if failed else DONE, word="Failed" if failed else "Passed"), parts)
 
 
+def _ended(release: Mapping[str, Any]) -> bool:
+    return deploy_outcomes.outcome(release) is not None or str(release.get("state") or "") in _ENDED
+
+
+def _rehearse(deploy: Deploy) -> Read | None:
+    release = deploy.release
+    if release is None:
+        return WAITING if deploy.going else None
+    if (rehearsal := deploy.rehearsal) is None:
+        # Read on the host's next pass; a deploy that ended without one never rehearsed.
+        return None if _ended(release) else WAITING
+    parts = tuple(
+        Step(
+            str(each.get("name", "")),
+            Standing(DONE if each.get("held") else FAILED, word=str(each.get("outcome", ""))),
+            by=HOST,
+        )
+        for each in rehearsal.get("checks") or ()
+    )
+    result = rehearsal.get("result")
+    if result == REHEARSAL_RUNNING:
+        return Read(Standing(RUNNING, since=moment(release.get("created_at")), word="Rehearsing"), parts)
+    if result == REHEARSAL_FAILED:
+        refused = next((part.title for part in parts if part.standing.state == FAILED), "")
+        return Read(Standing(FAILED, refused, word="Failed"), parts)
+    return Read(Standing(DONE, word="Passed"), parts)
+
+
 def _deploy(deploy: Deploy) -> Read | None:
     release = deploy.release
     if release is None:
@@ -241,6 +287,7 @@ APPROVAL = StepSpec(
     "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value, finds=REVIEWER
 )
 CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval")
+REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB)
 
@@ -249,7 +296,7 @@ _DELIVERY = "delivery"
 
 DEPLOYS = SequenceSpec(
     "deploy",
-    (MERGED, COMPOSE, APPROVAL, CHECKS, DEPLOY, PRODUCTION),
+    (MERGED, COMPOSE, APPROVAL, CHECKS, REHEARSE, DEPLOY, PRODUCTION),
     about=_about,
     subject=_subject,
     subjects=_subjects,
@@ -258,6 +305,7 @@ DEPLOYS = SequenceSpec(
         "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),
         "not-composed": Example("deploy-failed", _DELIVERY, COMPOSE, FAILED),
+        "not-rehearsed": Example("deploy-rehearsal-failed", _DELIVERY, REHEARSE, FAILED),
         "live": Example("deploy-live", _DELIVERY),
     },
 )

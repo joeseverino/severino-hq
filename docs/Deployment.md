@@ -543,7 +543,8 @@ nothing. `hq-host deploy`:
      it lacks fails the release as `env=unset-<name>`, and the public log
      gives the `op item edit` that sets it, with the vault and item in the
      private log alone, and the render to run after.
-   - The database is copied read-only, as HQ's account, into a scratch volume.
+   - The database is copied read-only, as HQ's account, into a scratch volume,
+     as `copy=ok`.
    - The image's release phase migrates the copy, as the live start runs it
      (`Web` in `controller/host/web.go`, with the rehearsal's differences as
      its `Copy`), within the same three minutes. The verdict says
@@ -567,7 +568,7 @@ nothing. `hq-host deploy`:
      release, as `pages=<n>-failed`. A walk that cannot run reads
      `pages=unread` and fails nothing. Each page's status, queries, records
      and HTML bytes are kept for root in
-     `/var/lib/severino-hq/rehearsal-pages.json`, with the release's revision.
+     `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
      The next controller pass is given a copy, as the `host.rehearsal`
      reading, and the release's page shows each page beside the release
      before it.
@@ -575,9 +576,14 @@ nothing. `hq-host deploy`:
    - The image's setup playbook runs in check mode against this host, so a
      playbook this host's configuration or Ansible refuses fails here.
 
-   The public log gets one verdict line,
-   `Rehearsal: result=pass sandbox=ok setup=ok env=ok migrate=ok,12 ready=yes ...`, and
-   `/var/log/severino-hq/rehearsal.log` each step's output. A failed check, or
+   The rehearsal's record names the release's commit and image, its result
+   (`running` from its start, then `pass` or `fail`) and each check it ran,
+   with what it found and whether that held; a check that fails ends the
+   checks after it that need it. The public log gets one verdict line, printed
+   from the record,
+   `Rehearsal: result=pass sandbox=ok setup=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
+   `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
+   Rehearse step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
    before anything below runs.
 6. Stops every active timer and path the tree ships and waits up to three

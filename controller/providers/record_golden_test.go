@@ -118,6 +118,10 @@ var admittedMembers = map[string]any{
 	"HostEdgeRebootRecord.ReadAt":            instant,
 	"HostTailnetLockTailnetLockSigner.Key":   "tlpub:0f4e1c9a2b7d3e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7",
 	"HostRehearsalRecord.Revision":           "0123456789abcdef0123456789abcdef01234567",
+	"HostRehearsalRecord.Image":              "ghcr.io/example/hq@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+	"HostRehearsalRecord.Result":             runtime.Fail,
+	"HostRehearsalRehearsedCheck.Name":       runtime.Migrate,
+	"HostRehearsalRehearsedCheck.Outcome":    "failed,3",
 	"HostRehearsalRehearsedPage.Page":        "/",
 	"HostRehearsalRehearsedPage.Status":      200,
 }

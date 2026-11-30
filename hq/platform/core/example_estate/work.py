@@ -573,11 +573,11 @@ def _deployment(release: rehearsals.Release) -> dict:
 
     ended = rehearsals.ended(release)
     running = release is rehearsals.RUNNING
-    run = 4090 - 10 * rehearsals.RELEASES.index(release)
+    run = 4090 - 10 * rehearsals.RELEASES.index(release) if release in rehearsals.RELEASES else 4100
     return {
         "environment": "production",
         "sha": release.sha,
-        "image": f"ghcr.io/example/hq@{HQ_DIGEST if running else digest('hq', release.name)}",
+        "image": release.image,
         "state": "success" if running else "inactive" if release.went_live else "failure",
         "outcome": release.outcome,
         "check_failed": release.outcome != "live",
@@ -854,6 +854,26 @@ def deploying(state: str) -> None:
             }
         ],
     )
+
+
+def rehearsal_refused() -> None:
+    """HQ's deploy with nothing held for its reviewer, its newest the
+    release its rehearsal refused (``rehearsals.REFUSED``)."""
+
+    deploying("")
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    refused = _deployment(rehearsals.REFUSED)
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**record, "deployments": [refused, *record["deployments"]]}
+            if record["repository"] == "example/hq"
+            else record
+            for record in held.records
+        ),
+        observed_at=held.observed_at,
+    )
+    rehearsals.refused()
 
 
 def update_states(newer: dict[str, str]) -> None:

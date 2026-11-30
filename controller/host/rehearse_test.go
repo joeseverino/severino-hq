@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
+	"github.com/joeseverino/severino-hq/controller/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +26,8 @@ const (
 	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
 	walkCall      = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
 	migrateCall   = "docker run --rm --name severino-hq-rehearsal-release --network none"
+	// rehearsedRevision is the commit the rehearsed image's label names.
+	rehearsedRevision = "0123456789abcdef0123456789abcdef01234567"
 	// walked is a walk in which every page answered.
 	walked = `{"revision": "", "pages": {"/": {"status": 200}, "/example-moved/": {"status": 302}}}`
 	// What the web container's cgroup holds before the walk, and its peak.
@@ -67,6 +71,8 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
 		}
 		switch {
+		case call == `docker inspect --format {{index .Config.Labels "org.opencontainers.image.revision"}} `+next:
+			return answer(rehearsedRevision+"\n", false)
 		case r.stalls && strings.HasPrefix(call, migrateCall):
 			return exec.CommandContext(ctx, "/bin/sh", "-c", "exec sleep 1")
 		case call == "docker exec "+rehearsed+" hq-controller ready http://127.0.0.1:8000/health/ready/":
@@ -142,12 +148,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		// env is the live application environment, appEnv when empty.
 		env string
 	}{
-		{name: "the web process never answers ready", says: "ready=no", host: rehearsal{notReady: true}},
-		{name: "the web process is still starting at the deadline", says: "ready=no", host: rehearsal{starting: true}},
-		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY migrate=",
+		{name: "the web process never answers ready", says: "ready=exited", host: rehearsal{notReady: true}},
+		{name: "the web process is still starting at the deadline", says: "ready=timeout", host: rehearsal{starting: true}},
+		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY copy=ok",
 			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
-		{name: "the database could not be copied", says: "migrate=- ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
-		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 ready=no", fail: migrateCall},
+		{name: "the database could not be copied", says: "copy=failed live=", fail: "docker run --rm --pull never --user 10001:10001"},
+		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 live=", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
 		{name: "a damaged copy", says: "integrity=damaged", host: rehearsal{damaged: true}},
@@ -196,6 +202,16 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			}
 			if !strings.Contains(verdict, "result=fail") || !strings.Contains(verdict, tc.says) {
 				t.Errorf("the deploy's log does not say %s:\n%s", tc.says, f.out.String())
+			}
+			// The record HQ reads names the release and the check that refused it.
+			var kept WalkedPages
+			data, _ := os.ReadFile(f.machine.RehearsalPagesPath())
+			refusing, _, _ := strings.Cut(tc.says, "=")
+			if err := json.Unmarshal(data, &kept); err != nil || kept.Result != runtime.Fail || kept.Image != next ||
+				kept.Revision != rehearsedRevision || !slices.ContainsFunc(kept.Checks, func(check runtime.HostRehearsalRehearsedCheck) bool {
+				return string(check.Name) == refusing && !check.Held
+			}) {
+				t.Errorf("the rehearsal's record does not name %s as refusing the release: %s", refusing, data)
 			}
 			for _, call := range f.calls() {
 				if strings.HasPrefix(call, "systemctl stop") || strings.HasPrefix(call, "systemctl start") ||
@@ -290,12 +306,25 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	}
 	d, _ := newDeployer(f)
 	f.rehearses(&rehearsal{})
+	// What a pass reads while the release phase migrates the copy.
+	var during []byte
+	program := f.machine.Command
+	f.machine.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if call := strings.Join(append([]string{name}, args...), " "); strings.HasPrefix(call, migrateCall) {
+			during, _ = os.ReadFile(f.machine.RehearsalPagesPath())
+		}
+		return program(ctx, name, args...)
+	}
 
 	if err := d.Release(context.Background(), next); err != nil {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
+	var underWay WalkedPages
+	if err := json.Unmarshal(during, &underWay); err != nil || underWay.Result != runtime.Running || underWay.Image != next {
+		t.Errorf("a pass during the rehearsal does not read it as under way: %q", during)
+	}
 
-	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok env=ok migrate=ok,0 ") ||
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok env=ok copy=ok migrate=ok,0 ") ||
 		!strings.Contains(f.out.String(), " pages=ok ") {
 		t.Errorf("no passing verdict in the deploy's log:\n%s", f.out.String())
 	}
@@ -314,6 +343,9 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil || len(document.Pages) != len(printed.Pages) ||
 		document.Pages["/example-moved/"] != printed.Pages["/example-moved/"] {
 		t.Errorf("the kept walk is not the one printed: %q", data)
+	}
+	if document.Result != runtime.Pass || document.Revision != rehearsedRevision {
+		t.Errorf("the kept record does not say its release passed: %q", data)
 	}
 	if document.MemoryBefore != heldBefore || document.MemoryPeak != heldAtPeak ||
 		document.ReadyMS <= 0 || document.ReadyMS > startedBefore.Milliseconds() {

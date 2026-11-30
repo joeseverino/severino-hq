@@ -406,6 +406,31 @@ REHEARSAL_UNREAD_LENGTH = 200
 REHEARSAL_NAME = r"^[!-~]+$"
 REHEARSAL_NAME_LENGTH = 100
 REHEARSAL_EXTENSIONS = 100
+# The image a rehearsal ran, digest-pinned, as its deployment's payload names it.
+REHEARSAL_IMAGE = r"^[!-~]+@sha256:[0-9a-f]{64}$"
+REHEARSAL_IMAGE_LENGTH = 255
+# Each check a rehearsal runs, in the order it runs them, and what one found:
+# a short word of printable ASCII, as the Deploy job's log line gives it.
+RehearsalCheckName = Literal[
+    "sandbox",
+    "setup",
+    "env",
+    "copy",
+    "migrate",
+    "ready",
+    "socket",
+    "integrity",
+    "stored",
+    "jobs",
+    "memory",
+    "plan",
+    "pages",
+    "live",
+]
+REHEARSAL_OUTCOME_LENGTH = 200
+# How a rehearsal stands: under way, or ended with every check it ran held or not.
+RehearsalResult = Literal["running", "pass", "fail"]
+REHEARSAL_RUNNING, REHEARSAL_PASSED, REHEARSAL_FAILED = get_args(RehearsalResult)
 
 
 class RehearsedPage(ObservationRecord):
@@ -432,15 +457,37 @@ class ComposedExtension(ObservationRecord):
     version: str = Field(pattern=REHEARSAL_NAME, max_length=REHEARSAL_NAME_LENGTH, description="Its version.")
 
 
+class RehearsedCheck(ObservationRecord):
+    """One check a release's rehearsal ran, and what it found."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
+
+    name: RehearsalCheckName = Field(description="The check, as the Deploy job's log line names it.")
+    outcome: str = Field(
+        pattern=REHEARSAL_NAME, max_length=REHEARSAL_OUTCOME_LENGTH, description="What it found, such as `ok`."
+    )
+    held: bool = Field(description="Whether what it found lets the release through.")
+
+
 class HostRehearsalRecord(ObservationRecord):
-    """What every page cost in the last release's rehearsal on a copy of
-    production's data: the host.rehearsal reading's one record. Root keeps
-    the walk's document for itself (``controller/host/rehearse.go``) and the
-    launcher gives the controller a copy."""
+    """The last release's rehearsal on a copy of production's data: how it
+    stands, each check it ran and what every page cost, the host.rehearsal
+    reading's one record. Root keeps it for itself
+    (``controller/host/rehearse.go``) and prints the Deploy job's verdict
+    line from it, and the launcher gives the controller a copy."""
 
     model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
 
     revision: str = Field(pattern=REHEARSAL_REVISION, description="The release's commit.")
+    image: str = Field(
+        pattern=REHEARSAL_IMAGE, max_length=REHEARSAL_IMAGE_LENGTH, description="The digest-pinned image it rehearsed."
+    )
+    result: RehearsalResult = Field(description="Whether it is under way, passed or failed.")
+    checks: tuple[RehearsedCheck, ...] = Field(
+        default=(),
+        max_length=len(get_args(RehearsalCheckName)),
+        description="Each check it ran, in the order it ran them.",
+    )
     reason: str = Field(
         default="",
         pattern=REHEARSAL_UNREAD,

@@ -10,10 +10,18 @@ deployed again.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import get_args
 
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.host import DRIFT_UNIT, REHEARSAL_KIND, RehearsedPage
+from hq.domains.control_plane.observations.host import (
+    DRIFT_UNIT,
+    REHEARSAL_FAILED,
+    REHEARSAL_KIND,
+    REHEARSAL_PASSED,
+    RehearsalCheckName,
+    RehearsedPage,
+)
 from hq.platform.core.page_costs import listed_pages
 lazy from hq.platform.application.release_measures import (
     ANONYMOUS,
@@ -29,7 +37,7 @@ lazy from hq.platform.application.release_measures import (
 )
 lazy from hq.platform.application.release_snapshots import KeptRelease
 
-from .names import HQ_REVISION, hexed
+from .names import HQ_DIGEST, HQ_REVISION, digest, hexed
 from .sweep import store
 
 # What a release can change about a page: a query per row more, heavier rows,
@@ -59,6 +67,12 @@ class Release:
     @property
     def sha(self) -> str:
         return HQ_REVISION if self.name == "running" else hexed("release", self.again or self.name, length=40)
+
+    @property
+    def image(self) -> str:
+        """The digest-pinned image its deploy ran."""
+
+        return f"ghcr.io/example/hq@{HQ_DIGEST if self.name == 'running' else digest('hq', self.name)}"
 
     @property
     def went_live(self) -> bool:
@@ -96,6 +110,10 @@ RELEASES = (
     Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),
 )
 RUNNING = RELEASES[0]
+# A release after it, which its rehearsal refused: its deploy is the newest.
+REFUSED = Release("refused", "Read each check of the rehearsal", 290, 0.02, "not-deployed")
+# What a check that holds finds, where that is more than "ok".
+_HELD = {"migrate": "ok,12", "live": "untouched"}
 # Releases older than any the GitHub reading keeps, newest first, each
 # known by the Mac's report of it alone, which names it by 12 characters.
 MEASURED_ON_THE_MAC = (
@@ -169,11 +187,37 @@ def walked() -> None:
         REHEARSAL_KIND,
         {
             "revision": RUNNING.sha,
+            "image": RUNNING.image,
+            "result": REHEARSAL_PASSED,
+            "checks": checked(),
             "pages": [page.model_dump() for page in pages(RUNNING)],
             "extensions": list(EXTENSIONS),
             **held(RUNNING),
         },
     )
+
+
+def refused() -> None:
+    """The rehearsal of ``REFUSED``, whose release phase failed to migrate the copy."""
+
+    store(
+        REHEARSAL_KIND,
+        {"revision": REFUSED.sha, "image": REFUSED.image, "result": REHEARSAL_FAILED, "checks": checked("migrate")},
+    )
+
+
+def checked(failed: str = "") -> list[dict]:
+    """Each check a rehearsal runs, every one held; or, given the one that
+    ``failed``, those up to it and the live web left untouched."""
+
+    names = get_args(RehearsalCheckName)
+    ran = (*names[: names.index(failed) + 1], "live") if failed else names
+    return [
+        {"name": name, "outcome": "failed,4", "held": False}
+        if name == failed
+        else {"name": name, "outcome": _HELD.get(name, "ok"), "held": True}
+        for name in ran
+    ]
 
 
 def held(release: Release) -> dict[str, int]:

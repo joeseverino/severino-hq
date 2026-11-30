@@ -348,6 +348,11 @@ def _deploying(state: str) -> Callable[[Any], None]:
     return seed
 
 
+def _rehearsal_refused(owner) -> None:
+    _estate(owner)
+    example_estate.work.rehearsal_refused()
+
+
 def _updates(on: str = "") -> Callable[[Any], None]:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``), applied by a playbook written
@@ -459,6 +464,8 @@ SEEDS: dict[str, Seed] = {
         f"deploy-{at}": Seed(_deploying(state), _SET_UP)
         for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
     },
+    # HQ's newest deploy refused by its rehearsal on production's copy.
+    "deploy-rehearsal-failed": Seed(_rehearsal_refused, _SET_UP),
     **{f"app-update-{at}": Seed(_opening(at), _SET_UP) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": Seed(_checks_running, _SET_UP),

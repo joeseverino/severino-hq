@@ -6122,12 +6122,36 @@
       },
       "HostRehearsalRecord": {
         "additionalProperties": false,
-        "description": "What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (``controller/host/rehearse.go``) and the launcher gives the controller a copy.",
+        "description": "The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (``controller/host/rehearse.go``) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.",
         "properties": {
           "revision": {
             "description": "The release's commit.",
             "pattern": "^[0-9a-f]{40}$",
             "type": "string"
+          },
+          "image": {
+            "description": "The digest-pinned image it rehearsed.",
+            "maxLength": 255,
+            "pattern": "^[!-~]+@sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "result": {
+            "description": "Whether it is under way, passed or failed.",
+            "enum": [
+              "running",
+              "pass",
+              "fail"
+            ],
+            "type": "string"
+          },
+          "checks": {
+            "default": [],
+            "description": "Each check it ran, in the order it ran them.",
+            "items": {
+              "$ref": "#/components/schemas/HostRehearsalRehearsedCheck"
+            },
+            "maxItems": 14,
+            "type": "array"
           },
           "reason": {
             "default": "",
@@ -6183,7 +6207,51 @@
           }
         },
         "required": [
-          "revision"
+          "revision",
+          "image",
+          "result"
+        ],
+        "type": "object"
+      },
+      "HostRehearsalRehearsedCheck": {
+        "additionalProperties": false,
+        "description": "One check a release's rehearsal ran, and what it found.",
+        "properties": {
+          "name": {
+            "description": "The check, as the Deploy job's log line names it.",
+            "enum": [
+              "sandbox",
+              "setup",
+              "env",
+              "copy",
+              "migrate",
+              "ready",
+              "socket",
+              "integrity",
+              "stored",
+              "jobs",
+              "memory",
+              "plan",
+              "pages",
+              "live"
+            ],
+            "type": "string"
+          },
+          "outcome": {
+            "description": "What it found, such as `ok`.",
+            "maxLength": 200,
+            "pattern": "^[!-~]+$",
+            "type": "string"
+          },
+          "held": {
+            "description": "Whether what it found lets the release through.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "outcome",
+          "held"
         ],
         "type": "object"
       },
