@@ -264,8 +264,8 @@ COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, find
 APPROVAL = StepSpec(
     "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value
 )
-CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval")
-REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER)
+CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval", finds=ON_ITS_WAY)
+REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB)
 

@@ -3,11 +3,12 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.host import REHEARSAL_KIND
 from hq.domains.control_plane.provider_adapters.github import COMPOSE_WORKFLOW, CURRENT, KIND
 from hq.platform.core.testing import declare
 
 from ...tone import Tone
-from . import AT, Example, Examples, Raised, Says
+from . import AT, Example, Examples, Raised, Says, ago
 
 # The stage the controller words an extension production runs at.
 LIVE_STAGE = "live"
@@ -55,6 +56,26 @@ def delivery(stage: str, state: str, **said) -> Example:
     return Example(readings={KIND: ()}, given=lambda: delivered(stage, state, **said))
 
 
+def rehearsed(result: str) -> Example:
+    """Production's deploy of a host image under way, nothing behind on the
+    delivery, its rehearsal standing as ``result`` says."""
+
+    image = f"ghcr.io/example/host@sha256:{'c' * 64}"
+    deploy = {"environment": "production", "sha": "c" * 40, "image": image, "created_at": ago(minutes=5), "url": RUN}
+    record = {
+        "connection_ref": "github",
+        "repository": "example/host",
+        "head": {"sha": "c" * 40},
+        "deployments": [deploy],
+    }
+    checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
+    rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
+    return Example(
+        readings={KIND: (), "github.repository": (record,), REHEARSAL_KIND: (rehearsal,)},
+        given=lambda: delivered(LIVE_STAGE, ""),
+    )
+
+
 def raising(example: Example, *raised: Says) -> Example:
     return replace(example, raises=raised)
 
@@ -83,6 +104,8 @@ EXAMPLES = (
                 delivery("Compose run 9 is running", "running", behind_for=STALLED),
                 deploy("Compose stalled", severity=Tone.SERIOUS),
             ),
+            # A rehearsal that refused the release, which leaves the deploy behind it waiting.
+            raising(rehearsed("fail"), deploy("Rehearse failed", severity=Tone.SERIOUS)),
         ),
         quiet=(WAITING, LIVE),
     ),
