@@ -36,11 +36,6 @@ from ..provider_spec import ProviderModel, ProviderSpec, locked
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
 
-# What the operation's queued work is called (``OperationRequest.Action.RUN``).
-RUN = "run"
-# What a source's queued work is called (``OperationRequest.Action.SCAN``).
-SCAN = "scan"
-
 
 class OperationSpec(ProviderModel):
     """One adopted playbook: every field but its input type, which its schema's digest stands for."""
