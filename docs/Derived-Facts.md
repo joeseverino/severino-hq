@@ -64,10 +64,10 @@ Rules:
   environment values, private keys) are never named.
 - **A release that changes what a record may hold reads it again.** A kind's
   `ObservationSpec.fingerprint` hashes its schema and which of its names the
-  bridge declares. The boot (`cadence.request_boot_reads`) asks a read of each
-  kind HQ holds whose fingerprint moved since the last boot, or of every held
+  bridge declares. HQ's start (`cadence.request_boot_reads`) asks a read of each
+  kind HQ holds whose fingerprint moved since the last start, or of every held
   kind when none is stored. So records stored under an older contract are
-  replaced, never served as current. The fingerprint is stored as the boot
+  replaced, never served as current. The fingerprint is stored as the start
   asks, however the request ends, since a held record its schema refuses is
   never carried: the controller's next sweep reads it in full
   (`github_repositories.plan`).

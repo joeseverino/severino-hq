@@ -8,7 +8,6 @@
 !composition/
 !controller/
 !deploy/
-!entrypoint.sh
 !hq/
 !hq_runner/
 !hq_sdk/

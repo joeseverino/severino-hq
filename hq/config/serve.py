@@ -17,9 +17,12 @@ import sys
 from typing import Any, override
 
 import uvicorn
+lazy import django
+lazy from django.core.management import call_command
 lazy from uvicorn.config import STARTUP_FAILURE
 
 from hq.platform.core import unix_server
+lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 # Where HQ's image serves, and what HQ knows of its own listener.
 LISTENS_AT = ("127.0.0.1", 8000)
@@ -209,7 +212,23 @@ class Server(uvicorn.Server):
         unix_server.remove_bound(PROBE_SOCKET, self.probe_bound)
 
 
+def migrated() -> None:
+    """Exit unless the schema is the one this image migrates to: a web never
+    serves a database its release phase (``manage.py release``) has not
+    migrated. Django's own check, in the setup the server goes on to use."""
+
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "hq.config.settings")
+    django.setup()
+    with connections_of_its_own():
+        try:
+            call_command("migrate", check=True, verbosity=0)
+        except SystemExit:
+            logger.error("serve.unmigrated: the release phase (manage.py release) has not migrated this database")
+            raise
+
+
 def main() -> None:
+    migrated()
     server = Server(config(), handoff=os.environ.get(HANDOFF, ""))
     # Ctrl-C ends the server as uvicorn's own command does, without a traceback.
     with contextlib.suppress(KeyboardInterrupt):

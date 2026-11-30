@@ -217,6 +217,7 @@ func runWeb(ctx context.Context, args []string, getenv func(string) string, stdo
 		Await:          host.RenderBound,
 		StartPeriod:    period,
 		Stop:           host.StopBound,
+		Migrate:        host.ReleaseBound,
 		SealPublic:     host.SealPublicKey,
 		TailscaledUnit: host.TailscaledEnabledUnit,
 		TailscaleRun:   host.TailscaleRunDir,
@@ -429,7 +430,7 @@ func deployer(stdout io.Writer) *host.Deployer {
 		Free:      host.Free,
 		Rehearsal: host.Rehearsal{
 			SecretDir: hostcore.SecretDir, ACME: host.ACMEDir,
-			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady,
+			LookPath: exec.LookPath, Poll: 250 * time.Millisecond, Ready: host.RehearsalReady, Migrate: host.ReleaseBound,
 		},
 		Lock: host.DeployLock,
 	}

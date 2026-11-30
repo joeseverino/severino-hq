@@ -37,8 +37,8 @@ type WebRunner struct {
 	// StartPeriod is the container's health start period (Web.StartPeriod).
 	StartPeriod time.Duration
 	// Stop bounds a stop, from the ask to the container's exit (StopBound on
-	// a host).
-	Stop time.Duration
+	// a host), and Migrate the release phase (ReleaseBound on a host).
+	Stop, Migrate time.Duration
 	// SealPublic is where a controller pass writes the public sealing key
 	// (SealPublicKey on a host), given to HQ when it is there.
 	SealPublic string
@@ -93,6 +93,20 @@ func (r *WebRunner) Run(ctx context.Context) error {
 	}
 	if r.tailnet() {
 		web.TailscaleRun = r.TailscaleRun
+	}
+	// Every start migrates first, in a container of its own, as an init
+	// container runs before its pod's: a deploy's restart, a boot and the first
+	// start on an empty volume alike. A web never starts on a schema its image
+	// would not have (hq/config/serve.py migrated).
+	_ = r.Notify("STATUS=Migrating.")
+	state, took := releasePhase(ctx, r.Docker, web, r.Migrate, r.Poll, r.Stdout)
+	if ctx.Err() != nil {
+		return nil
+	}
+	r.Log.Info("The release phase ended.", slog.String("event", "host.web.migrated"),
+		slog.String("state", state), slog.Duration("took", took))
+	if state != "ok" {
+		return fmt.Errorf("the release phase did not migrate: %s after %s", state, took.Round(time.Second))
 	}
 	container := r.Docker(context.WithoutCancel(ctx), web.Args()...)
 	container.Stdout, container.Stderr = r.Stdout, r.Stderr

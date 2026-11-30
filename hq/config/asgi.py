@@ -174,8 +174,8 @@ async def lifespan(_app):
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):
-            # What the boot left to derive, on a job of its own, so the boot
-            # never waits on work that grows with the records.
+            # What the release left to derive and to read, on work of its own,
+            # so serving never waits on work that grows with the records.
             await asyncio.to_thread(outbound_work.start_due_at_start)
             yield
 

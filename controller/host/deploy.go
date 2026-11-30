@@ -255,7 +255,10 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	if err := d.prepareSeal(); err != nil {
 		return err
 	}
-	// Returns once HQ answers its health check on the new image, or fails.
+	// The stop first, then the new image's release phase migrates in a
+	// container of its own, then its web starts (WebRunner.Run): returns once
+	// HQ answers its health check on the new image, or fails, a migration that
+	// failed or ran out of time among the ways.
 	if err := d.run(ctx, "systemctl", "restart", hostcore.WebUnit); err != nil {
 		_ = d.private(context.WithoutCancel(ctx), "Application failure diagnostics", "application-failure",
 			"journalctl", "--unit", hostcore.WebUnit, "--lines", "80", "--no-pager")
@@ -389,9 +392,9 @@ func (d *Deployer) rollBack(previous, tree string, units func() error, kept stri
 	return errors.Join(errs...)
 }
 
-// restoreSchema puts back the database a boot of the failed release kept
-// before migrating it. What that release wrote after its boot is discarded:
-// it never became healthy.
+// restoreSchema puts back the database the failed release's release phase
+// kept before migrating it. What that release wrote since is discarded: it
+// never became healthy.
 func (d *Deployer) restoreSchema(ctx context.Context, kept string) error {
 	if _, err := os.Stat(kept); errors.Is(err, os.ErrNotExist) {
 		return nil

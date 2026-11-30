@@ -40,7 +40,7 @@ VALE_CONFIG = Path(__file__).resolve().parents[3] / "tools/lint/vale/.vale.ini"
 # What lint:prose hands Vale, from the repository's root, and what it leaves out.
 TREE = (
     *("hq", "hq_sdk", "templates", "static", "controller", "tools", "tests", "demo", "deploy", "composition"),
-    *("docs", "mise-tasks", "AGENTS.md", "README.md", "CLAUDE.md", "manage.py", "entrypoint.sh"),
+    *("docs", "mise-tasks", "AGENTS.md", "README.md", "CLAUDE.md", "manage.py"),
 )
 _LEFT_OUT = ("node_modules", "vendor", "__pycache__")
 _GENERATED = ".gen.go"

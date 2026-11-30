@@ -23,6 +23,7 @@ const (
 	// storedRefusal is one line stored_json prints for a value its column's shape refuses.
 	storedRefusal = "refused example_table/7/example.Model.field 0.name:extra_forbidden"
 	walkCall      = "docker exec " + rehearsed + " timeout 180 python manage.py page_costs"
+	migrateCall   = "docker run --rm --name severino-hq-rehearsal-release --network none"
 	// walked is a walk in which every page answered.
 	walked = `{"revision": "", "pages": {"/": {"status": 200}, "/example-moved/": {"status": 302}}}`
 	// What the web container's cgroup holds before the walk, and its peak.
@@ -36,7 +37,9 @@ const (
 type rehearsal struct {
 	// notReady exits without answering ready; starting runs on unanswering.
 	notReady, starting, noSocket, damaged, runsAnyJob, killed, liveRestarts bool
-	planExit                                                                int
+	// stalls is a release phase still migrating at its bound.
+	stalls   bool
+	planExit int
 	// refused is what the stored-values check prints as it fails.
 	refused string
 	marks   int
@@ -64,6 +67,8 @@ func (f *fakeHost) rehearses(r *rehearsal) {
 			return exec.CommandContext(ctx, "/bin/sh", "-c", `printf '%s' "$1"; exit "$2"`, "sh", out, strconv.Itoa(code))
 		}
 		switch {
+		case r.stalls && strings.HasPrefix(call, migrateCall):
+			return exec.CommandContext(ctx, "/bin/sh", "-c", "exec sleep 1")
 		case call == "docker exec "+rehearsed+" hq-controller ready http://127.0.0.1:8000/health/ready/":
 			return answer("", r.notReady || r.starting)
 		case call == "docker inspect --format {{.State.Running}} "+rehearsed:
@@ -137,7 +142,9 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 	}{
 		{name: "the web process never answers ready", says: "ready=no", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=no", host: rehearsal{starting: true}},
-		{name: "the database could not be copied", says: "ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
+		{name: "the database could not be copied", says: "migrate=- ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
+		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 ready=no", fail: migrateCall},
+		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
 		{name: "no bridge socket", says: "socket=missing", host: rehearsal{noSocket: true}},
 		{name: "a damaged copy", says: "integrity=damaged", host: rehearsal{damaged: true}},
 		{name: "a stored value its shape refuses", says: "stored=2-refused", host: rehearsal{refused: storedRefusal + "\n" + storedRefusal + "\n"}},
@@ -199,6 +206,12 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				if !strings.Contains(string(kept), storedRefusal) || strings.Contains(f.out.String(), storedRefusal) {
 					t.Errorf("a refusal was not kept in the private log alone:\n%s", f.out.String())
 				}
+			}
+			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run -d") {
+				t.Error("a web started on a copy its release phase did not migrate")
+			}
+			if tc.host.stalls && !f.called("docker exec severino-hq-rehearsal-release sh -c kill -s ABRT 1 -1") {
+				t.Error("a stalled release phase was removed without printing its stacks")
 			}
 			if tc.host.notReady && f.called(planCall) {
 				t.Error("the controller planned against a web process that never became ready")
@@ -263,7 +276,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 
-	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok ") ||
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok migrate=ok,0 ") ||
 		!strings.Contains(f.out.String(), " pages=ok ") {
 		t.Errorf("no passing verdict in the deploy's log:\n%s", f.out.String())
 	}
@@ -288,6 +301,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Errorf("the kept walk does not hold the web container's memory and time to ready: %q", data)
 	}
 	f.before(t, planCall, "systemctl stop severino-hq-secrets.timer")
+	f.before(t, migrateCall, "docker run -d")
 	f.before(t, "docker volume rm --force "+rehearsedVolume, "systemctl stop severino-hq-secrets.timer")
 	f.before(t, "systemctl stop severino-hq-secrets.timer", "systemctl restart "+hostcore.WebUnit)
 	data, _ = os.ReadFile(f.machine.ReleasePath())

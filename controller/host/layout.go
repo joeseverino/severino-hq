@@ -12,13 +12,17 @@ import (
 	"time"
 )
 
-// The bounds a boot nests: the web unit waits out one render, then HQ's
-// start, and stops HQ within its own stop timeout. The unit files restate
-// them, and a test holds each to these.
+// The bounds a boot nests: the web unit waits out one render, then the
+// release phase, then HQ's start, and stops HQ within its own stop timeout.
+// The unit files restate them, and a test holds each to these.
 const (
 	// RenderBound is the longest one render runs: the secrets unit's
 	// TimeoutStartSec, and how long the web unit waits for its environment.
 	RenderBound = 4 * time.Minute
+	// ReleaseBound is the longest a release phase migrates, live and in the
+	// rehearsal: the three minutes GitLab's migration style guide gives a
+	// regular migration, past which data work belongs on a job.
+	ReleaseBound = 3 * time.Minute
 	// HealthStartPeriod is how long HQ may take to answer healthy.
 	HealthStartPeriod = 60 * time.Second
 	// StartPeriodEnv shortens HealthStartPeriod for one host, so a release

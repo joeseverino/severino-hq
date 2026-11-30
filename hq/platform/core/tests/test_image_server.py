@@ -7,7 +7,7 @@ import threading
 from unittest import mock
 
 import uvicorn
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 
 from hq.config import serve
 
@@ -66,3 +66,24 @@ class ImageServerTests(SimpleTestCase):
 
         self.assertIn("handoff_refused", logs.output[0])
         self.assertFalse([sock for each in server.servers for sock in each.sockets if sock.family == socket.AF_INET])
+
+
+class MigratedTests(TransactionTestCase):
+    """A web serves only a schema its release phase has migrated."""
+
+    def test_a_migrated_schema_serves(self):
+        serve.migrated()
+
+    def test_an_unapplied_migration_stops_the_web_before_it_serves(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        applied = MigrationExecutor(connection).loader.applied_migrations
+        latest = max(key for key in applied if key[0] == "jobs")
+        rest = {key: value for key, value in applied.items() if key != latest}
+        with (
+            mock.patch("django.db.migrations.recorder.MigrationRecorder.applied_migrations", return_value=rest),
+            self.assertLogs("severino.serve", "ERROR"),
+            self.assertRaises(SystemExit),
+        ):
+            serve.migrated()

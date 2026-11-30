@@ -21,8 +21,9 @@ import (
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
-// touched: the image's web process boots on a copy of production's
-// database, and the image's controller plans on copies of the host's
+// touched: the image's release phase migrates a copy of production's
+// database and its web process boots on it, both as the web unit runs them
+// (Web, with a Copy), and the image's controller plans on copies of the host's
 // connections, identities and certificate state. Each program a unit runs
 // from the image's tree starts once in the sandbox the image gives that unit,
 // as a dry run (hostcore.DryRun).
@@ -36,7 +37,8 @@ import (
 //     root-only scratch directory on /run and in volumes of the rehearsal's
 //     own, all removed however it ends, and cleared first in case a killed
 //     rehearsal left them.
-//   - The web process has no network, no capabilities and no new privileges.
+//   - The release phase and the web process have no network, no
+//     capabilities and no new privileges.
 //     It reads the live application environment, and the copy is written as
 //     HQ's account, so nothing it makes beside the live database is root's.
 //   - The controller runs in plan mode, which reads providers and writes to
@@ -57,9 +59,10 @@ type Rehearsal struct {
 	SecretDir, ACME string
 	// LookPath finds a host program to lend the controller, as a pass has.
 	LookPath func(name string) (string, error)
-	// Poll is how often the web process is asked whether it is ready, and
-	// Ready how long it has to answer (RehearsalReady on a host).
-	Poll, Ready time.Duration
+	// Poll is how often the web process is asked whether it is ready, Ready
+	// how long it has to answer (RehearsalReady on a host), and Migrate how
+	// long the release phase has (ReleaseBound on a host).
+	Poll, Ready, Migrate time.Duration
 }
 
 const (
@@ -100,22 +103,22 @@ source.close()`
 	socketScript = `import os, stat, sys
 info = os.stat("` + BridgeSocket + `")
 sys.exit(0 if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid() else 1)`
-	// stacksScript has each of the web container's processes print every
-	// thread's stack (the image's PYTHONFAULTHANDLER): the boot's while it
-	// runs under the entrypoint's shell, and the server's once it is PID 1.
-	stacksScript    = "kill -s ABRT 1 -1"
 	integrityScript = `import sqlite3
 print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("pragma integrity_check").fetchone()[0])`
 )
 
 // verdict is the rehearsal's one line: each check, "-" for one not reached.
-type verdict struct{ sandbox, setup, ready, socket, integrity, stored, jobs, memory, plan, pages, live string }
+// migrate is the release phase's state and its whole seconds ("ok,12").
+type verdict struct{ sandbox, setup, migrate, ready, socket, integrity, stored, jobs, memory, plan, pages, live string }
 
 func (v verdict) passed() bool {
 	for _, value := range []string{v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan} {
 		if value != "yes" && value != "ok" {
 			return false
 		}
+	}
+	if !strings.HasPrefix(v.migrate, "ok,") {
+		return false
 	}
 	// A walk that could not run says nothing of the release.
 	return (v.pages == "ok" || v.pages == "unread") && v.live == "untouched"
@@ -126,8 +129,8 @@ func (v verdict) String() string {
 	if v.passed() {
 		result = "pass"
 	}
-	return fmt.Sprintf("result=%s sandbox=%s setup=%s ready=%s socket=%s integrity=%s stored=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
-		result, v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan, v.pages, v.live)
+	return fmt.Sprintf("result=%s sandbox=%s setup=%s migrate=%s ready=%s socket=%s integrity=%s stored=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
+		result, v.sandbox, v.setup, v.migrate, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan, v.pages, v.live)
 }
 
 // rehearse refuses image unless it passes its rehearsal.
@@ -177,7 +180,7 @@ type rehearsing struct {
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
-	said = verdict{sandbox: "-", setup: "-", ready: "no", socket: "-", integrity: "-", stored: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
+	said = verdict{sandbox: "-", setup: "-", migrate: "-", ready: "no", socket: "-", integrity: "-", stored: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
 	ctx, cancel := context.WithTimeout(ctx, rehearsalBound)
 	defer cancel()
 	r.own = r.beginRun()
@@ -197,6 +200,12 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 	said.sandbox = r.sandboxes(ctx)
 	said.setup = r.setup(ctx)
 	if !r.copyDatabase(ctx) {
+		return said
+	}
+	// As live: the release phase migrates the copy before a web starts on it.
+	state, took := releasePhase(ctx, r.docker, r.web(), r.Rehearsal.Migrate, r.Rehearsal.Poll, r.log)
+	said.migrate = state + "," + strconv.Itoa(int(took.Round(time.Second).Seconds()))
+	if state != "ok" {
 		return said
 	}
 	if !r.startWeb(ctx) {
@@ -468,26 +477,26 @@ func (r *rehearsing) copyDatabase(ctx context.Context) bool {
 	return true
 }
 
-// startWeb starts the image's web process on the copy with no network, as
-// the web unit runs it otherwise, and waits for it to answer ready.
+// web is the release's web as the unit runs it, on the copy: no network, the
+// copy's database and bridge, the rehearsal's doorbell, and no public key.
+func (r *rehearsing) web() Web {
+	return Web{Image: r.image, Copy: &Copy{
+		Name: rehearsalName, Label: r.own.label(),
+		Volumes: map[string]string{"/data": rehearsalData, filepath.Dir(BridgeSocket): rehearsalBridge},
+		RunDir:  filepath.Join(r.scratch, "bell"),
+		AppEnv:  filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName),
+	}}
+}
+
+// docker runs docker as a host step does.
+func (r *rehearsing) docker(ctx context.Context, args ...string) *exec.Cmd {
+	return r.Command(ctx, "docker", args...)
+}
+
+// startWeb starts the image's web process on the copy, and waits for it to
+// answer ready.
 func (r *rehearsing) startWeb(ctx context.Context) bool {
-	appEnv := "/run/secrets/" + hostcore.AppEnvName
-	if _, err := r.exec(ctx, "docker", "run", "-d", "--pull", "never", "--name", rehearsalName,
-		"--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
-		"--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m", "--tmpfs", webSocketTmpfs(),
-		"--tmpfs", fmt.Sprintf("/media:uid=%d,gid=%d", hostcore.WebUID, hostcore.WebGID),
-		"--tmpfs", fmt.Sprintf("/exports:uid=%d,gid=%d", hostcore.WebUID, hostcore.WebGID),
-		"--pids-limit", "512", "--memory", "1g",
-		"--mount", "type=volume,target="+Spool,
-		"--env", "TMPDIR="+Spool,
-		"--env", "SEVERINO_CONTROLLER_DOORBELL="+ControllerDoorbell,
-		"--env", "SEVERINO_BRIDGE_SOCKET="+BridgeSocket,
-		"--env", "SEVERINO_APP_ENV_PATH="+appEnv,
-		"--mount", "type=volume,source="+rehearsalData+",target=/data",
-		"--mount", "type=volume,source="+rehearsalBridge+",target="+filepath.Dir(BridgeSocket),
-		"--mount", "type=bind,source="+filepath.Join(r.scratch, "bell")+",target="+hostcore.RunDir,
-		"--mount", readOnly(filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName), appEnv),
-		r.own.label(), r.image); err != nil {
+	if _, err := r.exec(ctx, "docker", r.web().Args()...); err != nil {
 		return false
 	}
 	ready, running := false, true
@@ -604,7 +613,7 @@ func (r *rehearsing) liveMarks(ctx context.Context) string {
 // clear removes everything the rehearsal makes, whether or not it is there.
 func (r *rehearsing) clear() {
 	ctx := context.Background()
-	_, _ = r.exec(ctx, "docker", "rm", "--force", "--volumes", rehearsalName, rehearsalCopy, rehearsalPlan)
+	_, _ = r.exec(ctx, "docker", "rm", "--force", "--volumes", rehearsalName, rehearsalName+ReleaseSuffix, rehearsalCopy, rehearsalPlan)
 	_, _ = r.exec(ctx, "docker", "volume", "rm", "--force", rehearsalData, rehearsalBridge)
 	if err := os.RemoveAll(r.scratch); err != nil {
 		fmt.Fprintln(r.log, err)
