@@ -56,7 +56,8 @@ def _taken(old: dict) -> list:
 
 def _reported(report: dict) -> list:
     """A release the Mac's report measured: its showcase seed's run, and
-    production as the Mac read it. A report of another commit keeps nothing."""
+    production as the Mac read it, where the commit ran there. A report of
+    another commit keeps nothing."""
 
     found: list = []
     if report.get("kind") == "record":
@@ -72,11 +73,11 @@ def _reported(report: dict) -> list:
     _figure(found, "mac-showcase", "container.memory.rss", mac.get("memory_after_pass"), "after every page")
     _figure(found, "mac-showcase", "hq.ready.duration", mac.get("cold_start"))
     if report.get("kind") != "raw":
-        _figure(found, "mac-showcase", "container.memory.rss", report.get("memory"), "in production")
-        _figure(found, "mac-showcase", "hq.container.memory.peak", report.get("memory_peak"), "in production")
+        _figure(found, "production", "container.memory.rss", report.get("memory"))
+        _figure(found, "production", "hq.container.memory.peak", report.get("memory_peak"))
         if report.get("cpu_time") and report.get("uptime"):
             cores = round(report["cpu_time"] / (report["uptime"] * 1e9), 4)
-            _figure(found, "mac-showcase", "container.cpu.usage", cores, "in production")
+            _figure(found, "production", "container.cpu.usage", cores)
     return found
 
 

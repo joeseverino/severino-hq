@@ -195,23 +195,24 @@ def reported(at: int) -> tuple[str, KeptRelease]:
     Mac read it."""
 
     release = MEASURED_ON_THE_MAC[at]
+    mac, production = Testbed.MAC, Testbed.PRODUCTION
     figures = (
-        (PAGES, "", 43 if at >= 3 else 44),
-        (PAGE_QUERIES, "", 480 - 4 * at),
-        (REPEATED, "", 79 - at % 2),
-        (PAGE_HTML, "", round((3547.7 - 6 * at) * 1024)),
-        (ANONYMOUS, "when idle", round((87.1 + at % 3 * 0.4) * 1_048_576)),
-        (ANONYMOUS, "in production", round((150.8 - at) * 1_048_576)),
-        (PEAK, "in production", round(164.6 * 1_048_576)),
-        (CPU, "in production", round(15.7 / (8.1 * 60), 4)),
-        (READY, "", 1.4 + at % 2 * 0.2),
+        (mac, PAGES, "", 43 if at >= 3 else 44),
+        (mac, PAGE_QUERIES, "", 480 - 4 * at),
+        (mac, REPEATED, "", 79 - at % 2),
+        (mac, PAGE_HTML, "", round((3547.7 - 6 * at) * 1024)),
+        (mac, ANONYMOUS, "when idle", round((87.1 + at % 3 * 0.4) * 1_048_576)),
+        (mac, READY, "", 1.4 + at % 2 * 0.2),
+        (production, ANONYMOUS, "", round((150.8 - at) * 1_048_576)),
+        (production, PEAK, "", round(164.6 * 1_048_576)),
+        (production, CPU, "", round(15.7 / (8.1 * 60), 4)),
     )
     return mac_sha(release), KeptRelease(
         went_live_at=timezone.now() - ended(release),
         subject=release.subject,
         measurements=tuple(
-            Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.MAC)
-            for measure, subject, value in figures
+            Measurement(measure=measure.name, subject=subject, value=value, testbed=testbed)
+            for testbed, measure, subject, value in figures
         ),
     )
 

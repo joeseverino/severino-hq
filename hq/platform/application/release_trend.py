@@ -26,7 +26,7 @@ def _label(measure: Measure, subject: str) -> str:
 
 def charts(
     history: Sequence[Mapping[str, Any]], testbeds: Sequence[Testbed], commit: str = ""
-) -> tuple[tuple[str, tuple[LineChart, ...]], ...]:
+) -> tuple[tuple[str, str, tuple[LineChart, ...]], ...]:
     """Each chart of each of ``testbeds`` across ``history`` (newest first, as
     releases keep it), ``commit``'s release marked: by the testbed whose tabs
     they are drawn among, each chart two releases measured."""
@@ -62,7 +62,7 @@ def charts(
             tabs.append(
                 line_chart(
                     title,
-                    f"{testbed.label}, every page summed" if first.per_page else testbed.label,
+                    "Every page summed." if first.per_page else "",
                     tuple(
                         (
                             _label(MEASURES[name], subject),
@@ -81,7 +81,7 @@ def charts(
                 )
             )
         if tabs:
-            drawn.append((str(testbed), tuple(tabs)))
+            drawn.append((str(testbed), testbed.label, tuple(tabs)))
     return tuple(drawn)
 
 
@@ -110,7 +110,7 @@ def figures_table(release: Mapping[str, Any]) -> DataTable:
                     "label": _label(measure, figure["subject"]),
                     "written": measure.written(value),
                     "before": measure.written(before) if before is not None else "",
-                    "change": measure.written(value - before, plus=True) if before is not None else "",
+                    "change": measure.change(value, before) if before is not None else "",
                 }
             )
         if rows:

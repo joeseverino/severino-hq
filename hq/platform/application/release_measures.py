@@ -13,6 +13,7 @@ code on the same data repeats exactly, is ``judged``: a figure load moves
 """
 
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Self
 
@@ -64,8 +65,23 @@ class Measure:
     summed: bool = True
     chart: str = ""
 
-    def written(self, value: float, *, plus: bool = False) -> str:
-        return measured(value / self.scale, self.shown, self.places, plus=plus)
+    def written(self, value: float) -> str:
+        return measured(self._shown(value), self.shown, self.places)
+
+    def change(self, now: float, before: float) -> str:
+        """How far ``now`` is from ``before``, signed, worked from the two as
+        they are written; empty where they are written alike."""
+
+        moved = self._shown(now) - self._shown(before)
+        return measured(moved, self.shown, self.places, plus=True) if moved else ""
+
+    def _shown(self, value: float) -> Decimal:
+        """``value`` in the unit a page writes it in, rounded as it is written."""
+
+        shown = Decimal(str(value)) / Decimal(str(self.scale))
+        if self.places is None:
+            return shown
+        return shown.quantize(Decimal(1).scaleb(-self.places), rounding=ROUND_HALF_UP)
 
 
 QUERIES = Measure("hq.page.queries", "{query}", "Queries", judged=EXACT, per_page=True, chart="Queries")

@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import override
 
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import TemplateView
 
 from hq.platform.application.freshness import unswept
@@ -17,7 +18,14 @@ from hq.platform.application.release_measures import Testbed
 from hq.platform.application.releases import RELEASES
 from hq.platform.application.tables import Cell, DataTable, TableColumn
 from hq.platform.application.tone import Phrase
-lazy from hq.platform.application import deploy_outcomes, error_reads, release_pages, release_trend, releases
+lazy from hq.platform.application import (
+    deploy_outcomes,
+    error_reads,
+    release_delivery,
+    release_pages,
+    release_trend,
+    releases,
+)
 lazy from hq.platform.application.problems import About, problems_of
 lazy from hq.platform.application.security import Capability, web_principal
 
@@ -89,6 +97,7 @@ class ReleaseListView(ListPageMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["delivery"] = release_delivery.delivery(timezone.now())
         context["charts"] = release_trend.charts(releases.history(), (Testbed.REHEARSAL, Testbed.PRODUCTION))
         return context
 

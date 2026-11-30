@@ -17,8 +17,8 @@ from .ui import counted, ended
 
 # The words each kind of change is counted in, the worse way and the better.
 PAGE, UNIT = "page", "unit"
-# The testbeds a verdict reads: the rehearsal's pages and production's units.
-JUDGED_ON = {Testbed.REHEARSAL, Testbed.PRODUCTION}
+# The testbed two releases must share to be judged: HQ's own rehearsal of each.
+JUDGED_ON = Testbed.REHEARSAL
 COUNTED = {
     PAGE: (("page heavier", "pages heavier"), ("page lighter", "pages lighter")),
     UNIT: (("unit failing", "units failing"), ("unit no longer failing", "units no longer failing")),
@@ -148,9 +148,9 @@ def verdict(
         return Verdict(False, before)
     if redeploy:
         return Verdict(True, redeploy=redeploy)
-    # Two releases are judged only on what HQ measured of both: its rehearsal's
-    # pages and its own units, never another testbed's sums.
-    if taken is None or earlier is None or not {*taken.testbeds} & {*earlier.testbeds} & JUDGED_ON:
+    # Two releases are judged only where HQ rehearsed both: its pages, and its
+    # units beside them, never another testbed's sums.
+    if taken is None or earlier is None or JUDGED_ON not in taken.testbeds or JUDGED_ON not in earlier.testbeds:
         return Verdict(True, server_errors=server_errors)
     return Verdict(True, before, _moves(taken, earlier), server_errors)
 

@@ -1,6 +1,16 @@
 {% extends "list_page.html" %}
 {% comment %}
-HQ's releases (`releases.list_releases`), under each measure they kept across
-them (`release_trend.charts`).
+HQ's releases (`releases.list_releases`), under DORA's delivery measures over
+the last thirty days (`release_delivery`) and each measure HQ kept across
+them, a strip of charts per testbed (`release_trend.charts`).
 {% endcomment %}
-{% block summary %}{% for group, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group %}{% endfor %}{% endblock %}
+{% block summary %}
+{% if delivery.tried or delivery.live %}
+{% card element="div" %}{% facts layout="band" label="Delivery" %}
+  {% fact "Live in 30 days" value=delivery.live|counted:"release" %}
+  {% if delivery.fail_percent is not None %}{% fact "Change fail rate" %}{{ delivery.fail_percent|measured:"%,0" }}{% detail %}<small>{{ delivery.failed }} of {{ delivery.tried|counted:"deploy" }}</small>{% endfact %}{% endif %}
+  {% if delivery.recovery_seconds is not None %}{% fact "Recovery time" %}{{ delivery.recovery_seconds|span:"seconds" }}{% endfact %}{% endif %}
+{% endfacts %}{% endcard %}
+{% endif %}
+{% for group, heading, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group heading=heading %}{% endfor %}
+{% endblock %}

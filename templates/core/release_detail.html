@@ -26,7 +26,7 @@ of its deployment.
   {% endif %}
 {% endsection %}
 {% endif %}
-{% for group, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group %}{% endfor %}
+{% for group, heading, drawn in charts %}{% include "partials/_chart_tabs.html" with charts=drawn group=group heading=heading %}{% endfor %}
 {% if release.pages %}
 {% section "Pages" %}
   {% if moved.rows %}{% data_table moved %}{% endif %}
