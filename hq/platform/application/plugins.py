@@ -817,10 +817,6 @@ def plugin_capability_specs() -> tuple[Any, ...]:
     return _provided("capabilities")
 
 
-def plugin_resource_specs() -> tuple[Any, ...]:
-    return _provided("resources")
-
-
 def plugin_connection_specs() -> tuple[Any, ...]:
     return _provided("connections")
 

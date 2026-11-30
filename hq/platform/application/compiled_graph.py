@@ -12,7 +12,7 @@ from .integrations import IntegrationGraph, IntegrationGraphError, IntegrationVi
 from .json_schemas import fields
 from .process_caches import kept
 lazy from . import automation_adoption, automation_runs, outbound_work, plugins
-lazy from .domains import host_specs
+lazy from .domains import extension_domains, host_domains, host_specs
 lazy from .plugins import plugin_capability_specs, plugin_search_definitions
 lazy from .records.commands import capability_specs as record_capability_specs
 
@@ -58,9 +58,16 @@ def compiled(_composition: plugins.Composition, generation: str) -> IntegrationG
                 )
             ]
         )
+    # Each domain's resources, host sections first, read once: a spec builds its query's model.
+    declared = {
+        domain.id: tuple(domain.integration.resources())
+        for domain in (*host_domains(), *extension_domains())
+        if domain.integration.resources is not None
+    }
     return compile_integration_graph(
         capabilities=capabilities,
-        resources=(*host_specs("resources"), *plugins.plugin_resource_specs()),
+        resources=tuple(spec for specs in declared.values() for spec in specs),
+        sections={key: tuple(spec.name for spec in specs) for key, specs in declared.items()},
         connections=(*host_specs("connections"), *plugins.plugin_connection_specs()),
         search=plugin_search_definitions(),
     )

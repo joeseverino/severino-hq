@@ -7,7 +7,7 @@ from typing import Any
 
 from hq.platform.application.capabilities import CapabilitySpec
 from hq.platform.application.contracts import camel
-from hq.platform.application.domains import Domain, all_domains, domain_navigation
+from hq.platform.application.domains import Domain, all_domains, domain_navigation, resources_of
 from hq.platform.application.host_sections import NAVIGATION_GROUPS
 from hq.platform.application.plugins import NavigationItem
 
@@ -21,8 +21,7 @@ _GROUP_PREFIX = "nav."
 def _declared_resources(domain: Domain) -> list[str]:
     """The resources a domain declares: its integration's, then its records'."""
 
-    integration = domain.integration
-    names = [spec.name for spec in integration.resources()] if integration.resources else []
+    names = list(resources_of(domain.id))
     return [*names, domain.records.resource] if domain.records else names
 
 
