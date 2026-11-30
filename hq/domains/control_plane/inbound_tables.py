@@ -6,6 +6,7 @@ from typing import Any
 
 from hq.domains.control_plane.models import InboundOutcome, InboundSource
 from hq.platform.application.entity_links import kind_label, provider_label
+from hq.platform.application.hq_context.sight_part import readings_url
 from hq.platform.application.inbound_events import Taken
 from hq.platform.application.inbound_flow import LANDED, Arrived
 from hq.platform.application.inbound_reads import subject_words
@@ -25,15 +26,19 @@ def _event(item: dict[str, Any]) -> Cell:
 
 
 def _made_due(item: dict[str, Any]) -> Cell:
-    """What it made due, and whether that was read since, as its way's last
-    step says it (``inbound_flow``), leading to the audit chain it arrived in."""
+    """What it made due, each kind leading to its reading on the Controller
+    page, and whether that was read since, as its way's last step says it
+    (``inbound_flow``), leading to the audit chain it arrived in."""
 
     landed = LANDED.of(Arrived.of(item))
     if landed is None:
         return Cell()
     said = landed.standing
+    first, *rest = (
+        Cell(part.title, readings_url(kind), muted=True) for kind, part in zip(item["reads"], landed.parts, strict=True)
+    )
     mark = replace(Cell.toned(said.label, said.tone, url=said.url), dot=True)
-    return Cell(", ".join(part.title for part in landed.parts), muted=True, parts=(mark,))
+    return replace(first, parts=(*(replace(kind, dot=True) for kind in rest), mark))
 
 
 EVENT_COLUMNS = (

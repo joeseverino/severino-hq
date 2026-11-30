@@ -13,13 +13,11 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from django.utils import timezone
-from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import InboundSource
 from hq.domains.jobs.models import JobState
 
 from .cadence import CONTROLLER_REFRESH, WorkerStanding, controller_standing, every_sweep
-from .card_items import Answer
 from .connections.credential_sight import Standing
 from .doors import NOBODY
 from .entity_links import EntityLink, entity_link, kind_label
@@ -57,15 +55,6 @@ class ControllerPage:
     overdue: bool
     # The operations it has to take or is taking, then the reads asked of it.
     waiting: tuple[WorkRun, ...]
-
-    @property
-    def pending(self) -> Answer:
-        """What waits, counted in words: the controller's next work, calm,
-        since its lateness is the next read's to say."""
-
-        reads = sum(run.kind == CONTROLLER_REFRESH.name for run in self.waiting)
-        counts = ((len(self.waiting) - reads, "change"), (reads, "refresh"))
-        return Answer(get_text_list([counted(count, noun) for count, noun in counts if count], "and") or "Nothing")
 
     @property
     def cadence(self) -> str:

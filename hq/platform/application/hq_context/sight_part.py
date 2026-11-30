@@ -37,6 +37,22 @@ KEYLESS = "Needs no connection"
 # The group of readings a controller gathers through several connections, so
 # no one provider takes them (a machine's figures).
 SEVERAL = "Through several connections"
+# Where the Controller page draws the readings, which every link to one opens.
+READINGS = "readings"
+
+
+def reading_anchor(kind: str) -> str:
+    """The id of a reading kind's row in the table of readings."""
+
+    return f"reading-{kind.replace('.', '-')}"
+
+
+def readings_url(kind: str = "") -> str:
+    """The table of readings on the Controller page, at ``kind``'s row when
+    the table lists it, else at its head."""
+
+    listed = kind and any(row.sight.kind == kind for row in sight().rows)
+    return f"{reverse('control_plane:controller')}#{reading_anchor(kind) if listed else READINGS}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +118,10 @@ class HqSight:
         return Phrase(behind, Tone.ATTENTION) if behind else Phrase("All current", Tone.GOOD)
 
     @property
+    def anchor(self) -> str:
+        return READINGS
+
+    @property
     def table(self) -> DataTable:
         """Every reading kind under the provider that takes it."""
 
@@ -116,17 +136,17 @@ class HqSight:
 
 
 def _rows(standing: Standing) -> tuple[Row, ...]:
-    """A reading's row, and folded under it each reason its refused parts
-    were not read for."""
+    """A reading's row, by its anchor, and folded under it each reason its
+    refused parts were not read for: a row that folds is named by the fold."""
 
     cells = tuple(column.cell(standing) for column in _SEES_COLUMNS if column.cell)
     reasons = standing.sight.part_refusals
+    anchor = reading_anchor(standing.sight.kind)
     if not reasons:
-        return (Row(cells),)
-    fold = f"reading-{standing.sight.kind.replace('.', '-')}"
+        return (Row(cells, id=anchor),)
     return (
-        Row(cells, folds=fold),
-        *(Row((Cell(reason, muted=True, tip=cause),), folded=fold, across=True) for reason, cause in reasons),
+        Row(cells, folds=anchor),
+        *(Row((Cell(reason, muted=True, tip=cause),), folded=anchor, across=True) for reason, cause in reasons),
     )
 
 
@@ -237,7 +257,7 @@ def _sight() -> HqSight:
 
 
 def sight_tile(seen: HqSight) -> Kpi:
-    return Kpi("Sees", Answer.of(seen.sees, seen.said), url=reverse("control_plane:connections"), icon="eye")
+    return Kpi("Sees", Answer.of(seen.sees, seen.said), url=readings_url(), icon="eye")
 
 
 def sight_json(seen: HqSight) -> dict[str, Any]:

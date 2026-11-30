@@ -56,7 +56,6 @@ class ControllerPageTests(TestCase):
             [("example-dns", "Waiting"), ("", "Waiting")],
         )
         self.assertEqual(page.waiting[-1].record.kind, "adguard.rewrite")
-        self.assertEqual(page.pending.short, "1 change and 1 refresh")
 
     def test_the_page_shows_a_controller_that_has_gone_quiet(self):
         controller_arrived(ago=timedelta(hours=26))
