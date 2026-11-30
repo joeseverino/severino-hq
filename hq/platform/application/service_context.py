@@ -28,7 +28,7 @@ from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
-lazy from . import history, machines
+lazy from . import history, machines, worker_sections
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
 lazy from .containers.running import standings_on
@@ -690,7 +690,17 @@ def _access(service, project) -> ServiceSection | None:
     return access(service, project)
 
 
+def _worker(service, project) -> ServiceSection | None:
+    return worker_sections.worker(service, project)
+
+
+def _deployments(service, project) -> ServiceSection | None:
+    return worker_sections.deployments(service, project)
+
+
 SECTIONS: tuple[Callable[[object, object], ServiceSection | None], ...] = (
+    _worker,
+    _deployments,
     _access,
     _activity,
 )

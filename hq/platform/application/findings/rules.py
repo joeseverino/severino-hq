@@ -27,6 +27,7 @@ from .. import (
     release_findings,
     tailnet_device_findings,
     tailnet_findings,
+    worker_findings,
 )
 from ..absence import NotRead
 from ..connections import credential_findings, findings as connection_findings
@@ -96,6 +97,7 @@ RULE_MODULES = (
     machine_findings,
     record_findings,
     repository_findings,
+    worker_findings,
 )
 
 

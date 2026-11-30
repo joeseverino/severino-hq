@@ -49,4 +49,5 @@ def access(service, project) -> ServiceSection | None:
         label="Access",
         columns=("Access list", "Admits by", "Addresses", "Logins"),
         records=tuple(rows),
+        renders=(ACCESS_LIST_KIND,),
     )
