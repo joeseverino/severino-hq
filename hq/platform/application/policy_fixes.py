@@ -1,6 +1,7 @@
 """Policy amendments, each a derivation of the declared policy document that ``amendment`` proposes.
 
-A derivation reads only HQ's declared policy and its readings, never the
+A derivation reads only HQ's declared policy and its readings (the record a
+capability targets, where that record justifies the change), never the
 caller's input, so the only amendment it can produce is the one its finding
 describes. The write is the ordinary declaration write: the tailnet policy is
 a gated kind, so a person consents before anything reaches the tailnet, and
@@ -13,15 +14,18 @@ from typing import Annotated, Any, Final
 
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 lazy from hq.domains.control_plane.models import ManagedResource
 
 from .describe import Describe
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import PolicyError
+from .records.saves import held
 from .resource_operations import ResourceSaved
 from .ui import counted
+lazy from . import tailnet
 lazy from .approvals import COMPARED, ApprovalSubject, baseline_of, measured_by
 lazy from .capabilities import Consented
-lazy from .infrastructure import ManagedResourceCommand, save_managed_resource
+lazy from .infrastructure import MANAGED_RECORD, ManagedResourceCommand, save_managed_resource
 lazy from .resource_operations import refuse_while_drifted
 lazy from .tailnet import POLICY_KIND
 lazy from .tailnet_loopback import loopback_grants, moved_tests
@@ -29,6 +33,8 @@ lazy from .tailnet_loopback import loopback_grants, moved_tests
 # The declared policy document to the amended one, and what moved, in a
 # clause; it raises ``PolicyError`` where it has nothing to change.
 type Derivation = Callable[[str], tuple[str, str]]
+# The derivation the record a capability targets justifies.
+type Reads = Callable[[ManagedResource], Derivation]
 
 UNREADABLE: Final = "HQ cannot read the policy as a JSON object, so it cannot edit it. Edit the policy by hand."
 
@@ -169,28 +175,37 @@ class PolicyAmended(ResourceSaved):
     change: Annotated[str, Describe("What the amendment changes, in a clause.")]
 
 
-def _amended(derive: Derivation, key: str) -> tuple[ManagedResource, dict[str, Any], str]:
-    """The declared policy ``key`` names, its spec with ``derive``'s document, and what moved."""
+def _amended(targets: str, reads: Reads, target: ManagedResource) -> tuple[ManagedResource, dict[str, Any], str]:
+    """The declared policy, its spec with the derived document, and what moved."""
 
-    policy = ManagedResource.objects.filter(key=key, kind=POLICY_KIND).first()
-    if policy is None:
-        raise RecordNotFound("HQ has no tailnet policy by that name.")
+    if targets == POLICY_KIND:
+        policy = target
+    elif (policy := ManagedResource.objects.filter(kind=POLICY_KIND).first()) is None:
+        raise PolicyError("The tailnet policy is not managed in HQ.")
+    derive = reads(target)
     refuse_while_drifted(policy)
     document, summary = derive(str(policy.spec.get("document", "")))
     return policy, {**policy.spec, "document": document}, summary
 
 
 def amendment(derive: Derivation) -> Callable[..., PolicyAmended]:
-    """The capability handler proposing what ``derive`` makes of the policy it
-    targets, refused while the live policy differs from HQ's copy. A held call
-    is measured as the policy before and after, which its approval shows."""
+    """The capability handler proposing what ``derive`` makes of the policy it targets."""
+
+    return justified_amendment(POLICY_KIND, lambda _policy: derive, derive.__doc__)
+
+
+def justified_amendment(targets: str, reads: Reads, doc: str | None = None) -> Callable[..., PolicyAmended]:
+    """The capability handler proposing the amendment ``reads`` derives from
+    the record it targets, a ``targets`` record, refused while the live policy
+    differs from HQ's copy. A held call is measured as the policy before and
+    after, which its approval shows."""
 
     def subject(_command, target) -> ApprovalSubject | None:
-        if not ManagedResource.objects.filter(key=str(target), kind=POLICY_KIND).exists():
+        found = ManagedResource.objects.filter(key=str(target)).first()
+        if found is None or found.kind != targets:
             # Held as any record is, and refused as the handler refuses it once approved.
-            other = ManagedResource.objects.filter(key=str(target)).first()
-            return None if other is None else ApprovalSubject(other.kind, other.key, baseline_of(other))
-        policy, spec, _summary = _amended(derive, str(target))
+            return None if found is None else ApprovalSubject(found.kind, found.key, baseline_of(found))
+        policy, spec, _summary = _amended(targets, reads, found)
         return ApprovalSubject(
             policy.kind, policy.key, {**baseline_of(policy), COMPARED: {"before": policy.spec, "after": spec}}
         )
@@ -204,18 +219,67 @@ def amendment(derive: Derivation) -> Callable[..., PolicyAmended]:
         expected_updated_at: str | None = None,
     ) -> PolicyAmended:
         del command
-        policy, spec, summary = _amended(derive, current_key)
+        # The record targeted, as the caller last read it.
+        found = held(ManagedResource, MANAGED_RECORD, {"key": current_key, "kind": targets}, expected_updated_at)
+        policy, spec, summary = _amended(targets, reads, found)
         result = save_managed_resource(
             ManagedResourceCommand(key=policy.key, kind=policy.kind, spec=spec, enabled=policy.enabled),
             consented=consented,
             current_key=policy.key,
-            expected_updated_at=expected_updated_at,
         )
         return {**result, "change": summary}
 
-    handler.__doc__ = derive.__doc__
+    handler.__doc__ = doc or reads.__doc__
     return handler
+
+
+def paths_shut_for(resource: ManagedResource) -> Derivation:
+    """Open the paths a reading proved shut, where the tailnet is what shut them.
+
+    Given a resource, never a policy, so the only change this can produce is
+    one an observation already justified: the addresses and ports the
+    controller could not reach, so a caller cannot name one.
+    """
+
+    known = tailnet.devices()
+    watcher = tailnet.observer(known)
+    if watcher is None:
+        raise PolicyError(
+            "HQ does not know which tailnet device the controller runs on, so there is nothing to allow access from."
+        )
+    shut: set[tuple[str, int]] = set()
+    for item in (resource.status or {}).get("unreachable_consumers") or []:
+        if not isinstance(item, dict):
+            continue
+        target = tailnet.device_at(str(item.get("endpoint", "")), known)
+        try:
+            port = int(str(item.get("port", "")) or 0)
+        except ValueError:  # noqa: S112 - a consumer with no port number has no port to open
+            continue
+        if target is None or not port:
+            continue
+        verdict = tailnet.may_reach(watcher.name, target.name, port, known)
+        if verdict.known and not verdict.allowed:
+            shut.add((target.name, port))
+    if not shut:
+        raise PolicyError(
+            "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
+        )
+
+    def allowing(document: str) -> tuple[str, str]:
+        moved: list[str] = []
+        for target_name, port in sorted(shut):
+            amended, summary = tailnet.policy_allowing(document, source=watcher.name, target=target_name, port=port)
+            if amended:
+                document = amended
+                moved.append(summary)
+        if not moved:
+            raise PolicyError("The tailnet policy already allows every needed path.")
+        return document, "; ".join(moved)
+
+    return allowing
 
 
 remove_empty_groups = amendment(policy_without_empty_groups)
 remove_loopback_ports = amendment(policy_without_loopback_ports)
+allow_reach = justified_amendment(CERTIFICATE_KIND, paths_shut_for)

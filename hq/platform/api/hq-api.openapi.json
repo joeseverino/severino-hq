@@ -39886,7 +39886,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ResourceSavedSuccess"
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -44198,6 +44198,7 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "tailnetReachAllowV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },

@@ -28,7 +28,7 @@ from .contracts import Effect
 from .entity_links import page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
-from .policy_fixes import remove_empty_groups, remove_loopback_ports
+from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
 from .records.commands import EDIT, KEPT
 from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
@@ -244,7 +244,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            operations.request_reach_allow,
+            allow_reach,
             "key",
             "infrastructure",
             target_label="Certificate",

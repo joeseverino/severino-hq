@@ -49,7 +49,7 @@ from .records.saves import Created
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
-lazy from . import tailnet, uploads
+lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .containers.running import Running
@@ -59,7 +59,6 @@ lazy from .machines import Machine, container_context
 lazy from .moments import when_day
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
-lazy from .tailnet import POLICY_KIND, device_at, may_reach, observer, policy_allowing
 lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
 
 
@@ -746,77 +745,6 @@ def request_route_approval(
         command,
         consented=consented,
         action=OperationRequest.Action.APPROVE_ROUTES,
-    )
-
-
-def request_reach_allow(
-    _command: OperationCommand,
-    *,
-    consented: Consented,
-    current_key: str,
-) -> ResourceSaved:
-    """Open the path a reading proved is shut, where the tailnet is what shut it.
-
-    Given a resource, never a policy, so the only change this can produce is
-    one an observation already justified; a person consents to it before it
-    reaches the tailnet.
-    """
-
-    resource = _resource_for_operation(current_key)
-
-    # Which path to open is re-derived from what the controller observed (the
-    # address and port it could not reach), so a caller cannot name one.
-    known = tailnet.devices()
-    watcher = observer(known)
-    if watcher is None:
-        raise PolicyError(
-            "HQ does not know which tailnet device the controller runs on, so there is nothing to allow access from."
-        )
-
-    shut: list[tuple[str, int]] = []
-    for item in (resource.status or {}).get("unreachable_consumers") or []:
-        if not isinstance(item, dict):
-            continue
-        target = device_at(str(item.get("endpoint", "")), known)
-        try:
-            port = int(str(item.get("port", "")) or 0)
-        except ValueError:  # noqa: S112 - a consumer with no port number has no port to open
-            continue
-        if target is None or not port:
-            continue
-        verdict = may_reach(watcher.name, target.name, port, known)
-        if verdict.known and not verdict.allowed:
-            shut.append((target.name, port))
-    if not shut:
-        raise PolicyError(
-            "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
-        )
-
-    policy = ManagedResource.objects.filter(kind=POLICY_KIND).first()
-    if policy is None:
-        raise PolicyError("The tailnet policy is not managed in HQ.")
-    refuse_while_drifted(policy)
-
-    document = str(policy.spec.get("document", ""))
-    moved: list[str] = []
-    for target_name, port in sorted(set(shut)):
-        amended, summary = policy_allowing(document, source=watcher.name, target=target_name, port=port)
-        if amended:
-            document, _ = amended, moved.append(summary)
-    if not moved:
-        raise PolicyError("The tailnet policy already allows every needed path.")
-
-    # The ordinary write, which puts it in front of a person: the tailnet
-    # policy is a gated kind, so this proposes and somebody else consents.
-    return save_managed_resource(
-        ManagedResourceCommand(
-            key=policy.key,
-            kind=policy.kind,
-            spec={**policy.spec, "document": document},
-            enabled=policy.enabled,
-        ),
-        consented=consented,
-        current_key=policy.key,
     )
 
 
