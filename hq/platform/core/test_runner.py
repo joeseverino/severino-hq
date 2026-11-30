@@ -38,11 +38,13 @@ from hq.config.sandbox import shared_tempdir
 from hq.platform.core.file_clones import clone_for_workers, use_the_file_clone
 from hq.platform.core.isolation_testing import own_markers, patches_leave_no_copy
 from hq.platform.core.run_report import (
+    PROFILES,
     ClassTimedSuite,
     CompositionRemoteRunner,
     CompositionTextResult,
     report_class_times,
     report_costs,
+    report_profiles,
     write_failures,
 )
 from hq.platform.core.stalls import stall_watch
@@ -435,9 +437,10 @@ class SeverinoTestRunner(DiscoverRunner):
     parallel_test_suite = FileClonedParallelSuite
     test_suite = ClassTimedSuite
 
-    def __init__(self, *args, installed_plugins=False, **kwargs):
+    def __init__(self, *args, installed_plugins=False, profile=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.installed_plugins = installed_plugins
+        self.profile = profile
 
     @classmethod
     def add_arguments(cls, parser):
@@ -454,10 +457,21 @@ class SeverinoTestRunner(DiscoverRunner):
         parser.add_argument(
             "--no-buffer", dest="buffer", action="store_false", help="Print what passing tests print too."
         )
+        parser.add_argument(
+            "--profile",
+            action="store_true",
+            help="Profile each test class, written to var/profile/<class>.prof and summed up by its costliest frames.",
+        )
 
     def setup_test_environment(self, **kwargs):
         # Environment first, so spawned workers load the same settings.
         os.environ.update(NEUTRAL_IDENTITY)
+        if self.profile:
+            # This run's profiles alone, in the folder every worker it spawns inherits.
+            folder = Path(settings.BASE_DIR) / "var" / "profile"
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+            os.environ[PROFILES] = str(folder)
         settings.ALLOWED_HOSTS = ["127.0.0.1", "testserver"]
         settings.CSRF_TRUSTED_ORIGINS = []
         settings.SEVERINO_SITE_HOST = ""
@@ -520,6 +534,7 @@ class SeverinoTestRunner(DiscoverRunner):
             raise
         report_class_times(result, sys.stderr, began_load)
         report_costs(result, sys.stderr)
+        report_profiles(sys.stderr)
         write_failures(result)
         return result
 

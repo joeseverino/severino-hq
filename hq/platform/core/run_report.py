@@ -2,9 +2,11 @@
 class's time, each layout defect once, and the results a parallel worker
 sends its parent."""
 
+import cProfile
 import json
 import os
 import pickle
+import pstats
 import sys
 import traceback
 import unittest
@@ -26,6 +28,14 @@ from hq.platform.core.stalls import StallMarks
 # it, for the gate's closing line. tools/gate/verdict.py, which runs without
 # the host, names it too; GateVerdictTests runs this record under a gate.
 REPORTS = "HQ_TEST_REPORTS"
+# A run asked for profiles (``--profile``) names a folder here, and each test
+# class writes the profile of its run there, from its setUpClass to its
+# tearDownClass, in whichever process ran it. cProfile, since the sampling
+# profiler (profiling.sampling) reads another process's memory, which macOS
+# grants only to root.
+PROFILES = "HQ_TEST_PROFILES"
+# The frames a class's profile is summed up by, the costliest first.
+PROFILE_FRAMES = 25
 
 
 @dataclass(frozen=True)
@@ -297,6 +307,9 @@ class ClassTimedSuite(unittest.TestSuite):
             fresh()
             stalls.stall_watch.mark(f"{unittest.util.strclass(type(test))} setUpClass")
             self._timing = (test, monotonic())
+            if os.environ.get(PROFILES):
+                self._profile = cProfile.Profile()
+                self._profile.enable()
         super()._handleClassSetUp(test, result)
 
     def _tearDownPreviousClass(self, test, result):
@@ -305,6 +318,10 @@ class ClassTimedSuite(unittest.TestSuite):
             stalls.stall_watch.mark(f"{unittest.util.strclass(previous)} tearDownClass")
         super()._tearDownPreviousClass(test, result)
         timing = vars(self).pop("_timing", None) if previous is not type(test) else None
+        profile = vars(self).pop("_profile", None) if previous is not type(test) else None
+        if profile is not None:
+            profile.disable()
+            profile.dump_stats(Path(os.environ[PROFILES]) / f"{unittest.util.strclass(previous)}.prof")
         if timing and (record := getattr(result, "addClassTime", None)):
             first, began = timing
             record(first, monotonic() - began)
@@ -325,6 +342,18 @@ def report_class_times(result, stream, began_load: tuple[float, ...]) -> None:
     stream.write(f"\nSlowest test classes (load average at start / end: {load}):\n")
     for name, seconds in times[:SLOWEST_SHOWN]:
         stream.write(f"  {seconds:8.1f}s  {name}\n")
+    stream.flush()
+
+
+def report_profiles(stream) -> None:
+    """Each profile the run's classes wrote, by cumulative time."""
+
+    folder = os.environ.get(PROFILES)
+    if not folder:
+        return
+    for path in sorted(Path(folder).glob("*.prof")):
+        stream.write(f"\nProfile of {path.stem} ({path}):\n")
+        pstats.Stats(str(path), stream=stream).strip_dirs().sort_stats("cumulative").print_stats(PROFILE_FRAMES)
     stream.flush()
 
 
