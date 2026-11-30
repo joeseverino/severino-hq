@@ -40464,6 +40464,7 @@
                 "github-alerts",
                 "github-artifact",
                 "github-posture",
+                "worker-on-workers-dev",
                 "check-could-not-run"
               ],
               "type": "string"
