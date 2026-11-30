@@ -478,6 +478,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.infrastructure_specs:capabilities"),
             resources=_provider("hq.platform.application.infrastructure_specs:resources"),
+            sequences=_provider("hq.platform.application.deploy_flow:sequences"),
         ),
         apps=("hq.domains.control_plane",),
         mounts=(Mount("infrastructure/", "hq.domains.control_plane.urls"),),

@@ -6,7 +6,6 @@ from ..answer_fields import AsRead, PageUrl, PullDraft, PullTitle, PullUrl
 from ..answers.parts import ComposeProject, MeasurementPart
 from ..describe import Describe, listed
 from ..json_schemas import Written
-from ..sequences import StepAnswer
 from ..ui import ended
 from ..upgrades import HIGH, LOW, MAJOR, MEDIUM, MINOR, PATCH, UNKNOWN_CHANGE, Blocker
 
@@ -234,11 +233,8 @@ class AppUpdateRecord(AppUpdateRow):
 
     title: PullTitle
     pins: Annotated[list[PinPart], Describe("Each image line it moves.")]
-    steps: Annotated[
-        list[StepAnswer],
-        Describe(
-            "Its way to running, step by step in order, each as its own record says it stands, as its page draws them."
-        ),
+    sequence: Annotated[
+        str, Describe("The key `sequences` reads its way to running by, step by step; empty where it moves nothing.")
     ]
     fixes: Annotated[
         list[AdvisoryPart],

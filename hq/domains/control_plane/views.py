@@ -54,6 +54,7 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
@@ -352,8 +353,10 @@ def _change_cells(change: dict) -> tuple[Cell, ...]:
     )
 
 
-# The part of a container's page its Upgrade card is drawn from alone.
+# The parts of a record's page drawn alone while they move: a container's
+# Upgrade card, and the way of a record a workflow is the subject of.
 UPGRADE = "upgrade"
+SEQUENCE = "sequence"
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
@@ -363,14 +366,14 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get(self, request, *args, **kwargs):
-        if fragments.requested(request) != UPGRADE:
+        if fragments.requested(request) not in (UPGRADE, SEQUENCE):
             return super().get(request, *args, **kwargs)
 
         def drawn():
             self.read(request, kwargs)
             return self.get_context_data(**kwargs)
 
-        # A container's Upgrade card alone while its update moves, or 304
+        # A part alone while it moves, or 304
         # while nothing it reads was written.
         return fragments.render(request, self.template_name, drawn, revision=every_revision())
 
@@ -502,6 +505,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             self.capabilities.actions, lambda verb: capability_words(ACTION_CAPABILITY[verb])
         )
         context["status"] = record["standing"]
+        context["sequence"] = of_record(kind, record["key"])
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"

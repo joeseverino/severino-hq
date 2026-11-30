@@ -182,34 +182,7 @@
               "pins.after",
               "pins.digest",
               "pins.scanned",
-              "steps",
-              "steps.title",
-              "steps.standing",
-              "steps.standing.state",
-              "steps.standing.label",
-              "steps.standing.tone",
-              "steps.standing.live",
-              "steps.standing.note",
-              "steps.standing.stated",
-              "steps.standing.seconds",
-              "steps.standing.percent",
-              "steps.standing.url",
-              "steps.by",
-              "steps.told",
-              "steps.parts",
-              "steps.parts.title",
-              "steps.parts.standing",
-              "steps.parts.standing.state",
-              "steps.parts.standing.label",
-              "steps.parts.standing.tone",
-              "steps.parts.standing.live",
-              "steps.parts.standing.note",
-              "steps.parts.standing.stated",
-              "steps.parts.standing.seconds",
-              "steps.parts.standing.percent",
-              "steps.parts.standing.url",
-              "steps.parts.by",
-              "steps.parts.told",
+              "sequence",
               "fixes",
               "fixes.id",
               "fixes.severity",
@@ -2551,6 +2524,60 @@
         },
         "style": "form"
       },
+      "SequenceAnswerFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
+        "schema": {
+          "items": {
+            "enum": [
+              "key",
+              "sequence",
+              "about",
+              "said",
+              "at",
+              "next",
+              "live",
+              "steps",
+              "steps.title",
+              "steps.standing",
+              "steps.standing.state",
+              "steps.standing.label",
+              "steps.standing.tone",
+              "steps.standing.live",
+              "steps.standing.note",
+              "steps.standing.stated",
+              "steps.standing.seconds",
+              "steps.standing.percent",
+              "steps.standing.url",
+              "steps.by",
+              "steps.told",
+              "steps.parts",
+              "steps.parts.title",
+              "steps.parts.standing",
+              "steps.parts.standing.state",
+              "steps.parts.standing.label",
+              "steps.parts.standing.tone",
+              "steps.parts.standing.live",
+              "steps.parts.standing.note",
+              "steps.parts.standing.stated",
+              "steps.parts.standing.seconds",
+              "steps.parts.standing.percent",
+              "steps.parts.standing.url",
+              "steps.parts.by",
+              "steps.parts.told",
+              "audit",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
+      },
       "ServerErrorItemPageFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -4352,6 +4379,21 @@
           }
         }
       },
+      "SequenceAnswerSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SequenceAnswerSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "ServerErrorRecordSuccess": {
         "content": {
           "application/json": {
@@ -6084,12 +6126,9 @@
           "scanned": {
             "$ref": "#/components/schemas/AppUpdateRow/properties/scanned"
           },
-          "steps": {
-            "description": "Its way to running, step by step in order, each as its own record says it stands, as its page draws them.",
-            "items": {
-              "$ref": "#/components/schemas/StepAnswer"
-            },
-            "type": "array"
+          "sequence": {
+            "description": "The key `sequences` reads its way to running by, step by step; empty where it moves nothing.",
+            "type": "string"
           },
           "title": {
             "$ref": "#/components/schemas/PullTitle"
@@ -6110,7 +6149,7 @@
           "scanned",
           "title",
           "pins",
-          "steps",
+          "sequence",
           "fixes",
           "brings"
         ],
@@ -6195,12 +6234,8 @@
           "scanned": {
             "$ref": "#/components/schemas/AppUpdateRowPartial/properties/scanned"
           },
-          "steps": {
-            "description": "Its way to running, step by step in order, each as its own record says it stands, as its page draws them.",
-            "items": {
-              "$ref": "#/components/schemas/StepAnswerPartial"
-            },
-            "type": "array"
+          "sequence": {
+            "$ref": "#/components/schemas/AppUpdateRecord/properties/sequence"
           },
           "title": {
             "$ref": "#/components/schemas/PullTitle"
@@ -29989,6 +30024,162 @@
         },
         "type": "object"
       },
+      "SequenceAnswer": {
+        "additionalProperties": false,
+        "description": "One subject's way through a declared workflow, as its page draws it.",
+        "properties": {
+          "about": {
+            "description": "What the subject's way is of, in the words its page leads with.",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the step it stands at; null once every step is done."
+          },
+          "audit": {
+            "description": "The audit log narrowed to its subject's record; empty where it names none.",
+            "type": "string"
+          },
+          "key": {
+            "description": "`<workflow>:<subject>`, which a read of one names it by.",
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether a step of it is under way, so a reader asks again until it ends.",
+            "type": "boolean"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The title of the step that is the person's to take; null for none."
+          },
+          "said": {
+            "description": "Where it stands and the person's next step, as the line its page leads with.",
+            "type": "string"
+          },
+          "sequence": {
+            "description": "The workflow's name, such as `app_update` or `deploy`.",
+            "type": "string"
+          },
+          "steps": {
+            "description": "Each step in order, as its own record says it stands.",
+            "items": {
+              "$ref": "#/components/schemas/StepAnswer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "sequence",
+          "about",
+          "said",
+          "at",
+          "next",
+          "live",
+          "steps",
+          "audit"
+        ],
+        "type": "object"
+      },
+      "SequenceAnswerPageSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceCollection"
+              }
+            ],
+            "description": "What the operation answers, in the shape its response names.",
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/components/schemas/SequenceAnswerPartial"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
+      "SequenceAnswerPartial": {
+        "additionalProperties": false,
+        "description": "One subject's way through a declared workflow, as its page draws it.",
+        "properties": {
+          "about": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/about"
+          },
+          "at": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/at"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/audit"
+          },
+          "key": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/key"
+          },
+          "live": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/live"
+          },
+          "next": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/next"
+          },
+          "said": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/said"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/SequenceAnswer/properties/sequence"
+          },
+          "steps": {
+            "description": "Each step in order, as its own record says it stands.",
+            "items": {
+              "$ref": "#/components/schemas/StepAnswerPartial"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "SequenceAnswerSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SequenceAnswerPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "SerialNumber": {
         "description": "The maker's serial number. Empty when not recorded.",
         "type": "string"
@@ -31321,7 +31512,7 @@
             "description": "When it came to stand so, an ISO 8601 date-time; null when unsaid."
           },
           "state": {
-            "description": "Its state in one word: `off`, `drifted`, `deploying`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded` or `unread`.",
+            "description": "Its state in one word: `off`, `drifted`, `under_way`, `degraded`, `pending`, `unseen`, `stale`, `working`, `recorded` or `unread`.",
             "type": "string"
           },
           "tone": {
@@ -35006,6 +35197,7 @@
                 "request.path",
                 "runs",
                 "search",
+                "sequences",
                 "server_errors",
                 "service.paths",
                 "services",
@@ -40345,6 +40537,7 @@
                 "events-worker-behind",
                 "events-worker-refusing",
                 "deploy-running",
+                "github-waiting",
                 "release-check-failed",
                 "release-server-errors",
                 "release-pages-heavier",
@@ -40358,7 +40551,6 @@
                 "assets-missing-purchase",
                 "asset-links-to-nothing",
                 "event-links-to-nothing",
-                "github-waiting",
                 "github-failing",
                 "github-unverified",
                 "github-alerts",
@@ -40517,6 +40709,7 @@
                 "request.path",
                 "runs",
                 "search",
+                "sequences",
                 "server_errors",
                 "service.paths",
                 "services",
@@ -46283,6 +46476,148 @@
         "x-hq-resource": "search"
       }
     },
+    "/api/v2/resources/sequences/": {
+      "get": {
+        "description": "Each workflow that crosses outside systems, such as an app update or a deploy, for each subject on its way: every step in order, as the one record it stands on says, linked to its run. Read-only.",
+        "operationId": "listSequencesV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PageLimit"
+          },
+          {
+            "$ref": "#/components/parameters/PageNumber"
+          },
+          {
+            "$ref": "#/components/parameters/SequenceAnswerFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceAnswerPageSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getSequencesV2": {
+                "operationId": "getSequencesV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/items/0/key"
+                }
+              },
+              "listSequencesV2": {
+                "operationId": "listSequencesV2",
+                "parameters": {
+                  "query.fields": "$request.query.fields",
+                  "query.limit": "$request.query.limit",
+                  "query.page": "$response.body#/data/next"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflows: the list",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-resource": "sequences"
+      }
+    },
+    "/api/v2/resources/sequences/{identifier}/": {
+      "get": {
+        "description": "One of the records Workflows lists, found by its `key`.",
+        "operationId": "getSequencesV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/KeyIdentifier"
+          },
+          {
+            "$ref": "#/components/parameters/SequenceAnswerFields"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SequenceAnswerSuccess"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ResourceReadNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/ResourceReadMethodNotAllowed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Workflows: one by key",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-identifier": "key",
+        "x-hq-resource": "sequences"
+      }
+    },
     "/api/v2/resources/server_errors/": {
       "get": {
         "description": "The unhandled errors of the requests HQ failed, each by its request id, with its traceback.",
@@ -47133,6 +47468,7 @@
                 "releases",
                 "request.path",
                 "search",
+                "sequences",
                 "server_errors",
                 "services",
                 "tailnet",
@@ -47217,6 +47553,7 @@
                 "relationships",
                 "releases",
                 "runs",
+                "sequences",
                 "server_errors",
                 "service.paths",
                 "services",

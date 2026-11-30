@@ -337,6 +337,17 @@ def _unlisted(owner) -> None:
     example_estate.work.unlisted()
 
 
+def _deploying(state: str) -> Callable[[Any], None]:
+    """The example estate with HQ's deploy at the controller's stage ``state``
+    (``example_estate.work.deploying``), or live given ""."""
+
+    def seed(owner) -> None:
+        _estate(owner)
+        example_estate.work.deploying(state)
+
+    return seed
+
+
 def _updates(on: str = "") -> Callable[[Any], None]:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``), applied by a playbook written
@@ -444,6 +455,10 @@ SEEDS: dict[str, Seed] = {
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": Seed(_unlisted, _SET_UP),
     "app-updates": Seed(_updates(), _SET_UP),
+    **{
+        f"deploy-{at}": Seed(_deploying(state), _SET_UP)
+        for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
+    },
     **{f"app-update-{at}": Seed(_opening(at), _SET_UP) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": Seed(_checks_running, _SET_UP),

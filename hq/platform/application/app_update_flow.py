@@ -299,6 +299,12 @@ def _subject(address: str) -> UpdateState:
     return update_state(next(item for item in containers() if item.address == address))
 
 
+def _subjects() -> tuple[str, ...]:
+    """Each container whose update HQ moves through its steps."""
+
+    return tuple(item.address for item in containers() if update_state(item).kind in _MOVED)
+
+
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
 
@@ -315,6 +321,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
     about=_about,
     subject=_subject,
+    subjects=_subjects,
     press=_press,
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
     examples={

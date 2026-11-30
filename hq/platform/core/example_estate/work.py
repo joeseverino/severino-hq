@@ -32,7 +32,7 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
-from hq.platform.application.conditions import READY
+from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
@@ -820,6 +820,40 @@ def unlisted() -> None:
     held = {kind: ProviderInventory.objects.get(kind=kind).records for kind in (DIGEST_KIND, VULNERABILITY_KIND)}
     store(DIGEST_KIND, *({**each, "packages": []} if each["digest"] == pinned else each for each in held[DIGEST_KIND]))
     store(VULNERABILITY_KIND, *(each for each in held[VULNERABILITY_KIND] if each["digest"] != pinned))
+
+
+def deploying(state: str) -> None:
+    """HQ's deploy with nothing held for its reviewer: an extension's
+    admission on its way at the controller's stage ``state``
+    (``github_delivery.go``), or, given "", every admission live."""
+
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    store(REPOSITORY_KIND, *({**record, "waiting": []} for record in held.records), observed_at=held.observed_at)
+    if not state:
+        return
+    stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
+    admitted, running = hexed("admitted", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
+    extension = {
+        "plugin": "example.alpha",
+        "running": running,
+        "admitted": admitted,
+        "stage": stage,
+        "stage_state": state,
+        "run_url": "https://github.com/example/hq/actions/runs/4101",
+    }
+    said = f"example.alpha: {admitted[:7]} is approved, production still runs {running[:7]}. {stage}."
+    ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
+        status={**ManagedResource.objects.get(key="delivery").status, "production": said, "extensions": [extension]},
+        conditions=[
+            {
+                "type": DEGRADED,
+                "status": True,
+                "reason": "Reported",
+                "message": said,
+                "since": (timezone.now() - timedelta(minutes=4)).isoformat(),
+            }
+        ],
+    )
 
 
 def update_states(newer: dict[str, str]) -> None:

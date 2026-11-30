@@ -172,7 +172,7 @@ def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
             held_since(resource.conditions, DRIFTED),
             read_at,
         )
-    if state in (ResourceState.DEPLOYING, ResourceState.DEGRADED):
+    if state in (ResourceState.UNDER_WAY, ResourceState.DEGRADED):
         return RecordStatus(
             RecordState(state),
             health["label"],

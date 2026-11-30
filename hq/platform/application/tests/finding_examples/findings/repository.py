@@ -5,7 +5,7 @@ from ....findings.steps import Do
 from ....github_posture import EXAMPLES as POSTURE
 from ....plugin_testing import installed, sibling
 from ....tone import Tone
-from .. import NOW, Ago, Example, Examples, Raised, Says, ago
+from .. import NOW, Example, Examples, Raised, Says, ago
 
 KIND = "github.repository"
 RUN_KIND = "github.workflow_run"
@@ -25,10 +25,6 @@ def alpha(raises: tuple[Says, ...] = (), runs: tuple[dict, ...] = (), **record) 
     named = {"connection_ref": ALPHA["connection_ref"], "repository": ALPHA["repository"]}
     readings = {KIND: ({**ALPHA, **record},), RUN_KIND: tuple(named | run for run in runs)}
     return Example(readings=readings, raises=raises)
-
-
-def waiting(since: Ago) -> list[dict]:
-    return [{"id": 9, "name": "Compose", "environments": ["production"], "created_at": since, "url": "u"}]
 
 
 def admission(*lapses: float) -> list[dict]:
@@ -96,18 +92,8 @@ def failed(**failures: dict) -> dict[str, Any]:
 
 QUIET = alpha(checks={"state": "success"}, alerts={"code_scanning": {"low": 2}})
 SERIOUS = Tone.SERIOUS
-WAITS = "alpha: Compose waits for your approval to deploy to production"
 
 EXAMPLES = (
-    Examples(
-        "github-waiting",
-        # Held for hours, it is serious.
-        fires=(
-            alpha(waiting=waiting(ago(hours=3)), raises=(Raised(WAITS, severity=SERIOUS),)),
-            alpha(waiting=waiting(ago(minutes=5)), raises=(WAITS,)),
-        ),
-        quiet=(QUIET,),
-    ),
     Examples(
         "github-failing",
         fires=(

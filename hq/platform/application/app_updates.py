@@ -452,13 +452,6 @@ class UpdateState:
         return bool(flow.steps) and (ended or (at is not None and at.by == PERSON and at.live))
 
     @property
-    def follows(self) -> str:
-        """The read set its card is asked for again on while a step of its way,
-        or a part of one, is under way (``core.live``); "" while none is."""
-
-        return "estate" if self.flow.live else ""
-
-    @property
     def flow(self) -> Sequence:
         """Its way to running, step by step (``app_update_flow.UPDATE``)."""
 

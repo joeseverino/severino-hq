@@ -3,7 +3,7 @@ it went live, where no other rule says it.
 
 A unit that failed, a deploy that failed verification, one on its way or
 waiting on a reviewer each have their own rule (``findings.unit``,
-``findings.repository``, ``findings.delivery``); these read what only the
+``findings.repository``, ``deploy_flow``); these read what only the
 release says: how its deploy ended, the pages that failed since, and the
 pages its rehearsal on production's copy drew heavier than the release
 before's.

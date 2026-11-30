@@ -16,7 +16,8 @@ from ..projection import iso, page_of, projection_scope
 from ..record_errors import one_of
 from ..resources import BoundedQuery
 from ..security import Capability
-lazy from ..app_updates import app_updates, update_state
+lazy from ..app_update_flow import UPDATE
+lazy from ..app_updates import app_updates
 lazy from ..derived_reads import serialize_measurement
 lazy from ..records.saves import row
 lazy from ..upgrades import plans
@@ -246,8 +247,7 @@ def _image(image: Any) -> str:
 
 
 def serialize_app_update(update: Any) -> AppUpdateRecord:
-    # Each container it moves stands on the one pull request, so the first says the steps of all.
-    flow = update_state(update.containers[0]).flow if update.containers else None
+    # Each container it moves stands on the one pull request, so the first names the way of all.
     return row(
         update,
         AppUpdateRecord,
@@ -265,7 +265,7 @@ def serialize_app_update(update: Any) -> AppUpdateRecord:
         ],
         fixes=_advisories(update.fixes),
         brings=_advisories(update.brings),
-        steps=[step.as_json() for step in flow.steps] if flow else [],
+        sequence=f"{UPDATE.name}:{update.containers[0].address}" if update.containers else "",
     )
 
 

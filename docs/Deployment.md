@@ -205,8 +205,9 @@ commit `main` was at when the run started and succeeds once approved.
 Approve waits on the `production` environment, whose required reviewer is
 you. Approve or reject it on the run's page, in GitHub or GitHub Mobile, which
 notifies you ([Reviewing deployments](https://docs.github.com/en/actions/managing-workflow-runs/reviewing-deployments)).
-HQ shows a waiting run as the `github-waiting` finding, read-only, its link the
-run's page, and never answers GitHub.
+HQ shows a waiting run as the deploy's Approval step and the `github-waiting`
+finding (`deploy_flow`), read-only, its link the run's page, and never
+answers GitHub.
 
 ### When a run fails
 
