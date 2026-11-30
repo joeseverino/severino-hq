@@ -24,6 +24,7 @@ from hq.domains.control_plane.observations.host import (
     RENDER_STATUS_KIND,
     UNIT_KIND,
     ComposedExtension,
+    HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
@@ -677,9 +678,7 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
         failed=release.failed,
         extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
         measurements=(
-            *release_snapshots.rehearsed(
-                {"pages": [page.model_dump() for page in rehearsals.pages(release)], **rehearsals.held(release)}
-            ),
+            *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
             production(ANONYMOUS, release.memory_mb * 1_048_576),
             production(PEAK, (release.memory_mb + 24) * 1_048_576),
             production(CPU, 0.015 + at % 3 * 0.003),

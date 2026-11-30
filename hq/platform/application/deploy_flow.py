@@ -22,6 +22,7 @@ from hq.domains.control_plane.observations.host import (
     REHEARSAL_FAILED,
     REHEARSAL_KIND,
     REHEARSAL_RUNNING,
+    HostRehearsalRecord,
 )
 from hq.domains.control_plane.provider_adapters.github import KIND
 
@@ -32,7 +33,7 @@ from .github_estate import WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
-lazy from .facts import stored_snapshots
+lazy from .facts import kept_by
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -107,13 +108,11 @@ class Deploy:
         )
 
     @cached_property
-    def rehearsal(self) -> Mapping[str, Any] | None:
+    def rehearsal(self) -> HostRehearsalRecord | None:
         """The host's record of the rehearsal of the image ``release`` deploys."""
 
-        image = (self.release or {}).get("image")
-        stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
-        records = (stored.records or ()) if stored is not None and image else ()
-        return next((each for each in records if isinstance(each, Mapping) and each.get("image") == image), None)
+        image = str((self.release or {}).get("image") or "")
+        return kept_by(REHEARSAL_KIND, "image", HostRehearsalRecord).get(image) if image else None
 
     @property
     def reviewed(self) -> bool:
@@ -204,14 +203,10 @@ def _rehearse(deploy: Deploy) -> Read | None:
         # Read on the host's next pass; a deploy that ended without one never rehearsed.
         return None if deploy_outcomes.ended(release) else WAITING
     parts = tuple(
-        Step(
-            str(each.get("name", "")),
-            Standing(DONE if each.get("held") else FAILED, word=str(each.get("outcome", ""))),
-            by=HOST,
-        )
-        for each in rehearsal.get("checks") or ()
+        Step(each.name, Standing(DONE if each.held else FAILED, word=each.outcome), by=HOST)
+        for each in rehearsal.checks
     )
-    result = rehearsal.get("result")
+    result = rehearsal.result
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=moment(release.get("created_at")), word="Rehearsing"), parts)
     if result == REHEARSAL_FAILED:

@@ -183,18 +183,21 @@ def walked() -> None:
     """The rehearsal of the release production runs, as the controller read
     it, before the sweep that keeps the release's snapshot."""
 
-    store(
-        REHEARSAL_KIND,
-        {
-            "revision": RUNNING.sha,
-            "image": RUNNING.image,
-            "result": REHEARSAL_PASSED,
-            "checks": checked(),
-            "pages": [page.model_dump() for page in pages(RUNNING)],
-            "extensions": list(EXTENSIONS),
-            **held(RUNNING),
-        },
-    )
+    store(REHEARSAL_KIND, rehearsal(RUNNING))
+
+
+def rehearsal(release: Release) -> dict:
+    """The record of ``release``'s rehearsal that passed, as the host writes it."""
+
+    return {
+        "revision": release.sha,
+        "image": release.image,
+        "result": REHEARSAL_PASSED,
+        "checks": checked(),
+        "pages": [page.model_dump() for page in pages(release)],
+        "extensions": list(EXTENSIONS),
+        **held(release),
+    }
 
 
 def refused() -> None:

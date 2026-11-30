@@ -10,14 +10,15 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .moments import moment
 from .projection import read_once
 from .sequences import Example, Read, SequenceSpec, StepSpec
-lazy from .findings.unit import unit_state
+lazy from .facts import stored_snapshots
+lazy from .findings import unit as units
 
 if TYPE_CHECKING:
     from .findings.unit import UnitState
@@ -84,15 +85,14 @@ RUN = StepSpec("Run", _run, HOST, waiting="Once it is due", stalls_after=STARTIN
 
 
 def _rows() -> dict[str, UnitState]:
-    inventory = ProviderInventory.objects.filter(kind=UNIT_KIND).first()
-    rows = (unit_state(record) for record in (inventory.records if inventory else ()))
+    rows = (row for snapshot in stored_snapshots().get(UNIT_KIND, ()) for row in units.UnitState.rows(snapshot))
     return {row.unit: row for row in rows if row.unit}
 
 
 def _subject(key: str) -> UnitWay:
     name = str((ManagedResource.objects.get(key=key, kind=UNIT_KIND).spec or {}).get("unit", ""))
     rows = read_once("unit_flow.rows", _rows)
-    unit = rows.get(name) or unit_state({"unit": name})
+    unit = rows.get(name) or units.unit_state({"unit": name})
     return UnitWay(unit, rows.get(unit.activates) if unit.activates else None)
 
 
