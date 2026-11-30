@@ -123,7 +123,7 @@ def _image(image: Any) -> str:
     return f"{image.name}:{image.tag}@{image.digest}" if image else ""
 
 
-def _measured(command: ApproveUpdateCommand) -> ApprovalSubject | None:
+def _measured(command: ApproveUpdateCommand, _target: object = None) -> ApprovalSubject | None:
     """What an approval is of: the head, every pin before and after, what the
     new pins fix and bring, and the run that applies the merge, so a moved
     head, a changed pin or a new adoption stales it."""

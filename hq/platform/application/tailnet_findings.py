@@ -1,9 +1,6 @@
 """Findings about the tailnet's policy and settings."""
 
-import json
 from dataclasses import dataclass
-
-from django.utils.text import get_text_list
 
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 from hq.domains.control_plane.providers import PROVIDERS
@@ -18,9 +15,9 @@ from .findings.model import (
     per_connection,
 )
 from .findings.steps import Do, Does
-from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants, moved_tests
+from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
-from .ui import agreed, counted, counted_forms, ended
+from .ui import agreed, counted, counted_forms
 
 
 def _devices_join_without_approval(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -168,15 +165,15 @@ def _grant_reaches_only_loopback(estate: FindingEstate) -> tuple[Finding, ...]:
     if not grants:
         return ()
     providers = PROVIDERS[TAILNET_KIND].connection_providers
+    remedies = _policy_remedy(estate, "tailnet.policy.loopback_ports.remove")
     return tuple(
-        _loopback_finding(node, grants)
+        _loopback_finding(node, grants, remedies)
         for node in estate.nodes()
         if node.kind == "connection" and node.provider in providers
     )
 
 
-def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
-    tests = moved_tests(grants)
+def _loopback_finding(node, grants: tuple[LoopbackGrant, ...], remedies: tuple[Does, ...]) -> Finding:
     return Finding(
         rule=GRANT_REACHES_ONLY_LOOPBACK,
         subject=node.id,
@@ -191,22 +188,7 @@ def _loopback_finding(node, grants: tuple[LoopbackGrant, ...]) -> Finding:
                 *(("Port", f"{held.machine} {port.entry}, {held.held}") for port in item.ports for held in port.held),
             )
         ),
-        fixes=(
-            *(_loopback_edit(item) for item in grants),
-            *(
-                Do(
-                    ended(
-                        f"Replace the policy test for {test.get('src', '')} with this one, "
-                        f"which denies {get_text_list(list(moved), 'and')}"
-                    ),
-                    value=json.dumps(test),
-                    notes=(
-                        "Tailscale rejects a policy whose test fails, so the port cannot be opened again by mistake.",
-                    ),
-                )
-                for test, moved in tests
-            ),
-        ),
+        fixes=remedies,
     )
 
 
@@ -219,18 +201,6 @@ def _loopback_title(grants: tuple[LoopbackGrant, ...]) -> str:
 
 def _whom(item: LoopbackGrant) -> str:
     return f"{', '.join(item.grant.get('src') or ())} to {', '.join(item.grant.get('dst') or ())}"
-
-
-def _loopback_edit(item: LoopbackGrant) -> Do:
-    """The grant without the ports, every other key as written."""
-
-    if fragment := item.fragment:
-        return Do(
-            f"In the Tailscale admin console, open Access controls and replace the grant from {_whom(item)} "
-            "with this one.",
-            value=json.dumps(fragment),
-        )
-    return Do(ended(f"In the Tailscale admin console, open Access controls and remove the grant from {_whom(item)}"))
 
 
 # The rules this module raises, beside the detectors that decide them.
@@ -278,7 +248,7 @@ RULES: tuple[FindingRule, ...] = (
         _grant_reaches_only_loopback,
         gathered=True,
         operator_action="Remove the port from the grant, and deny it in its policy test.",
-        no_help_reason="HQ cannot edit the tailnet policy.",
+        no_help_reason="HQ edits only a policy it manages.",
         bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
     ),
     FindingRule(

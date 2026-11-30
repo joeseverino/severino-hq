@@ -283,10 +283,12 @@ def _short_named(owner) -> None:
 def _loopback_granted(owner) -> None:
     """The example estate with the tailnet grant opening the proxy's admin
     port, which the proxy binds only to loopback, so the machine's page, the
-    policy page and the finding draw a port that reaches nothing."""
+    policy page and the finding draw a port that reaches nothing, and the
+    agent's ask to remove it is held."""
 
     _estate(owner)
     example_estate.network.loopback_granted()
+    example_estate.agents.asks_to_remove_loopback_ports()
 
 
 def _glance_aged(owner) -> None:

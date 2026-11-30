@@ -158,7 +158,7 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
     )
 
 
-def _baseline_of(resource: ManagedResource) -> dict[str, Any]:
+def baseline_of(resource: ManagedResource) -> dict[str, Any]:
     """The declaration as it stands, in the three terms a change moves, and the
     live record as the spec it reproduces, which an apply is compared against.
 
@@ -183,13 +183,14 @@ _SHOWN = "shown"
 
 
 def measured_by[Handler: Callable[..., Any]](
-    subject: Callable[[Any], ApprovalSubject | None],
+    subject: Callable[[Any, Any], ApprovalSubject | None],
     *,
     shown: Callable[[ApprovalRequest], Any] | None = None,
 ) -> Callable[[Handler], Handler]:
     """Declare what a held call of a handler is about, read from its validated
-    command, for a command that decides more than its target and payload say:
-    a run's hosts resolve through HQ's facts, which move while it waits.
+    command and its target, for a command that decides more than its target
+    and payload say: a run's hosts resolve through HQ's facts, and a policy
+    amendment's document through the declared policy, which move while it waits.
 
     ``shown`` reads a held call back as the comparison its card shows
     (``approval_review.ChangePreview``), from the baseline ``subject`` measured.
@@ -264,7 +265,7 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     if not spec.effect.changes:
         return None
     if (measured := getattr(spec.handler, _MEASURED, None)) is not None:
-        return measured(command)
+        return measured(command, target)
     if spec.subject_resource == DECLARATIONS:
         return _declaration_subject(command, target)
     return _record_subject(spec, target)
@@ -275,7 +276,7 @@ def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:
         resource = ManagedResource.objects.filter(key=str(target)).first()
         if resource is None:
             return None
-        return ApprovalSubject(resource.kind, resource.key, _baseline_of(resource))
+        return ApprovalSubject(resource.kind, resource.key, baseline_of(resource))
     # No target means a declaration being brought into existence, and the kind
     # it will have is in the command.
     return ApprovalSubject(str(getattr(command, "kind", "")), str(getattr(command, "key", "")), {})

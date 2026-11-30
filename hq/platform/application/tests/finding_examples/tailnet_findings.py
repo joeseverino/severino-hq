@@ -2,7 +2,6 @@ import json
 
 from hq.platform.core.testing import connection, declare
 
-from ...findings.steps import Do
 from . import Example, Examples, Raised, on
 
 POLICY = "tailscale.policy"
@@ -90,10 +89,18 @@ def bound(host_ip: str, port: int = 5432) -> dict:
     return {"port_bindings": [{"container_port": f"{port}/tcp", "host_port": str(port), "host_ip": host_ip}]}
 
 
+def a_declared_policy() -> None:
+    """The tailnet policy, declared for HQ to amend."""
+
+    declare("example-policy", POLICY, {"document": "{}"})
+
+
 def read_on_loopback() -> None:
-    """The machine, and a connection HQ reads its database through over loopback."""
+    """The machine, a connection HQ reads its database through over loopback,
+    and the policy declared."""
 
     a_machine()
+    a_declared_policy()
     connection("adguard", "example-dns", controller_id="example-host", endpoint="http://127.0.0.1:5432")
 
 
@@ -204,6 +211,20 @@ EXAMPLES = (
                 ),
                 raises=(on("Tailscale", "2 groups have no members but are still granted access"),),
             ),
+            # A declared policy is amended with a press.
+            Example(
+                readings=policy(
+                    groups=[{"name": "group:empty", "members": []}],
+                    grants=[{"src": ["group:empty"], "dst": ["tag:server"], "ip": ["tcp:22"]}],
+                ),
+                given=a_declared_policy,
+                raises=(
+                    Raised(
+                        on("Tailscale", "group:empty has no members but is still granted access"),
+                        presses=("tailnet.policy.remove_empty_groups",),
+                    ),
+                ),
+            ),
         ),
         quiet=(
             Example(
@@ -240,9 +261,8 @@ EXAMPLES = (
                     ),
                 ),
             ),
-            # Two grants crossing one test, a connection HQ reads over loopback
-            # naming a port without serving it beyond: each grant edited, and
-            # the test replaced once with every port it accepted denied.
+            # Two grants, a connection HQ reads over loopback naming a port
+            # without serving it beyond, and the policy declared to amend.
             loopback(
                 PROXY,
                 ("example-db", bound("127.0.0.1")),
@@ -253,39 +273,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on("Tailscale", "2 granted ports are bound only to loopback"),
-                        steps=(
-                            Do(
-                                "In the Tailscale admin console, open Access controls and replace the grant from "
-                                "example-mac to example-host with this one.",
-                                value=json.dumps(
-                                    {
-                                        "src": ["example-mac"],
-                                        "dst": ["example-host"],
-                                        "ip": ["tcp:443"],
-                                        "srcPosture": ["posture:latest"],
-                                    }
-                                ),
-                            ),
-                            Do(
-                                "In the Tailscale admin console, open Access controls and remove the grant from "
-                                "example-phone to example-host."
-                            ),
-                            Do(
-                                "Replace the policy test for example-mac with this one, which denies "
-                                "example-host:5432 and example-host:6379.",
-                                value=json.dumps(
-                                    {
-                                        "src": "example-mac",
-                                        "proto": "tcp",
-                                        "accept": ["example-host:443"],
-                                        "deny": ["example-host:5432", "example-host:6379"],
-                                    }
-                                ),
-                                notes=(
-                                    "Tailscale rejects a policy whose test fails, so the port cannot be opened again by mistake.",
-                                ),
-                            ),
-                        ),
+                        presses=("tailnet.policy.loopback_ports.remove",),
                     ),
                 ),
             ),

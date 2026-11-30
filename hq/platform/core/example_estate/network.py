@@ -46,6 +46,8 @@ POLICY = {
     "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["tcp:443"]}],
     "tests": [{"src": OWNER, "accept": ["tag:server:443"]}],
 }
+# The policy as HQ keeps it, in the seeds that declare it.
+POLICY_KEY = "tailnet-policy"
 SETTINGS = {
     "devicesApprovalOn": True,
     "usersApprovalOn": True,
@@ -380,7 +382,8 @@ def loopback_granted():
     """The grant and its test opening the proxy's admin port too, which the
     sweep answers for and the proxy binds, and is read on, only at loopback:
     the machine's page and the policy page draw a granted port beside one
-    that reaches nothing, and the finding about it raises."""
+    that reaches nothing, and the finding about it raises, offering the
+    amendment of the policy HQ keeps."""
 
     admin = f"tcp:{ADMIN_PORT}"
     policy = {
@@ -414,6 +417,9 @@ def loopback_granted():
         return {**record, "port_bindings": [{**item, "host_ip": "127.0.0.1"} for item in record["port_bindings"]]}
 
     edit("tailscale.policy", granted)
+    ManagedResource.objects.create(
+        key=POLICY_KEY, kind="tailscale.policy", spec={"document": json.dumps(policy, indent=2)}
+    )
     edit("tailscale.device", answered)
     edit(RUNTIME_KIND, bound)
     # Its admin read the way a proxy bound to loopback is, from the machine itself.

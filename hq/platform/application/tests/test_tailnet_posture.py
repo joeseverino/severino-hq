@@ -248,6 +248,38 @@ class GrantReachesOnlyLoopbackTests(TestCase):
         ):
             self.assertEqual(len(raised(self.RULE)), 1)
 
+    def test_its_amendment_strikes_each_port_and_moves_each_test_once(self):
+        """Two grants open HQ's loopback port across one test: one keeps its
+        other port and every key as written, the other is left with none and
+        goes, and the test denies the port once."""
+
+        import json
+
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.platform.core.testing import managing_everything
+
+        from ..policy_fixes import remove_loopback_ports
+        from .consent import consented
+        from .test_approvals import POLICY_KEY, an_operator, declare_policy
+
+        phone = {"src": ["example-phone"], "dst": ["example-host"], "ip": ["tcp:8000"]}
+        written = {**self.GRANT, "srcPosture": ["posture:latest"]}
+        document = json.dumps({"grants": [written, phone], "tests": [self.TEST]})
+        managing_everything()
+        declare_policy(document)
+        policy(hosts={"example-host": "100.64.0.5"}, grants=[self.GRANT, phone], tests=[self.TEST], document=document)
+        self.containers(self.proxy())
+
+        with _own("100.64.0.5"):
+            remove_loopback_ports(None, consented=consented(an_operator()), current_key=POLICY_KEY)
+
+        stored = json.loads(ManagedResource.objects.get(key=POLICY_KEY).spec["document"])
+        self.assertEqual(stored["grants"], [{**written, "ip": ["tcp:443"]}])
+        self.assertEqual(
+            stored["tests"],
+            [{"src": "example-mac", "proto": "tcp", "accept": ["example-host:443"], "deny": ["example-host:8000"]}],
+        )
+
 
 class FunnelSettingTests(TestCase):
     """The settings say which nodes may publish to the internet, once the reading says."""

@@ -3728,21 +3728,6 @@
           }
         }
       },
-      "EmptyGroupsRemovedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/EmptyGroupsRemovedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "EntrySavedSuccess": {
         "content": {
           "application/json": {
@@ -4111,6 +4096,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/PlaybookRecordSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "PolicyAmendedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAmendedSuccess"
             }
           }
         },
@@ -14144,53 +14144,6 @@
         ],
         "type": "string"
       },
-      "EmptyGroupsRemoved": {
-        "additionalProperties": false,
-        "description": "The tailnet policy as saved without its empty groups, and what that changes.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "change": {
-            "description": "What leaving the empty groups out changes, in a sentence.",
-            "type": "string"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "change"
-        ],
-        "type": "object"
-      },
-      "EmptyGroupsRemovedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/EmptyGroupsRemoved"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "EntityLink": {
         "additionalProperties": false,
         "description": "A name, and the page it opens, when there is one.",
@@ -23738,6 +23691,53 @@
         },
         "type": "object"
       },
+      "PolicyAmended": {
+        "additionalProperties": false,
+        "description": "The tailnet policy as saved with an amendment, and what that changes.",
+        "properties": {
+          "applying": {
+            "$ref": "#/components/schemas/Applying"
+          },
+          "change": {
+            "description": "What the amendment changes, in a clause.",
+            "type": "string"
+          },
+          "created": {
+            "$ref": "#/components/schemas/Created"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ManagedResourceItem"
+          }
+        },
+        "required": [
+          "created",
+          "resource",
+          "applying",
+          "message",
+          "change"
+        ],
+        "type": "object"
+      },
+      "PolicyAmendedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PolicyAmended"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
+        "type": "object"
+      },
       "PolicyCounts": {
         "additionalProperties": false,
         "description": "How many grants, groups, tags and tests the policy holds.",
@@ -32249,6 +32249,9 @@
         },
         "type": "object"
       },
+      "TailnetPolicyLoopbackPortsRemoveRequest": {
+        "$ref": "#/components/schemas/TailnetPolicyRemoveEmptyGroupsRequest"
+      },
       "TailnetPolicyRemoveEmptyGroupsRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
@@ -32260,18 +32263,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Tailscale policy to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/TailnetPolicyRemoveEmptyGroupsTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "TailnetPolicyRemoveEmptyGroupsTarget": {
+        "description": "The Tailscale policy to change: its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "TailnetPolicySpec": {
         "additionalProperties": false,
@@ -39709,6 +39715,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/tailnet.policy.loopback_ports.remove/": {
+      "post": {
+        "description": "Remove the grant ports that only loopback listens on from the tailnet policy, and deny them in its tests.",
+        "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TailnetPolicyLoopbackPortsRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove loopback ports",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "tailnet.policy.loopback_ports.remove",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/tailnet.policy.remove_empty_groups/": {
       "post": {
         "description": "Remove the groups with no members that the tailnet policy still grants.",
@@ -39730,7 +39811,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/EmptyGroupsRemovedSuccess"
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -40083,6 +40164,7 @@
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
+                "tailnet.policy.loopback_ports.remove",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
                 "tailnet.routes.approve",
@@ -43919,6 +44001,13 @@
                   "query.page": "$response.body#/data/next"
                 }
               },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
+                }
+              },
               "tailnetPolicyRemoveEmptyGroupsV2": {
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
@@ -44086,6 +44175,14 @@
               "infrastructureResourceUploadsAllowV2": {
                 "operationId": "infrastructureResourceUploadsAllowV2",
                 "requestBody": {
+                  "target": "{$response.body#/data/key}"
+                }
+              },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },

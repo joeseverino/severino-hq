@@ -305,7 +305,7 @@ def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
     }
 
 
-def run_subject(manifest: OperationManifest, command: RunCommand) -> ApprovalSubject:
+def run_subject(manifest: OperationManifest, command: RunCommand, _target: object = None) -> ApprovalSubject:
     """What a held run is about and measured against: the procedure as the
     catalog adopted now pins it, the parameters as validated and the hosts as
     they resolve now. Read from the catalog rather than the procedure's record,

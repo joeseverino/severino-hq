@@ -28,7 +28,7 @@ from .contracts import Effect
 from .entity_links import page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
-from .policy_fixes import request_empty_groups_removal
+from .policy_fixes import remove_empty_groups, remove_loopback_ports
 from .records.commands import EDIT, KEPT
 from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
@@ -269,7 +269,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             Effect.INFRASTRUCTURE_CHANGE,
             Capability.MANAGE_INFRASTRUCTURE,
             operations.OperationCommand,
-            request_empty_groups_removal,
+            remove_empty_groups,
             "key",
             "infrastructure",
             target_label="Tailscale policy",
@@ -285,6 +285,29 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             ),
             label="Remove empty groups",
             wants="remove the empty groups from {target}",
+        ),
+        CapabilitySpec(
+            "tailnet.policy.loopback_ports.remove",
+            "Remove the grant ports that only loopback listens on from the tailnet policy, and deny them in its tests.",
+            Effect.INFRASTRUCTURE_CHANGE,
+            Capability.MANAGE_INFRASTRUCTURE,
+            operations.OperationCommand,
+            remove_loopback_ports,
+            "key",
+            "infrastructure",
+            target_label="Tailscale policy",
+            target_help="The Tailscale policy to change.",
+            target_query=(("kind", TAILNET_POLICY_KIND),),
+            execution_notes=(
+                "Read HQ's copy of the policy, and each grant port every machine it names binds only to loopback.",
+                "Strike those ports from their grants and drop any grant left with none.",
+                (
+                    "Move each policy test that accepts one of them to deny it, and propose the "
+                    "changed policy for an operator to approve."
+                ),
+            ),
+            label="Remove loopback ports",
+            wants="remove the ports only loopback listens on from {target}",
         ),
         CapabilitySpec(
             operations.ACTION_CAPABILITY[OperationRequest.Action.RENEW],

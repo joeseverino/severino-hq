@@ -52,7 +52,7 @@ from hq.platform.core.models import AgentDevice, AgentIdentity, LinkedAccount, O
 from . import doors
 from .infra import CERTIFICATE
 from .names import LAPTOP_NAME, MACHINE, PHONE_NAME, TAILNET, now, tailnet_v4
-from .network import POLICY
+from .network import POLICY, POLICY_KEY
 
 AGENT = "example-agent"
 # What its token carries: reading HQ, mirroring the documentation index, and
@@ -133,10 +133,6 @@ def seen(owner=None):
     AgentDevice.objects.filter(identity__client_id=AGENT).update(last_seen=now() - timedelta(minutes=4))
 
 
-# The tailnet policy as HQ keeps it in the seed that holds a change to it.
-POLICY_KEY = "tailnet-policy"
-
-
 def asks_to_open_the_policy():
     """The tailnet policy kept in HQ, its test that the server's SSH port is
     shut beside the owner's, and the agent asking to open that port to the
@@ -159,6 +155,22 @@ def asks_to_open_the_policy():
             idempotency_key="example-policy-update",
         ).answer
     _expect(update, is_held(update), "held for the operator")
+
+
+def asks_to_remove_loopback_ports():
+    """The agent asking for the amendment the loopback finding offers, held
+    for the owner as every change to the policy is."""
+
+    agent = _from(token_principal(CLAIMS, MCP_INTERFACE), MACHINE)
+    with doors.mcp():
+        asked = run_capability(
+            "tailnet.policy.loopback_ports.remove",
+            {},
+            principal=agent,
+            target=POLICY_KEY,
+            idempotency_key="example-loopback-ports",
+        ).answer
+    _expect(asked, is_held(asked), "held for the operator")
 
 
 def lately(owner=None):
