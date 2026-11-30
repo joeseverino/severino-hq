@@ -40,6 +40,7 @@ from ..cadence import (
     sweep_interval,
 )
 from ..derivation_testing import frozen
+from ..inventory_testing import whole_sweep
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
 from ..security import cli_principal
@@ -70,9 +71,22 @@ class SweepPolicyTests(TestCase):
         self.settings_override, self.directory = markers()
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
+        whole_sweep()
 
     def test_a_first_sweep_is_always_due(self):
+        ProviderInventory.objects.all().delete()
         self.assertTrue(sweep_due()["due"])
+
+    def test_a_kind_never_read_is_due_alone(self):
+        """A kind HQ holds no reading of is read by the next pass, however
+        recently the rest were, and that pass reads nothing else again."""
+
+        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
+
+        verdict = sweep_due()
+        self.assertTrue(verdict["due"])
+        self.assertIn("npm.proxy_host", verdict["only_kinds"])
+        self.assertNotIn("adguard.rewrite", verdict["only_kinds"])
 
     @override_settings(
         SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
@@ -156,10 +170,10 @@ class SweepPolicyTests(TestCase):
 
         heard = sweep_due()
         self.assertFalse(heard["due"])
-        self.assertEqual(heard["carry_kinds"], ["github.repository"])
+        self.assertIn("github.repository", heard["carry_kinds"])
 
         swept(age_seconds=50_000, kind="github.repository")
-        self.assertEqual(sweep_due()["carry_kinds"], [], "past its own clock it is read again")
+        self.assertNotIn("github.repository", sweep_due()["carry_kinds"], "past its own clock it is read again")
 
         swept(age_seconds=3600, kind="github.repository")
         channel_heard(silent=True)
@@ -184,6 +198,7 @@ class SweepPolicyTests(TestCase):
         provider a second sweep.
         """
 
+        whole_sweep(age=timedelta(seconds=45))
         swept(age_seconds=3600)
         swept(age_seconds=0, kind="npm.proxy_host")
 
@@ -201,24 +216,15 @@ class SweepPolicyTests(TestCase):
         the connections and analytics come due on the sweep's clock all the
         same."""
 
-        start = timezone.now()
+        whole_sweep(age=timedelta(hours=1))
+        # An operation read one kind again partway through the interval.
+        swept(age_seconds=1440, kind="npm.proxy_host")
 
-        @contextmanager
-        def at(minutes):
-            moment = start + timedelta(minutes=minutes)
-            with mock.patch("django.utils.timezone.now", return_value=moment), frozen(moment):
-                yield
-
-        with at(0):
-            bridged("sweep-due", None, controller_id="here")
-            swept(age_seconds=0)
-        # An operation reads one kind again partway through the interval.
-        with at(36):
-            swept(age_seconds=0, kind="npm.proxy_host")
-        with at(60):
-            verdict = bridged("sweep-due", None, controller_id="here")
-            self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, ["adguard.rewrite"]))
-            self.assertEqual(verdict.get("steps"), ["connections", "analytics"])
+        verdict = bridged("sweep-due", None, controller_id="here")
+        self.assertTrue(verdict["due"])
+        self.assertIn("adguard.rewrite", verdict["only_kinds"])
+        self.assertNotIn("npm.proxy_host", verdict["only_kinds"])
+        self.assertEqual(verdict.get("steps"), ["connections", "analytics"])
 
 
 class DoorbellTests(TestCase):
@@ -603,6 +609,7 @@ class PassDueTests(TestCase):
         self.settings_override.enable()
         self.addCleanup(self.settings_override.disable)
         # Read a minute ago and idle: no sweep is due.
+        whole_sweep()
         swept(age_seconds=60)
         self.resource = declare("a-rewrite", "adguard.rewrite", {"domain": "app.example.com", "answer": "192.0.2.1"})
 
@@ -737,6 +744,7 @@ class SweepBoundaryTests(TestCase):
         self.enterContext(markers()[0])
         self.now = timezone.now()
         self.enterContext(mock.patch("django.utils.timezone.now", return_value=self.now))
+        whole_sweep()
 
     def test_a_sweep_is_due_the_moment_its_interval_has_passed(self):
         for age, due in ((3599, False), (3600, True)):
@@ -760,6 +768,7 @@ class AskedReadCarryTests(TestCase):
                 "ssh", ref, controller_id="here", reachable=reachable, observed_at=timezone.now() - timedelta(minutes=5)
             )
         ReadRequest.objects.create(kind="adguard.rewrite", requested_at=timezone.now())
+        whole_sweep()
 
     def test_an_ask_alone_carries_every_ssh_connection_and_says_why(self):
         swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
@@ -773,7 +782,7 @@ class AskedReadCarryTests(TestCase):
         self.assertIn("adguard.rewrite", verdict["reason"])
 
     def test_a_sweep_due_on_its_own_clock_asks_the_failing_one_again(self):
-        swept(age_seconds=7200, kind="adguard.rewrite")
+        whole_sweep(age=timedelta(hours=2))
 
         verdict = sweep_due("here")
 
@@ -790,7 +799,7 @@ class AskedReadCarryTests(TestCase):
 
     def test_a_connection_asked_for_is_probed_on_the_sweeps_own_clock_too(self):
         ReadRequest.objects.create(connection_ref="up", requested_at=timezone.now())
-        swept(age_seconds=7200, kind="adguard.rewrite")
+        whole_sweep(age=timedelta(hours=2))
 
         self.assertEqual(sweep_due("here")["carry"], [])
 

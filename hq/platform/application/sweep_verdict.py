@@ -17,12 +17,13 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import read_together
+lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
 from .derivations import passed
 from .moments import Span
 from .read_requests import ForcedRead, forced_reads
-from .ui import ended
+from .ui import counted, ended
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
 lazy from .inventory import begin_pass
@@ -70,11 +71,14 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         return {**verdict, "due": True, "reason": ended(unswept().words)}
     steps = set(SweepStep)
     age = timezone.now() - oldest
-    due = age >= interval
+    unread = _unread(held)
+    due = age >= interval or bool(unread)
     reason = (
         f"The oldest reading is {Span(age)} old and everything is read "
         f"every {Span(interval)}: {'due' if due else 'not due'}."
     )
+    if unread:
+        reason += f" {counted(len(unread), 'kind has', 'kinds have')} never been read."
     if not due and forced:
         reason += ended(f" A refresh was asked for {', '.join(read.label for read in forced)}")
         # Due only because somebody asked: SSH is left as it was last found,
@@ -83,8 +87,8 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         verdict["only_kinds"] = _asked_kinds(forced)
         if verdict["only_kinds"]:
             steps = set()
-    elif due and (kinds := (lagging := _lagging(held, forced, interval)) - steps):
-        verdict["only_kinds"] = sorted(read_together(kinds) | set(_asked_kinds(forced)))
+    elif due and (lagging := _lagging(held, forced, interval)) is not None:
+        verdict["only_kinds"] = sorted(read_together((lagging - steps) | set(unread)) | set(_asked_kinds(forced)))
         steps &= lagging
     if any(read.connection_ref for read in forced):
         # A connection asked for is probed whatever else the pass does.
@@ -121,6 +125,15 @@ def _held() -> list[tuple[str, datetime]]:
     return [*tried, *((step, first) for step in SweepStep if first and step not in dict(tried))]
 
 
+def _unread(held: list[tuple[str, datetime]]) -> list[str]:
+    """Every kind every sweep reads that HQ holds no reading of, each due
+    now: a controller reports each kind it reads, unconnected or not, so a
+    kind stays unread only until a pass reads it."""
+
+    stored = {name for name, _at in held}
+    return sorted(kind for kind in STORED_KINDS if kind not in stored and cadence.every_sweep(kind))
+
+
 def _on_sweep(name: str) -> bool:
     """Whether every sweep runs ``name``: a step, or a kind on no slower clock of its own."""
 
@@ -140,10 +153,10 @@ def oldest_sweep(held: Iterable[tuple[str, datetime]] | None = None) -> datetime
     return min((at for name, at in (_held() if held is None else held) if _on_sweep(name)), default=None)
 
 
-def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], interval: timedelta) -> set[str]:
+def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], interval: timedelta) -> set[str] | None:
     """The kinds and steps a pass due on the cadence runs when only some of
     the sweep is due, as a kind a sweep carried while an operation acted on it
-    is, so no provider is read again for what it was just read for; none, for
+    is, so no provider is read again for what it was just read for; None, for
     the whole sweep.
 
     One due within half an interval joins the pass, so passes stay few; a
@@ -151,11 +164,11 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     """
 
     if any(read.kinds is None for read in forced):
-        return set()
+        return None
     every = [(name, read_at) for name, read_at in held if _on_sweep(name)]
     near = {name for name, read_at in every if passed(read_at + interval / 2)}
     if len(near) == len(every):
-        return set()
+        return None
     return near | {
         kind
         for kind, read_at in held

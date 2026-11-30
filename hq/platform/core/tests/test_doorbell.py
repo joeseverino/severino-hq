@@ -13,6 +13,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.tests.test_moved_settings_apply import PROXY, _Estate
 from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
+from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.test_ahead import signaling
 from hq.platform.application.tests.test_cadence import swept
@@ -65,6 +66,7 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
 class AnyWriterRingsTests(TransactionTestCase):
     def test_work_queued_by_a_writer_that_is_no_capability_rings_at_once(self):
         # Read a minute ago: no sweep is due, so only the queued work rings.
+        whole_sweep()
         swept(age_seconds=60)
         spec = {"domain": "app.example.com", "answer": "192.0.2.1"}
         resource = declare("example-rewrite", "adguard.rewrite", spec, observed_generation=1)

@@ -149,11 +149,10 @@ class PlanTests(TestCase):
         self.assertIsNone(asked_at(github_profile.KIND))
 
     def test_the_profiles_own_age_never_makes_a_sweep_due(self):
-        from hq.domains.control_plane.models import ProviderInventory
-
+        from ..inventory_testing import whole_sweep
         from ..sweep_verdict import sweep_due
 
-        ProviderInventory.objects.create(kind="adguard.rewrite", observed_at=timezone.now())
+        whole_sweep()
         hold(at=timezone.now() - PROFILE_EVERY * 2)
 
         self.assertFalse(sweep_due()["due"])

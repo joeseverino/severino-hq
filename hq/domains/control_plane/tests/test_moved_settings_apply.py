@@ -21,12 +21,13 @@ from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
 from hq.platform.application.controller import schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
+from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
 from hq.platform.core.testing import declare, managing_everything
 
-from ..models import ManagedResource, OperationRequest, ProviderInventory
+from ..models import ManagedResource, OperationRequest
 from .certificate_cases import certificate_spec, declare_targets
 
 PROXY = {
@@ -51,7 +52,7 @@ class _Estate(TestCase):
         )
         managing_everything()
         # Read a moment ago, so no sweep is due and only the record can make a pass due.
-        ProviderInventory.objects.create(kind="adguard.rewrite", records=[], reachable=True, observed_at=timezone.now())
+        whole_sweep()
 
     @staticmethod
     def settle():

@@ -28,3 +28,15 @@ def store(kind: str, *records: Any, age: timedelta = timedelta(0), **fields: Any
             **fields,
         },
     )
+
+
+def whole_sweep(age: timedelta = timedelta(0)) -> None:
+    """Every kind every sweep reads, as a pass that read them all left them
+    ``age`` ago: a sweep is due again only with time or a request."""
+
+    from hq.domains.control_plane.providers import STORED_KINDS
+    from hq.platform.application.cadence import every_sweep
+
+    for kind in STORED_KINDS:
+        if every_sweep(kind):
+            store(kind, age=age)

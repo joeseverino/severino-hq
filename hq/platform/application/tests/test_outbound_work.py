@@ -676,9 +676,9 @@ class UnitFailureTests(TestCase):
         self.assertEqual((event.provider, event.source, event.delivery_id), ("host", "host", answer["job"]))
         # The sweep it causes reads that kind alone, whatever the cadence says.
         with mock.patch.object(cadence, "sweep_interval", return_value=cadence.slowest_sweep_interval()):
-            from hq.platform.application.inventory_testing import store
+            from hq.platform.application.inventory_testing import whole_sweep
 
-            store("host.firewall", {"record": "interface-binding"})
+            whole_sweep(age=timedelta(minutes=1))
             verdict = sweep_verdict.sweep_due("example-controller")
         self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, [UNIT_KIND]))
 
