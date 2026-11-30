@@ -32,7 +32,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
-from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried
+from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
@@ -413,11 +413,12 @@ def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
     if (run.input or {}).get(CHECK) is True:
         return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
+    # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
     try:
-        deployed = deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
+        with transaction.atomic():
+            return deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
     except PolicyError as refused:
-        deployed = {"refused": str(refused)}
-    return {"read": list(CONTAINER_CHANGED), **deployed}
+        return {REFUSAL: str(refused)}
 
 
 def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[str, str]:

@@ -102,6 +102,13 @@ class ApproveUpdateTests(TestCase):
     def applies(self):
         return self.runs().exclude(input__has_key="check")
 
+    def started(self):
+        """The run the worker claims next, once its claim committed and what it asks as it starts ran."""
+
+        with self.captureOnCommitCallbacks(execute=True):
+            claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
+        return OperationRequest.objects.get(pk=claimed["operation"]["id"])
+
     def worked(self, *, success=True, events=(), stated=None):
         """The worker's report of the run it claims next, and what its playbook
         ``stated``; one that failed names its failed task, as a worker does."""
@@ -571,7 +578,7 @@ class ApproveUpdateTests(TestCase):
         from ..resource_operations import follow
 
         self.merged()
-        run = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))["operation"]["id"]
+        run = str(self.started().pk)
 
         # Its start asks GitHub for a deployment of the commit to the machine, as the person who approved.
         (deployment,) = ManagedResource.objects.filter(kind="github.deployment")
@@ -621,23 +628,14 @@ class ApproveUpdateTests(TestCase):
         from ..app_update_deployments import asked, deployed
 
         self.merged()
-        first = OperationRequest.objects.get(
-            pk=claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))["operation"]["id"]
-        )
-        made = claim_next_operation(CONTROLLER, capabilities=(("github.deployment", "reconcile"),))["operation"]
-        report_operation(
-            made["id"],
-            ControllerReport(
-                success=True, observed_generation=OperationRequest.objects.get(pk=made["id"]).input["generation"]
-            ),
-            controller_id=CONTROLLER,
-        )
+        first = self.started()
+        done = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
+        OperationRequest.objects.filter(action=OperationRequest.Action.RECONCILE).update(**done)
         # A later apply on the same machine asks for its own deployment, which waits.
         later = OperationRequest.objects.create(
+            **done,
             resource=first.resource,
             action=OperationRequest.Action.RUN,
-            state=OperationRequest.State.SUCCEEDED,
-            completed_at=timezone.now(),
             requested_actor=first.requested_actor,
             requested_interface=first.requested_interface,
             idempotency_key="example-later-apply",
@@ -647,6 +645,20 @@ class ApproveUpdateTests(TestCase):
 
         (part,) = deployed(first)
         self.assertEqual((part.title, part.standing.state), (APP, "done"))
+
+    def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
+        from django.test import override_settings
+
+        from ..app_update_deployments import deployed
+
+        self.merged()
+        # A run page no deployment's log may link, so GitHub is asked for none.
+        with override_settings(SEVERINO_SITE_HOST="example.com/" + "x" * 2000):
+            run = self.started()
+
+        (part,) = deployed(run)
+        said = "HQ cannot name the apply's deployment on GitHub."
+        self.assertEqual((part.title, part.standing.state, part.standing.note), (APP, "failed", said))
 
     def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
         from ..app_updates import app_updates, update_state

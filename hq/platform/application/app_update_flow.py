@@ -33,7 +33,7 @@ from .ui import ended
 lazy from .app_update_approval import RECEIPT, REFUSED, host_runs, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
-lazy from .resource_operations import THEN, OperationAsked, operation_asked
+lazy from .resource_operations import OperationAsked, operation_asked, refusal
 lazy from .work_runs import run_row, standing_of
 
 # A step waiting on the steps before it, said in the words its declaration gives.
@@ -89,10 +89,6 @@ def _of(identity: str, head: str) -> _Asked:
     merge = next((each for each in asked if each.action == "merge" and each.created_at >= preview.created_at), None)
     apply = next((each for each in applies if each.created_at >= preview.created_at), None)
     return _Asked(preview, merge, apply if merge is not None else None)
-
-
-def _then(operation: OperationRequest | None) -> dict:
-    return ((operation.result or {}).get(THEN) or {}) if operation is not None else {}
 
 
 def _ran(operation: OperationRequest, *, ended: str = "") -> Standing:
@@ -193,8 +189,8 @@ def _merge(state: UpdateState) -> Read | None:
         return None
     asked = _asked(state)
     if asked.merge is None:
-        refused = str(_then(asked.preview).get("refused") or "")
-        return Read(Standing(FAILED, note=refused, word="Refused")) if refused else WAITING
+        refused = refusal(asked.preview)
+        return Read(refused) if refused is not None else WAITING
     merge = asked.merge
     if merge.state in _ACTIVE:
         standing = _ran(merge)
@@ -216,8 +212,8 @@ def _apply(state: UpdateState) -> Read | None:
         return None
     asked = _asked(state)
     if asked.apply is None:
-        if refused := str(_then(asked.merge).get("refused") or ""):
-            return Read(Standing(FAILED, note=refused, word="Refused"))
+        if (refused := refusal(asked.merge)) is not None:
+            return Read(refused)
         if state.kind == UpdateKind.MERGED and state.login:
             return _login_refused(state)
         if state.kind == UpdateKind.MERGED:

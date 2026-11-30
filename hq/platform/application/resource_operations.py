@@ -32,7 +32,7 @@ from .adoption import (
 )
 from .answer_fields import CallMessage
 from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
-from .asks import Asked, AskedAnswer, Standing
+from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
@@ -245,6 +245,8 @@ REPLACES = "replaces"
 # The key of an operation's input holding the step HQ queues once it ends
 # (``follow``): HQ's own, never told to the worker that runs it.
 THEN = "then"
+# The key of what an operation's step said once HQ refused to queue it (``refusal``).
+REFUSED = "refused"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -778,8 +780,17 @@ def follow(operation: OperationRequest, *, started: bool = False) -> None:
         with transaction.atomic():
             said = step(operation, then)
     except PolicyError as refused:
-        said = {"refused": str(refused)}
-    if not said or started:
+        said = {REFUSED: str(refused)}
+    if not said:
         return
     operation.result = {**(operation.result or {}), THEN: said}
     OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)
+
+
+def refusal(operation: OperationRequest | None) -> Standing | None:
+    """How the step that follows ``operation`` stands where HQ refused to
+    queue it (``follow``): failed, in the refusal's words; None where it did not."""
+
+    then = (operation.result or {}).get(THEN) if operation is not None else None
+    said = str(then.get(REFUSED) or "") if isinstance(then, dict) else ""
+    return Standing(FAILED, said, word="Refused") if said else None

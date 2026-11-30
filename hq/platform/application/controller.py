@@ -459,10 +459,17 @@ def claim_next_operation(
                 "updated_at",
             )
         )
-        follow(operation, started=True)
+    # What its workflow asks for as it starts is a side effect of the claim,
+    # run once the claim commits, so nothing it raises takes the claim back.
+    transaction.on_commit(partial(_started, operation), robust=True)
     result = _pending(operation, claimed=True)
     result.update(contract)
     return result
+
+
+def _started(operation: OperationRequest) -> None:
+    with own_operation(operation):
+        follow(operation, started=True)
 
 
 def _next_resolvable(operations):

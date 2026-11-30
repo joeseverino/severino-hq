@@ -10,7 +10,7 @@ is how each deployment stands, never the state HQ asked for.
 """
 
 from functools import partial
-from typing import Any
+from typing import Any, Final
 
 from django.conf import settings
 from django.utils.text import capfirst
@@ -35,9 +35,11 @@ lazy from .github_estate import repositories
 lazy from .inbound_events import told
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
-lazy from .resource_operations import THEN, acting_for, queue_carried
+lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
 lazy from .work_runs import UNENDED, run_row, run_url, standing_of
 
+# Why HQ asks GitHub for no deployment of an apply it cannot name there.
+UNNAMED: Final = "HQ cannot name the apply's deployment on GitHub."
 # How each of GitHub's words for a deployment's state stands; a superseded
 # success reads inactive.
 _STANDS = {"success": DONE, "inactive": DONE, "failure": FAILED, "error": FAILED}
@@ -77,7 +79,7 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
         try:
             spec = GitHubDeploymentSpec.model_validate({**spec, "state": state, "log_url": log}).model_dump()
         except ValidationError as refused:
-            raise PolicyError("HQ cannot name the apply's deployment on GitHub.") from refused
+            raise PolicyError(UNNAMED) from refused
         current = (
             ManagedResource.objects.select_for_update()
             .filter(kind=DEPLOYMENT_KIND, spec__repository=repository, spec__environment=host)
@@ -103,12 +105,15 @@ def asked(run: OperationRequest, state: DeploymentState) -> dict[str, Any]:
 def deployed(run: OperationRequest) -> tuple[Step, ...]:
     """How the deployment of each machine an apply ran on stands, as GitHub
     says: its newest event since the repository's read, else that read, else
-    the ask, while GitHub holds none of it yet."""
+    the ask, while GitHub holds none of it yet; refused, where HQ refused to ask."""
 
     repository, sha, hosts = _applied(run)
     held = repositories().get(repository) if repository else None
     if held is None:
         return ()
+    # A deployment HQ refused to ask for stands refused, whatever GitHub last held of it.
+    if (refused := refusal(run)) is not None:
+        return tuple(Step(host, refused, by=GITHUB) for host in hosts)
     said = read_once(f"app_update_deployments.told.{repository}", lambda: told(GITHUB, {repository: held.read_at}))
     parts = []
     for host in hosts:

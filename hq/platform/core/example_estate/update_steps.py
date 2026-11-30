@@ -27,9 +27,10 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
-# apply refused, that and a commit merged since that leaves the app alone,
-# still applying, applied, or applied by a merge that changed the machine's
-# own half, which only a host run installs.
+# apply refused, that and a commit merged since that leaves the app alone
+# (its deployment one HQ refused to ask GitHub for), still applying, applied,
+# or applied by a merge that changed the machine's own half, which only a host
+# run installs.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 MERGED_SINCE, HOST_CHANGED = "not-applied-merged-since", "applied-host-changed"
 # What the machine says only a host run installs, and the command that runs it.
@@ -161,10 +162,11 @@ def approval(owner, ended: str) -> None:
 
     from hq.domains.control_plane.models import OperationRequest
     from hq.platform.application.app_update_approval import applier, updates_of
+    from hq.platform.application.app_update_deployments import UNNAMED
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
     from hq.platform.application.automation_runs import CHECK, resource_key
-    from hq.platform.application.resource_operations import THEN, asked_fields, enqueue
+    from hq.platform.application.resource_operations import REFUSED, THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
 
     update = app_update(APPS)
@@ -228,12 +230,13 @@ def approval(owner, ended: str) -> None:
     )
     merged = hexed("merged", APPS, length=40)
     failed = ended in (NOT_APPLIED, MERGED_SINCE)
+    refused = {THEN: {REFUSED: UNNAMED}} if ended == MERGED_SINCE else {}
     applied = record(
         playbook,
         "run",
         "failed" if failed else "succeeded",
         asked={**applies, "parameters": {"revision": merged}, THEN: UPDATE.then(repository=repository)},
-        result={"message": "A task failed.", "events": events}
+        result={"message": "A task failed.", "events": events, **refused}
         if failed
         else {
             "stated": {
@@ -260,12 +263,13 @@ def approval(owner, ended: str) -> None:
     if ended == MERGED_SINCE:
         _moved_on(merged)
     # GitHub's event tells of the apply under way before any read holds it.
-    _deployed(
-        applied,
-        merged,
-        "in_progress" if ended == APPLYING else "failure" if failed else "success",
-        told=ended == APPLYING,
-    )
+    if not refused:
+        _deployed(
+            applied,
+            merged,
+            "in_progress" if ended == APPLYING else "failure" if failed else "success",
+            told=ended == APPLYING,
+        )
     record(
         pull,
         "merge",
