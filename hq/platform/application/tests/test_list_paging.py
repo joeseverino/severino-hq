@@ -17,6 +17,7 @@ from hq.domains.projects.models import Project
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
+from ..derivation_testing import frozen
 from ..projection import MAX_PAGE_SIZE
 from ..resources import list_resource, resource_registry
 from ..security import Principal, operator_capabilities
@@ -107,10 +108,12 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         rows = tuple({"id": n, "name": f"Example {n}", "email": "a@example.com", "status": "new"} for n in range(3))
         self.assertTrue(paged)
         walked_past = set()
-        # The clock held, since a row that says how long ago its work began reads the same on each page.
+        # Both clocks held, Django's and the one derivations read, since a row that says
+        # how long ago its work began reads the same on each page.
         with (
             mock.patch("hq.domains.contacts.inbox.current", return_value=Inbox("ok", rows=rows)),
             mock.patch("django.utils.timezone.now", return_value=timezone.now()),
+            frozen(),
         ):
             for name in sorted(paged):
                 with self.subTest(name=name):
