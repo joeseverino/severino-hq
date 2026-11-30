@@ -157,9 +157,11 @@ _FAILED_ANSWER = "Failed to load resource: the server responded with a status of
 # WebKit at each shot to sync its animations, whatever its caret option
 # (``inPagePrepareForScreenshots``, ``WKPage.shouldToggleStyleSheetToSyncAnimations``
 # in its driver): refused as one of the page's own would be, by its console
-# line and its violation event.
+# line, its violation event and the report the browser sends HQ.
 _SHOT_SHEET = re.compile(
-    r"console error: Refused to apply a stylesheet|the policy's style-src(?:-elem)? refused inline(?: at |$)"
+    r"console error: Refused to apply a stylesheet"
+    r"|the policy's style-src(?:-elem)? refused inline(?: at |$)"
+    r"|was sent style-src(?:-elem)? refusing inline$"
 )
 
 

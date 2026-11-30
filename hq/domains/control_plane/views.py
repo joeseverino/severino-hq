@@ -342,17 +342,28 @@ class Change(Protocol):
     of the controller (``controller_page.AskedRead``), which is no run."""
 
     @property
-    def record(self) -> EntityLink | None: ...
+    def record(self) -> EntityLink | None:
+        """The record the change is about, when it has one."""
+
     @property
-    def title(self) -> str: ...
+    def title(self) -> str:
+        """What was asked."""
+
     @property
-    def word(self) -> JobState | Problem: ...
+    def word(self) -> JobState | Problem:
+        """How it ended or stands."""
+
     @property
-    def note(self) -> str: ...
+    def note(self) -> str:
+        """What it said of itself."""
+
     @property
-    def by(self) -> Attribution: ...
+    def by(self) -> Attribution:
+        """Who asked."""
+
     @property
-    def created_at(self) -> datetime: ...
+    def created_at(self) -> datetime:
+        """When it was asked."""
 
 
 def change_cells(asked: Change) -> tuple[Cell, ...]:

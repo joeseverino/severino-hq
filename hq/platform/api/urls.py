@@ -17,7 +17,7 @@ urlpatterns = [
     path("v2/findings/", views.findings, name="findings"),
     path("v2/resources/<str:name>/", views.resource_list, name="resource-list"),
     path(
-        "v2/resources/<str:name>/<path:identifier>/",
+        "v2/resources/<str:name>/<str:identifier>/",
         views.resource_detail,
         name="resource-detail",
     ),
