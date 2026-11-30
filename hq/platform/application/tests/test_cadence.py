@@ -829,6 +829,18 @@ class AnsweredReadTests(TestCase):
             self.assertEqual(read_requests.forced_reads(), ())
             self.assertEqual(read_standing((kind,), asked).state, DONE)
 
+    def test_every_part_of_one_page_reads_the_pending_reads_once(self):
+        from django.db import connection as database
+        from django.test.utils import CaptureQueriesContext
+
+        from ..projection import projection_scope
+
+        self.ask(kind="adguard.rewrite")
+        with projection_scope(), CaptureQueriesContext(database) as captured:
+            first = read_requests.forced_reads()
+            self.assertEqual(read_requests.forced_reads(), first)
+        self.assertEqual(sum("control_plane_readrequest" in query["sql"] for query in captured.captured_queries), 1)
+
     def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
         connection("tailscale", "example-tailnet", observed_at=self.start)
         self.ask(connection_ref="example-tailnet")
