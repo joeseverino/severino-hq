@@ -359,14 +359,14 @@ def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
         found: dict[str, tuple[datetime | None, datetime | None]] = {}
         rows = (
             OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
-            .values("action", "resource__spec__privilege")
+            .values("resource__spec__privilege")
             .annotate(
                 newest=Max("claimed_at"),
                 leased=Max("lease_expires_at", filter=Q(state=OperationRequest.State.CLAIMED)),
             )
         )
         for row in rows:
-            profile = claimant(row["action"], row["resource__spec__privilege"])
+            profile = claimant(row["resource__spec__privilege"])
             held = found.get(profile, (None, None))
             found[profile] = (_later(held[0], row["newest"]), _later(held[1], row["leased"]))
         return found

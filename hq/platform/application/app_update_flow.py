@@ -37,6 +37,14 @@ lazy from .work_runs import run_row, standing_of
 
 # A step waiting on the steps before it, said in the words its declaration gives.
 WAITING = Read(Standing(IDLE))
+
+
+def _login_refused(state: UpdateState) -> Read:
+    """The person's step while a machine the run logs in to refuses its login, in its finding's words."""
+
+    return Read(Standing(FAILED, state.reason, word="Login refused"), yours=True)
+
+
 # The kinds of update HQ moves through its steps; the rest a person moves by hand.
 _MOVED = (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED)
 _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
@@ -148,6 +156,8 @@ def _approve(state: UpdateState) -> Read | None:
         return Read(
             Standing(IDLE, state.reason, word="Needs a playbook", url=reverse("control_plane:playbooks")), yours=True
         )
+    if state.login:
+        return _login_refused(state)
     if state.kind == UpdateKind.OPEN and not state.reason:
         return Read(Standing(IDLE, state.said, word="Yours now"), yours=True)
     return Read(Standing(IDLE), yours=True)
@@ -207,6 +217,8 @@ def _apply(state: UpdateState) -> Read | None:
     if asked.apply is None:
         if refused := str(_then(asked.merge).get("refused") or ""):
             return Read(Standing(FAILED, note=refused, word="Refused"))
+        if state.kind == UpdateKind.MERGED and state.login:
+            return _login_refused(state)
         if state.kind == UpdateKind.MERGED:
             return Read(Standing(IDLE, state.said, word="Waiting" if state.reason else "Yours now"), yours=True)
         return WAITING
@@ -329,6 +341,8 @@ UPDATE = SequenceSpec(
         "to-approve": Example("app-updates", _UPDATED, APPROVE, IDLE),
         "previewing": Example("update-queued", _UPDATED, PREVIEW, QUEUED),
         "preview-failed": Example("update-preview-failed", _UPDATED, PREVIEW, FAILED),
+        # Its machine refused the login the preview plays as, so it is refused before it is asked.
+        "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED),
         "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.

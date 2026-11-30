@@ -1,0 +1,263 @@
+"""Whether each machine lets in the login a playbook plays as there, known before a run needs it.
+
+Which logins are tried is derived from the adopted playbooks alone: each plays
+as its privilege's profile (``playbook_reach.login_profile``) on every machine
+it is written for and every one it delegates tasks to, where the worker has a
+login (``playbook_reach.logins``). HQ asks each profile's worker to try them on
+the reading's own clock, as a scan of one of that profile's playbook records,
+so the claim reaches the worker lent that profile's keys and no other. The
+worker offers each login's key alone, opens no session and closes the
+connection (hq_runner/logins.py), so nothing runs on the machine, it holds no
+key beyond the ones its runs use, and a refused key is tried once a clock's
+turn, never in a loop that would trip a host's ban on failed logins.
+
+The probe lives in the worker because the worker alone holds these keys: no
+controller pass is lent a runner transport's identity (``Pass.lends`` in
+controller/host/controller.go), and that is not to change.
+
+What it found is the ``automation.login`` reading, kept per machine and
+profile. A refused login is a finding on its machine, refuses a run there
+before it starts (``playbook_reach.reached``), and is the connection to that
+machine refused (``connections.lifecycle``).
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import partial
+from typing import Any, Self
+
+from django.utils import timezone
+from django.utils.text import get_text_list
+
+from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+
+from .findings.model import FindingRule
+from .findings.steps import Do
+from .reading_facts import OnEachMachine, ReadingRow
+from .record_errors import worded
+from .security import Principal
+from .tone import Tone
+from .ui import ended
+lazy from .automation_adoption import playbook_titles
+lazy from .automation_runs import adopted_record, claimant, operation_registry
+lazy from .cadence import ask, automation_standing
+lazy from .facts import inventory_records
+lazy from .inventory import keep
+lazy from .playbook_reach import login_profile, logins
+lazy from .projection import read_once
+lazy from .resource_operations import asked_fields, enqueue
+
+# HQ's own work that asks each profile's worker to try its logins.
+TRY = "automation.logins"
+RULE = "login-refused"
+# Why a run is refused before it starts while a machine it logs in to refuses its login.
+LOGIN_REFUSED = worded("A machine this runs on refuses the login it plays as. Authorize its key there first.")
+
+
+def plays() -> dict[str, dict[str, tuple[str, ...]]]:
+    """Each profile the adopted playbooks play as, to each machine they log
+    in to as it, by the name the worker's login names it, to the ids of the
+    playbooks that do, each A to Z."""
+
+    def build() -> dict[str, dict[str, tuple[str, ...]]]:
+        found: dict[str, dict[str, set[str]]] = {}
+        for manifest in operation_registry().values():
+            for machine in logins(manifest):
+                found.setdefault(login_profile(manifest), {}).setdefault(machine, set()).add(manifest.id)
+        return {
+            profile: {machine: tuple(sorted(ids)) for machine, ids in sorted(machines.items())}
+            for profile, machines in sorted(found.items())
+        }
+
+    return read_once("automation_logins.plays", build)
+
+
+def ask_logins(principal: Principal) -> dict[str, Any]:
+    """Ask each profile's worker to try the logins its playbooks play as,
+    where one reports and none is asked already; what was asked, by profile."""
+
+    asked: dict[str, list[str]] = {}
+    by_profile = {
+        login_profile(manifest): manifest for manifest in sorted(operation_registry().values(), key=lambda m: m.id)
+    }
+    for profile, machines in plays().items():
+        if automation_standing(profile).cannot("try its logins", now=timezone.now()):
+            continue
+        hosts = list(machines)
+        _operation, created = enqueue(
+            OperationRequest.Action.SCAN, partial(_try, principal, by_profile[profile], hosts)
+        )
+        if created:
+            asked[profile] = hosts
+    if asked:
+        # The worker pulls each try over the bridge; the ring only says one waits.
+        ask(doorbell="automation")
+    return {"asked": asked}
+
+
+def _try(principal: Principal, manifest: Any, hosts: list[str]) -> Any:
+    """The playbook record a try of ``hosts``' logins is asked on, and what it asks."""
+
+    resource = adopted_record(manifest)
+    return resource, asked_fields(principal, reason="", generation=resource.generation, hosts=hosts)
+
+
+def tries_logins(operation: OperationRequest) -> bool:
+    """Whether ``operation`` is a try of the logins a playbook's runs play as: a scan of its record."""
+
+    return operation.action == OperationRequest.Action.SCAN and operation.resource.kind == OPERATION_KIND
+
+
+def record_logins(operation: OperationRequest, records: list[dict[str, Any]]) -> None:
+    """Keep what a try of the logins found, each login's record replacing its last.
+
+    Refused unless each is a login of the profile the try was asked of, to a
+    machine it named: a worker misstates only the logins it was asked to try.
+    """
+
+    profile = claimant((operation.resource.spec or {}).get("privilege"))
+    named = set((operation.input or {}).get("hosts") or ())
+    if any(record.get("profile") != profile or record.get("machine") not in named for record in records):
+        raise ValueError("A try of the logins reports only the logins it was asked to try.")
+    now = timezone.now()
+    for record in records:
+        keep(LOGIN_KIND, ("machine", "profile"), record, read_at=now)
+
+
+@dataclass(frozen=True, slots=True)
+class LoginRow(ReadingRow):
+    """One login as the worker found it, about the machine it logs in to."""
+
+    KIND = LOGIN_KIND
+
+    machine: str = ""
+    profile: str = ""
+    outcome: str = ""
+    user: str = ""
+    key: str = ""
+    said: str = ""
+
+    @classmethod
+    def record(cls, record: dict[str, Any], snapshot: Any) -> Self:
+        return cls(
+            **{name: str(record.get(name) or "") for name in ("machine", "profile", "outcome", "user", "key", "said")}
+        )
+
+    @property
+    def through(self) -> str:
+        return self.machine
+
+    @property
+    def login(self) -> str:
+        """The login as a person names it: its account, else its profile."""
+
+        return self.user or self.profile
+
+    @property
+    def blocks(self) -> tuple[str, ...]:
+        """The adopted playbooks that log in to its machine as it, by title."""
+
+        titles = playbook_titles()
+        return tuple(titles.get(found, found) for found in plays().get(self.profile, {}).get(self.machine, ()))
+
+    @property
+    def refused(self) -> bool:
+        """Whether its machine refused it, while a playbook still plays as it there."""
+
+        return self.outcome == REFUSED and bool(self.blocks)
+
+
+def _refusals() -> dict[tuple[str, str], LoginRow]:
+    """Each login a machine refused, by its profile and the machine's name as the worker's login names it."""
+
+    def build() -> dict[tuple[str, str], LoginRow]:
+        rows = (LoginRow.record(dict(record), snapshot) for snapshot, record in inventory_records(LOGIN_KIND))
+        return {(row.profile, row.machine): row for row in rows if row.refused}
+
+    return read_once("automation_logins.refused", build)
+
+
+def refused_logins(profile: str) -> Mapping[str, LoginRow]:
+    """Each machine, by the name the worker's login names it, that refused
+    ``profile``'s login when the worker last tried it."""
+
+    return {machine: row for (held, machine), row in _refusals().items() if held == profile}
+
+
+def refusing_machines() -> frozenset[str]:
+    """Each machine, by the name the worker's login names it, that refused
+    the login of a profile an adopted playbook plays as.
+
+    Read from the records and the manifests alone, never ``plays``, which
+    places machines through the catalog, and the catalog reads how each
+    connection stands, which reads this.
+    """
+
+    profiles = {login_profile(manifest) for manifest in operation_registry().values()}
+    return frozenset(
+        str(record.get("machine") or "")
+        for _snapshot, record in inventory_records(LOGIN_KIND)
+        if record.get("outcome") == REFUSED and record.get("profile") in profiles
+    )
+
+
+def _refuses(rows: tuple[LoginRow, ...]) -> str:
+    """What a machine does to the logins it refused, in the words its finding claims."""
+
+    if len(rows) == 1:
+        return f"Refuses the {rows[0].login} login"
+    return f"Refuses the {get_text_list([row.login for row in rows], 'and')} logins"
+
+
+def refused_details(rows: tuple[LoginRow, ...]) -> list[dict[str, str]]:
+    """Each refused login a run needs, as a refusal's details name it."""
+
+    return [{"machine": row.machine, "login": row.login, "said": row.said} for row in rows]
+
+
+def _explanation(rows: tuple[LoginRow, ...]) -> str:
+    titles = sorted({title for row in rows for title in row.blocks})
+    return ended(f"{get_text_list(titles, 'and')} cannot run here until its key is authorized")
+
+
+def _evidence(row: LoginRow) -> tuple[tuple[str, str], ...]:
+    return (
+        ("Login", f"{row.login} ({row.profile})" if row.user else row.profile),
+        ("Blocks", ", ".join(row.blocks)),
+        *((("Said", row.said),) if row.said else ()),
+    )
+
+
+def _fixes(node: Any, row: LoginRow) -> tuple[Do, ...]:
+    if not row.key:
+        return (Do(ended(f"Authorize the {row.login} login's key on {node.label}")),)
+    return (Do(ended(f"Add this line to {row.login}'s ~/.ssh/authorized_keys on {node.label}"), value=row.key),)
+
+
+_refused = OnEachMachine(
+    rule=RULE,
+    row=LoginRow,
+    picked=lambda row: row.refused,
+    severity=lambda _rows: Tone.SERIOUS,
+    claim=_refuses,
+    explanation=_explanation,
+    evidence=_evidence,
+    fixes=_fixes,
+)
+
+
+# The rules this module raises, beside the detectors that decide them.
+RULES: tuple[FindingRule, ...] = (
+    FindingRule(
+        RULE,
+        "Login refused",
+        Tone.SERIOUS,
+        _refused,
+        gathered=True,
+        operator_action="Authorize the login's key on the machine.",
+        no_help_reason="HQ cannot authorize a key on a machine that refuses its login.",
+        bars={Tone.SERIOUS: "a machine refuses the key of a login a playbook runs as"},
+    ),
+)

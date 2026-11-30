@@ -411,6 +411,14 @@ def _opening(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def _login_refused(owner) -> None:
+    """The update of each app (``_updates``), on a machine that refused the
+    login its apply plays as when the worker last tried it."""
+
+    _updates()(owner)
+    example_estate.automation.logins(refused=example_estate.names.MACHINE)
+
+
 def _checks_running(owner) -> None:
     _updates()(owner)
     update_steps.checks_running()
@@ -490,6 +498,8 @@ SEEDS: dict[str, Seed] = {
     },
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": Seed(_unlisted, _SET_UP),
+    # The open app update on a machine that refuses the login its playbook runs as.
+    "update-login-refused": Seed(_login_refused, _SET_UP),
     "app-updates": Seed(_updates(), _SET_UP),
     **{
         f"deploy-{at}": Seed(_deploying(state), _SET_UP)

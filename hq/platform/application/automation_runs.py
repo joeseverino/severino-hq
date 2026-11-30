@@ -271,23 +271,25 @@ def other_profiles(profile: str) -> Q:
     return Q(resource__kind=OPERATION_KIND) & ~Q(resource__spec__privilege="" if profile == READ_PROFILE else profile)
 
 
-def claimant(action: str, privilege: str | None) -> str:
-    """The profile of the worker that claims a scan or a run of a playbook
-    whose privilege is ``privilege``: the read profile's takes the scans."""
+def claimant(privilege: str | None) -> str:
+    """The profile of the worker that claims a scan or a run of a record
+    whose privilege is ``privilege``: the read profile's takes the source's
+    scans, which name none, and each profile's worker the runs of its
+    playbooks and the tries of the logins they play as."""
 
-    return READ_PROFILE if action == OperationRequest.Action.SCAN or not privilege else privilege
+    return privilege or READ_PROFILE
 
 
 def run_profile(operation: OperationRequest) -> str:
     """The profile of the worker that claims ``operation``, a scan or a run."""
 
-    return claimant(operation.action, (operation.resource.spec or {}).get("privilege"))
+    return claimant((operation.resource.spec or {}).get("privilege"))
 
 
 def _playbook_profile(resource: ManagedResource) -> str:
     """The profile of the logins a playbook's runs go through."""
 
-    return claimant(OperationRequest.Action.RUN, (resource.spec or {}).get("privilege"))
+    return claimant((resource.spec or {}).get("privilege"))
 
 
 def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:

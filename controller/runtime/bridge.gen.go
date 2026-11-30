@@ -65,6 +65,27 @@ func (e AnalyticsWindowReason) Valid() bool {
 	}
 }
 
+// Defines values for AutomationLoginRecordOutcome.
+const (
+	AutomationLoginRecordOutcomeReached    AutomationLoginRecordOutcome = "reached"
+	AutomationLoginRecordOutcomeRefused    AutomationLoginRecordOutcome = "refused"
+	AutomationLoginRecordOutcomeUnanswered AutomationLoginRecordOutcome = "unanswered"
+)
+
+// Valid indicates whether the value is a known member of the AutomationLoginRecordOutcome enum.
+func (e AutomationLoginRecordOutcome) Valid() bool {
+	switch e {
+	case AutomationLoginRecordOutcomeReached:
+		return true
+	case AutomationLoginRecordOutcomeRefused:
+		return true
+	case AutomationLoginRecordOutcomeUnanswered:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConditionType.
 const (
 	ConditionDegraded ConditionType = "Degraded"
@@ -977,6 +998,7 @@ const (
 	ResourceKindAdGuardDNS                   ResourceKind = "adguard.dns"
 	ResourceKindAdGuardQuerySummary          ResourceKind = "adguard.query_summary"
 	ResourceKindAdGuardRewrite               ResourceKind = "adguard.rewrite"
+	ResourceKindAutomationLogin              ResourceKind = "automation.login"
 	ResourceKindAutomationOperation          ResourceKind = "automation.operation"
 	ResourceKindAutomationSource             ResourceKind = "automation.source"
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
@@ -1058,6 +1080,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindAdGuardQuerySummary:
 		return true
 	case ResourceKindAdGuardRewrite:
+		return true
+	case ResourceKindAutomationLogin:
 		return true
 	case ResourceKindAutomationOperation:
 		return true
@@ -1760,6 +1784,21 @@ type AppliedOperationOutput struct {
 	Resource  string `json:"resource"`
 }
 
+// AutomationLoginRecord One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.
+type AutomationLoginRecord struct {
+	ConnectionRef string                       `json:"connection_ref"`
+	Key           string                       `json:"key,omitempty"`
+	Machine       string                       `json:"machine"`
+	Outcome       AutomationLoginRecordOutcome `json:"outcome"`
+	Profile       string                       `json:"profile"`
+	ReadAt        string                       `json:"read_at,omitempty"`
+	Said          string                       `json:"said,omitempty"`
+	User          string                       `json:"user,omitempty"`
+}
+
+// AutomationLoginRecordOutcome defines model for AutomationLoginRecord.Outcome.
+type AutomationLoginRecordOutcome string
+
 // BridgeBody One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.
 type BridgeBody = string
 
@@ -2077,6 +2116,9 @@ type ControllerReport struct {
 
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
+
+	// Logins Whether each login a scan of a playbook's record tried let the worker in, one per machine it names; an operation other than that scan reports none.
+	Logins []AutomationLoginRecord `json:"logins,omitempty"`
 
 	// Message How the work ended, in a line; a run says only what its report leaves out, beside its outcome.
 	Message            string `json:"message,omitempty"`

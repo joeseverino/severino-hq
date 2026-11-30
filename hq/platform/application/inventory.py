@@ -151,9 +151,12 @@ def _record_carried(kind: str, report: dict[str, Any], controller_id: str, obser
 
 
 @transaction.atomic
-def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, failed: str = "") -> None:
+def keep(
+    kind: str, key: str | tuple[str, ...], record: Mapping[str, Any], *, read_at: datetime, failed: str = ""
+) -> None:
     """Store one subject's record of a reading kept per subject (one machine,
-    one address), named by its ``key`` field, beside the others' records.
+    one address, one login), named by its ``key`` field or fields, beside the
+    others' records.
 
     ``failed`` is why this read did not answer. The row keeps the moment of
     the last read that did, and is unreadable only while none has, so one
@@ -163,8 +166,10 @@ def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, f
     found, refused = OBSERVATIONS[kind].clean([{**record, "read_at": read_at.isoformat()}])
     if refused:
         raise ValueError(f"A {kind} record is not the shape its reading declares.")
+    fields = (key,) if isinstance(key, str) else key
+    subject = tuple(found[0].get(field) for field in fields)
     row = ProviderInventory.objects.filter(kind=kind).first()
-    others = [held for held in (row.records if row else ()) if held.get(key) != found[0][key]]
+    others = [held for held in (row.records if row else ()) if tuple(held.get(field) for field in fields) != subject]
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)
     ProviderInventory.objects.update_or_create(

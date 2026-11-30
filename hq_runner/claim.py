@@ -25,12 +25,13 @@ _REVISION = re.compile(r"[0-9a-f]{40}")
 
 
 def capabilities(profile: str) -> tuple[str, ...]:
-    """What a worker lent ``profile``'s logins claims: its runs, and only the
-    read profile's worker the scans, which need no login and report every
-    worker's (``connections.runner_targets``)."""
+    """What a worker lent ``profile``'s logins claims: its runs and the tries
+    of its logins (a scan of a playbook's record), and only the read
+    profile's worker the source's scans, which need no login and report
+    every worker's (``connections.runner_targets``)."""
 
-    runs = (f"{RUN_KIND}:{RUN_ACTION}",)
-    return (*runs, f"{SCAN_KIND}:{SCAN_ACTION}") if profile == READ_PROFILE else runs
+    own = (f"{RUN_KIND}:{RUN_ACTION}", f"{RUN_KIND}:{SCAN_ACTION}")
+    return (*own, f"{SCAN_KIND}:{SCAN_ACTION}") if profile == READ_PROFILE else own
 
 
 class Refused(Exception):
@@ -95,13 +96,22 @@ class Claimed:
     generation: int
     pending: Mapping[str, Any]
 
+    def _scan_of(self, kind: str) -> bool:
+        resource = self.pending.get("resource")
+        named = resource.get("kind") if isinstance(resource, Mapping) else None
+        return named == kind and self.pending["operation"].get("action") == SCAN_ACTION
+
     @property
     def scans(self) -> bool:
         """Whether this is a scan of the source rather than a run."""
 
-        resource = self.pending.get("resource")
-        kind = resource.get("kind") if isinstance(resource, Mapping) else None
-        return kind == SCAN_KIND and self.pending["operation"].get("action") == SCAN_ACTION
+        return self._scan_of(SCAN_KIND)
+
+    @property
+    def tries_logins(self) -> bool:
+        """Whether this is a scan of a playbook's record: a try of the logins its runs play as."""
+
+        return self._scan_of(RUN_KIND)
 
 
 def claimed(pending: Mapping[str, Any]) -> Claimed | None:

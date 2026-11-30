@@ -1206,6 +1206,14 @@
             "$ref": "#/components/schemas/RunOutcome",
             "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
             "x-go-type-skip-optional-pointer": false
+          },
+          "logins": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/AutomationLoginRecord"
+            },
+            "description": "Whether each login a scan of a playbook's record tried let the worker in, one per machine it names; an operation other than that scan reports none."
           }
         },
         "additionalProperties": false,
@@ -3309,6 +3317,59 @@
         },
         "required": [
           "domain"
+        ],
+        "type": "object"
+      },
+      "AutomationLoginRecord": {
+        "description": "One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "machine": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "profile": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "reached",
+              "refused",
+              "unanswered"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "default": "",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "key": {
+            "default": "",
+            "maxLength": 2200,
+            "type": "string"
+          },
+          "said": {
+            "default": "",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "read_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection_ref",
+          "machine",
+          "profile",
+          "outcome"
         ],
         "type": "object"
       },
@@ -7797,6 +7858,7 @@
           "adguard.dns",
           "adguard.query_summary",
           "adguard.rewrite",
+          "automation.login",
           "automation.operation",
           "automation.source",
           "caddy.route",
@@ -7872,6 +7934,7 @@
           "ResourceKindAdGuardDNS",
           "ResourceKindAdGuardQuerySummary",
           "ResourceKindAdGuardRewrite",
+          "ResourceKindAutomationLogin",
           "ResourceKindAutomationOperation",
           "ResourceKindAutomationSource",
           "ResourceKindCaddyRoute",

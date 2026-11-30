@@ -34,8 +34,7 @@ lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
 lazy from .certificate_renewal import renewing
 lazy from .connections.catalog import connection_total
-lazy from .connections.credential_sight import credential_refusals
-lazy from .connections.lifecycle import connection_standing
+lazy from .connections.lifecycle import connection_standing, refusal
 lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .machines import MachineState, in_states
@@ -155,7 +154,7 @@ def _connections() -> tuple[ConnectionState, ...]:
     for row in connection_rows():
         state = connection_standing(row)
         if state in _TROUBLED:
-            detail = credential_refusals()[row.provider] if state == Lifecycle.REVOKED else row.detail
+            detail = refusal(row) if state == Lifecycle.REVOKED else row.detail
             found.append(ConnectionState(row.connection_ref, state, detail))
     return tuple(sorted(found, key=lambda item: item.ref))
 

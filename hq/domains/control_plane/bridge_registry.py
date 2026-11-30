@@ -228,10 +228,10 @@ def record_name(kind: str) -> str:
 
 
 def _records() -> Iterable[dict[str, dict[str, Any]]]:
-    """Every record a controller reports, from the model HQ validates it with."""
+    """Every record a controller or the playbook worker reports, from the model HQ validates it with."""
 
     for kind, spec in OBSERVATIONS.items():
-        if not swept(kind):
+        if not swept(kind) and spec.read_by != "runner":
             continue
         name = record_name(kind)
         described = " ".join((spec.record.__doc__ or "").split())

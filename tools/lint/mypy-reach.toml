@@ -55,6 +55,7 @@ module = [
     "hq.platform.application.adoption",
     "hq.platform.application.app_update_approval",
     "hq.platform.application.asks",
+    "hq.platform.application.automation_logins",
     "hq.platform.application.cadence",
     "hq.platform.application.forms",
     "hq.platform.application.labels",

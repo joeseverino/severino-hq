@@ -427,6 +427,8 @@ class UpdateState:
     said: str = ""
     # Held because no one adopted playbook applies it: the Playbooks page's step.
     adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as.
+    login: bool = False
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
@@ -529,7 +531,11 @@ def _decided(
 ) -> UpdateState:
     """A state whose press runs while ``approval`` holds nothing back."""
 
-    held = {"reason": approval.held, "adopt": approval.adopt} if approval.held else {"said": approval.said}
+    held = (
+        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login}
+        if approval.held
+        else {"said": approval.said}
+    )
     return UpdateState(kind, move, words, action, **held, **of)
 
 

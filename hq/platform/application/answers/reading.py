@@ -52,7 +52,7 @@ class ReadingItem(ReadingRow, Aged):
         str,
         Describe(
             f"Who takes the reading, {listed(READERS)}: a controller through a connection's credential, HQ from "
-            "a public registry, or HQ from the requests it serves."
+            "a public registry, HQ from the requests it serves, or HQ's playbook worker through its own logins."
         ),
     ]
     facet: Annotated[

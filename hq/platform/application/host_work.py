@@ -20,6 +20,7 @@ lazy from django.db.models import Max
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import InboundSource
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
+lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_FAILED
 lazy from hq.domains.jobs import runner
 lazy from hq.domains.jobs.models import JobState
@@ -34,7 +35,7 @@ from .moments import Span
 from .outbound_work import OutboundWork
 from .record_errors import RecordConflict
 from .ui import counted
-lazy from . import approvals, outbound_work, public_registry
+lazy from . import approvals, automation_logins, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
 lazy from .inbound import apply_events, prune_events
 lazy from .public_registry import refresh
@@ -92,6 +93,11 @@ def _content_index(progress: Any, *, subject: str, principal: Any) -> dict[str, 
 def _public_registry(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
     del subject
     return refresh(principal=principal)
+
+
+def _logins(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+    del subject
+    return automation_logins.ask_logins(principal)
 
 
 def _unit_state(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
@@ -184,6 +190,13 @@ def outbound() -> tuple[OutboundWork, ...]:
         _own("content.sync", "Content sync", _content_index, every=DAILY),
         _own("due", "Scheduled work", _due),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
+        _own(
+            automation_logins.TRY,
+            "Login check",
+            _logins,
+            every=OBSERVATIONS[LOGIN_KIND].every,
+            reads=(LOGIN_KIND,),
+        ),
         _own(public_registry.REFRESH, "Registry refresh", _public_registry, every=DAILY, reads=_read_here()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own("sessions.clear", "Session cleanup", _clear_sessions, every=DAILY),

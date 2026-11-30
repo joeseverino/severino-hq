@@ -1,5 +1,6 @@
 """Where a playbook can run now: the machines it is written for that the
-automation worker has a login to as its profile.
+automation worker has a login to as its profile, and that let that login in
+when the worker last tried it (``automation_logins``).
 
 The one answer every surface asks, the run's own check among them, as
 Kubernetes' SelfSubjectAccessReview answers a UI from the authorizer the
@@ -14,6 +15,7 @@ lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE
 from .automation_manifest import ProcedureTerms
 from .record_errors import PolicyError, RecordNotFound
 lazy from .automation_adoption import scan_result
+lazy from .automation_logins import LOGIN_REFUSED, LoginRow, refused_details, refused_logins
 lazy from .machines import machine_catalog
 lazy from .projection import read_once
 
@@ -47,10 +49,26 @@ def _machines() -> dict[str, tuple[str, ...]]:
 
 def _unreached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> list[str]:
     """Of ``hosts``, each the worker has no login to as the run's profile, by
-    any name the machine is known by."""
+    any name the machine is known by, or whose login the machine refused."""
 
     profile, reaches, machines = login_profile(terms), runner_reaches(), _machines()
-    return [host for host in hosts if not any((name, profile) in reaches for name in machines.get(host, (host,)))]
+    refused = refused_logins(profile)
+    return [
+        host
+        for host in hosts
+        if not any((name, profile) in reaches and name not in refused for name in machines.get(host, (host,)))
+    ]
+
+
+def logins(terms: ProcedureTerms) -> tuple[str, ...]:
+    """Each machine a run of it logs in to, by the name the worker's login
+    names it, A to Z: those it is written for and those it delegates tasks
+    to, where the worker has a login to it as the run's profile."""
+
+    profile, reaches, machines = login_profile(terms), runner_reaches(), _machines()
+    admitted = tuple(host for host in machines if terms.admits(MACHINE_KIND, host))
+    named = (name for host in (*admitted, *terms.delegates_to) for name in machines.get(host, (host,)))
+    return tuple(sorted({name for name in named if (name, profile) in reaches}))
 
 
 def reachable(terms: ProcedureTerms) -> tuple[str, ...]:
@@ -96,13 +114,26 @@ def resolved_hosts(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[str, 
     return resolved
 
 
+def logins_refused(terms: ProcedureTerms, hosts: tuple[str, ...]) -> tuple[LoginRow, ...]:
+    """Each login a run on ``hosts`` needs that its machine refused when the
+    worker last tried it, the machines it delegates to among them."""
+
+    machines, refused = _machines(), refused_logins(login_profile(terms))
+    named = dict.fromkeys(name for host in (*hosts, *terms.delegates_to) for name in machines.get(host, (host,)))
+    return tuple(refused[name] for name in named if name in refused)
+
+
 def reached(terms: ProcedureTerms, hosts: tuple[str, ...]) -> None:
-    """Refuse a run on a machine ``reachable`` does not name.
+    """Refuse a run on a machine ``reachable`` does not name: one whose login
+    the machine refused (``logins_refused``), before one the worker has no
+    login to.
 
     The worker's own word, so it can make this check wrong and nothing more:
     the worker refuses at the claim a machine it cannot reach as the profile.
     """
 
+    if refused := logins_refused(terms, hosts):
+        raise PolicyError(LOGIN_REFUSED, details={"refused": refused_details(refused)})
     profile = login_profile(terms)
     missing = [{"machine": host, "profile": profile} for host in _unreached(terms, (*hosts, *terms.delegates_to))]
     if missing:

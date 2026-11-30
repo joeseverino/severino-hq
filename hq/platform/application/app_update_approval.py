@@ -43,6 +43,7 @@ lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     CHECK,
@@ -64,7 +65,7 @@ lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, 
 lazy from .labels import dotted
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
-lazy from .playbook_reach import reached
+lazy from .playbook_reach import logins_refused, reached
 lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
@@ -748,6 +749,9 @@ class Approval:
     said: str = ""
     # Held because no one adopted playbook applies it: the Playbooks page's step.
     adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as:
+    # that machine's finding's step.
+    login: bool = False
 
 
 def approval_of(update: AppUpdate) -> Approval:
@@ -786,6 +790,9 @@ def _approval(items: tuple[Container, ...], refused: str, does: str) -> Approval
         hosts = applied_on(manifest, items)
     except PolicyError as refusal:
         return Approval(str(refusal))
+    # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
+    if logins_refused(manifest, hosts):
+        return Approval(LOGIN_REFUSED, login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
     if busy := run_in_way(manifest, hosts):
         return Approval(busy)

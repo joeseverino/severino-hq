@@ -94,8 +94,9 @@ def _nowhere(_record: Mapping[str, Any], _hostname: str) -> str:
 ReadingFacet = Literal[ServiceFacet, "registration", "network"]
 READING_FACETS: tuple[str, ...] = get_args(ReadingFacet)
 # Who takes a reading: a controller through a connection credential, HQ itself
-# from a keyless public registry, or HQ from the requests it serves.
-Reader = Literal["controller", "hq", "request"]
+# from a keyless public registry, HQ from the requests it serves, or HQ's
+# playbook worker through the logins it alone holds, when HQ asks.
+Reader = Literal["controller", "hq", "request", "runner"]
 READERS: tuple[str, ...] = get_args(Reader)
 
 
@@ -203,8 +204,8 @@ class ObservationSpec:
     def __post_init__(self) -> None:
         if self.every is not None and self.read_by == "request":
             raise ValueError(f"{self.kind!r}: a request's reading keeps no clock.")
-        if self.every is None and self.read_by == "hq":
-            raise ValueError(f"{self.kind!r}: a reading HQ takes itself declares how often.")
+        if self.every is None and self.read_by in ("hq", "runner"):
+            raise ValueError(f"{self.kind!r}: a reading HQ asks for on its own clock declares how often.")
         if self.on_open and self.every is None:
             raise ValueError(f"{self.kind!r}: a reading taken when a page opens declares how old it may get.")
         if self.connects is not None and self.containers is _none:
