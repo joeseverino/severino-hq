@@ -36,3 +36,13 @@ func TestAProcessEnvironmentIsItsOwnCopy(t *testing.T) {
 		t.Error("one command's environment changed another's")
 	}
 }
+
+// A program given no input reads the null device, never an empty pipe: a
+// tool that reads a piped stdin as its request (`op item edit` reads a JSON
+// item template) refuses an empty one.
+func TestAProgramGivenNoInputReadsTheNullDevice(t *testing.T) {
+	out, err := Feed(Process(t.Context(), nil, "/bin/sh", "-c", `[ ! -p /dev/stdin ] || echo "stdin is a pipe"`), nil).Output()
+	if err != nil || len(out) != 0 {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
