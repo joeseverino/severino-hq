@@ -24,21 +24,19 @@
     max-height: calc(100vh - var(--site-header-height)); overflow-y: auto; border-top: 0; border-left: 1px solid var(--line);
   }
 }
-/* The map is one grid of card-wide tracks, as many as fit. A lane spans the
-   row, its heading over its cards, which take the same tracks, so every card
-   lines up with the cards of the lanes above and below it and a heading
-   always stands over what it heads. A lane of one card takes one track, so
-   lanes of one share a row. The page scrolls; the map never does inside it.
-   A lane with nothing in it, or nothing the filter left, is not drawn. */
-.topology-map, .topology-node-list {
-  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- one track grid lanes span and their cards share, so cards align across lanes */
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-3) var(--space-6);
-}
+/* The map is one grid of card-wide tracks, as many as fit, which each lane
+   and its cards take as their own (`subgrid`), so every card lines up with
+   the cards of the lanes above and below it, and a heading always stands
+   over what it heads. A lane spans the row; a lane of one card takes one
+   track, so lanes of one share a row. The page scrolls; the map never does
+   inside it. A lane with nothing in it, or nothing the filter left, is not
+   drawn. */
 .topology-map {
-  row-gap: var(--space-6); align-content: start; align-items: start; padding: var(--space-5) var(--space-6); background: var(--surface-2);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the one track grid every lane and its cards take as a subgrid */
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-6);
+  align-content: start; align-items: start; padding: var(--space-5) var(--space-6); background: var(--surface-2);
   min-width: 0; max-width: 100%;
 }
-.topology-lane { grid-column: 1 / -1; min-width: 0; }
 .topology-lane:not(:has(.topology-node:not([hidden]) ~ .topology-node:not([hidden]))) { grid-column: auto; }
 .topology-lane:not(:has(.topology-node:not([hidden]))) { display: none; }
 .topology-map > .chart-legend { grid-column: 1 / -1; margin: 0; }

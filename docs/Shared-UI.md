@@ -218,6 +218,7 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `open` | `False` |  | A folded section drawn open. |
 | `section` | `remedy_label` |  |  | The label of the link the empty line offers. |
 | `section` | `remedy_url` |  |  | Where the empty line's link leads. |
+| `section` | `tracks` | `False` |  | Its body's members laid in the tracks of the grid it stands in, under its head. |
 | `section` | `when` |  |  | The `when` form the moment is drawn in. |
 | `section` | `data_*` | | | Each a `data-` attribute. |
 | `status` | `*parts`, first and unnamed |  |  | Its words, several being one label, only the first sentence-cased. |
@@ -846,7 +847,6 @@ ends with what holds it. A table row's small print keeps one pair to a row too. 
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
 
-A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
 **Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
 declares that is a tailnet device too, a certificate and each place it is installed), what they
 agree on is said once for the thing, and what each says apart is a list of its own under its
@@ -854,6 +854,7 @@ name, the `{% heading %}` after its facts: a line in the list's voice, set close
 than to the group before it, with no box or inset of its own. A group with nothing apart is its
 heading alone.
 
+A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
 each fact one phrase, its bold value then its words ("3 rules"), agreeing with it, then a dot
 and its detail ("1 Draft · 22 published"), a fixed gap apart, wrapping fact by fact, so a wide
 card holds them on one line. Under the card's head it takes a rule above.
@@ -1504,9 +1505,10 @@ narrows what it already holds.
 **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
 that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
 and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
-its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks: a lane spans the row,
-its heading over its cards in those tracks, so a heading always stands over what it heads, and a
-lane of one card takes one track beside the next. The edges a node stands at the end of are
+its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks, which each lane and its cards
+take as their own (a subgrid), so a card lines up with the cards of every lane and no lane
+declares tracks of its own: a lane spans the row, its heading over its cards, so a heading always
+stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
 `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
 the other end. A page's own list of what a record relates to, grouped by what each says, is
 `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
@@ -1742,6 +1744,10 @@ above it by the stack gap, so it is never closer to what came before than to wha
 `edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
 out from those beside it while it is in a state, such as a request waiting for a decision. The
 tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
+
+`tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
+across them and its body's members in them, so sections one over another (the map's lanes) line
+their members up through one declaration of tracks, the grid's, and none declares its own.
 
 A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
 it, and a template meets that only as it renders. A heading that names a moment gives it as

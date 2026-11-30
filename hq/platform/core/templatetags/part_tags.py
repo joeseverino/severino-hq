@@ -101,6 +101,10 @@ def _section() -> Part:
         out from those beside it while it is in a state, such as a request waiting for a decision. The
         tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
 
+        `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
+        across them and its body's members in them, so sections one over another (the map's lanes) line
+        their members up through one declaration of tracks, the grid's, and none declares its own.
+
         A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
         it, and a template meets that only as it renders. A heading that names a moment gives it as
         `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's

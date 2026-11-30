@@ -42,8 +42,7 @@ drawn from it, and a page of one map takes the topology page's own.
         panel beside the lanes, never inside the card. A lane holds all its
         cards under its one heading, so the heading travels with them.
       {% endcomment %}
-      {% section group.label counts=group.items id=map_parts|add:"-"|add:group.kind css="topology-lane" data_topology_lane=group.kind %}
-        <div class="topology-node-list">
+      {% section group.label counts=group.items id=map_parts|add:"-"|add:group.kind css="topology-lane" tracks=True data_topology_lane=group.kind %}
           {% for item in group.items %}
             <article
               class="topology-node topology-node-{{ item.node.kind }} {{ item.node.status|tone_class }}"
@@ -61,7 +60,6 @@ drawn from it, and a page of one map takes the topology page's own.
               <a class="topology-node-select" href="{{ item.focus_url }}" data-topology-select aria-controls="{{ map_parts }}-detail" title="Details · {{ item.degree|counted:"link" }}" aria-label="Details for {{ item.node.label }}, {{ item.degree|counted:"link" }}"{% if item.node.id == focus_node %} aria-current="true"{% endif %}><span class="topology-node-degree" aria-hidden="true">{{ item.degree|counted:"link" }}</span></a>
             </article>
           {% endfor %}
-        </div>
       {% endsection %}
     {% endif %}{% empty %}
       {% if active_lens %}

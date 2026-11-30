@@ -95,6 +95,9 @@ class SectionPart:
     line: bool = field(
         default=False, doc="A fold drawn as one line, its heading and aside the summary, its body under it, unframed."
     )
+    tracks: bool = field(
+        default=False, doc="Its body's members laid in the tracks of the grid it stands in, under its head."
+    )
 
     def __post_init__(self) -> None:
         if self.counts is not None and (isinstance(self.counts, str) or not isinstance(self.counts, Sized)):
@@ -192,6 +195,7 @@ class SectionPart:
                         "section-line" if self.line else "section",
                         "section-fold" if self.fold and not self.line else "",
                         f"section-edge tone-{self.edge}" if self.edge else "",
+                        "section-tracks" if self.tracks else "",
                         self.css,
                     ),
                 )
