@@ -1315,6 +1315,7 @@
               "reads",
               "received_at",
               "applied_at",
+              "audit",
               "*"
             ],
             "type": "string"
@@ -17691,6 +17692,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "audit": {
+            "description": "The audit log narrowed to the chain it arrived in, which the reads it asked join; empty for none.",
+            "type": "string"
+          },
           "delivery_id": {
             "description": "The provider's id for the delivery, the same on each retry of it.",
             "type": "string"
@@ -17747,7 +17752,8 @@
           "outcome",
           "reads",
           "received_at",
-          "applied_at"
+          "applied_at",
+          "audit"
         ],
         "type": "object"
       },
@@ -17787,6 +17793,9 @@
         "properties": {
           "applied_at": {
             "$ref": "#/components/schemas/InboundEventItem/properties/applied_at"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/InboundEventItem/properties/audit"
           },
           "delivery_id": {
             "$ref": "#/components/schemas/InboundEventItem/properties/delivery_id"

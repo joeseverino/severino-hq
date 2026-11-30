@@ -595,7 +595,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         # Beside the connections and the controller: an event is a provider
         # saying what to read again through them.
         navigation=(NavigationItem("Events", "control_plane:events", "control_plane", 133, "Infrastructure"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.inbound_reads:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.inbound_reads:resources"),
+            sequences=_provider("hq.platform.application.inbound_flow:sequences"),
+        ),
     ),
     DomainDescriptor(
         id="hq.controller",

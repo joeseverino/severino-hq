@@ -235,6 +235,14 @@ def _readings_aged(owner) -> None:
     example_estate.work.readings_aged()
 
 
+def _events_unread(owner) -> None:
+    """The example estate with an event whose read is still to come and one
+    whose read never came, so each way an event stands in is drawn."""
+
+    _estate(owner)
+    example_estate.events.unread()
+
+
 def _edge(owner) -> None:
     """The example estate with an edge machine, an exit node whose Caddy
     serves two names, so its page, its container's and the topology are drawn
@@ -453,6 +461,7 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": Seed(_policy_change, _SET_UP),
     "readings-aged": Seed(_readings_aged, _SET_UP),
+    "events-unread": Seed(_events_unread, _SET_UP),
     "short-named": Seed(_short_named, _SET_UP),
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
     "edge": Seed(_edge, _SET_UP),

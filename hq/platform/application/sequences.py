@@ -235,6 +235,13 @@ class Read:
     until: datetime | None = None
     # The moment its record was read, as of which its wait and its stall are judged; None for now.
     as_of: datetime | None = None
+    # The provider that moves the step for this subject, where that varies by
+    # subject (the provider that sent an event); "" for the step's declared one.
+    by: str = ""
+
+    def __post_init__(self) -> None:
+        if self.by and not _admitted(self.by):
+            raise ValueError(f"A step is moved by {self.by!r}, which is no admitted provider.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,7 +366,7 @@ class StepSpec[Subject]:
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
         yours = read.yours and self.takes == press
-        return Step(self.title, standing, read.parts, PERSON if yours else self.by, read.told, until)
+        return Step(self.title, standing, read.parts, PERSON if yours else read.by or self.by, read.told, until)
 
 
 @dataclass(frozen=True, slots=True)

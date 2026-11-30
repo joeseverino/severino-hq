@@ -418,6 +418,8 @@ class InboundEvent(TimestampedModel):
     about = models.CharField(max_length=255, blank=True)
     said_at = models.DateTimeField(null=True, blank=True)
     fact = StoredJSONField(default=dict, blank=True, load=told_fact)
+    # The chain it arrived in, which the reads it asked join, as a W3C ``traceparent``.
+    traceparent = queued_chain()
 
     class Meta:
         ordering = ("-applied_at",)
