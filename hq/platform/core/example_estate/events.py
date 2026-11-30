@@ -29,7 +29,8 @@ EVENTS = (
     ),
     (InboundSource.WORKER, GITHUB, "pull_request", "example/site", timedelta(hours=3), (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
-    (InboundSource.HOST, "host", UNIT_FAILED, "example-upload.service", timedelta(days=2), (UNIT_KIND,)),
+    # Only a unit HQ ships tells of its own failure (its OnFailure=).
+    (InboundSource.HOST, "host", UNIT_FAILED, "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
 )
 
 
@@ -70,6 +71,14 @@ def unread() -> None:
     lapsed = read_request_lifetime() + timedelta(minutes=1)
     with doors.controller("events"):
         _store(len(EVENTS) + 1, InboundSource.WORKER, GITHUB, "push", "example/site", timedelta(0), (REPOSITORY_KIND,))
-        _store(len(EVENTS) + 2, InboundSource.HOST, "host", UNIT_FAILED, "example-backup.service", lapsed, (UNIT_KIND,))
+        _store(
+            len(EVENTS) + 2,
+            InboundSource.HOST,
+            "host",
+            UNIT_FAILED,
+            "severino-hq-secrets.service",
+            lapsed,
+            (UNIT_KIND,),
+        )
     before = timezone.now() - lapsed - timedelta(minutes=1)
     ProviderInventory.objects.filter(kind__in=(REPOSITORY_KIND, UNIT_KIND)).update(read_at=before)
