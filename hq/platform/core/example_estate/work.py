@@ -13,6 +13,7 @@ from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
+    INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
@@ -35,7 +36,7 @@ from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.freshness import cadence
-from hq.platform.application.github_findings import TAKEN
+from hq.platform.application.github_findings import TAKEN, registered
 from hq.platform.application.images import ImageRef
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
@@ -288,6 +289,20 @@ def repositories():
             "resets_at": iso(-timedelta(minutes=38)),
             "started_at": iso(timedelta(minutes=4)),
             "spent": 37,
+        },
+    )
+    # The App's installation, left without the apps repository its updates
+    # need, and without the deployments write it is registered with.
+    store(
+        INSTALLATION_KIND,
+        {
+            "connection_ref": GITHUB,
+            "installation": 41,
+            "account": "example",
+            "app": "example-hq",
+            "url": "https://github.com/settings/installations/41",
+            "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
+            "permissions": {**registered(), "deployments": "read"},
         },
     )
     # This morning's update run of the opted-in repositories, finished cleanly.

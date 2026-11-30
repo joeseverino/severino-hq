@@ -1,6 +1,7 @@
-"""Readings of GitHub: each repository the App's installation covers, the
-public profile of each account a sign-in names, and how each dependency update
-run ended. What a repository's record holds is docs/Derived-Facts.md#github.
+"""Readings of GitHub: each repository the App's installation covers, each
+installation and what it grants, the public profile of each account a
+sign-in names, and how each dependency update run ended. What a
+repository's record holds is docs/Derived-Facts.md#github.
 
 Which repositories is the installation's own list, so choosing them on GitHub
 is the configuration. Secrets and variables' values are never read, so the
@@ -12,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
+from django.utils.text import get_text_list
 from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
@@ -554,6 +556,46 @@ def app_settings(record: Mapping[str, Any]) -> str:
     return f"https://github.com/settings/apps/{app}"
 
 
+INSTALLATION_KIND = "github.installation"
+# The most repositories a record keeps: every page the controller follows.
+INSTALLED_KEPT = 10000
+
+
+class InstallationRecord(ObservationRecord):
+    """One installation of the App: the account it is on, the repositories it
+    lets the App reach, from ``GET /installation/repositories``, and the
+    permissions it grants, from ``GET /app/installations``."""
+
+    connection_ref: str
+    installation: int
+    account: str
+    # The App's slug, and the installation's settings page on GitHub, where
+    # its repositories are chosen and new permissions accepted.
+    app: str = ""
+    url: str = ""
+    # "all" where the installation covers every repository of the account.
+    selection: Literal["all", "selected"] = "selected"
+    repositories: list[str] = Field(default=[], max_length=INSTALLED_KEPT)
+    # Each permission granted, by GitHub's name, and its level.
+    permissions: dict[str, str] = {}
+
+
+def _installed(record: Mapping[str, Any]) -> str:
+    """An installation as one line: "6 repositories · actions write, contents write"."""
+
+    repositories = record.get("repositories") or ()
+    shown = get_text_list([str(name).partition("/")[2] or str(name) for name in repositories], "and")
+    granted = get_text_list(
+        [f"{name} {level}" for name, level in sorted((record.get("permissions") or {}).items())], "and"
+    )
+    reach = (
+        "All repositories"
+        if record.get("selection") == "all"
+        else counted(len(repositories), "repository", "repositories")
+    )
+    return " · ".join(said for said in (f"{reach}: {shown}" if shown else reach, granted) if said)
+
+
 def _installation(record: Mapping[str, Any]) -> tuple[str, str]:
     return str(record.get("connection_ref", "")), str(record.get("installation", ""))
 
@@ -715,5 +757,18 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         title=lambda record: str(record.get("app", "")),
         relation="Webhook of",
         console=app_settings,
+    ),
+    ObservationSpec(
+        INSTALLATION_KIND,
+        PROVIDER,
+        "GitHub App installation",
+        InstallationRecord,
+        # The installations are the App's own to list; their repositories are
+        # listed under a token that reads metadata alone.
+        requires=(GitHub.METADATA_READ,),
+        title=lambda record: str(record.get("account", "")),
+        describe=_installed,
+        relation="Installation of",
+        console=lambda record: str(record.get("url", "")),
     ),
 )

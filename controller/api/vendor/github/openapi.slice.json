@@ -4664,11 +4664,34 @@
         "$ref": "#/components/schemas/enterprise"
        }
       ]
+     },
+     "repository_selection": {
+      "description": "Describe whether all repositories have been selected or there's a selection involved",
+      "type": "string",
+      "enum": [
+       "all",
+       "selected"
+      ]
+     },
+     "html_url": {
+      "type": "string",
+      "example": "https://github.com/organizations/github/settings/installations/1"
+     },
+     "permissions": {
+      "$ref": "#/components/schemas/app-permissions"
+     },
+     "app_slug": {
+      "type": "string",
+      "example": "github-actions"
      }
     },
     "required": [
      "id",
-     "account"
+     "app_slug",
+     "repository_selection",
+     "html_url",
+     "account",
+     "permissions"
     ]
    },
    "installation-token": {

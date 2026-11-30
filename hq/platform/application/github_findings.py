@@ -1,5 +1,6 @@
 """Findings about the GitHub App itself: who else spends its hourly
-allowance, and whether its webhook reaches HQ.
+allowance, whether its webhook reaches HQ, and whether its installations
+cover every repository HQ acts on and grant what the App is registered with.
 
 GitHub records nothing readable when a leaked App key is used for reads, so
 what others spent of the hour is the one sign there is (docs/Security.md).
@@ -7,15 +8,21 @@ HQ is never dialed, so GitHub's delivery log is the one place a delivery the
 events Worker refused, or never received, shows.
 """
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 from typing import Any
 
+from django.conf import settings
 from django.utils.text import get_text_list
 
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
+    INSTALLATION_KIND,
     OTHERS_SPENT_ATTENTION,
     PROVIDER,
     WEBHOOK_KIND,
@@ -23,16 +30,20 @@ from hq.domains.control_plane.observations.github import (
     WebhookRecord,
     app_settings,
 )
-from hq.domains.control_plane.provider_adapters import INBOUND
+from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
 
+from . import dependency_updates
 from .absence import NoneHeld
+from .action_links import ActionLink
 from .entity_links import web_url
 from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .findings.steps import ByHand, Do, Why
+from .github_public import repository_key
 from .moments import moment, when, when_at
+from .plugins import installed_plugins
 from .tone import Tone
-from .ui import counted
+from .ui import counted, ended
 
 RULE = "github-others-spent"
 WEBHOOK_RULE = "github-webhook"
@@ -189,6 +200,129 @@ def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(finding for finding in found if finding is not None)
 
 
+UNREACHED_RULE = "github-unreached"
+UNGRANTED_RULE = "github-ungranted"
+# What HQ's App is registered with: the one declaration of its permissions.
+APPS = Path(settings.BASE_DIR) / "deploy" / "github-apps.json"
+# GitHub's access levels, least first.
+LEVELS = ("read", "write", "admin")
+
+
+@cache
+def registered() -> Mapping[str, str]:
+    """Each permission deploy/github-apps.json registers HQ's App with, and its level."""
+
+    return json.loads(APPS.read_text(encoding="utf-8"))["apps"]["hq"]["permissions"]
+
+
+def configured() -> dict[str, tuple[str, str]]:
+    """Each repository HQ acts on, by ``repository_key``: its name and what
+    names it. Each is read from where it is declared: the composition set,
+    the deploy declaration, and the projects opted in to dependency and app
+    updates, which Renovate's run covers."""
+
+    found: dict[str, tuple[str, str]] = {}
+
+    def named(repository: str, by: str) -> None:
+        if key := repository_key(repository):
+            found.setdefault(key, (repository.strip(), by))
+
+    for manifest in installed_plugins():
+        named(manifest.source_repository, f"Extension {manifest.name}")
+    for spec in ManagedResource.objects.filter(kind=delivery.KIND, enabled=True).values_list("spec", flat=True):
+        named(str((spec or {}).get("repository", "")), delivery.DEFINITION.label)
+    for names in dependency_updates.owners().values():
+        for repository in names:
+            named(repository, "Dependency updates")
+    return found
+
+
+def _install(owner: str, records: list[Mapping[str, Any]]) -> tuple[ActionLink | None, str]:
+    """Where to let the App reach a repository of ``owner``, and the step:
+    the installation's settings where it has one, else installing it there."""
+
+    for record in records:
+        if repository_key(str(record.get("account", ""))) == owner and (url := web_url(str(record.get("url", "")))):
+            return opens("Open the installation's settings", url), "under Repository access, then save"
+    app = next((str(record["app"]) for record in records if record.get("app")), "")
+    url = web_url(f"https://github.com/apps/{app}/installations/new") if app else ""
+    return (opens("Install the App", url) if url else None), f"when installing the App on {owner}"
+
+
+def unreached(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A repository HQ acts on that no installation of its App covers, so
+    every read and token for it is refused."""
+
+    found = []
+    for node in estate.nodes():
+        if node.kind != "connection" or node.provider != PROVIDER:
+            continue
+        records = list(records_for_connection(INSTALLATION_KIND, node.connection_ref))
+        if not records:
+            continue
+        reached = {repository_key(str(name)) for record in records for name in record.get("repositories") or ()}
+        for key, (name, by) in sorted(configured().items()):
+            if key in reached:
+                continue
+            primary, where = _install(key.partition("/")[0], records)
+            found.append(
+                Finding(
+                    rule=UNREACHED_RULE,
+                    subject=node.id,
+                    part=key,
+                    claim=f"Cannot reach {name}",
+                    severity=Tone.ATTENTION,
+                    explanation="GitHub refuses each read and token for it.",
+                    evidence=(("Repository", name), ("Named by", by)),
+                    primary=primary,
+                    fixes=(Do(ended(f"Choose {name} {where}")),),
+                )
+            )
+    return tuple(found)
+
+
+def _short(level: str, wanted: str) -> bool:
+    """Whether ``level`` grants less than ``wanted``."""
+
+    rank = {name: index for index, name in enumerate(LEVELS)}
+    return rank.get(level, -1) < rank.get(wanted, len(LEVELS))
+
+
+def ungranted(estate: FindingEstate) -> tuple[Finding, ...]:
+    """An installation granting less than HQ's App is registered with
+    (deploy/github-apps.json): GitHub refuses a token asking for the rest."""
+
+    found = []
+    for node in estate.nodes():
+        if node.kind != "connection" or node.provider != PROVIDER:
+            continue
+        for record in records_for_connection(INSTALLATION_KIND, node.connection_ref):
+            granted = record.get("permissions") or {}
+            missing = [
+                f"{name} {wanted}"
+                for name, wanted in sorted(registered().items())
+                if _short(granted.get(name, ""), wanted)
+            ]
+            if not missing:
+                continue
+            account, url = str(record.get("account", "")), web_url(str(record.get("url", "")))
+            said = get_text_list(missing, "and")
+            found.append(
+                Finding(
+                    rule=UNGRANTED_RULE,
+                    subject=node.id,
+                    part=account,
+                    claim=f"Its installation on {account} does not grant {said}",
+                    severity=Tone.ATTENTION,
+                    explanation="GitHub refuses each token that asks for them.",
+                    evidence=(("Account", account), ("Not granted", said)),
+                    primary=opens("Open the installation's settings", url) if url else None,
+                    fixes=(Do("Review and accept the App's requested permissions there."),),
+                )
+            )
+    return tuple(found)
+
+
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
@@ -210,5 +344,27 @@ RULES: tuple[FindingRule, ...] = (
         no_help_reason="HQ reads the App's settings and never changes them.",
         bars={Tone.ATTENTION: "the App's newest webhook deliveries failed, or it is not sent an event HQ takes"},
         clears="a delivery succeeds and the App is subscribed to every event HQ takes",
+    ),
+    FindingRule(
+        UNREACHED_RULE,
+        "Repository the App cannot reach",
+        Tone.ATTENTION,
+        unreached,
+        gathered=True,
+        operator_action="Choose the repository in the App's installation settings, or install the App on its account.",
+        no_help_reason="Only the account's owner chooses what an installation covers, on GitHub.",
+        bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
+        clears="an installation of the App covers every repository HQ acts on",
+    ),
+    FindingRule(
+        UNGRANTED_RULE,
+        "Permission the App's installation does not grant",
+        Tone.ATTENTION,
+        ungranted,
+        gathered=True,
+        operator_action="Accept the App's requested permissions in the installation's settings.",
+        no_help_reason="Only the account's owner accepts an App's permissions, on GitHub.",
+        bars={Tone.ATTENTION: "an installation grants less than the App is registered with"},
+        clears="every installation grants each permission the App is registered with",
     ),
 )

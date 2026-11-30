@@ -4368,6 +4368,57 @@
           "GitHubFailingConclusionTimedOut"
         ]
       },
+      "GitHubInstallationRecord": {
+        "description": "One installation of the App: the account it is on, the repositories it lets the App reach, from ``GET /installation/repositories``, and the permissions it grants, from ``GET /app/installations``.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "installation": {
+            "type": "integer"
+          },
+          "account": {
+            "type": "string"
+          },
+          "app": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "selection": {
+            "default": "selected",
+            "enum": [
+              "all",
+              "selected"
+            ],
+            "type": "string"
+          },
+          "repositories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "permissions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "installation",
+          "account"
+        ],
+        "type": "object"
+      },
       "GitHubMergeRefusal": {
         "type": "string",
         "description": "Why GitHub refused a merge, as a refused merge's status says it.",
@@ -7879,6 +7930,7 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.installation",
           "github.open_pull_request",
           "github.profile",
           "github.pull_request",
@@ -7955,6 +8007,7 @@
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
+          "ResourceKindGitHubInstallation",
           "ResourceKindGitHubOpenPullRequest",
           "ResourceKindGitHubProfile",
           "ResourceKindGitHubPullRequest",
@@ -8060,6 +8113,7 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.installation",
           "github.open_pull_request",
           "github.profile",
           "github.repository",
@@ -8115,6 +8169,7 @@
           "SweptGitHubAllowance",
           "SweptGitHubDelivery",
           "SweptGitHubDependencyRun",
+          "SweptGitHubInstallation",
           "SweptGitHubOpenPullRequest",
           "SweptGitHubProfile",
           "SweptGitHubRepository",

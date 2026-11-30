@@ -564,6 +564,24 @@ func (e EnvironmentApprovalsState) Valid() bool {
 	}
 }
 
+// Defines values for InstallationRepositorySelection.
+const (
+	InstallationRepositorySelectionAll      InstallationRepositorySelection = "all"
+	InstallationRepositorySelectionSelected InstallationRepositorySelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the InstallationRepositorySelection enum.
+func (e InstallationRepositorySelection) Valid() bool {
+	switch e {
+	case InstallationRepositorySelectionAll:
+		return true
+	case InstallationRepositorySelectionSelected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStepsStatus.
 const (
 	JobStepsStatusCompleted  JobStepsStatus = "completed"
@@ -1910,15 +1928,26 @@ type HookDeliveryItem struct {
 // Installation Installation
 type Installation struct {
 	Account Installation_Account `json:"account"`
+	AppSlug string               `json:"app_slug"`
+	HTMLURL string               `json:"html_url"`
 
 	// ID The ID of the installation.
 	ID int `json:"id"`
+
+	// Permissions Each permission the installation grants, by name, and its level.
+	Permissions map[string]string `json:"permissions"`
+
+	// RepositorySelection Describe whether all repositories have been selected or there's a selection involved
+	RepositorySelection InstallationRepositorySelection `json:"repository_selection"`
 }
 
 // Installation_Account defines model for Installation.Account.
 type Installation_Account struct {
 	union json.RawMessage
 }
+
+// InstallationRepositorySelection Describe whether all repositories have been selected or there's a selection involved
+type InstallationRepositorySelection string
 
 // InstallationToken Authentication token for a GitHub App installed on a user or org.
 type InstallationToken struct {

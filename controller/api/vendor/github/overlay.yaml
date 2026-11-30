@@ -23,6 +23,18 @@ actions:
         enum:
           - read
           - write
+  # What an installation grants is read whole, every permission GitHub names
+  # and not only those a token request sends, so HQ can compare it with what
+  # the App is registered with.
+  - target: $.components.schemas.installation.properties.permissions
+    remove: true
+  - target: $.components.schemas.installation.properties
+    update:
+      permissions:
+        type: object
+        description: Each permission the installation grants, by name, and its level.
+        additionalProperties:
+          type: string
   # The update body's anyOf only restates the same rule, and the union it
   # generates marshals every field, an empty conclusion included.
   - target: $.paths['/repos/{owner}/{repo}/check-runs/{check_run_id}'].patch.requestBody.content['application/json'].schema.anyOf

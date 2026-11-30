@@ -236,6 +236,24 @@ func (e GitHubFailingConclusion) Valid() bool {
 	}
 }
 
+// Defines values for GitHubInstallationRecordSelection.
+const (
+	All      GitHubInstallationRecordSelection = "all"
+	Selected GitHubInstallationRecordSelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the GitHubInstallationRecordSelection enum.
+func (e GitHubInstallationRecordSelection) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Selected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubMergeRefusal.
 const (
 	GitHubMergeRefusalChecksFailing GitHubMergeRefusal = "checks_failing"
@@ -1019,6 +1037,7 @@ const (
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
+	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
@@ -1122,6 +1141,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubDelivery:
 		return true
 	case ResourceKindGitHubDependencyRun:
+		return true
+	case ResourceKindGitHubInstallation:
 		return true
 	case ResourceKindGitHubOpenPullRequest:
 		return true
@@ -1356,6 +1377,7 @@ const (
 	SweptGitHubAllowance              SweptKind = "github.allowance"
 	SweptGitHubDelivery               SweptKind = "github.delivery"
 	SweptGitHubDependencyRun          SweptKind = "github.dependency_run"
+	SweptGitHubInstallation           SweptKind = "github.installation"
 	SweptGitHubOpenPullRequest        SweptKind = "github.open_pull_request"
 	SweptGitHubProfile                SweptKind = "github.profile"
 	SweptGitHubRepository             SweptKind = "github.repository"
@@ -1433,6 +1455,8 @@ func (e SweptKind) Valid() bool {
 	case SweptGitHubDelivery:
 		return true
 	case SweptGitHubDependencyRun:
+		return true
+	case SweptGitHubInstallation:
 		return true
 	case SweptGitHubOpenPullRequest:
 		return true
@@ -2224,6 +2248,21 @@ type GitHubDependencyRunRecord struct {
 
 // GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
 type GitHubFailingConclusion string
+
+// GitHubInstallationRecord One installation of the App: the account it is on, the repositories it lets the App reach, from “GET /installation/repositories“, and the permissions it grants, from “GET /app/installations“.
+type GitHubInstallationRecord struct {
+	Account       string                            `json:"account"`
+	App           string                            `json:"app,omitempty"`
+	ConnectionRef string                            `json:"connection_ref"`
+	Installation  int                               `json:"installation"`
+	Permissions   map[string]string                 `json:"permissions,omitempty"`
+	Repositories  []string                          `json:"repositories,omitempty"`
+	Selection     GitHubInstallationRecordSelection `json:"selection,omitempty"`
+	URL           string                            `json:"url,omitempty"`
+}
+
+// GitHubInstallationRecordSelection defines model for GitHubInstallationRecord.Selection.
+type GitHubInstallationRecordSelection string
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string

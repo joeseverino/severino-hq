@@ -1005,6 +1005,20 @@ the newest failed in a row. Neither call needs a permission. The
 App is not subscribed to an event `INBOUND` takes from it, and opens the App's
 settings page.
 
+The `github.installation` reading is one record per installation of the App:
+its account, the repositories it covers (`GET /installation/repositories`,
+every page, under a token that reads metadata alone) and every permission it
+grants (`GET /app/installations`, as the App itself). These are the calls the
+repository read already makes, once per sweep for both, and nothing new is
+granted. The `github-unreached` finding fires for each repository HQ acts on
+that no installation covers: an extension's source repository in the
+composition set, the repository HQ deploys from, and each project opted in
+to dependency and app updates, which Renovate's run covers. It opens the
+installation's settings, or installing the App where its account has none.
+The `github-ungranted` finding fires for an installation that grants less
+than `deploy/github-apps.json` registers the App with, and opens its
+settings, where GitHub asks the owner to accept what the App requests.
+
 ## Machine roles
 
 What a machine does for the estate is derived from the tailnet readings by the

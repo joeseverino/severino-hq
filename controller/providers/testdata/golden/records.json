@@ -361,6 +361,22 @@
       ]
     }
   ],
+  "github.installation": [
+    {
+      "account": "example",
+      "app": "example",
+      "connection_ref": "example",
+      "installation": 1,
+      "permissions": {
+        "example": "example"
+      },
+      "repositories": [
+        "example"
+      ],
+      "selection": "selected",
+      "url": "example"
+    }
+  ],
   "github.open_pull_request": [
     {
       "connection_ref": "example",

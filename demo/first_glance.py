@@ -16,7 +16,12 @@ from hq.domains.control_plane.models import (
     ProviderInventory,
 )
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND, WEBHOOK_KIND, WORKFLOW_RUN_KIND
+from hq.domains.control_plane.observations.github import (
+    INSTALLATION_KIND,
+    REPOSITORY_KIND,
+    WEBHOOK_KIND,
+    WORKFLOW_RUN_KIND,
+)
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, FILESYSTEM_KIND, REBOOT_KIND, UNIT_KIND
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
@@ -37,6 +42,7 @@ from hq.platform.application.controller import ControllerReport, claim_next_oper
 from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
+from hq.platform.application.github_findings import configured, registered
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD
 from hq.platform.application.projection import projection_scope
@@ -178,8 +184,9 @@ def _swept_since() -> None:
     systemd kept restarting was fixed, which leaves it off the reading, each
     device whose tailnet key runs out was signed in again, the certificates
     Nginx Proxy Manager held for no name were deleted, the events Worker was
-    deployed again with Tailscale's secret, and the App's webhook secret set
-    to the one the Worker checks."""
+    deployed again with Tailscale's secret, the App's webhook secret set
+    to the one the Worker checks, and its installation given every repository
+    HQ acts on and every permission it is registered with."""
 
     now = stamp()
     renewed = iso(-timedelta(days=network.SETTINGS["devicesKeyDurationDays"]))
@@ -193,6 +200,7 @@ def _swept_since() -> None:
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
         WORKER_KIND: _deployed_worker,
         WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
+        INSTALLATION_KIND: _installed,
         REPOSITORY_KIND: _repository,
         WORKFLOW_RUN_KIND: _run_passed,
     }
@@ -205,6 +213,14 @@ def _swept_since() -> None:
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
     # The host's event reader, running again, says it is listening.
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {})
+
+
+def _installed(record: dict) -> dict:
+    """The App's installation covering every repository HQ acts on and
+    granting every permission the App is registered with."""
+
+    every = {*record["repositories"], *(name for name, _by in configured().values())}
+    return {**record, "repositories": sorted(every), "permissions": {**record["permissions"], **registered()}}
 
 
 # How GitHub's delivery log says an answered delivery.
