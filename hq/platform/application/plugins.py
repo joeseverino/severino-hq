@@ -17,7 +17,7 @@ from hq.platform.application.routes import reverse
 
 from .card_items import Counted
 from .composed_providers import DERIVED_PROVIDERS, derived_calendars, provided, provided_under
-from .derivations import forget, holds_until, present
+from .derivations import clock, forget, holds_until
 from .lists import split_list
 from .non_empty import RequiredText, holds_something
 from .tone import Phrase, Tone, words_and_tone
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("severino.composition")
 
-PLUGIN_API_VERSION = 36
+PLUGIN_API_VERSION = 37
 
 PLUGIN_ID = re.compile(r"^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9_]*)+$")
 PLUGIN_DISTRIBUTION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -483,7 +483,7 @@ def read_source[T](source_id: str, ask: Callable[[], T], unreadable: Callable[[]
         return ask()
     except Exception:  # whatever one source raises is that source's failure alone
         logger.exception("%s could not be read.", source_id, extra={"event": "composition.source.unreadable"})
-        holds_until(present())
+        holds_until(clock())
         return unreadable()
 
 

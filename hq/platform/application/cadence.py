@@ -53,7 +53,7 @@ from .action_links import READ_NOW_CAPABILITY
 from .asks import Asked, AskedAnswer, Standing, asked_read
 from .command_fields import Choices, Describe, Names
 from .contracts import Effect
-from .derivations import asked_ahead, passed, present, since
+from .derivations import asked_ahead, passed, since
 from .integration_specs import CapabilitySpec, requested
 from .moments import Span
 from .projection import read_once
@@ -162,7 +162,7 @@ def note_activity() -> None:
         wake()
 
 
-def recently_used(now: float | None = None) -> bool:
+def recently_used() -> bool:
     """Whether HQ has been used inside the active window."""
 
     if asked_ahead():
@@ -175,8 +175,7 @@ def recently_used(now: float | None = None) -> bool:
     except OSError:
         return False
     # On the derivations' clock, which holds the answer until the window closes.
-    at = None if now is None else datetime.fromtimestamp(now, tz=UTC)
-    return not passed(datetime.fromtimestamp(touched + window, tz=UTC), now=at)
+    return not passed(datetime.fromtimestamp(touched + window, tz=UTC))
 
 
 def note_controller() -> None:
@@ -262,7 +261,7 @@ class WorkerStanding:
 
         return self.here and not self.silent
 
-    def cannot(self, doing: Sentence, *, now: datetime) -> Sentence:
+    def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
         a refusal says ("Cannot refresh: no controller reports to this HQ."),
         or, with ``doing`` empty, what work already queued for it waits for:
@@ -274,7 +273,7 @@ class WorkerStanding:
         if self.seen_at is None or not self.here:
             late = worded("")
         elif self.silent:
-            late = worded(Span(since(self.seen_at, now=now)))
+            late = worded(Span(since(self.seen_at)))
         else:
             return worded("")
         if not doing:
@@ -290,7 +289,7 @@ class WorkerStanding:
         )
 
 
-def controller_standing(now: datetime | None = None) -> WorkerStanding:
+def controller_standing() -> WorkerStanding:
     """The controller's last arrival: its heartbeat, else the newest read it
     reported, answered or failed, since only a controller writes one (a
     database copied from another host has readings and no heartbeat here).
@@ -305,7 +304,7 @@ def controller_standing(now: datetime | None = None) -> WorkerStanding:
         seen_at, here = newest_reading(), False
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False)
-    silent = (now or timezone.now()) - seen_at > CONTROLLER_SILENT_AFTER
+    silent = passed(seen_at + CONTROLLER_SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=here)
 
 
@@ -394,7 +393,6 @@ def automation_standing(profile: str) -> WorkerStanding:
     run asked of it waits for nothing, so each is refused while it stands
     (``cannot``)."""
 
-    now = present()
     # The read profile's worker always runs once automation is set up; another
     # runs once a connection lends its profile a login.
     # A profile's name is the operator's, so a refusal says "its profile".
@@ -406,8 +404,8 @@ def automation_standing(profile: str) -> WorkerStanding:
     if not seen:
         return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard)
     seen_at = max(seen)
-    holding = leased is not None and not passed(leased, now=now)
-    silent = not holding and passed(seen_at + AUTOMATION_SILENT_AFTER, now=now)
+    holding = leased is not None and not passed(leased)
+    silent = not holding and passed(seen_at + AUTOMATION_SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named, claimed_at=claimed)
 
 

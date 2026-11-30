@@ -46,7 +46,7 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
         # made explicit here: a renewal date is a UTC day.
         if expires.tzinfo is None:
             expires = expires.replace(tzinfo=UTC)
-        days = days_until(expires, estate.now)
+        days = days_until(expires)
         if days > WINDOW_DAYS.value:
             continue
         domain = facts.get("domain", node.label)

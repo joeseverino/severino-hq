@@ -28,7 +28,6 @@ lazy from .connections.credential_sight import standing as reading_standing
 lazy from .connections.rows import connection_rows
 lazy from .connections.security import estate_readings, ingress_kinds, tailnet_policy_reading
 lazy from .connections.setup import docs_url, setups
-lazy from .derivations import present
 lazy from .facts import stored_snapshots
 lazy from .github_estate import REPOSITORY_KIND
 lazy from .hq_context.release_part import repository
@@ -70,7 +69,7 @@ def _not_read(kinds: tuple[str, ...], *, held: str = "") -> Reading:
     if readers and not connected.intersection(readers):
         labels = " or ".join(CONNECTION_LABELS[provider] for provider in readers)
         return Reading.unavailable(f"No {labels} connection reads it", fix=f"connect {labels}", fix_url=_setup_url())
-    if not cadence.controller_standing(present()).known:
+    if not cadence.controller_standing().known:
         return Reading.unavailable(
             "HQ has not read it", fix="run the controller", fix_url=reverse("control_plane:controller")
         )

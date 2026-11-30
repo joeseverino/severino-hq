@@ -63,13 +63,13 @@ class OffSiteCopy:
 
         return entity_link("connection", self.connection_ref).url
 
-    def late(self, now: datetime) -> bool:
+    def late(self) -> bool:
         """Whether the newest copy is older than the backup's schedule
         allows, or none has arrived in that long since it was set up."""
 
         if self.uploaded_at is None and not self.answered:
             return False
-        return passed((self.uploaded_at or self.set_up_at) + COPIED_WITHIN, now=now)
+        return passed((self.uploaded_at or self.set_up_at) + COPIED_WITHIN)
 
 
 def off_site_copies() -> tuple[OffSiteCopy, ...]:
@@ -102,7 +102,7 @@ def _copies() -> tuple[OffSiteCopy, ...]:
 def _late(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     for copy in off_site_copies():
-        if not copy.late(estate.now):
+        if not copy.late():
             continue
         node = estate.connections.get(copy.connection_ref, "")
         found.append(
@@ -115,7 +115,7 @@ def _late(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.ATTENTION,
                 explanation="Losing HQ's machine would lose the backups no off-site copy holds.",
                 evidence=(
-                    ("Newest copy", when(copy.uploaded_at, now=estate.now) if copy.uploaded_at else "none"),
+                    ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),
                     *((("Copies kept", counted(copy.copies, "copy", "copies")),) if copy.copies else ()),
                 ),

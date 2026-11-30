@@ -16,6 +16,7 @@ from .. import github_profile
 from ..asks import REFRESHING
 from ..cadence_testing import controller_arrived
 from ..capabilities import command_spec, execute_capability
+from ..derivation_testing import frozen
 from ..freshness import RETRY_AFTER, cadence
 from ..read_requests import asked_at
 from ..security import Capability, Principal
@@ -122,13 +123,15 @@ class PlanTests(TestCase):
         hold(at=old, read_at=timezone.now(), reachable=False, error="GitHub API returned HTTP 502.")
 
         self.assertFalse(github_profile.plan()["due"])
-        self.assertTrue(github_profile.plan(timezone.now() + RETRY_AFTER)["due"])
+        with frozen(timezone.now() + RETRY_AFTER):
+            self.assertTrue(github_profile.plan()["due"])
 
     def test_a_first_read_that_failed_is_retried_on_its_own_clock(self):
         hold(None, observed_at=None, reachable=False, error="GitHub API returned HTTP 502.")
 
         self.assertFalse(github_profile.plan()["due"])
-        self.assertTrue(github_profile.plan(timezone.now() + RETRY_AFTER)["due"])
+        with frozen(timezone.now() + RETRY_AFTER):
+            self.assertTrue(github_profile.plan()["due"])
 
     def test_asking_makes_it_due_whatever_its_age(self):
         hold()

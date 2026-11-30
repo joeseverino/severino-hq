@@ -140,7 +140,7 @@ def _key_expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     def says(node: TopologyNode, row: TailnetDevice) -> Finding | None:
         expires = moment(row.key_expires)
         # A device with key expiry disabled has no date, so it is silent here.
-        if expires is None or (days := days_until(expires, estate.now)) > KEY_EXPIRY_ATTENTION_DAYS.value:
+        if expires is None or (days := days_until(expires)) > KEY_EXPIRY_ATTENTION_DAYS.value:
             return None
         name = node.label
         return Finding(

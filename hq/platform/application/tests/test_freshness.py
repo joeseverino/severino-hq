@@ -37,10 +37,10 @@ class FreshnessTests(TestCase):
         now = timezone.now()
         every = cadence(SWEPT).every
 
-        self.assertEqual(freshness(SWEPT, now, now).state, CURRENT)
-        self.assertEqual(freshness(SWEPT, now - every, now).state, DUE)
-        self.assertEqual(freshness(SWEPT, now - stale_after(SWEPT), now).state, STALE)
-        self.assertEqual(freshness(SWEPT, None, now).state, NEVER)
+        self.assertEqual(freshness(SWEPT, now).state, CURRENT)
+        self.assertEqual(freshness(SWEPT, now - every).state, DUE)
+        self.assertEqual(freshness(SWEPT, now - stale_after(SWEPT)).state, STALE)
+        self.assertEqual(freshness(SWEPT, None).state, NEVER)
 
     def test_a_reading_taken_on_open_is_out_of_date_only_when_its_ask_goes_unanswered(self):
         now = timezone.now()
@@ -48,20 +48,20 @@ class FreshnessTests(TestCase):
             with self.subTest(kind=kind):
                 every, within = cadence(kind).every, cadence(kind).stale_after
                 # Its age only says how long nobody looked: due, never stale.
-                self.assertEqual(freshness(kind, now - every, now).state, DUE)
-                self.assertEqual(freshness(kind, now - timedelta(days=30), now).state, DUE)
+                self.assertEqual(freshness(kind, now - every).state, DUE)
+                self.assertEqual(freshness(kind, now - timedelta(days=30)).state, DUE)
                 aged = now - timedelta(days=1)
-                self.assertEqual(freshness(kind, aged, now, asked_at=now - within / 2).state, DUE)
-                self.assertEqual(freshness(kind, aged, now, asked_at=now - within).state, STALE)
-                self.assertEqual(freshness(kind, now, now, failed=True).state, STALE)
+                self.assertEqual(freshness(kind, aged, asked_at=now - within / 2).state, DUE)
+                self.assertEqual(freshness(kind, aged, asked_at=now - within).state, STALE)
+                self.assertEqual(freshness(kind, now, failed=True).state, STALE)
                 # A scheduled kind is judged by its age alone.
-                self.assertEqual(freshness(SWEPT, now, now, asked_at=now - within, failed=True).state, CURRENT)
+                self.assertEqual(freshness(SWEPT, now, asked_at=now - within, failed=True).state, CURRENT)
 
     def test_a_reading_minutes_old_is_never_out_of_date(self):
         now = timezone.now()
         for kind in ("machine.telemetry", SSH_PROBE, "host.perimeter", "registry.domain"):
             with self.subTest(kind=kind):
-                found = freshness(kind, now - timedelta(minutes=7), now)
+                found = freshness(kind, now - timedelta(minutes=7))
                 self.assertFalse(found.stale)
                 self.assertNotEqual(found.label, "Out of date")
 
@@ -120,9 +120,9 @@ class ExtensionCadenceTests(TestCase):
     def test_its_readings_are_due_and_stale_on_its_own_cadence(self):
         now = timezone.now()
         with installed(declaring("example.alpha", {EXAMPLE_KIND: every(1, 4)})):
-            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(hours=1), now).state, CURRENT)
-            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(days=2), now).state, DUE)
-            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(days=4), now).state, STALE)
+            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(hours=1)).state, CURRENT)
+            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(days=2)).state, DUE)
+            self.assertEqual(freshness(EXAMPLE_KIND, now - timedelta(days=4)).state, STALE)
             self.assertEqual(stale_after(EXAMPLE_KIND), timedelta(days=4))
 
     def test_its_connections_go_stale_on_its_own_cadence(self):
@@ -254,7 +254,6 @@ class OneStaleLineTests(TestCase):
         now = timezone.now()
         estate = FindingEstate(
             topology=Topology(nodes=(), edges=()),
-            now=now,
             observed={},
             latest_by_kind={SWEPT: now - age},
             declared_kinds=frozenset({SWEPT}),

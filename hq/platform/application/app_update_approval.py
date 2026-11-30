@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
 from django.db import transaction
-from django.utils import timezone
 from django.utils.text import capfirst, get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -555,7 +554,7 @@ def waits_on(operation: OperationRequest) -> str:
 
     if operation.state != OperationRequest.State.QUEUED or operation.action == OperationRequest.Action.RUN:
         return ""
-    return controller_standing().cannot("", now=timezone.now())
+    return controller_standing().cannot("")
 
 
 # The readings the applier states of each machine it runs on, each record

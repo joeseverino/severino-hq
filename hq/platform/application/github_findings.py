@@ -147,7 +147,7 @@ def _unsubscribed(record: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(event for event in TAKEN if event not in subscribed)
 
 
-def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
+def _webhook(record: Mapping[str, Any], subject: str) -> Finding | None:
     failing = int(record.get("failing") or 0)
     missing = _unsubscribed(record)
     if not failing and not missing:
@@ -161,7 +161,7 @@ def _webhook(record: Mapping[str, Any], subject: str, now) -> Finding | None:
         facts += [
             ("Answer", f"{newest.status_code or ''} {newest.status}".strip() or NoneHeld("answer").words),
             ("Event", newest.event),
-            ("Delivered", when(newest.delivered_at, now=now)),
+            ("Delivered", when(newest.delivered_at)),
         ]
     else:
         claim = f"The GitHub App does not send {events}"
@@ -188,7 +188,7 @@ def webhook(estate: FindingEstate) -> tuple[Finding, ...]:
     subscribed to an event HQ takes from it (``INBOUND``)."""
 
     found = (
-        _webhook(record, node.id, estate.now)
+        _webhook(record, node.id)
         for node in estate.nodes()
         if node.kind == "connection" and node.provider == PROVIDER
         for record in records_for_connection(WEBHOOK_KIND, node.connection_ref)

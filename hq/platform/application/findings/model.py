@@ -372,7 +372,6 @@ class FindingEstate:
     """The projection plus the two indices every rule wants, built once."""
 
     topology: Topology
-    now: datetime
     latest_by_kind: dict[str, datetime]
     observed: dict[str, datetime]
     governed: frozenset[str]

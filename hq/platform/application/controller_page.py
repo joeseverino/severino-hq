@@ -84,14 +84,14 @@ def controller_page(now: datetime | None = None) -> ControllerPage:
         ((row, at) for row, at in tried if every_sweep(row.sight.kind)), key=lambda pair: pair[1], default=None
     )
     return ControllerPage(
-        standing=controller_standing(now),
+        standing=controller_standing(),
         swept_at=max((at for _row, at in tried), default=None),
         sweep_due=due,
         next_sweep_at=(None if due or age is None else now + timedelta(seconds=max(0, interval - int(age)))),
         sweep_every=Span(every),
         readings=readings,
         oldest=oldest[0] if oldest else None,
-        overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1], now).stale,
+        overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1]).stale,
         waiting=(*controllers_waiting(), *map(_refresh, forced_reads())),
     )
 

@@ -10,6 +10,8 @@ from django.utils import formats, timezone
 from hq.platform.application.markup_testing import elements, text, with_class
 
 from ..absence import DoesNotApply
+from ..derivation_testing import frozen
+from ..derivations import clock as clock_now
 from ..moments import (
     clock,
     length,
@@ -60,8 +62,9 @@ class PhrasingTests(SimpleTestCase):
         naive = datetime(2019, 1, 3, 9, 29, 15)  # noqa: DTZ001 - a naive moment is shown without a zone
         self.assertEqual(when_exact(naive), "Jan\xa03,\xa02019, 9:29:15\xa0AM")
 
+    @frozen()
     def test_within_a_day_a_moment_is_how_far_it_lies_and_past_it_its_day_and_time(self):
-        now = timezone.now()
+        now = clock_now()
         cases = {
             timedelta(seconds=59): "just now",
             timedelta(seconds=60): "1\xa0minute ago",
@@ -71,15 +74,15 @@ class PhrasingTests(SimpleTestCase):
         }
         for age, said in cases.items():
             with self.subTest(age=age):
-                self.assertEqual(when(now - age, now), said)
-                self.assertEqual(when((now - age).isoformat(), now), said)
+                self.assertEqual(when(now - age), said)
+                self.assertEqual(when((now - age).isoformat()), said)
         for age in (timedelta(days=1, minutes=1), -timedelta(days=1, minutes=1)):
             with self.subTest(age=age):
-                self.assertEqual(when(now - age, now), f"{when_day(now - age)}, {clock(now - age)}")
+                self.assertEqual(when(now - age), f"{when_day(now - age)}, {clock(now - age)}")
 
     def test_no_moment_is_never(self):
         for missing in (None, "", "not a time"):
-            self.assertEqual(when(missing, timezone.now()), "never")
+            self.assertEqual(when(missing), "never")
 
     def test_a_whole_hour_keeps_its_minutes(self):
         self.assertEqual(clock(this_year(10, 3, 19)), "7:00\xa0PM")
@@ -113,12 +116,13 @@ class PhrasingTests(SimpleTestCase):
         self.assertEqual((weekday(late), numeral(late)), ("Sunday", "4"))
         self.assertEqual(month(datetime(2026, 11, 1, 3, 0, tzinfo=UTC)), "October\xa02026")
 
+    @frozen()
     def test_a_length_is_one_unit_either_way(self):
-        now = timezone.now()
+        now = clock_now()
 
-        self.assertEqual(length(now - timedelta(hours=3, minutes=40), now), "3\xa0hours")
-        self.assertEqual(length(now + timedelta(minutes=12, seconds=30), now), "12\xa0minutes")
-        self.assertEqual(length(now + timedelta(seconds=20), now), "under a minute")
+        self.assertEqual(length(now - timedelta(hours=3, minutes=40)), "3\xa0hours")
+        self.assertEqual(length(now + timedelta(minutes=12, seconds=30)), "12\xa0minutes")
+        self.assertEqual(length(now + timedelta(seconds=20)), "under a minute")
         self.assertEqual(length(date(2019, 10, 3)), "Oct\xa03,\xa02019")
 
     def test_a_date_printed_bare_reads_the_same_way(self):

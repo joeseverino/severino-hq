@@ -31,7 +31,7 @@ from ..action_links import (
 )
 from ..answer_fields import Pinned, SchemaVersion
 from ..contracts import Effect
-from ..derivations import derivation, present
+from ..derivations import derivation
 from ..derived_inputs import FINDINGS_READS, estate_variant
 from ..describe import Describe, listed
 from ..entity_links import node_name
@@ -138,7 +138,6 @@ def _estate(topology: Topology, principal: Principal | None = None) -> FindingEs
     by_id = {node.id: node for node in topology.nodes}
     return FindingEstate(
         topology,
-        present(),
         latest,
         observed,
         governed,

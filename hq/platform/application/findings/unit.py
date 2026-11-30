@@ -274,7 +274,7 @@ def stopped_reporting(
         claim=claim,
         severity=severity,
         explanation=explanation,
-        evidence=(("Last seen", when(seen_at, now=estate.now)),),
+        evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit("infrastructure.resource.start", unit, (start,), intent="Start the worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
@@ -289,8 +289,8 @@ def _ended(unit: UnitState) -> str:
     return f"{result}, status {unit.main_status}" if unit.main_status else result
 
 
-def _failed_when(machine: str, unit: UnitState, now: datetime) -> str:
-    return when(unit.ended_at, now) if unit.ended_at else f"before {machine} last started"
+def _failed_when(machine: str, unit: UnitState) -> str:
+    return when(unit.ended_at) if unit.ended_at else f"before {machine} last started"
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -333,7 +333,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Job", unit.unit.said),
                         ("How it ended", _ended(unit)),
                         *((("Why", _why(unit)),) if unit.status and len(failed) > 1 else ()),
-                        ("Failed", _failed_when(node.label, unit, estate.now)),
+                        ("Failed", _failed_when(node.label, unit)),
                     )
                 ),
                 fixes=tuple(
@@ -529,7 +529,7 @@ def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
         if not stalled:
             continue
         timers = tuple(timer for timer, _why in stalled)
-        found.append(_stalled_finding(node, stalled, timers, estate.now))
+        found.append(_stalled_finding(node, stalled, timers))
     return tuple(found)
 
 
@@ -537,7 +537,6 @@ def _stalled_finding(
     node: TopologyNode,
     stalled: tuple[tuple[UnitState, str], ...],
     timers: tuple[UnitState, ...],
-    now: datetime,
 ) -> Finding:
     return Finding(
         rule=STALLED_RULE,
@@ -555,7 +554,7 @@ def _stalled_finding(
             for item in (
                 ("Timer", timer.unit.said),
                 *((("Why", why),) if len(stalled) > 1 else ()),
-                ("Last ran", when(timer.last_trigger_at, now)),
+                ("Last ran", when(timer.last_trigger_at)),
             )
         ),
         no_help_reason=cannot_run_commands(node.label),

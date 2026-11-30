@@ -46,7 +46,7 @@ lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .derivations import present
+lazy from .derivations import clock
 lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
@@ -323,7 +323,7 @@ def _repairs(controller_id: str, now) -> list[str]:
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
-    now = present()
+    now = clock()
     automatic = enabled_controller_actions(automatic_only=True)
     by_kind: dict[str, list[str]] = {}
     for kind, action in automatic:

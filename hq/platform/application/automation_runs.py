@@ -497,7 +497,7 @@ def _enqueue_run(
         resource = record()
         # A run no worker will take would wait for nothing: the finding that
         # says so (``automation_findings``) carries how to set one up.
-        untaken = automation_standing(_playbook_profile(resource)).cannot("run", now=timezone.now())
+        untaken = automation_standing(_playbook_profile(resource)).cannot("run")
         if untaken:
             raise PolicyError(untaken)
         if not resource.enabled:

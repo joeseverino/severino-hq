@@ -59,7 +59,7 @@ def _behind(estate: FindingEstate) -> tuple[Finding, ...]:
             severity=Tone.ATTENTION,
             explanation="Events for a route HQ added or changed since its deploy are refused or verified the old way.",
             evidence=(
-                ("Deployed", when(worker.deployed_at, now=estate.now) if worker.deployed_at else "unknown"),
+                ("Deployed", when(worker.deployed_at) if worker.deployed_at else "unknown"),
                 *(
                     (f"Version {number}" if number is not None else "Version", tag or "untagged")
                     for number, tag in worker.versions

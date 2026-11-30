@@ -460,7 +460,7 @@ def _untried(asked: datetime) -> Standing:
     controller = cadence.controller_standing()
     if controller.here and controller.seen_at is not None and controller.seen_at > asked:
         return Standing(RUNNING, REFRESHING, since=asked)
-    if untaken := controller.cannot("refresh", now=timezone.now()):
+    if untaken := controller.cannot("refresh"):
         return Standing(FAILED, untaken, since=asked)
     return Standing(QUEUED, REFRESHING, since=asked)
 

@@ -37,10 +37,11 @@ class ExpiryWordsTests(SimpleTestCase):
 
 class ExpiryMomentTests(SimpleTestCase):
     def test_a_count_of_days_reads_as_its_moment_does(self):
+        from ..derivation_testing import frozen
         from ..expiry import days_until
         from ..moments import expiry_words
 
         for offset in OFFSETS:
             when = NOW + offset
-            with self.subTest(offset=offset):
-                self.assertEqual(expiry_words(days_until(when, NOW)), expiry_words(when, NOW))
+            with self.subTest(offset=offset), frozen(NOW):
+                self.assertEqual(expiry_words(days_until(when)), expiry_words(when))

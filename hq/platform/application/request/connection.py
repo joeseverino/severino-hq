@@ -5,7 +5,7 @@ check can say it is not met, where "secure" would stay with the gate off.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from ipaddress import ip_address
 from typing import Any
 
@@ -27,7 +27,7 @@ lazy from ..entity_links import entity_link
 lazy from ..hq_self import hq_machine, hq_service, own_addresses, served_at
 lazy from ..infrastructure import declared_machines
 lazy from ..locate import index_of
-lazy from ..moments import moment, when
+lazy from ..moments import Span, moment
 lazy from ..tailnet_presence import tailnet_presence
 lazy from ..zones import public_answers_for
 
@@ -308,12 +308,10 @@ class Connection:
 
         if self.presence is None:
             return NotRead("Tailscale").words
-        if self.tailnet_current or not moment(self.presence.last_handshake):
+        shook, read = moment(self.presence.last_handshake), self.tailnet_observed_at
+        if self.tailnet_current or shook is None or read is None:
             return self.presence.handshake
-        age = when(self.presence.last_handshake, now=self.tailnet_observed_at)
-        if age == "just now":
-            return "at the read"
-        return f"{age.removesuffix(' ago')} before the read"
+        return "at the read" if read - shook < timedelta(minutes=1) else f"{Span(read - shook)} before the read"
 
     @property
     def carried(self) -> str:

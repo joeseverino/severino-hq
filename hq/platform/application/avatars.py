@@ -9,16 +9,15 @@ fetched is a picture that is not shown.
 
 import hashlib
 import logging
-from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx2
 from django.db import transaction
-from django.utils import timezone
 
 from hq.platform.core.models import Avatar
 
+from .derivations import clock
 from .freshness import AVATAR, freshness
 from .http_read import UNREACHABLE, fetch
 lazy from .entity_links import web_url
@@ -81,7 +80,7 @@ def fetch_picture(url: str, *, access_token: str = "") -> tuple[str, bytes] | No
     return (kind, image) if kind else None
 
 
-def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "", now: datetime | None = None) -> str:
+def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "") -> str:
     """Keep ``user``'s picture current, and return its digest ("" for none).
 
     A provider that names no picture has none to show: one HQ kept earlier is
@@ -89,7 +88,7 @@ def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "",
     fetch just now leaves the kept one alone.
     """
 
-    now = now or timezone.now()
+    now = clock()
     kept = Avatar.objects.filter(user=user).only("digest", "source", "fetched_at").first()
     if not url:
         if kept is not None:
@@ -101,7 +100,7 @@ def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "",
             extra={"event": "auth.avatar.refused"},
         )
         return kept.digest if kept else ""
-    if kept is not None and kept.source == url and not freshness(AVATAR, kept.fetched_at, now).due:
+    if kept is not None and kept.source == url and not freshness(AVATAR, kept.fetched_at).due:
         return kept.digest
     fetched = fetch_picture(url, access_token=access_token)
     if fetched is None:

@@ -234,7 +234,7 @@ def queue_scan(*, principal: Principal, once: str) -> OperationRequest | None:
 
     # A scan no worker will take would wait for nothing: the finding that
     # says so (``automation_findings``) carries how to set one up.
-    if automation_standing(READ_PROFILE).cannot("scan", now=timezone.now()):
+    if automation_standing(READ_PROFILE).cannot("scan"):
         return None
 
     def prepare() -> Prepared:

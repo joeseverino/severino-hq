@@ -251,7 +251,7 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                 claim=f"Could not refresh its credentials: {reasons}",
                 severity=Tone.SERIOUS if stale else Tone.ATTENTION,
                 explanation=(
-                    f"Changes in 1Password since {when(failed[0].confirmed_at, estate.now)} have not reached it."
+                    f"Changes in 1Password since {when(failed[0].confirmed_at)} have not reached it."
                     if last_good is not None
                     else "Changes in 1Password have not reached it."
                 ),
@@ -261,8 +261,8 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
                     for item in (
                         ("Job", rendering.name),
                         ("Reason", _why(rendering)),
-                        ("Last tried", when(rendering.attempted_at, estate.now)),
-                        ("Last refreshed", when(rendering.confirmed_at, estate.now)),
+                        ("Last tried", when(rendering.attempted_at)),
+                        ("Last refreshed", when(rendering.confirmed_at)),
                     )
                 ),
                 fixes=_run_again(node, failed, "Run it again"),
@@ -273,12 +273,12 @@ def _failing(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
-def _stale_evidence(rendering: Rendering, now: datetime) -> tuple[tuple[str, str], ...]:
+def _stale_evidence(rendering: Rendering) -> tuple[tuple[str, str], ...]:
     return (
         ("Job", rendering.name),
-        ("Last refreshed", when(rendering.confirmed_at, now)),
-        ("Last read in full", when(rendering.rendered_at, now)),
-        ("Last tried", when(rendering.attempted_at, now)),
+        ("Last refreshed", when(rendering.confirmed_at)),
+        ("Last read in full", when(rendering.rendered_at)),
+        ("Last tried", when(rendering.attempted_at)),
     )
 
 
@@ -325,7 +325,7 @@ def _stale(estate: FindingEstate) -> tuple[Finding, ...]:
                 severity=Tone.SERIOUS,
                 explanation="Its refresh job is not running.",
                 evidence=(
-                    *(item for rendering in stale for item in _stale_evidence(rendering, estate.now)),
+                    *(item for rendering in stale for item in _stale_evidence(rendering)),
                     ("Due", f"Every {Span(RENDER_EVERY)}, in full every {Span(FULL_READ_EVERY)}"),
                 ),
                 fixes=_run_again(node, stale, "Run it now"),
@@ -366,7 +366,7 @@ def _sync_stalled(estate: FindingEstate) -> tuple[Finding, ...]:
                     for item in (
                         ("Job", rendering.name),
                         ("Updates from 1Password", rendering.sync),
-                        ("Connect last read", when(rendering.sync_read_at, estate.now)),
+                        ("Connect last read", when(rendering.sync_read_at)),
                     )
                 ),
                 fixes=(

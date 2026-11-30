@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from django.utils import timezone
-
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND
 from hq.platform.core.models import LinkedAccount
@@ -20,6 +18,7 @@ from hq.platform.core.models import LinkedAccount
 from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
 from .command_fields import Describe
 from .contracts import Effect
+from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .integration_specs import CapabilitySpec
 from .linked_accounts import GITHUB
@@ -108,7 +107,7 @@ def accounts() -> tuple[str, ...]:
     )
 
 
-def plan(now: datetime | None = None) -> dict[str, Any]:
+def plan() -> dict[str, Any]:
     """Whose profile the controller reads, and whether to read now.
 
     Due when somebody asked, or when the reading is older than its clock allows
@@ -123,10 +122,9 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     snapshot = _snapshot()
     if snapshot is None or asked_at(KIND) is not None:
         return {"accounts": list(wanted), "due": True}
-    now = now or timezone.now()
     held = {login.lower() for login in profiles()}
-    behind = freshness(KIND, snapshot.observed_at, now).due or any(login.lower() not in held for login in wanted)
-    return {"accounts": list(wanted), "due": behind and now - snapshot.read_at >= RETRY_AFTER}
+    behind = freshness(KIND, snapshot.observed_at).due or any(login.lower() not in held for login in wanted)
+    return {"accounts": list(wanted), "due": behind and reached(snapshot.read_at + RETRY_AFTER)}
 
 
 def standing() -> Standing:

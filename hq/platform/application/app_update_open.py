@@ -16,7 +16,6 @@ that one repository.
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.utils import timezone
 
 lazy from hq.domains.jobs.models import JobState
 
@@ -82,7 +81,7 @@ def open_standing(repository: str, app: str) -> Standing | None:
     says what Renovate waits for."""
 
     if asked_at(repository) is not None:
-        said = controller_standing().cannot("", now=timezone.now())
+        said = controller_standing().cannot("")
         return _opening(f"{RENOVATE} is asked", said)
     run = last_run(repository)
     if run is None:

@@ -213,7 +213,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
-                    ("Listed until", when(last, estate.now)),
+                    ("Listed until", when(last)),
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
@@ -256,9 +256,9 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
     # declares, since that is the only thing left to compare against. Out of
     # date is ``freshness``'s word, so a page and this claim cannot disagree.
     for kind_key, newest in sorted(estate.latest_by_kind.items()):
-        if not freshness(kind_key, newest, estate.now).stale or unswept(kind_key):
+        if not freshness(kind_key, newest).stale or unswept(kind_key):
             continue
-        silent = since(newest, now=estate.now)
+        silent = since(newest)
         # Staleness is a statement about declarations, and a kind HQ declares
         # nothing of has none to be stale. An inventory also carries rows
         # written on their own schedule by something that is not the sweep;
@@ -691,7 +691,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
     found: list[Finding] = []
     for controller_id, connections in sorted(held.items()):
         node = by_id[controller_id]
-        since = when(min(fact_values(connection, UNREPORTED)[0] for connection in connections), estate.now)
+        since = when(min(fact_values(connection, UNREPORTED)[0] for connection in connections))
         found.append(
             Finding(
                 rule="connections-lost",
@@ -743,7 +743,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(
                 ("Report", refusal.action),
                 ("Reason", refusal.detail),
-                ("Last refused", when(refusal.refused_at, estate.now)),
+                ("Last refused", when(refusal.refused_at)),
             ),
             no_help_reason=cannot_run_commands(node.label),
             look_into=_controller(node.label),

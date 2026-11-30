@@ -569,7 +569,7 @@ def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) 
         return ""
     profile = run_profile(operation)
     if profile not in said:
-        said[profile] = automation_standing(profile).cannot("", now=timezone.now())
+        said[profile] = automation_standing(profile).cannot("")
     return said[profile]
 
 

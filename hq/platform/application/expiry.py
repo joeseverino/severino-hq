@@ -9,13 +9,13 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .derivations import holds_until, present
+from .derivations import clock, holds_until
 from .moments import moment
 
 DEFAULT_RENEWAL_WINDOW_DAYS = 30
 
 
-def days_until(when: datetime, now: datetime | None = None) -> int:
+def days_until(when: datetime) -> int:
     """Days left to the nearest day; negative only once past.
 
     Nearest rather than truncated, so a moment set N days ahead reads N a
@@ -24,7 +24,7 @@ def days_until(when: datetime, now: datetime | None = None) -> int:
 
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
-    left = (when - (now or present())).total_seconds() / 86400
+    left = (when - clock()).total_seconds() / 86400
     if left > 0:
         days = max(1, math.floor(left + 0.5))
         # N holds while N - 0.5 <= left; 1 holds until the moment itself.

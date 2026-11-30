@@ -86,7 +86,7 @@ def ask_logins(principal: Principal, *, asked_in: str) -> dict[str, Any]:
         login_profile(manifest): manifest for manifest in sorted(operation_registry().values(), key=lambda m: m.id)
     }
     for profile, machines in plays().items():
-        if automation_standing(profile).cannot("try its logins", now=timezone.now()):
+        if automation_standing(profile).cannot("try its logins"):
             continue
         hosts = list(machines)
         _operation, created = enqueue(

@@ -12,6 +12,7 @@ from django.test import SimpleTestCase
 
 from hq.platform.application.markup_testing import text
 
+from ..derivation_testing import frozen
 from ..moments import moment
 
 try:
@@ -133,8 +134,8 @@ class CorrectedCallSiteTests(SimpleTestCase):
 
         when = moment("2026-07-25T23:00:00-05:00")
         self.assertEqual(when, datetime(2026, 7, 26, 4, tzinfo=UTC))
-        now = datetime(2026, 7, 25, 12, tzinfo=UTC)
-        self.assertEqual(days_until(when, now), 1)
+        with frozen(datetime(2026, 7, 25, 12, tzinfo=UTC)):
+            self.assertEqual(days_until(when), 1)
 
     def test_a_non_text_pushed_at_is_a_metadata_error_not_a_crash(self):
         from hq.domains.projects import github

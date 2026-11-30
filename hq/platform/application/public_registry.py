@@ -415,7 +415,7 @@ def _due(record: Mapping[str, Any] | None, kind: str, now: datetime, *, force: b
         return True
     if kind in _UNCHANGING:
         return False
-    return force or freshness(kind, read_at, now).due
+    return force or freshness(kind, read_at).due
 
 
 def _moved(record: Mapping[str, Any], references: tuple[str, ...]) -> bool:
@@ -475,7 +475,7 @@ def _report(
     stored, kept, wanted, due = _pending(kind, key, subjects, now, force=force, moved=moved)
     dropped = set(kept) - set(wanted)
     current = stored is not None and (
-        kind not in _UNCHANGING or (stored.observed_at is not None and not freshness(kind, stored.observed_at, now).due)
+        kind not in _UNCHANGING or (stored.observed_at is not None and not freshness(kind, stored.observed_at).due)
     )
     if not due and not dropped and stored is not None and stored.reachable and current:
         return None

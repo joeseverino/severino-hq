@@ -172,7 +172,7 @@ def fresh[R: ReadingRow](estate: FindingEstate, row: type[R]) -> Iterator[Read[R
     """What ``read`` holds while its reading is young enough to judge."""
 
     for found in read(estate, row):
-        if not freshness(row.KIND, found.taken, estate.now).stale:
+        if not freshness(row.KIND, found.taken).stale:
             yield found
 
 
@@ -267,6 +267,6 @@ def unjudged(estate: FindingEstate, row: type[ReadingRow]) -> Iterator[Unjudged]
 
     refused = {node.id: held for node, held in refusals(estate)}
     for found in read(estate, row):
-        if found.taken is not None and freshness(row.KIND, found.taken, estate.now).stale:
+        if found.taken is not None and freshness(row.KIND, found.taken).stale:
             refusal = next((item for item in refused.get(found.node.id, ()) if item.action == READINGS_ACTION), None)
             yield Unjudged(found.node, found.taken, refusal)
