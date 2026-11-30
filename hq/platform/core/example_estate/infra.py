@@ -152,6 +152,16 @@ def certificate_expires_in(days: int) -> None:
     certificate.update(status={**certificate.get().status, **issued})
 
 
+def certificate_not_saved() -> None:
+    """The certificate HQ issues, its last pass refused by the vault item it writes its facts to."""
+
+    target = "onepassword-certificate-target"
+    said = f"1Password write for {target}: exit 1: [ERROR] invalid JSON provided"
+    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
+    facts = [{"target": target, "written": False, "detail": said}]
+    certificate.update(status={**certificate.get().status, "published_facts": facts})
+
+
 def _answering(ref, provider, endpoint, detail, reaches=()):
     # Each manages, as a set-up HQ's do, so every action is offered. Only a
     # controller applies one, and the estate has none.

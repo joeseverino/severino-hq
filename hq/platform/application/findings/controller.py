@@ -30,6 +30,7 @@ from .model import (
     LookInto,
     Said,
     cannot_run_commands,
+    distinct,
     fact_values,
     per_connection,
     reconcile_remedy,
@@ -609,6 +610,30 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
+def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A fact the controller writes from a record onto another store (a
+    certificate's fingerprint and files onto a 1Password item) that its last
+    pass did not write, in the step's own words: any record's
+    ``published_facts`` entry that carries a ``detail``."""
+
+    records = estate.by_key()
+    return distinct(
+        Finding(
+            rule="fact-not-saved",
+            **held.placed,
+            claim=f"Not saved to {fact['target']}",
+            severity=Tone.SERIOUS,
+            explanation=ended(str(fact["detail"])),
+            evidence=(("Item", str(fact["target"])),),
+            fixes=reconcile_remedy(held.record),
+        )
+        for resource in enabled_resources()
+        if (held := records.get(resource.key)) is not None
+        for fact in (resource.status or {}).get("published_facts") or ()
+        if isinstance(fact, dict) and fact.get("detail")
+    )
+
+
 def _settings(node: TopologyNode) -> str:
     """The settings HQ could not check, by the titles their form gives them."""
 
@@ -840,6 +865,16 @@ RULES: tuple[FindingRule, ...] = (
         no_help_reason="HQ cannot read this setting from the service.",
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "HQ cannot read back a setting it holds"},
+    ),
+    FindingRule(
+        "fact-not-saved",
+        "Facts not saved",
+        Tone.SERIOUS,
+        _not_saved,
+        gathered=True,
+        operator_action="Fix what the write said, then apply HQ's config to write it again.",
+        no_help_reason="HQ cannot tell what to change from what the write said.",
+        bars={Tone.SERIOUS: "the controller could not write a fact where its record says to"},
     ),
     FindingRule(
         "never-observed",

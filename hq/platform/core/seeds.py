@@ -262,6 +262,11 @@ def _certificate(days: int) -> Callable[[Any], None]:
     return seed
 
 
+def _not_saved(owner) -> None:
+    _estate(owner)
+    example_estate.infra.certificate_not_saved()
+
+
 def _retired(owner) -> None:
     """The example estate with an on-demand container stopped and another
     removed, each still proxied by name, so the machine's page and its
@@ -478,6 +483,8 @@ SEEDS: dict[str, Seed] = {
     "retired": Seed(_retired, _SET_UP),
     # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
     **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
+    # The certificate whose last pass could not write its facts to its vault item.
+    "certificate-not-saved": Seed(_not_saved, _SET_UP),
     **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),

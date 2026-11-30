@@ -93,6 +93,17 @@ HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
 # A certificate found as declared, on a reading older than its kind's cadence allows.
 OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}))
+# What the controller's write to a 1Password item said when it failed.
+NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON provided"
+
+
+def published(*facts: dict):
+    """The certificate HQ installs, with where its last pass wrote its facts."""
+
+    spec = {"domains": ["*.example.com"]}
+    return held("wildcard", "tls.certificate", spec=spec, status={"published_facts": list(facts)})
+
+
 SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 
@@ -250,6 +261,26 @@ EXAMPLES = (
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),
+    ),
+    Examples(
+        "fact-not-saved",
+        fires=(
+            estate(
+                published({"target": "example-vault", "written": False, "detail": NOT_SAVED}),
+                raises=(
+                    Raised(
+                        on("*.example.com", "Not saved to example-vault"),
+                        explanation=f"{NOT_SAVED}.",
+                        presses=(RECONCILE,),
+                    ),
+                ),
+            ),
+        ),
+        # Written, or already current.
+        quiet=(
+            estate(published({"target": "example-vault", "written": True, "fields": ["Fingerprint"]})),
+            estate(published({"target": "example-vault", "written": False, "fields": [], "material": "current"})),
+        ),
     ),
     Examples(
         "never-observed",
