@@ -13,7 +13,7 @@ import (
 
 // Each Worker on the account as Cloudflare runs it: its latest deployments
 // and each version in them with the tag its deploy gave it, the bindings of
-// what it serves, its custom domains and workers.dev address, whether its
+// what it serves, its custom domains and the account's workers.dev subdomain where it answers there, whether its
 // logs and traces are on, what Workers analytics counted of its invocations
 // this month, and, where a version binds HQ's answers dataset, how it
 // answered each route over the last day. Every call is one Workers Scripts
@@ -206,11 +206,9 @@ func (r *Registry) cloudflareWorker(ctx context.Context, client *cfapi.ClientWit
 	}
 	record.Previews = reach.PreviewsEnabled
 	if reach.Enabled {
-		subdomain, err := r.cloudflareWorkersSubdomain(ctx, client, account)
-		if err != nil {
+		if record.Subdomain, err = r.cloudflareWorkersSubdomain(ctx, client, account); err != nil {
 			return record, false, err
 		}
-		record.WorkersDev = name + "." + subdomain + ".workers.dev"
 	}
 	settings, err := cloudflareOptional[workerSettings](cloudflareResult(client.WorkerScriptSettingsGetSettingsWithResponse(ctx, account, name)))
 	if err != nil {

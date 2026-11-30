@@ -3944,7 +3944,7 @@
             },
             "type": "array"
           },
-          "workers_dev": {
+          "subdomain": {
             "default": "",
             "type": "string"
           },

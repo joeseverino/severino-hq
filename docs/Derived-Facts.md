@@ -28,7 +28,7 @@ A reading is declared once, in its source's module under
 class WorkerRecord(ObservationRecord):
     name: str
     domains: tuple[str, ...] = ()
-    workers_dev: str = ""
+    subdomain: str = ""
 
 
 ObservationSpec(

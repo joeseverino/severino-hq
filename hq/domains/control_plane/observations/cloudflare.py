@@ -151,11 +151,11 @@ class WorkerRecord(ObservationRecord):
     # Its custom domains (List Domains,
     # https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/).
     domains: tuple[str, ...] = ()
-    # Its workers.dev address while it answers there, else "" (Get Worker
-    # subdomain and the account's subdomain,
+    # The account's workers.dev subdomain while the Worker answers there,
+    # else "" (Get Worker subdomain and the account's subdomain,
     # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/),
     # and whether its versions answer at preview URLs there.
-    workers_dev: str = ""
+    subdomain: str = ""
     previews: bool = False
     bindings: tuple[WorkerBindingRecord, ...] = ()
     # Whether Workers Logs and Traces are on (Get Script Settings,
@@ -170,11 +170,27 @@ class WorkerRecord(ObservationRecord):
     cpu_time_p99_us: float | None = _INVOCATIONS
     answers: tuple[WorkerAnswersRecord, ...] | None = _INVOCATIONS
 
+    @property
+    def workers_dev(self) -> str:
+        """Its workers.dev address while it answers there, else ""."""
+
+        return workers_dev_address(self.name, self.subdomain)
+
+
+def workers_dev_address(name: str, subdomain: str) -> str:
+    """Where Cloudflare serves the Worker ``name`` under the account's
+    workers.dev ``subdomain``, or "" without one."""
+
+    return f"{name}.{subdomain}.workers.dev" if subdomain else ""
+
 
 def worker_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
     """The names a Worker answers at: its custom domains, then workers.dev."""
 
-    return _present(record.get("domains") or (), record.get("workers_dev"))
+    return _present(
+        record.get("domains") or (),
+        workers_dev_address(str(record.get("name") or ""), str(record.get("subdomain") or "")),
+    )
 
 
 def _deployed(record: Mapping[str, Any]) -> str:

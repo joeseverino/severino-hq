@@ -205,7 +205,7 @@ def zone():
                     "versions": [{"id": "example-version-before", "number": 13, "percentage": 100, "tag": ""}],
                 },
             ],
-            "workers_dev": "hq-events.example-account.workers.dev",
+            "subdomain": "example",
             "bindings": [
                 {"type": "durable_object_namespace", "name": "HUB"},
                 {"type": "analytics_engine", "name": "ANSWERS"},
@@ -245,7 +245,7 @@ def zone():
                 },
             ],
             "domains": [f"site.{ZONE}"],
-            "workers_dev": "example-site.example-account.workers.dev",
+            "subdomain": "example",
             "previews": True,
             "bindings": [{"type": "assets", "name": "ASSETS"}, {"type": "d1", "name": "DB"}],
             "logs": True,

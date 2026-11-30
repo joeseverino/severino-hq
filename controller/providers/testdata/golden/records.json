@@ -295,8 +295,8 @@
       "name": "example",
       "previews": true,
       "requests": 1,
-      "traces": true,
-      "workers_dev": "example"
+      "subdomain": "example",
+      "traces": true
     }
   ],
   "cloudflare.zone": [

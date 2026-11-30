@@ -2022,8 +2022,8 @@ type CloudflareWorkerRecord struct {
 	Name          string                                   `json:"name"`
 	Previews      bool                                     `json:"previews,omitempty"`
 	Requests      *int                                     `json:"requests,omitempty"`
+	Subdomain     string                                   `json:"subdomain,omitempty"`
 	Traces        bool                                     `json:"traces,omitempty"`
-	WorkersDev    string                                   `json:"workers_dev,omitempty"`
 }
 
 // CloudflareWorkerWorkerAnswersRecord How many requests to one route the Worker answered with one status.

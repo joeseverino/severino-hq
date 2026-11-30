@@ -45576,6 +45576,7 @@
                   "status",
                   "status_code",
                   "sub",
+                  "subdomain",
                   "subnets",
                   "tags",
                   "target",
@@ -45601,7 +45602,6 @@
                   "website",
                   "window_hours",
                   "window_start",
-                  "workers_dev",
                   "working_dir",
                   "zone"
                 ]

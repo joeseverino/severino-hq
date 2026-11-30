@@ -126,7 +126,7 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if !slices.Equal(events.Bindings, bindings) {
 		t.Errorf("bindings %+v", events.Bindings)
 	}
-	if events.WorkersDev != "example-events.example-account.workers.dev" || events.Previews || len(events.Domains) != 0 || events.Logs || !events.Traces {
+	if events.Subdomain != "example-account" || events.Previews || len(events.Domains) != 0 || events.Logs || !events.Traces {
 		t.Errorf("addresses and settings %+v", events)
 	}
 	if *events.Requests != 120 || *events.Errors != 3 || *events.CPUTimeUs != 91_000 || *events.CPUTimeP50Us != 206 || *events.CPUTimeP99Us != 1800.5 {
@@ -136,7 +136,7 @@ func TestWorkersReadDeploymentsAddressesSettingsAndUsage(t *testing.T) {
 	if len(quiet.Deployments) != 0 || *quiet.Requests != 0 || *quiet.Errors != 0 || *quiet.CPUTimeUs != 0 || quiet.CPUTimeP50Us != nil {
 		t.Errorf("%+v", quiet)
 	}
-	if !slices.Equal(quiet.Domains, []string{"site.example.com"}) || quiet.WorkersDev != "" || !quiet.Previews || !quiet.Logs || quiet.Traces {
+	if !slices.Equal(quiet.Domains, []string{"site.example.com"}) || quiet.Subdomain != "" || !quiet.Previews || !quiet.Logs || quiet.Traces {
 		t.Errorf("addresses and settings %+v", quiet)
 	}
 	if asked := fake.count("GET", "/accounts/acct/workers/subdomain"); asked != 1 {

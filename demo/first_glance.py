@@ -233,7 +233,7 @@ def _deployed_worker(record: dict) -> dict:
     the site taken off workers.dev."""
 
     if record["name"] != inbound_worker.SETTINGS["name"]:
-        return {**record, "workers_dev": ""}
+        return {**record, "subdomain": ""}
     answers = [{**answer, "status": 202} if answer["route"] == "/tailscale" else answer for answer in record["answers"]]
     latest = record["deployments"][0]
     versions = [{**version, "tag": inbound_worker.deploy_tag()} for version in latest["versions"]]

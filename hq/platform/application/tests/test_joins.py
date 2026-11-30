@@ -96,7 +96,7 @@ WORKER = {
     "connection_ref": CLOUDFLARE,
     "name": "example-site",
     "domains": ["example.com"],
-    "workers_dev": "example-site.example-account.workers.dev",
+    "subdomain": "example-account",
 }
 ACCESS = {
     "connection_ref": CLOUDFLARE,
