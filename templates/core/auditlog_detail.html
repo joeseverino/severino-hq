@@ -26,7 +26,7 @@
 {% if extra %}
 {% section "Metadata" %}
   {% facts label="Metadata" %}
-    {% for key, value in extra.items %}{% fact key %}{{ value|or_empty }}{% endfact %}{% endfor %}
+    {% for key, shown in extra.items %}{% fact key value=shown.0|or_empty url=shown.1 %}{% endfor %}
   {% endfacts %}
 {% endsection %}
 {% endif %}

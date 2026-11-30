@@ -1,6 +1,7 @@
 """The audit pages: the log, a change, one entry, and the registry command."""
 
 from django.urls import reverse
+from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.projects.models import Project
@@ -36,3 +37,23 @@ class AuditDetailPageTests(SignedInTestCase):
 
                 self.assertEqual(page.status_code, 200)
                 self.assertNotIn("about", page.context)
+
+    def test_a_metadata_value_naming_a_thing_reads_as_that_thing(self):
+        """A refusal's code reads as the words it declares, and a command by its
+        title opening its page, never as the codes the row stores."""
+
+        from hq.platform.application.action_links import command_url
+        from hq.platform.application.capabilities import capability_title
+        from hq.platform.application.refusal_codes import Code
+
+        command = "app_update.open"
+        row = AuditLog.objects.create(
+            action=AuditLog.Action.DENIED,
+            object_type="Access denied",
+            metadata={"reason": Code.DENIED_BY_POLICY.value, "capability": command},
+        )
+
+        extra = self.client.get(reverse("core:audit_detail", args=[row.pk])).context["extra"]
+
+        self.assertEqual(extra["Reason"], (capfirst(Code.DENIED_BY_POLICY.said), ""))
+        self.assertEqual(extra["Capability"], (capability_title(command), command_url(command)))

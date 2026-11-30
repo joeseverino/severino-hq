@@ -1,7 +1,8 @@
 """The audit log and one entry in it."""
 
+from collections.abc import Mapping
 from functools import cached_property
-from typing import override
+from typing import Any, override
 
 from django.core.exceptions import ValidationError
 from django.urls import reverse_lazy
@@ -191,6 +192,32 @@ class AuditLogListView(ListPageMixin, TemplateView):
         return self.request.GET.get("awaiting") == "1"
 
 
+# The kind of thing each metadata value names, by its key: its words and page
+# are ``entity_link``'s, never its stored code. No declaration of the metadata
+# keys exists to hold this: each writer names its own keys.
+_NAMES: Mapping[str, Kind] = {
+    "capability": Kind.CAPABILITY,
+    "controller_id": Kind.CONTROLLER,
+    "device": Kind.DEVICE,
+    "provider": Kind.PROVIDER,
+    "reason": Kind.REFUSAL,
+}
+
+
+def metadata_rows(metadata: Mapping[str, Any]) -> dict[str, tuple[str, str]]:
+    """Each metadata fact the rows above leave unsaid, by its label: its value
+    in words, and the page of the thing it names where it names one."""
+
+    rows = {}
+    for key, value in sorted(metadata.items()):
+        if key in _STATED_ABOVE:
+            continue
+        kind = _NAMES.get(key)
+        link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None
+        rows[path_words((key,))] = (link.label, link.url) if link is not None else (value_words(value), "")
+    return rows
+
+
 # The metadata an event's page says in rows of their own rather than under
 # "Metadata": who acted, through which door and who approved it are the Who row's.
 # What started it is the chain's, and the record it is about the About row's.
@@ -290,11 +317,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         if subject := _subject(event):
             context["about"] = (entity_link(Kind.RESOURCE, subject).label, about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
-        context["extra"] = {
-            path_words((key,)): value_words(value)
-            for key, value in sorted(metadata.items())
-            if key not in _STATED_ABOVE
-        }
+        context["extra"] = metadata_rows(metadata)
 
         approval = self.held_approval
         if approval is not None:

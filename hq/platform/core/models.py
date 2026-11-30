@@ -19,12 +19,13 @@ from hq.platform.application.tone import Tone, TonedChoices
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.labels import dotted, plural
+lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.release_snapshots import loaded as loaded_snapshot
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
 from .stored_json import StoredJSONField
-lazy from .audit import audited_labels, subject_kind
+lazy from .audit import CONNECTION_AUDIT_TYPE, audited_labels, subject_kind
 
 
 @functools.cache
@@ -245,6 +246,9 @@ class AuditLog(models.Model):
         subject = str((self.metadata or {}).get("subject") or "")
         if subject and self.object_repr == subject and (kind := subject_kind(self.object_type)):
             return entity_link(kind, subject).label
+        # A row about a connection is about the one its row went through.
+        if self.object_type == CONNECTION_AUDIT_TYPE and self.connection:
+            return entity_link(Kind.CONNECTION, self.connection).label
         return self.object_repr
 
     @property
