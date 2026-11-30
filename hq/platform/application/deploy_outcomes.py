@@ -36,6 +36,12 @@ def outcome(deployment: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return declared().get(str(deployment.get("outcome") or ""))
 
 
+def ended(deployment: Mapping[str, Any]) -> bool:
+    """Whether its deploy ended: it reported a declared outcome, or GitHub holds an end state."""
+
+    return outcome(deployment) is not None or str(deployment.get("state") or "") in _STATES
+
+
 def production(deployment: Mapping[str, Any]) -> str:
     """What production ran once its deploy ended, in deploy/outcomes.json's
     word: its declared outcome's, or, for a deploy that declares none, the
