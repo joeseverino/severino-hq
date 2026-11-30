@@ -48,6 +48,7 @@ from hq.platform.application.github_findings import configured
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.read_requests import forced_reads
 from hq.platform.application.references import Kind
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
@@ -89,6 +90,7 @@ def settle(owner) -> list[str]:
     _swept_since()
     _file_dropped_receipts(person)
     _cost_handed_down(person)
+    _read_what_was_asked()
     return _left_on_purpose(person)
 
 
@@ -215,6 +217,23 @@ def _swept_since() -> None:
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
     # The host's event reader, running again, says it is listening.
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {})
+
+
+def _read_what_was_asked() -> None:
+    """The controller's read of what each read still asked for forces (the
+    host's event reader, heard again, asks for what it may have missed), each
+    reading as HQ holds it: a static copy never moves on, so a page would
+    show that read under way forever."""
+
+    forced = {kind for read in forced_reads() for kind in read.kinds or ()}
+    now = stamp()
+    payload = {
+        kind: {"ok": True, "records": [{**record, "read_at": now} for record in records]}
+        for kind, records in ProviderInventory.objects.filter(kind__in=forced).values_list("kind", "records")
+    }
+    if payload:
+        with doors.controller(READINGS_ACTION):
+            bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
 
 
 def _installed(record: dict) -> dict:

@@ -295,6 +295,17 @@ class DemoSiteTests(unittest.TestCase):
         live = {anchor: sorted(pages)[:3] for anchor, pages in shown.items() if anchor in raised - kept}
         self.assertEqual(live, {})
 
+    def test_no_page_shows_work_under_way(self):
+        # A saved copy never moves on, so work drawn under way would stay so.
+        # The component catalog draws its own examples.
+        under_way = sorted(
+            page.relative_to(OUT).as_posix()
+            for page in OUT.rglob("*.html")
+            if page.relative_to(OUT).parts[0] != "design"
+            and re.search(r'data-ask-state="(?:queued|running)"', page.read_text(encoding="utf-8"))
+        )
+        self.assertEqual(under_way[:10], [])
+
     def test_the_playbooks_open_healthy_with_an_approved_run_finished(self):
         # Playbooks and Jobs say nothing failed or alarming at first glance:
         # no warning or error notice and no failed scan. A playbook Playbooks

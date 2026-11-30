@@ -51,7 +51,10 @@ controller reports HQ's own pages use. It:
   the alert no release fixes dismissed on GitHub;
 - hears the host's event reader again;
 - files the dropped-in receipt against its expense, and writes the handed-down
-  gear as costing nothing.
+  gear as costing nothing;
+- has the controller read what each read still asked for forces (the event
+  reader, heard again, asks for what it may have missed), so no read stands
+  under way.
 
 It dismisses nothing. What is left is left on purpose, declared in
 `first_glance.py` by the keys its findings' rules give them: two image
@@ -143,7 +146,8 @@ so Scalar does not offer GitHub Pages as one.
 - Every address with a query a page links opens a saved copy, and so does
   each one those copies and the command center's answers link.
 - A row's Refresh and the dashboard's say the demo can't read it again,
-  never that the request failed or that something was saved.
+  never that the request failed or that something was saved. No page outside
+  the Design page draws work under way.
 - A filter ticked in a list's toolbar opens its saved copy, ticked, and
   typing in the list's own search says the demo can't, leaving the page and
   what was typed in place.
