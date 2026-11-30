@@ -25,6 +25,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.urls import Resolver404, resolve
 
+from demo.serve import serving
 from hq.platform.application import fragments
 from hq.platform.core import append_only, seeds
 from hq.platform.core.outside_requests import connections_of_its_own
@@ -78,6 +79,7 @@ from tools.look.base import (
     tree_changed,
     tree_of,
 )
+from tools.look.demo import demo_address, is_demo, site
 from tools.look.posts import Posted, is_post, posted
 from tools.look.records import EstatePages
 from tools.look.reference import (
@@ -223,6 +225,8 @@ class Look(States):
     tree_store: Path
     # Each estate page asked for by its address, the pages followed added.
     addresses: dict[str, str]
+    # Where the saved demo is served, when a demo page is asked.
+    demo_origin: str
     estate_client: Client | None
     # Every page asked, this process's share of them as (i, n), and the
     # processes of the other shares it started (`shares`).
@@ -319,6 +323,11 @@ class Look(States):
         estate = [estate_name(path) for path in navigation()]
         cls.addresses = {name: estate_path(name) for name in {*estate, *filter(is_estate, pages)}}
         cls.addresses |= {name: posted(name).address() for name in filter(is_post, pages)}
+        cls.addresses |= {name: demo_address(name) for name in filter(is_demo, pages)}
+        # The saved demo, served as a static host serves it, while the class looks.
+        cls.demo_origin = (
+            cls.enterClassContext(serving(site(_asked().text("seed")))) if any(map(is_demo, pages)) else ""
+        )
         entries = catalog_pages(pages)
         cls.entries = frozenset(entries)
         cls.lists = tuple(name for name in derived_pages() if name in pages)
@@ -330,6 +339,8 @@ class Look(States):
         # from its region's own request, which only a server answers, so a
         # dialog asked for on a page answered from memory is served too.
         served = any(is_estate(name) or is_post(name) for name in pages) or bool(_listed("dialog"))
+        # What the estate or the demo answered each address the browser asked.
+        cls.answered = {}
         cls.estate_client = cls.serve_estate() if served else None
         return rendered
 
@@ -365,9 +376,10 @@ class Look(States):
         except LookupError:
             cls.refuse(f"--as viewer: the {seed} set holds no viewer; --seed showcase does")
         sign_in(client, person)
-        cls.answered = {}
         return client
 
+    # Whether the page in the browser is the saved demo's (``demo``).
+    on_demo = False
     # Whether the page in the browser is the example estate's. A stress page
     # and an estate page can share an address (`projects`), so the address
     # alone cannot say whose it is.
@@ -389,6 +401,13 @@ class Look(States):
         # A region of another page asks the server for that page's region,
         # where a page in memory would answer it whole.
         another_region = _REGION in request.headers and parts.path != urlsplit(self.page.url).path
+        if self.on_demo and not parts.path.startswith(LIFTED):
+            # Every file a demo page asks for is the static host's, its own
+            # copies of HQ's assets included.
+            response = route.fetch(url=f"{self.demo_origin}{parts.path}{f'?{parts.query}' if parts.query else ''}")
+            self.answered[_address(request.url)] = (response.status, "")
+            route.fulfill(response=response)
+            return
         if (
             self.estate_client is None
             or parts.path.startswith((settings.STATIC_URL, LIFTED))
@@ -432,7 +451,8 @@ class Look(States):
 
     @override
     def open(self, name, width):
-        if is_estate(name):
+        self.on_demo = is_demo(name)
+        if is_estate(name) or self.on_demo:
             self.visit(self.addresses[name], width)
         elif is_post(name):
             self.sending = posted(name)

@@ -35,6 +35,7 @@ from tools.browser.widths import (
     PHONE_SCREEN,
 )
 from tools.look import runs, shares
+from tools.look.demo import demo_pages, is_demo
 from tools.look.posts import is_post, post_names
 from tools.look.reference import (
     REFERENCE,
@@ -228,7 +229,7 @@ def catalog_pages(asked) -> dict[str, str]:
     entry is the one name ``_pages`` hands on that is no other kind."""
 
     known = {*_named(), *post_names()}
-    entries = {name for name in asked if not is_estate(name) and name not in known}
+    entries = {name for name in asked if not is_estate(name) and not is_demo(name) and name not in known}
     if not entries:
         return {}
     return {name: catalog.page(name) for name in catalog.PAGES if name in entries}
@@ -254,6 +255,10 @@ def _pages(asked: tuple[str, ...], records: task.Records | None) -> list[str]:
     offers its entries too. Without ``records``, a name only the estate drawn
     resolves is left out, and a record's address is taken unchecked."""
 
+    saved = demo_pages(tuple(filter(is_demo, asked)), _asked().text("seed")) if any(map(is_demo, asked)) else []
+    asked = tuple(name for name in asked if not is_demo(name))
+    if not asked:
+        return saved
     named, posts = _named(), post_names()
     if records is None:
         asked = tuple(name for name in asked if name not in task.naming_records(asked))
@@ -270,7 +275,7 @@ def _pages(asked: tuple[str, ...], records: task.Records | None) -> list[str]:
     except task.PageRefused as refused:
         raise AssertionError(f"{refused}\n{_rerun(refused.instead)}") from None
     # An estate page is found as its address, which no page known by name begins as.
-    return [estate_name(page) if page.startswith("/") else page for page in found]
+    return [*saved, *(estate_name(page) if page.startswith("/") else page for page in found)]
 
 
 @functools.cache
@@ -422,7 +427,9 @@ def _estate_flags_reach(asked: tuple[str, ...], pages: list[str]) -> None:
     ]
     if not set_off or "all" in asked:
         return
-    theirs = [page for page in pages if page in asked and not is_estate(page) and not is_post(page)]
+    theirs = [
+        page for page in pages if page in asked and not any(drawn(page) for drawn in (is_estate, is_demo, is_post))
+    ]
     if not theirs:
         return
     instead = {}

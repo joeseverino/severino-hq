@@ -1342,6 +1342,13 @@ page that answers anything but 200 fails the run. A query rides on the page's na
 server answers, so a page drawn from its query (Command Center's results, a
 filtered list) is a name like any other.
 
+A page named `demo/<path>` is the saved demo's: the task builds the seed's demo
+first (`demo:build`, which does nothing while the site is newer than its
+sources) and the look asks every file of the page from that site served as
+`browser:demo` serves it, so a check judges what a visitor of the published
+demo draws, its policy and scripts included. `demo/all` is each page
+`browser:demo` loads.
+
 A look of many pages (`all`) is split among processes, each with its own
 browser and a copy of the test database, its pages dealt as CI deals a
 browser gate's sweep (`tools/look/shares.py`). Each says
