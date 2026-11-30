@@ -208,6 +208,13 @@ class ProviderSight:
         )
 
     @property
+    def answered_at(self) -> datetime | None:
+        """When a read of its own kinds, never a part of another's, last answered through it."""
+
+        read = (seen.observed_at for seen in self.sights if seen.source != "part" and Standing.of(seen).read)
+        return max(filter(None, read), default=None)
+
+    @property
     def listed(self) -> tuple[Sight, ...]:
         """The sights the row names, see ``Sight.listed``."""
 
@@ -234,7 +241,7 @@ class ProviderSight:
     def granted(self) -> tuple[str, ...]:
         """Each permission a read through it proves its credential holds, sorted."""
 
-        read = (sight for sight in self.sights if sight.state in (READABLE, PARTIAL))
+        read = (sight for sight in self.sights if Standing.of(sight).read)
         return tuple(sorted({name for sight in read for name in sight.permissions if name not in sight.missing}))
 
     @property

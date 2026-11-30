@@ -36,7 +36,7 @@ from .contracts import (
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standing
 lazy from ..entity_links import link_url
-lazy from .credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, read_through
+lazy from .credential_sight import Standing, read_through
 
 # The family the controller observes on HQ's behalf. It leads every inventory
 # because it is the one the page is about; the gateways beside it are the
@@ -478,8 +478,7 @@ def _read_through(instance: ConnectionInstance) -> ConnectionInstance:
     found = read_through(instance.kind, instance.label) if instance.observed_at is None else None
     if found is None:
         return instance
-    failed = [seen.tried_at for seen in found.sights if seen.state in (REFUSED, UNREADABLE) and seen.tried_at]
-    read = [seen.observed_at for seen in found.sights if seen.state in (READABLE, PARTIAL) and seen.observed_at]
-    if not failed and not read:
+    failed = [seen.tried_at for seen in found.sights if Standing.of(seen).failed and seen.tried_at]
+    if not failed and found.answered_at is None:
         return instance
-    return replace(instance, status=Tone.SERIOUS if failed else Tone.GOOD, observed_at=max(read or failed))
+    return replace(instance, status=Tone.SERIOUS if failed else Tone.GOOD, observed_at=found.answered_at or max(failed))

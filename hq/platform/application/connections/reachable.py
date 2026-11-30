@@ -47,7 +47,7 @@ from .contracts import (
     ConnectionLink,
     ConnectionSpec,
 )
-from .lifecycle import WORKING, connection_standing, probed
+from .lifecycle import WORKING, connection_standing, last_seen, probed
 from .setup import guide_url
 lazy from .. import derived_reads
 lazy from ..answers.path import HopRow
@@ -81,10 +81,11 @@ class ConnectionReading:
     reachable: bool
     probed: bool
     detail: str
-    # When a controller last reported it. See ``probed_at``.
+    # When it was last heard from (``lifecycle.last_seen``). See ``probed_at``.
     observed_at: datetime
-    # When it was last probed, where that trails the report: an SSH connection
-    # is probed on its own clock and carried between probes.
+    # When it was last probed, where that trails ``observed_at``: an SSH
+    # connection is probed on its own clock and carried between probes, and a
+    # reading through a connection can answer after its probe.
     probed_at: datetime | None = None
     # The machines this reaches, as (name, url): what a credential opens.
     machines: tuple[tuple[str, str], ...] = ()
@@ -248,8 +249,8 @@ def connection_readings() -> tuple[ConnectionReading, ...]:
             probed=row.probed,
             detail=row.detail,
             cause=row.cause,
-            observed_at=row.reported_at or row.observed_at,
-            probed_at=(row.observed_at if row.reported_at and row.reported_at > row.observed_at else None),
+            observed_at=(seen := last_seen(row)),
+            probed_at=row.observed_at if seen > row.observed_at else None,
             machines=_machines_reached(row, known, located),
             resources=tuple(sorted(using.get(row.connection_ref, ()))),
             named=tuple(sorted(named.get(row.connection_ref, ()))),

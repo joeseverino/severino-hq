@@ -212,6 +212,22 @@ class DerivationTests(TestCase):
         self.assertEqual(refs, ["a-portainer", "a-broken-one"])
         self.assertIn(f"({Lifecycle.UNREACHABLE.label.lower()})", labels["a-broken-one"])
 
+    def test_a_reading_that_answered_through_a_connection_keeps_it_current(self):
+        """An answer through a connection proves its credential worked when it
+        came, so a probe long past is out of date only while nothing answers."""
+
+        from unittest import mock
+
+        from ..connections.lifecycle import WORKING, connection_standing
+
+        with mock.patch("django.utils.timezone.now", return_value=timezone.now() - timedelta(days=30)):
+            sweep(A_PORTAINER)
+        row = ProviderConnection.objects.get()
+        self.assertEqual(connection_standing(row), Lifecycle.STALE)
+
+        store(CONTAINER_KIND)
+        self.assertIn(connection_standing(row), WORKING)
+
     def test_menus_are_empty_before_the_first_sweep(self):
         """And the fields stay typeable. An empty menu is a smaller failure
         than one that cannot describe what already exists."""
