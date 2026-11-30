@@ -15,12 +15,13 @@ from typing import Any
 from django.utils import timezone
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import InboundSource, OperationRequest
+from hq.domains.control_plane.models import InboundSource
 from hq.domains.jobs.models import JobState
 
-from .cadence import WorkerStanding, controller_standing, every_sweep
+from .cadence import CONTROLLER_REFRESH, WorkerStanding, controller_standing, every_sweep
 from .card_items import Answer
 from .connections.credential_sight import Standing
+from .doors import NOBODY
 from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
 from .moments import Span
@@ -29,22 +30,12 @@ from .references import Kind
 from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
 from .ui import counted
+from .work_runs import JOB, WorkRun, controllers_waiting
 lazy from . import inbound_findings
-lazy from .capabilities import capability_words
 lazy from .findings.derived import estate_findings, finding_key
 lazy from .hq_context.sight_part import sight
 lazy from .problems import About, problems_of
 lazy from .security import Principal
-
-
-@dataclass(frozen=True, slots=True)
-class QueuedWork:
-    """One thing waiting for the controller: a change to a record, or a refresh someone asked for."""
-
-    record: EntityLink
-    action: str
-    state: str
-    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,19 +55,16 @@ class ControllerPage:
     # The oldest reading was last tried longer ago than its kind may age:
     # sweeps are not landing.
     overdue: bool
-    queue: tuple[QueuedWork, ...]
-    asked: tuple[QueuedWork, ...]
-
-    @property
-    def waiting(self) -> tuple[QueuedWork, ...]:
-        return self.queue + self.asked
+    # The operations it has to take or is taking, then the reads asked of it.
+    waiting: tuple[WorkRun, ...]
 
     @property
     def pending(self) -> Answer:
         """What waits, counted in words: the controller's next work, calm,
         since its lateness is the next read's to say."""
 
-        counts = ((len(self.queue), "change"), (len(self.asked), "refresh"))
+        reads = sum(run.kind == CONTROLLER_REFRESH.name for run in self.waiting)
+        counts = ((len(self.waiting) - reads, "change"), (reads, "refresh"))
         return Answer(get_text_list([counted(count, noun) for count, noun in counts if count], "and") or "Nothing")
 
     @property
@@ -102,19 +90,6 @@ def controller_page(now: datetime | None = None) -> ControllerPage:
     age = verdict.get("age_seconds")
     interval = int(verdict.get("interval_seconds") or 0)
     due = bool(verdict.get("due"))
-    queue = tuple(
-        QueuedWork(
-            record=entity_link("resource", operation.resource.key),
-            action=operation.get_action_display(),
-            state=operation.get_state_display(),
-            created_at=operation.created_at,
-        )
-        for operation in OperationRequest.objects.filter(
-            state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
-        )
-        .select_related("resource")
-        .order_by("created_at")[:50]
-    )
     every = timedelta(seconds=interval)
     oldest = min(
         ((row, at) for row, at in tried if every_sweep(row.sight.kind)), key=lambda pair: pair[1], default=None
@@ -128,12 +103,11 @@ def controller_page(now: datetime | None = None) -> ControllerPage:
         readings=readings,
         oldest=oldest[0] if oldest else None,
         overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1], now).stale,
-        queue=queue,
-        asked=tuple(map(_refresh, forced_reads())),
+        waiting=(*controllers_waiting(), *map(_refresh, forced_reads())),
     )
 
 
-def _refresh(read: ForcedRead) -> QueuedWork:
+def _refresh(read: ForcedRead) -> WorkRun:
     """An asked refresh as the work it waits as: what it reads, by name."""
 
     if read.connection_ref:
@@ -142,11 +116,20 @@ def _refresh(read: ForcedRead) -> QueuedWork:
         record = EntityLink(label=kind_label(read.kind), kind=read.kind, title=read.kind)
     else:
         record = EntityLink(label="Every connection")
-    return QueuedWork(
-        record=record,
-        action=capability_words("infrastructure.controller.refresh"),
-        state=JobState.QUEUED.label,
+    return WorkRun(
+        source=JOB,
+        id="",
+        title=CONTROLLER_REFRESH.words(),
+        kind=CONTROLLER_REFRESH.name,
+        state=JobState.QUEUED,
+        word=JobState.QUEUED,
+        note="",
+        by=NOBODY,
         created_at=read.requested_at,
+        started=None,
+        finished=None,
+        duration=None,
+        record=record,
     )
 
 

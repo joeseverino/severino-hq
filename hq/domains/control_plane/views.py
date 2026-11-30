@@ -60,7 +60,7 @@ from hq.platform.application.tables import Cell, DataTable, Group, Row, TableCol
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
-from hq.platform.application.work_runs import run_rows
+from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.derivations import every_revision
@@ -274,11 +274,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
     @override
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        listed = changes(OperationRequest.objects.all(), 12)
-        context["changes"] = [
-            {"resource": operation.resource.key, "run": run}
-            for operation, run in zip(listed, run_rows(listed), strict=True)
-        ]
+        context["changes"] = run_rows(changes(OperationRequest.objects.all(), 12))
         context["provider_catalog"] = describe_providers()
         records = context["records"] = record_list(
             self.records,
@@ -297,7 +293,7 @@ class InfrastructureListView(RecordListMixin, TemplateView):
         context["changed"] = DataTable(
             "Recent changes",
             CHANGE_COLUMNS,
-            tuple(Row(_change_cells(change)) for change in context["changes"]),
+            tuple(Row(change_cells(run)) for run in context["changes"]),
         )
         return context
 
@@ -339,13 +335,12 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     )
 
 
-def _change_cells(change: dict) -> tuple[Cell, ...]:
-    """A change's row: its record, what was asked, how it ended, who asked and when."""
+def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
+    """A change's row: its record, what was asked, how it ended or stands, who asked and when."""
 
-    asked = change["run"]
     note = Truncator(asked.note).chars(_NOTE_SHOWN)
     return (
-        Cell.of(entity_link("resource", change["resource"])),
+        Cell.of(asked.record),
         Cell(asked.title),
         replace(Cell.state(asked.word), parts=(Cell(note),) if note else ()),
         Cell(asked.by.words),

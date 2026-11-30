@@ -9,18 +9,12 @@ from hq.platform.application.connections.setup import docs_url
 from hq.platform.application.controller_page import controller_page, controller_problems
 from hq.platform.application.hq_context.sight_part import sight
 from hq.platform.application.inbound_events import channel_standing, setup_guide
-from hq.platform.application.moments import when
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
-from hq.platform.application.tables import Cell, DataTable, TableColumn
+from hq.platform.application.tables import DataTable, Row
 
-PENDING = (
-    TableColumn("Record", kind="identifier", cell=lambda work: Cell.of(work.record)),
-    TableColumn("Change", drop=2, cell=lambda work: Cell(work.action)),
-    TableColumn("State", kind="status", css="key-col", cell=lambda work: Cell(work.state)),
-    TableColumn("Asked", kind="status", drop=1, cell=lambda work: Cell(when(work.created_at))),
-)
+from .views import CHANGE_COLUMNS, change_cells
 
 
 class ControllerView(PageMixin, TemplateView):
@@ -53,6 +47,8 @@ class ControllerView(PageMixin, TemplateView):
         context["sight"] = sight()
         listener = context["listener"] = channel_standing(InboundSource.WORKER)
         context["listener_guide"] = setup_guide(listener)
-        context["pending"] = DataTable.of("Pending", PENDING, controller.waiting)
+        context["pending"] = DataTable(
+            "Pending", CHANGE_COLUMNS, tuple(Row(change_cells(run)) for run in controller.waiting)
+        )
         context["start_guide"] = docs_url("Install.md", "11-the-controllers-first-reading")
         return context

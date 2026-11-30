@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -43,6 +43,9 @@ lazy from .labels import dotted
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
+
+if TYPE_CHECKING:
+    from .entity_links import EntityLink
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -316,6 +319,8 @@ class WorkRun:
     effect: str = ""
     # What its reader may do to it where it is listed (``automation_runs.listed_with_actions``).
     actions: tuple[Any, ...] = ()
+    # The record an operation is queued against, or what a read asked for reads; None for a job.
+    record: EntityLink | None = None
 
     @property
     def tone(self) -> Tone:
@@ -565,6 +570,14 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
     ]
 
 
+def controllers_waiting(limit: int = 50) -> list[WorkRun]:
+    """The operations the controller has to take or is taking, oldest first:
+    every action but a run or a scan, which HQ's playbook worker takes."""
+
+    waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=_LISTED)
+    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
+
+
 def run_of(operation_id: str, now: datetime | None = None) -> tuple[WorkRun, OperationRequest] | None:
     """The run or scan ``operation_id`` names as its page shows it, with its
     record; None for an id no listed run has."""
@@ -788,6 +801,7 @@ def _run_row(
         duration=_seconds(started, finished or (operation.lease_expires_at if lapsed else now)),
         evidence=evidence,
         effect=str((operation.resource.spec or {}).get("effect", "")),
+        record=entity_link(Kind.RESOURCE, operation.resource.key),
     )
 
 
