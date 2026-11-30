@@ -436,9 +436,7 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
 
     flow = None
     if command.finding:
-        offered = finding_run(capability_name(manifest.id), command.finding, consent(consented).principal)
-        if offered is None:
-            raise PolicyError("That finding does not offer this run now, so nothing ran.")
+        finding_run(capability_name(manifest.id), command.finding, consent(consented).principal)
         flow = FINDING_RUN.flow(command.finding)
     bound = _bound(manifest, command)
     return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flow=flow)

@@ -32,6 +32,7 @@ from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import field_label
 from hq.platform.application.pages import RouteNamed, page_context
 from hq.platform.application.payload_words import value_words
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
@@ -400,10 +401,10 @@ class CommandView(View):
             return run_again(self.spec.name, again) or None
         if not key:
             return None
-        start = finding_run(self.spec.name, key, self.principal)
-        if start is None:
-            raise FindingChanged()
-        return start
+        try:
+            return finding_run(self.spec.name, key, self.principal)
+        except HostRefusal as refusal:
+            raise FindingChanged() from refusal
 
     def _held(self, target: str) -> dict:
         """What the record a form edits holds, so a posted value its source no
