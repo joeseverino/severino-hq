@@ -536,6 +536,12 @@ nothing. `hq-host deploy`:
      table, the renderer's tmpfs, the port floor under `/proc/sys`) and
      nothing else, so a path the sandbox hides, a system call it filters or a
      setting this systemd refuses fails the release here.
+   - The live application environment must set every variable the release
+     cannot run without, as its own `hq/config/controller-connections.json`
+     declares them (`REQUIRED_APP_VARIABLES` in `hq/config/settings.py`). One
+     it lacks fails the release as `env=unset-<name>`, and the public log
+     gives the `op item edit` that sets it, with the vault and item in the
+     private log alone, and the render to run after.
    - The database is copied read-only, as HQ's account, into a scratch volume.
    - The image's release phase migrates the copy, as the live start runs it
      (`Web` in `controller/host/web.go`, with the rehearsal's differences as
@@ -569,7 +575,7 @@ nothing. `hq-host deploy`:
      playbook this host's configuration or Ansible refuses fails here.
 
    The public log gets one verdict line,
-   `Rehearsal: result=pass sandbox=ok setup=ok migrate=ok,12 ready=yes ...`, and
+   `Rehearsal: result=pass sandbox=ok setup=ok env=ok migrate=ok,12 ready=yes ...`, and
    `/var/log/severino-hq/rehearsal.log` each step's output. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
    before anything below runs.

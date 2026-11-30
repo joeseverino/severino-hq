@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // Rehearsal is where a release rehearses itself before anything live is
@@ -109,10 +110,10 @@ print(sqlite3.connect("file:/data/` + Database + `?mode=ro", uri=True).execute("
 
 // verdict is the rehearsal's one line: each check, "-" for one not reached.
 // migrate is the release phase's state and its whole seconds ("ok,12").
-type verdict struct{ sandbox, setup, migrate, ready, socket, integrity, stored, jobs, memory, plan, pages, live string }
+type verdict struct{ sandbox, setup, env, migrate, ready, socket, integrity, stored, jobs, memory, plan, pages, live string }
 
 func (v verdict) passed() bool {
-	for _, value := range []string{v.sandbox, v.setup, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan} {
+	for _, value := range []string{v.sandbox, v.setup, v.env, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan} {
 		if value != "yes" && value != "ok" {
 			return false
 		}
@@ -129,8 +130,8 @@ func (v verdict) String() string {
 	if v.passed() {
 		result = "pass"
 	}
-	return fmt.Sprintf("result=%s sandbox=%s setup=%s migrate=%s ready=%s socket=%s integrity=%s stored=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
-		result, v.sandbox, v.setup, v.migrate, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan, v.pages, v.live)
+	return fmt.Sprintf("result=%s sandbox=%s setup=%s env=%s migrate=%s ready=%s socket=%s integrity=%s stored=%s jobs=%s memory=%s plan=%s pages=%s live=%s",
+		result, v.sandbox, v.setup, v.env, v.migrate, v.ready, v.socket, v.integrity, v.stored, v.jobs, v.memory, v.plan, v.pages, v.live)
 }
 
 // rehearse refuses image unless it passes its rehearsal.
@@ -161,6 +162,10 @@ func (d *Deployer) rehearse(ctx context.Context, image string) error {
 	said := r.run(ctx)
 	_ = log.Replace()
 	fmt.Fprintln(d.Out, "Rehearsal: "+said.String())
+	for _, name := range r.unset {
+		fmt.Fprintf(d.Out, "%s is unset on the application environment. Set it (rehearsal.log names the vault and item): %s, then on this host: sudo systemctl start %s. Then deploy again.\n",
+			name, supplying(name, "<vault>", "<env_item>"), SecretsUnit)
+	}
 	if !said.passed() {
 		fmt.Fprintln(d.Out, "The rehearsal failed; inspect the private host log. Nothing live was touched.")
 		return fmt.Errorf("refusing to deploy %s: it failed its rehearsal on a copy of production's data", image)
@@ -177,10 +182,13 @@ type rehearsing struct {
 	// ready is how long the web container took from its start to answer
 	// ready; zero where that was not read.
 	ready time.Duration
+	// unset is each variable the release requires that the live application
+	// environment does not set.
+	unset []string
 }
 
 func (r *rehearsing) run(ctx context.Context) (said verdict) {
-	said = verdict{sandbox: "-", setup: "-", migrate: "-", ready: "no", socket: "-", integrity: "-", stored: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
+	said = verdict{sandbox: "-", setup: "-", env: "-", migrate: "-", ready: "no", socket: "-", integrity: "-", stored: "-", jobs: "-", memory: "-", plan: "-", pages: "-", live: "-"}
 	ctx, cancel := context.WithTimeout(ctx, rehearsalBound)
 	defer cancel()
 	r.own = r.beginRun()
@@ -199,6 +207,7 @@ func (r *rehearsing) run(ctx context.Context) (said verdict) {
 
 	said.sandbox = r.sandboxes(ctx)
 	said.setup = r.setup(ctx)
+	said.env = r.environment()
 	if !r.copyDatabase(ctx) {
 		return said
 	}
@@ -438,6 +447,56 @@ func (r *rehearsing) setup(ctx context.Context) string {
 		return "failed"
 	}
 	return "ok"
+}
+
+// environment is "ok" when the live application environment sets every
+// variable the release cannot run without, as its own tree's registry
+// declares them (hq/config/settings.py REQUIRED_APP_VARIABLES), "unset-" and
+// each it lacks, or "unread". So a release that needs a variable nobody set
+// is refused with the command that sets it, before a web of it would not
+// start. The command, with the host's vault and item, goes to the private
+// log alone.
+func (r *rehearsing) environment() string {
+	registry, err := os.ReadFile(filepath.Join(r.scratch, "tree", filepath.FromSlash(project.RegistryFile)))
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "unread"
+	}
+	declared, err := project.ParseRegistry(registry)
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "unread"
+	}
+	rendered, err := os.ReadFile(filepath.Join(r.Rehearsal.SecretDir, "web", hostcore.AppEnvName))
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "unread"
+	}
+	set, err := project.Rendered(rendered)
+	if err != nil {
+		fmt.Fprintln(r.log, err)
+		return "unread"
+	}
+	if r.unset = project.Unset(declared.RequiredAppVariables, set); len(r.unset) == 0 {
+		return "ok"
+	}
+	vault, item := "<vault>", "<env_item>"
+	if data, err := os.ReadFile(r.HostConfig); err == nil {
+		if config, err := ReadConfig(data); err == nil {
+			vault, item = config.Vault, config.EnvItem
+		}
+	}
+	for _, name := range r.unset {
+		fmt.Fprintf(r.log, "%s is not set: %s\n", name, supplying(name, vault, item))
+	}
+	return "unset-" + strings.Join(r.unset, ",")
+}
+
+// supplying is the 1Password command that sets name on the application
+// environment item, for its value to be typed in: the renderer turns each of
+// the item's UPPER_SNAKE fields into a variable.
+func supplying(name, vault, item string) string {
+	return "op item edit --vault " + project.Quoted(vault) + " " + project.Quoted(item) + " " + project.Quoted(name+"[password]=<value>")
 }
 
 // dryRunUnit names the transient unit a dry run of unit runs as. No shipped

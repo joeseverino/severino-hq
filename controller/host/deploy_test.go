@@ -19,6 +19,10 @@ const source Source = "joeseverino/severino-hq"
 
 const next = "ghcr.io/joeseverino/severino-hq/composition@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
+// appEnv is a rendered application environment holding every variable the
+// shipped registry requires.
+const appEnv = "DJANGO_ALLOWED_HOSTS='hq.example.com'\nDJANGO_SECRET_KEY='example-key'\n"
+
 type handover struct {
 	argv0 string
 	argv  []string
@@ -29,6 +33,12 @@ func newDeployer(f *fakeHost) (*Deployer, *handover) {
 	handed := &handover{}
 	secrets := filepath.Join(f.root, "run", "severino-hq-secrets")
 	if err := os.WriteFile(filepath.Join(secrets, "controller-connections.json"), []byte(`{"connections":[]}`), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(secrets, "web"), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(secrets, "web", hostcore.AppEnvName), []byte(appEnv), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
 	f.rehearses(&rehearsal{})

@@ -139,9 +139,13 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 		name, says string
 		host       rehearsal
 		fail       string
+		// env is the live application environment, appEnv when empty.
+		env string
 	}{
 		{name: "the web process never answers ready", says: "ready=no", host: rehearsal{notReady: true}},
 		{name: "the web process is still starting at the deadline", says: "ready=no", host: rehearsal{starting: true}},
+		{name: "the live environment lacks a variable the release requires", says: "env=unset-DJANGO_SECRET_KEY migrate=",
+			env: "DJANGO_ALLOWED_HOSTS='hq.example.com'\nEXAMPLE_NOTE='it'\\''s\nlong'\n"},
 		{name: "the database could not be copied", says: "migrate=- ready=no", fail: "docker run --rm --pull never --user 10001:10001"},
 		{name: "the release phase fails to migrate the copy", says: "migrate=failed,0 ready=no", fail: migrateCall},
 		{name: "the release phase is still migrating at its bound", says: "migrate=timeout,", host: rehearsal{stalls: true}},
@@ -169,6 +173,11 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 			f.rehearses(&host)
 			if tc.fail != "" {
 				f.fail = []string{tc.fail}
+			}
+			if tc.env != "" {
+				if err := os.WriteFile(filepath.Join(d.Rehearsal.SecretDir, "web", hostcore.AppEnvName), []byte(tc.env), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			err := d.Release(context.Background(), next)
@@ -205,6 +214,16 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 				kept, _ := os.ReadFile(filepath.Join(f.machine.LogDir, "rehearsal.log"))
 				if !strings.Contains(string(kept), storedRefusal) || strings.Contains(f.out.String(), storedRefusal) {
 					t.Errorf("a refusal was not kept in the private log alone:\n%s", f.out.String())
+				}
+			}
+			// The command that sets it: the host's vault and item in the
+			// private log alone.
+			if tc.env != "" {
+				kept, _ := os.ReadFile(filepath.Join(f.machine.LogDir, "rehearsal.log"))
+				if !strings.Contains(f.out.String(), "op item edit --vault '<vault>' '<env_item>' 'DJANGO_SECRET_KEY[password]=<value>'") ||
+					strings.Contains(f.out.String(), "Example Vault") ||
+					!strings.Contains(string(kept), "op item edit --vault 'Example Vault' 'example env' 'DJANGO_SECRET_KEY[password]=<value>'") {
+					t.Errorf("the deploy's log does not give the command that sets the variable:\n%s", f.out.String())
 				}
 			}
 			if strings.HasPrefix(tc.says, "migrate=") && f.called("docker run -d") {
@@ -276,7 +295,7 @@ func TestAPassingRehearsalGoesOnToTheRelease(t *testing.T) {
 		t.Fatalf("%v\n%s", err, f.out.String())
 	}
 
-	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok migrate=ok,0 ") ||
+	if !strings.Contains(f.out.String(), "result=pass") || !strings.Contains(f.out.String(), " setup=ok env=ok migrate=ok,0 ") ||
 		!strings.Contains(f.out.String(), " pages=ok ") {
 		t.Errorf("no passing verdict in the deploy's log:\n%s", f.out.String())
 	}

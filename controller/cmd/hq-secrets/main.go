@@ -23,6 +23,7 @@ import (
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
 	"github.com/joeseverino/severino-hq/controller/secrets"
 	"github.com/joeseverino/severino-hq/controller/secrets/install"
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // exitCodes gives each failure class its own status, so a unit's result says
@@ -57,7 +58,7 @@ func configure(args []string, getenv func(string) string, stderr io.Writer) (sec
 	options := flag.NewFlagSet("hq-secrets", flag.ContinueOnError)
 	options.SetOutput(stderr)
 	executable, _ := os.Executable()
-	registry := options.String("registry", filepath.Join(filepath.Dir(executable), "..", "..", "hq", "config", "controller-connections.json"),
+	registry := options.String("registry", filepath.Join(filepath.Dir(executable), "..", "..", filepath.FromSlash(project.RegistryFile)),
 		"the connection registry, in the root-owned tree")
 	timeout := options.Duration("connect-timeout", 75*time.Second, "bound on Connect readiness and the whole read of the vault")
 	if err := options.Parse(args); err != nil || options.NArg() != 0 {

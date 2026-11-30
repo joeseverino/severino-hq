@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/joeseverino/severino-hq/controller/secrets/project"
 )
 
 // imageID is the fake image's ID, which docker reports for every image.
@@ -222,12 +224,19 @@ func newFakeHost(t *testing.T) *fakeHost {
 	if err := exec.CommandContext(t.Context(), "cp", "-R", filepath.Join(lib, "deploy"), filepath.Join(f.image, "deploy")).Run(); err != nil {
 		t.Fatal(err)
 	}
+	// The registry the repository carries, which the release's rehearsal reads
+	// its required variables from.
+	registry, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(project.RegistryFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range map[string]string{
 		"deploy/bin/hq-host":        "#!/bin/sh\n",
 		SetupPlaybook:               "- hosts: all\n",
 		AutomationImage:             runnerImage + "\n",
 		"hq/config/synced-release":  "",
 		"hq/config/controller.json": "{}\n",
+		project.RegistryFile:        string(registry),
 	} {
 		path := filepath.Join(f.image, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
