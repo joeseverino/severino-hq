@@ -27,4 +27,12 @@ ENTRIES = {
         {"name": _NAME, "day": "2026-11-21"},
         premise=(_HELD, _NAME),
     ),
+    # A digest, a run with no seam inside it, in a grid item narrower than the
+    # digest, whose least width is what its content asks: it breaks to fit
+    # rather than run past its line.
+    "value/digest": Example(
+        '{% section "Example image" %}<div style="display: grid; inline-size: 12rem">'
+        "<span>{{ digest }}</span></div>{% endsection %}",
+        {"digest": "example/app@sha256:" + "0f" * 32},
+    ),
 }

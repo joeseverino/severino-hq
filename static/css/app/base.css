@@ -117,6 +117,10 @@ tr.row-detail :is(p, li:not(:is(.stack-list, .code-list) > li), [data-cell~=data
      the baseline of the words around it; set from the top instead, a chip in
      a smaller face would sit off the line. */
   baseline-source: first;
+  /* A run held only for its length (a digest, a key: `data-run`) reads as no
+     word, so it asks no box it stands in for its length: a grid or flex item
+     sized by what it holds would grow past its line to keep it whole. */
+  &[data-run] { overflow-wrap: anywhere; }
 }
 /* In a chip the chip is the box held to the share, its padding inside it;
    the words it holds ask nothing more. */

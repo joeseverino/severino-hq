@@ -126,11 +126,17 @@ def _held(group: list[str], *, first: bool, last: bool) -> str:
     return group[0][:-1] + _joined("-" + "".join(group[1:]))
 
 
-def _kept(part: str) -> bool:
-    """Whether a part is held on one line: a hyphen or an underscore inside
-    it, or a run too long to be a word."""
+def _named(part: str) -> bool:
+    """Whether a part reads as a name: a hyphen or an underscore inside it."""
 
-    return bool(_INNER_HYPHEN.search(part) or _INNER_UNDERSCORE.search(part)) or len(unescape(part)) > _UNBROKEN
+    return bool(_INNER_HYPHEN.search(part) or _INNER_UNDERSCORE.search(part))
+
+
+def _kept(part: str) -> bool:
+    """Whether a part is held on one line: a name, or a run too long to be a
+    word."""
+
+    return _named(part) or len(unescape(part)) > _UNBROKEN
 
 
 def _whole(part: str, *, boxed: bool = False) -> str:
@@ -140,7 +146,10 @@ def _whole(part: str, *, boxed: bool = False) -> str:
 
     ``boxed`` puts its text in a box of its own (``.part``), which a table
     cell cuts at the cell's edge while the part around it asks for its whole
-    length and holds out for none of it (figures.css)."""
+    length and holds out for none of it (figures.css). A run held only for
+    its length (a digest, a key) is marked ``data-run``: no piece of it reads
+    as a word, so it breaks anywhere once it alone is longer than its line
+    (base.css)."""
 
     if not _kept(part):
         return part
@@ -151,7 +160,8 @@ def _whole(part: str, *, boxed: bool = False) -> str:
         for at, group in enumerate(groups)
     )
     inner = f'<span class="part">{held}</span>' if boxed else held
-    return f'<span class="whole">{inner}</span>'
+    run = "" if _named(part) else " data-run"
+    return f'<span class="whole"{run}>{inner}</span>'
 
 
 def _token(word: str, *, sole: bool) -> str:
@@ -261,7 +271,7 @@ _TAIL = re.compile(r"\w*[^\W\d_]\w*[.,;:!?]?")
 # ("Deployed"), and the boxes that name opens with, a token and its first
 # hyphenated part.
 _LEAD = re.compile(r"[^\W\d_]+")
-_BOXES = re.compile(r'<span class="token"(?: data-(?:sole|led))?>(?:<span class="whole">)?')
+_BOXES = re.compile(r'<span class="token"(?: data-(?:sole|led))?>(?:<span class="whole"(?: data-run)?>)?')
 # A dot between two parts, ``labels.DOT`` or one typed between two spaces, so
 # a value that holds one draws it held to the part before it either way.
 _SEPARATOR = re.compile(r"\s·\s")
