@@ -663,6 +663,11 @@ figure was taken, and two testbeds never meet on one axis or in one verdict:
 | `production` | its container's memory and CPU since it started, from the runtime reading; its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
 | `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
+A release's snapshot is taken by the first sweep after its container has run
+an hour (`release_measures.SETTLE`): a peak and CPU since start grow with
+uptime, so every release's production figures are taken at the same one.
+Until then its page says when they are read.
+
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
 (`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is

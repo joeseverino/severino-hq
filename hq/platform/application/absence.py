@@ -21,6 +21,7 @@ lazy from .ui import counted
 
 if TYPE_CHECKING:
     from .freshness import ReadCadence
+    from .moments import Span
 
 # The mark a value that does not apply is drawn as. Private: a view model
 # says ``DoesNotApply()``, so a dash never stands in for a reason.
@@ -67,7 +68,8 @@ class Absent:
 @dataclass(frozen=True, slots=True)
 class NotRead(Absent):
     """Never read yet: by what, and when it is read. ``read`` is its kind's
-    cadence, or None for a thing read only when someone asks."""
+    cadence, or None for a thing read only when someone asks; ``after`` how
+    long the thing runs before its first read."""
 
     kind: ClassVar[str] = "not-read"
     # Its head, which a status that keys on it compares with.
@@ -75,6 +77,7 @@ class NotRead(Absent):
 
     by: str
     read: ReadCadence | None = None
+    after: Span | None = None
 
     @property
     def head(self) -> str:
@@ -82,11 +85,8 @@ class NotRead(Absent):
 
     @property
     def detail(self) -> str:
-        if self.read is None:
-            return f"read by {self.by} when asked"
-        if self.read.on_open:
-            return f"read by {self.by} when its page opens"
-        return f"read by {self.by} {self.read.said}"
+        said = "when asked" if self.read is None else "when its page opens" if self.read.on_open else self.read.said
+        return f"read by {self.by} {said}" + (f" once it has run {self.after}" if self.after else "")
 
 
 @dataclass(frozen=True, slots=True)

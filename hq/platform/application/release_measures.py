@@ -13,6 +13,7 @@ code on the same data repeats exactly, is ``judged``: a figure load moves
 """
 
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from typing import Self
@@ -26,6 +27,10 @@ from .ui import measured
 # exact, so one more has moved.
 GROWTH = Threshold(0.10, "share")
 EXACT = Threshold(0.0, "share")
+# How long a release's container runs before its production figures are
+# taken: a peak since start and CPU since start grow with uptime, so two
+# releases compare only at the same one. By then every hourly unit has run.
+SETTLE = timedelta(hours=1)
 
 
 class Testbed(StrEnum):

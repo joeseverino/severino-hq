@@ -5,13 +5,15 @@ from datetime import timedelta
 
 from django.test import TestCase, override_settings
 
+from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.platform.application import release_snapshots
 from hq.platform.application.release_measures import UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
-from hq.platform.core.example_estate.names import HQ_REVISION, stamp
+from hq.platform.core.example_estate.names import HQ_REVISION, iso, stamp
 from hq.platform.core.example_estate.sweep import store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
@@ -62,6 +64,23 @@ class SettleTests(TestCase):
         runs = [each for each in self.settle().measurements if each.measure == UNIT_RUN.name]
 
         self.assertNotIn(CONTROLLER_UNIT, [each.subject for each in runs])
+
+    def test_a_release_is_kept_only_once_its_container_has_run_an_hour(self):
+        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        held = ProviderInventory.objects.get(kind=RUNTIME_KIND)
+
+        def up_for(length):
+            held.records = [
+                {**record, "started_at": iso(length), "usage_read_at": iso()} if record["container"] == "hq" else record
+                for record in held.records
+            ]
+            held.save(update_fields=["records"])
+
+        up_for(timedelta(minutes=59))
+        self.assertIsNone(self.settle())
+
+        up_for(timedelta(minutes=61))
+        self.assertIsNotNone(self.settle())
 
     def test_a_rehearsal_read_a_sweep_after_the_units_is_kept(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40))

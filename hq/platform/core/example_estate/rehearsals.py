@@ -32,6 +32,7 @@ lazy from hq.platform.application.release_measures import (
     QUERIES as PAGE_QUERIES,
     READY,
     REPEATED,
+    SETTLE,
     Measurement,
     Testbed,
 )
@@ -269,7 +270,7 @@ def kept_at(commit: str) -> datetime:
 
     mac = {mac_sha(release): release for release in MEASURED_ON_THE_MAC}
     release = mac.get(commit) or next(release for release in RELEASES if release.sha == commit)
-    return timezone.now() - ended(release) + timedelta(minutes=40)
+    return timezone.now() - ended(release) + SETTLE
 
 
 def ended(release: Release) -> timedelta:
