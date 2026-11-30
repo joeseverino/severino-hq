@@ -24,7 +24,7 @@ from mcp.server.subscriptions import SUBSCRIPTION_ID_META_KEY, ListenHandler
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from pydantic import TypeAdapter
-from starlette.applications import Starlette
+from starlette.types import ASGIApp
 
 from hq.platform.application import agent_admission, uploads
 from hq.platform.application.agent_limits import Limited, StreamSlot
@@ -32,10 +32,11 @@ from hq.platform.application.capabilities import adapter_refusal
 from hq.platform.application.refusal_codes import LATER_CODES, Code
 from hq.platform.application.refusal_status import Refusal, refusal_of
 from hq.platform.application.security import Principal
+from hq.platform.core.digests import digest
 from hq.platform.core.outside_requests import connections_of_its_own
 lazy from hq.platform.application import automation_adoption
 
-from . import listen, prompts, resources, tasks
+from . import listen, prompts, resources, sessions, tasks
 from .binding import Tool, bind_tools
 from .contract import ResourceContract, served_resources
 from .declarations import CHANGES
@@ -245,11 +246,13 @@ def composed_tools() -> dict[str, Tool]:
 
 
 class ToolServer:
-    """The declared tools, prompts, resources and tasks, served over stateless streamable HTTP with JSON answers."""
+    """The declared tools, prompts, resources and tasks, served over stateless streamable HTTP with JSON answers,
+    each session bound to the tool list it was told (``sessions.py``)."""
 
     def __init__(self, tools: Mapping[str, Tool] | None = None) -> None:
         # A fixed set for a probe; left out, the composition's at each call.
         self._fixed = tools
+        self._told_of: tuple[Mapping[str, Tool], str] | None = None
         self.server: Server[Any] = Server(
             "Severino HQ",
             instructions=INSTRUCTIONS,
@@ -287,19 +290,16 @@ class ToolServer:
     async def _list(self, _context: Any, _params: Any) -> types.ListToolsResult:
         # Unbraked, as every list is, so a paused agent keeps its connection.
         offered = await _read("tools/list", self._offered, braked=False)
-        return types.ListToolsResult(
-            tools=[
-                types.Tool(
-                    name=tool.name,
-                    title=tool.title or None,
-                    description=tool.description,
-                    input_schema=dict(tool.input_schema),
-                    output_schema=None if tool.output_schema is None else dict(tool.output_schema),
-                    annotations=types.ToolAnnotations.model_validate(dict(tool.annotations)),
-                )
-                for tool in offered
-            ]
-        )
+        return types.ListToolsResult(tools=[_listed(tool) for tool in offered])
+
+    def _told(self) -> str:
+        """The digest of every tool as tools/list states it, which a session id carries."""
+
+        tools = self.tools
+        if self._told_of is None or self._told_of[0] is not tools:
+            listing = [_listed(tool).model_dump(mode="json", by_alias=True) for tool in tools.values()]
+            self._told_of = (tools, digest(listing))
+        return self._told_of[1]
 
     def _offered(self, principal: Principal) -> list[Tool]:
         """The tools ``principal`` may run, each by the rule its call is refused by."""
@@ -429,12 +429,23 @@ class ToolServer:
             # One body carries one call, of any tool, so it is held to the largest a call carries.
             max_request_body_size=uploads.largest_call(),
         )
-        return Served(application, self.server.session_manager)
+        return Served(sessions.Sessions(application, self._told), self.server.session_manager)
+
+
+def _listed(tool: Tool) -> types.Tool:
+    return types.Tool(
+        name=tool.name,
+        title=tool.title or None,
+        description=tool.description,
+        input_schema=dict(tool.input_schema),
+        output_schema=None if tool.output_schema is None else dict(tool.output_schema),
+        annotations=types.ToolAnnotations.model_validate(dict(tool.annotations)),
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class Served:
-    application: Starlette
+    application: ASGIApp
     sessions: StreamableHTTPSessionManager
 
 

@@ -1042,7 +1042,12 @@ resources/list change with a release or the caller's grant, so a client may
 keep them for ten minutes, privately, since only a caller that signed in
 reaches them. A client that holds a `subscriptions/listen` stream hears sooner:
 HQ sends it `notifications/tools/list_changed` when its tools change, through a
-grant change at its admission or its person's role change. A stream that names
+grant change at its admission or its person's role change. A client of the
+2025 transport, which has no such stream, holds a session id that names the
+tool list it was told at `initialize` (`hq/platform/mcp/sessions.py`): once a
+release changes any tool, a request with an older id is answered 404, as the
+spec answers a session the server does not know, and the client initializes
+again and lists the new tools. A stream that names
 resources (`resourceSubscriptions`, each an `hq://` address below, at most 16,
 `WATCHES_AT_MOST` in `hq/platform/mcp/listen.py`; more is refused with
 `-32602`) is sent `notifications/resources/updated` for each whose answer
