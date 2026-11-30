@@ -1,5 +1,5 @@
 """An app update's way through its steps, as each seed leaves it: its
-approval queued, refused, applying or applied on its host, and the Open PR of an
+approval queued, refused, applying or applied on its host, and the Create PR of an
 app Renovate holds, from its press to the pull request its run opened."""
 
 from datetime import timedelta
@@ -312,7 +312,7 @@ def approval(owner, ended: str) -> None:
     )
 
 
-# How the Open PR of the app Renovate holds stands, by the seed that leaves it so.
+# How the Create PR of the app Renovate holds stands, by the seed that leaves it so.
 ASKED, RUNNING, FAILED, OPENED = "asked", "running", "failed", "opened"
 # What each run the seeds leave reported, after the press.
 _RAN = {RUNNING: "handed_off", FAILED: "failed", OPENED: "ok"}
@@ -321,7 +321,7 @@ _EXITED = {RUNNING: None, FAILED: 1, OPENED: 0}
 
 
 def opening(owner, at: str) -> None:
-    """The app Renovate holds, its Open PR pressed and left as ``at`` says:
+    """The app Renovate holds, its Create PR pressed and left as ``at`` says:
     its run asked, taken and running, failed, or ended having opened the
     app's pull request."""
 
@@ -332,7 +332,7 @@ def opening(owner, at: str) -> None:
     payload = {"repository": f"example/{APPS}", "app": HELD_APP}
     answer = run_capability("app_update.open", payload, principal=web_principal(owner), idempotency_key="example-open")
     if refused(answer.answer):
-        raise RuntimeError(f"The estate's Open PR was refused: {answer.answer}")
+        raise RuntimeError(f"The estate's Create PR was refused: {answer.answer}")
     if at == ASKED:
         return
     opened = {
