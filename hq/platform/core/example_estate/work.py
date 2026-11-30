@@ -53,7 +53,6 @@ from .names import (
     CONTAINERS,
     GITHUB,
     HQ_DIGEST,
-    HQ_REVISION,
     NEWER,
     OWNER_NAME,
     SOURCES,
@@ -152,7 +151,9 @@ def repositories():
     }
 
     def repository(name):
-        head = HQ_REVISION if name == "hq" else hexed("head", name, length=40)
+        # HQ's main has moved past what production runs, to the commit its
+        # deploy waits to take there.
+        head = hexed("release", name, length=40) if name == "hq" else hexed("head", name, length=40)
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
