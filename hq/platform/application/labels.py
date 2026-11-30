@@ -154,32 +154,72 @@ def dotted_html(*parts: object) -> SafeString:
 # the two held together (`.joined`, base.css). A link that ends on a name's
 # box (a token) keeps the dot inside that box: a name as long as its line
 # fills it, and a dot after it would open the next.
-_CLOSING = re.compile(r"(?:</(?:span|a|strong)>)*$")
-_TAG = re.compile(r"<(/?)([a-z]+)\b([^>]*)>")
+_CLOSES = ("</span>", "</a>", "</strong>")
 _PAINTED = re.compile(r'\bclass="(?:pill|tag)\b')
 _NAME = re.compile(r'\bclass="(?:token|whole)\b')
-_VOID = frozenset({"br", "img", "input", "wbr"})
+_MARK = DOT_MARKUP.rstrip()
 
 
-def _dot_at(drawn: str) -> tuple[int, int]:
-    """Where the dot after ``drawn`` goes, inside its last box, and where the
-    painted box or link it follows starts, or -1 where it follows none."""
+def _opening(markup: str, tag: str, closing: int) -> int:
+    """Where the ``tag`` element that closes at ``closing`` opens, or -1."""
 
-    at, held, named = len(_CLOSING.sub("", drawn)), -1, False
-    opened: list[tuple[str, int]] = []
-    for tag in _TAG.finditer(drawn):
-        if not tag[1]:
-            if tag[2] not in _VOID:
-                kind = "painted" if _PAINTED.search(tag[3]) else "name" if _NAME.search(tag[3]) else tag[2]
-                opened.append((kind, tag.start()))
-        elif tag.start() < at:
-            opened.pop()
+    depth, at = 0, closing
+    while True:
+        opens = markup.rfind(f"<{tag}", 0, at)
+        while opens >= 0 and markup[opens + len(tag) + 1 : opens + len(tag) + 2] not in " \n>":
+            opens = markup.rfind(f"<{tag}", 0, opens)
+        closes = markup.rfind(f"</{tag}>", 0, at)
+        if opens < 0:
+            return -1
+        if closes > opens:
+            depth, at = depth + 1, closes
+        elif depth:
+            depth, at = depth - 1, opens
         else:
-            kind, start = opened.pop()
-            named = named or kind == "name"
-            if kind == "painted" or (kind == "a" and not named):
-                at, held, named = tag.end(), start, False
+            return opens
+
+
+def _dot_at(markup: str, end: int) -> tuple[int, int]:
+    """Where the dot after the part ending at ``end`` goes, inside its last
+    box, and where the painted box or link it follows opens, or -1 where it
+    follows none."""
+
+    closers = []
+    at = end
+    while closing := next((tag for tag in _CLOSES if markup.endswith(tag, 0, at)), None):
+        at -= len(closing)
+        closers.append((at, closing[2:-1]))
+    held, named = -1, False
+    for start, tag in reversed(closers):
+        opens = _opening(markup, tag, start)
+        if opens < 0:
+            return end, -1
+        head = markup[opens : markup.index(">", opens)]
+        kind = "painted" if _PAINTED.search(head) else "name" if _NAME.search(head) else tag
+        named = named or kind == "name"
+        if kind == "painted" or (kind == "a" and not named):
+            at, held, named = start + len(tag) + 3, opens, False
     return at, held
+
+
+def _placed(markup: str, end: int, mark: str) -> list[tuple[int, int, str]]:
+    """The edits that draw the ``DOT_MARKUP`` written at ``end`` as ``mark``
+    inside the box before it, then the space a line breaks at."""
+
+    at, held = _dot_at(markup, end)
+    edits = [(at, 0, mark), (end, len(DOT_MARKUP), " ")]
+    if held >= 0:
+        # Held to the painted box it follows, so the dot never opens a line.
+        edits = [(held, 0, '<span class="joined">'), (at, 0, f"{mark}</span>"), edits[1]]
+    return edits
+
+
+def _edited(markup: str, edits: list[tuple[int, int, str]]) -> SafeString:
+    pieces, done = [], 0
+    for at, cut, text in sorted(edits, key=lambda edit: edit[0]):
+        pieces += (markup[done:at], text)
+        done = at + cut
+    return mark_safe("".join([*pieces, markup[done:]]))  # noqa: S308 - markup already drawn, and HQ's own literal
 
 
 def dot_after(drawn: str, css: str = "") -> SafeString:
@@ -187,12 +227,13 @@ def dot_after(drawn: str, css: str = "") -> SafeString:
     space a line breaks at. ``css`` is the class the part after the dot shows
     by, so the dot hides with it."""
 
-    mark = DOT_MARKUP.rstrip()
-    if css:
-        mark = f'<span class="{css}">{mark}</span>'
-    at, held = _dot_at(drawn)
-    if held >= 0:
-        # Held to the painted box it follows, so the dot never opens a line.
-        drawn, at = f'{drawn[:held]}<span class="joined">{drawn[held:at]}', at + len('<span class="joined">')
-        mark = f"{mark}</span>"
-    return mark_safe(f"{drawn[:at]}{mark}{drawn[at:]} ")  # noqa: S308 - markup already drawn, and HQ's own literal
+    markup = f"{drawn}{DOT_MARKUP}"
+    return _edited(markup, _placed(markup, len(drawn), f'<span class="{css}">{_MARK}</span>' if css else _MARK))
+
+
+def held_dots(markup: SafeString) -> SafeString:
+    """A template's drawing, each ``{% dot %}`` in it drawn as ``dot_after``
+    draws it: the tag draws its dot not knowing the part it follows."""
+
+    found = [found.start() for found in re.finditer(re.escape(DOT_MARKUP), markup)]
+    return _edited(markup, [edit for end in found for edit in _placed(markup, end, _MARK)]) if found else markup

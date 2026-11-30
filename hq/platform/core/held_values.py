@@ -10,7 +10,8 @@ draws a part as a page does (``template``), and ends each value printed where te
 ``|breakable``, with the mark the template writes straight after it
 (``{{ host }}.``) taken into the hold, so the mark never starts a line alone;
 a space written before ``{% dot %}`` or ``{% arrow %}`` is taken out for the
-same reason. A value printed in a tag (an attribute), a comment, or an element whose text
+same reason, and a dot is moved into the box its part ends on once the
+template draws (``dots_held``). A value printed in a tag (an attribute), a comment, or an element whose text
 stays plain (``PLAIN_TEXT``) is left as Django prints it. Django has no hook
 in a value's output (``VariableNode.render`` calls
 ``render_value_in_context`` itself), so the hold is written into the source.
@@ -27,13 +28,14 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from django.template import Engine, Template
-from django.template.base import DebugLexer, TokenType
+from django.template.base import DebugLexer, NodeList, TokenType
 from django.utils.html import (
     conditional_escape,
     format_html as django_format_html,  # noqa: TID251 - the one place HQ's hands on to Django's
 )
 from django.utils.safestring import SafeString, mark_safe
 
+lazy from hq.platform.application.labels import held_dots
 lazy from hq.platform.application.line_breaks import breakable
 lazy from hq.platform.core.hand_drawn import UNBOXED
 
@@ -168,7 +170,25 @@ def template(source: str) -> Template:
     refuses its values (print_gate)."""
 
     engine = Engine.get_default()
-    return engine.from_string(held(source, engine))
+    return dots_held(engine.from_string(held(source, engine)))
+
+
+class _Dotted(NodeList):
+    """A template's nodes, each dot its drawing holds placed in the box before
+    it (``labels.held_dots``), since ``{% dot %}`` draws not knowing the part
+    it follows, and a dot after a box could open the next line."""
+
+    def render(self, context):
+        return held_dots(super().render(context))
+
+
+def dots_held(template: Template) -> Template:
+    """``template``, compiled, its whole drawing and each partial's holding
+    its dots."""
+
+    for drawn in (template, *template.extra_data.get("partials", {}).values()):
+        drawn.nodelist = _Dotted(drawn.nodelist)
+    return template
 
 
 def held(source: str, engine: Engine, name: str = "") -> str:

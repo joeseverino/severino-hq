@@ -85,12 +85,15 @@ def ours() -> tuple[str, ...]:
 
 class _Read(base.Loader):
     """A loader whose templates of HQ and its extensions write no literal a
-    filter refuses (``template_literals``), read once as each compiles."""
+    filter refuses (``template_literals``), read once as each compiles, and
+    hold each dot they draw (``held_values.dots_held``)."""
 
     @override
     def get_template(self, template_name, skip=None):
         template = super().get_template(template_name, skip)
-        return template_literals.held(template) if template.origin.name.startswith(ours()) else template
+        if not template.origin.name.startswith(ours()):
+            return template
+        return held_values.dots_held(template_literals.held(template))
 
 
 class _Refusing(_Read):

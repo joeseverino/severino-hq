@@ -927,12 +927,13 @@ DATA_TABLE_STATES = {
 
 
 DOT = Example("{{ count }}{% dot %}{{ age }}", context={"count": "3 example hosts", "age": "2 days ago"})
-# A mark written after a space, in a line as narrow as its longest word, so
-# every place it may break, breaks: the mark stays on its part's line.
+# Marks after a linked name, a bare one and a space, in a line as narrow as its
+# longest word, so every place it may break, breaks: each stays on its part's line.
 DOT_STATES = {
-    "after-a-space": Example(
-        '<p style="inline-size: min-content">{{ count }}\n  {% dot %}{{ age }}</p>',
-        context={"count": "12 examples", "age": "2 days ago"},
+    "after-a-name-or-a-space": Example(
+        '<p style="inline-size: min-content">From {% entity "machine"|entity_of:name %}{% dot %}{{ name }}\n  {% dot %}'
+        "{{ age }}</p>",
+        context={"name": "example-host-01", "age": "2 days ago"},
     ),
 }
 ARROW_STATES = {
