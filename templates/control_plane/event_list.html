@@ -15,7 +15,7 @@ open problems whose fix is read here (`problems`).
 {% section "Worker" %}
   {% facts layout="band" %}
     {% for fact in worker.facts %}
-    {% fact fact.label value=fact.value detail=fact.detail %}
+    {% fact fact.label value=fact.value %}
     {% if forloop.first and worker.versions %}
     {% fact "Routes" %}{% if worker.behind %}{% status "Behind" tone="attention" %}{% else %}{% status "Current" tone="good" %}{% endif %}{% endfact %}
     {% endif %}

@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings, workers
-from .card_items import Answer
+from .card_items import Answer, Kpi
 from .derivations import passed
 from .entity_links import provider_label
 from .projection import read_once
@@ -226,7 +226,7 @@ class EventsWorker:
         return workers.versions(self.record)
 
     @property
-    def facts(self) -> tuple[workers.WorkerFact, ...]:
+    def facts(self) -> tuple[Kpi, ...]:
         """What every page says of a Worker, said of this one."""
 
         return workers.facts(self.record) if self.record else ()

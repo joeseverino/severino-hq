@@ -126,12 +126,6 @@ class WorkerBindingRecord(ObservationRecord):
     name: str
 
 
-# What the Workers Paid plan includes each month, account-wide, under the
-# Standard usage model (https://developers.cloudflare.com/workers/platform/pricing/).
-PAID_REQUESTS = 10_000_000
-PAID_CPU_MS = 30_000_000
-
-
 class WorkerRecord(ObservationRecord):
     """One Worker script as Cloudflare runs it: its latest deployments, newest
     first and the first serving; the addresses it answers at; the bindings and
