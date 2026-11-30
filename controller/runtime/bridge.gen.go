@@ -503,6 +503,81 @@ func (e HostJobResult) Valid() bool {
 	}
 }
 
+// Defines values for HostRehearsalRecordResult.
+const (
+	Fail    HostRehearsalRecordResult = "fail"
+	Pass    HostRehearsalRecordResult = "pass"
+	Running HostRehearsalRecordResult = "running"
+)
+
+// Valid indicates whether the value is a known member of the HostRehearsalRecordResult enum.
+func (e HostRehearsalRecordResult) Valid() bool {
+	switch e {
+	case Fail:
+		return true
+	case Pass:
+		return true
+	case Running:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HostRehearsalRehearsedCheckName.
+const (
+	Copy      HostRehearsalRehearsedCheckName = "copy"
+	Env       HostRehearsalRehearsedCheckName = "env"
+	Integrity HostRehearsalRehearsedCheckName = "integrity"
+	Jobs      HostRehearsalRehearsedCheckName = "jobs"
+	Live      HostRehearsalRehearsedCheckName = "live"
+	Memory    HostRehearsalRehearsedCheckName = "memory"
+	Migrate   HostRehearsalRehearsedCheckName = "migrate"
+	Pages     HostRehearsalRehearsedCheckName = "pages"
+	Plan      HostRehearsalRehearsedCheckName = "plan"
+	Ready     HostRehearsalRehearsedCheckName = "ready"
+	Sandbox   HostRehearsalRehearsedCheckName = "sandbox"
+	Setup     HostRehearsalRehearsedCheckName = "setup"
+	Socket    HostRehearsalRehearsedCheckName = "socket"
+	Stored    HostRehearsalRehearsedCheckName = "stored"
+)
+
+// Valid indicates whether the value is a known member of the HostRehearsalRehearsedCheckName enum.
+func (e HostRehearsalRehearsedCheckName) Valid() bool {
+	switch e {
+	case Copy:
+		return true
+	case Env:
+		return true
+	case Integrity:
+		return true
+	case Jobs:
+		return true
+	case Live:
+		return true
+	case Memory:
+		return true
+	case Migrate:
+		return true
+	case Pages:
+		return true
+	case Plan:
+		return true
+	case Ready:
+		return true
+	case Sandbox:
+		return true
+	case Setup:
+		return true
+	case Socket:
+		return true
+	case Stored:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostRenderStatusRecordReason.
 const (
 	HostRenderStatusRecordReasonEmpty      HostRenderStatusRecordReason = ""
@@ -2706,10 +2781,16 @@ type HostRehearsalComposedExtension struct {
 	Version string `json:"version"`
 }
 
-// HostRehearsalRecord What every page cost in the last release's rehearsal on a copy of production's data: the host.rehearsal reading's one record. Root keeps the walk's document for itself (“controller/host/rehearse.go“) and the launcher gives the controller a copy.
+// HostRehearsalRecord The last release's rehearsal on a copy of production's data: how it stands, each check it ran and what every page cost, the host.rehearsal reading's one record. Root keeps it for itself (“controller/host/rehearse.go“) and prints the Deploy job's verdict line from it, and the launcher gives the controller a copy.
 type HostRehearsalRecord struct {
+	// Checks Each check it ran, in the order it ran them.
+	Checks []HostRehearsalRehearsedCheck `json:"checks,omitempty"`
+
 	// Extensions Each extension its image composed.
 	Extensions []HostRehearsalComposedExtension `json:"extensions,omitempty"`
+
+	// Image The digest-pinned image it rehearsed.
+	Image string `json:"image"`
 
 	// MemoryBefore Its web container's cgroup memory.current before the walk, in bytes.
 	MemoryBefore int `json:"memory_before,omitempty"`
@@ -2726,9 +2807,30 @@ type HostRehearsalRecord struct {
 	// Reason Why the walk measured no page; empty when it measured them.
 	Reason string `json:"reason,omitempty"`
 
+	// Result Whether it is under way, passed or failed.
+	Result HostRehearsalRecordResult `json:"result"`
+
 	// Revision The release's commit.
 	Revision string `json:"revision"`
 }
+
+// HostRehearsalRecordResult Whether it is under way, passed or failed.
+type HostRehearsalRecordResult string
+
+// HostRehearsalRehearsedCheck One check a release's rehearsal ran, and what it found.
+type HostRehearsalRehearsedCheck struct {
+	// Held Whether what it found lets the release through.
+	Held bool `json:"held"`
+
+	// Name The check, as the Deploy job's log line names it.
+	Name HostRehearsalRehearsedCheckName `json:"name"`
+
+	// Outcome What it found, such as `ok`.
+	Outcome string `json:"outcome"`
+}
+
+// HostRehearsalRehearsedCheckName The check, as the Deploy job's log line names it.
+type HostRehearsalRehearsedCheckName string
 
 // HostRehearsalRehearsedPage What one page cost to draw in a release's rehearsal, as
 // “manage.py page_costs“ measured it (“hq.platform.core.page_costs“).

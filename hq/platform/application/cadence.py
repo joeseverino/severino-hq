@@ -722,7 +722,7 @@ def _ring_on_commit(doorbell: Doorbell) -> None:
         transaction.on_commit(_RINGS[doorbell], robust=True)
 
 
-# Where the boot keeps each reading kind's ``ObservationSpec.fingerprint`` as
+# Where HQ's start keeps each reading kind's ``ObservationSpec.fingerprint`` as
 # of the last release that booted.
 RECORD_CONTRACTS = "record-contracts"
 
@@ -732,7 +732,7 @@ def request_boot_reads() -> tuple[str, ...]:
 
     A deploy moves which commit each extension runs and what the repositories'
     deployments say, and a kind whose fingerprint moved holds readings let
-    through under another contract. Asked by the boot, so the idle cadence is
+    through under another contract. Asked as HQ starts serving, so the idle cadence is
     untouched.
     """
 

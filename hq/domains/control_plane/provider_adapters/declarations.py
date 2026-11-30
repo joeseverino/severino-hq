@@ -463,6 +463,7 @@ MACHINE = ProviderSpec(
         "reconcile": locked("Saving records it in HQ. Nothing changes on the machine."),
     },
     label="Machine",
+    stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     home=lambda resource: named_page("control_plane:machine", resource, "name"),
     unobserved_reason=("What HQ sees of it comes through its connections, on its machine page."),
     declaration_only=True,
@@ -491,6 +492,8 @@ DELIVERY_TARGET = ProviderSpec(
         "reconcile": locked("Saved in HQ. Certificates installed here use it when next applied."),
     },
     label="Certificate target",
+    # A record of where its certificate is installed, so the certificate's.
+    stands_for=lambda _key, spec: ("certificate", str(spec.get("certificate_resource", ""))),
     connection_providers=("npm", "ssh", "onepassword"),
     # Nothing to reconcile: this states how a target takes a certificate,
     # and the certificates that install there are what act on it.

@@ -8,7 +8,7 @@ class TopologyTraceTests(TestCase):
     def setUp(self):
         self.graph = Topology(
             nodes=tuple(
-                TopologyNode(node_id, "resource", node_id.upper(), "Example")
+                TopologyNode(node_id, "resource", node_id.upper(), "Example", kind_key="example.record")
                 for node_id in ("a", "b", "c", "d", "aside")
             ),
             edges=(

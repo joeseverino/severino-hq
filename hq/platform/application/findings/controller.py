@@ -26,6 +26,7 @@ from .model import (
     Finding,
     FindingEstate,
     FindingRule,
+    Held,
     LookInto,
     Said,
     cannot_run_commands,
@@ -43,7 +44,7 @@ def _many(kind_key: str) -> str:
     """A type of record as a sentence starts with it: "Public DNS records"."""
 
     provider = PROVIDERS.get(kind_key)
-    return (provider.label_plural if provider else "") or plural(kind_label(kind_key))
+    return provider.many if provider else plural(kind_label(kind_key))
 
 
 def _when(label: str, at: date | str | None) -> tuple[str, str]:
@@ -69,17 +70,21 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
     # A machine whose whole environment read empty is one claim about the
     # environment (``_environment_read_empty``), never one per container.
     emptied = {node.id for nodes in _emptied_machines(estate).values() for node in nodes}
-    for node in estate.nodes():
+    records = tuple(estate.records())
+    for held in records:
+        node = held.record
         if node.id in emptied or not _left_behind(estate, node):
             continue
         newest = estate.latest_by_kind[node.kind_key]
-        siblings = sum(1 for other in estate.nodes() if other.kind_key == node.kind_key and other.id in estate.observed)
+        siblings = sum(
+            1 for other in records if other.record.kind_key == node.kind_key and other.record.id in estate.observed
+        )
         others = siblings - 1
         noun = lower_first(node.subtitle)
         found.append(
             Finding(
                 rule="skipped-by-a-sweep",
-                subject=node.id,
+                **held.placed,
                 claim="Missing from HQ's last read",
                 severity=Tone.SERIOUS,
                 explanation="What HQ shows of it is what it said before that read.",
@@ -373,15 +378,15 @@ def drift_evidence(node: TopologyNode) -> tuple[tuple[str, str], ...]:
     )
 
 
-def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple[TopologyNode, str, str]]:
+def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple[Held, str, str]]:
     """Each record HQ manages whose own condition says it is wrong, with what
     it says as a claim and a reason (``_fault_said``). Only a fault is drawn
     serious; a reading out of date, a change on its way and a deploy held for
     a reviewer say none, so their words never title a finding."""
 
-    for node in estate.nodes():
-        if node.kind == "resource" and node.managed and node.status == Tone.SERIOUS:
-            yield node, *_fault_said(node, otherwise)
+    for held in estate.records():
+        if held.record.managed and held.record.status == Tone.SERIOUS:
+            yield held, *_fault_said(held.record, otherwise)
 
 
 def _fault_said(node: TopologyNode, otherwise: tuple[str, str]) -> tuple[str, str]:
@@ -463,7 +468,7 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             rule="reporting-a-fault",
-            subject=node.id,
+            **held.placed,
             claim=claim,
             severity=Tone.SERIOUS,
             explanation=explanation,
@@ -471,10 +476,10 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for node, claim, explanation in _faults(
+        for held, claim, explanation in _faults(
             estate, ("Reports an error", "Your last change to it is not applied yet.")
         )
-        if node.declared_revision != node.observed_revision or _reports_itself(node)
+        if (node := held.record).declared_revision != node.observed_revision or _reports_itself(node)
     )
 
 
@@ -491,7 +496,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             rule="reconciled-but-still-wrong",
-            subject=node.id,
+            **held.placed,
             claim=claim,
             severity=Tone.SERIOUS,
             explanation=explanation,
@@ -507,10 +512,12 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
                 else ()
             ),
         )
-        for node, claim, explanation in _faults(
+        for held, claim, explanation in _faults(
             estate, ("Still differs after HQ applied it", "Applying again will not help.")
         )
-        if node.declared_revision == node.observed_revision and node.declared_revision > 0 and not _reports_itself(node)
+        if (node := held.record).declared_revision == node.observed_revision
+        and node.declared_revision > 0
+        and not _reports_itself(node)
     )
 
 
@@ -526,19 +533,18 @@ def _never_observed(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             rule="never-observed",
-            subject=node.id,
+            **held.placed,
             claim="Never found",
             severity=Tone.ATTENTION,
             explanation="Check its name on the service.",
             evidence=(_when("Last seen", None), _when("Others read", estate.latest_by_kind[node.kind_key])),
             fixes=reconcile_remedy(node),
         )
-        for node in estate.nodes()
-        if node.kind == "resource"
-        and node.managed
+        for held in estate.records()
+        if (node := held.record).managed
         and not node.observed_at
         and not unswept(node.kind_key)
-        and node.id in estate.governed
+        and held.node.id in estate.governed
         # The kind has been read, so the sweep can see it and missed this
         # one. Without that, the gap is the kind's, and saying it per record
         # buries the one claim worth reading.
@@ -555,7 +561,7 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             rule="resource-unchecked",
-            subject=node.id,
+            **held.placed,
             claim="Could not be checked",
             severity=Tone.ATTENTION,
             explanation=(
@@ -566,8 +572,8 @@ def _unchecked(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(_when(LAST_READ, node.observed_at or None),),
             fixes=reconcile_remedy(node),
         )
-        for node in estate.nodes()
-        if node.kind == "resource" and node.managed and node.status_label in (NotRead.HEAD, OUT_OF_DATE)
+        for held in estate.records()
+        if (node := held.record).managed and node.status_label in (NotRead.HEAD, OUT_OF_DATE)
     )
 
 
@@ -583,7 +589,7 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(
         Finding(
             rule="weakly-verified",
-            subject=node.id,
+            **held.placed,
             claim=f"HQ could not confirm {counted(len(node.unconfirmed_fields), 'setting')}",
             severity=Tone.ATTENTION,
             explanation="Apply HQ's config to read them back.",
@@ -593,8 +599,8 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
             ),
             fixes=reconcile_remedy(node),
         )
-        for node in estate.nodes()
-        if node.kind == "resource" and node.managed and node.unconfirmed_fields
+        for held in estate.records()
+        if (node := held.record).managed and node.unconfirmed_fields
     )
 
 

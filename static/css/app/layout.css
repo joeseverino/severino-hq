@@ -57,6 +57,13 @@
   & > .section-head { grid-row: 1; }
   & > .section-body { grid-row: 2; }
 }
+/* A section laid in the tracks of the grid it stands in (`tracks=True`)
+   spans them, its head across them and its body's members in them (subgrid),
+   so the members of sections one over another line up, as grouped cards do
+   in a design system's grid, and no section declares tracks of its own. */
+.section-tracks, .section-tracks > .section-body { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; min-width: 0; }
+.section-tracks > .section-head { grid-column: 1 / -1; }
+.section-tracks > .section-body { row-gap: var(--space-3); }
 /* A member grown past what a card holds, by what a reader opened (a fold, a
    chart's data) or by a table longer than a card (`data-long`, drawn_tables),
    would stretch its partners into tall empty boxes, so while one is in a row
@@ -134,9 +141,6 @@
    line of inline boxes can fall a fraction of a pixel short of the width that
    line lays out at, which would wrap it at its own width. */
 .section-head > .section-aside { flex: 1 1 auto; text-align: end; }
-/* The body's lead ends the head on a row of its own, as far under the
-   heading as a body starts. */
-.section-head > .section-lead { flex: 1 0 100%; min-width: 0; margin-block-start: calc(var(--space-5) - var(--space-3)); }
 /* A block in it (a nav of links) is as wide as what it holds, at the end. */
 :where(.section-aside > *) { inline-size: fit-content; margin-inline-start: auto; }
 /* A bare figure counting what a heading heads stands in that heading (a
@@ -480,6 +484,13 @@
 /* A value that is a list of several (names, addresses, links) takes the
    row, wrapping there, so its lines never squeeze into one column. */
 .facts-list > .fact:has(> .fact-value > .fact-shown > :is(.code-list, .address-list, ul, ol) > :nth-child(2)) { grid-column: 1 / -1; }
+/* Facts grouped under what they are about: the heading sits closer to its
+   facts than the group sits to the next, at the list's own edge, and groups
+   that are a heading alone stand as a list's rows do. */
+.facts-group { margin: 0 0 var(--space-4); font-size: var(--text-sm); }
+.facts-group:has(> .facts-list) { margin-bottom: var(--stack-gap); }
+.facts-heading { margin: 0; overflow-wrap: anywhere; }
+.facts-group > .facts-list { margin: var(--space-2) 0 0; }
 /* In a table's row, facts are the row's small print. */
 td .facts-list { font-size: var(--text-xs); gap: var(--space-1) var(--space-6); }
 /* Opened to read more or set above what a form changes, its pairs sit closer,

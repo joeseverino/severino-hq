@@ -39,7 +39,7 @@ def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) 
     }
     shown = [
         RELATIONS["runs_on"].phrase,
-        RELATIONS["declared_by"].phrase,
+        RELATIONS["served_through"].phrase,
         RELATIONS["contains"].inverse,
         *(spec.relation for spec in OBSERVATIONS.values() if spec.facet in on_the_path and spec.relation),
     ]
@@ -51,13 +51,10 @@ def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) 
 def for_machine(machine: Any, sections: Iterable[Any], *, principal: Principal) -> tuple[Relationships, Relationships]:
     """``(every relation, the ones its section shows)``. The containers table is
     what it runs and the image each runs, "Names it answers" what it serves,
-    the band what reaches it, and each Docker section the reading it renders;
-    "Declared as" names a tailnet device declaration. The band's links read
-    every relation."""
+    the band what reaches it, and each Docker section the reading it renders.
+    The band's links read every relation."""
 
     whole = relationships_for(Kind.MACHINE.of(machine.name), principal=principal)
-    if machine.route_approval_key:
-        whole = whole.without(RELATIONS["on_tailnet"].phrase)
     rendered = {kind for section in sections for kind in section.renders}
     if machine.containers:
         # The containers table names each container and the image it runs.
@@ -78,6 +75,6 @@ def for_container(found: Relationships) -> Relationships:
     shown = (OBSERVATIONS[kind] for kind in (IMAGE_KIND, RUNTIME_KIND, STACK_KIND, VOLUME_KIND))
     return found.without(
         RELATIONS["runs_on"].phrase,
-        RELATIONS["declared_by"].inverse,
+        RELATIONS["served_through"].inverse,
         *(spec.relation_to(by_address=False, by_container=True) for spec in shown),
     )

@@ -64,10 +64,10 @@ Rules:
   environment values, private keys) are never named.
 - **A release that changes what a record may hold reads it again.** A kind's
   `ObservationSpec.fingerprint` hashes its schema and which of its names the
-  bridge declares. The boot (`cadence.request_boot_reads`) asks a read of each
-  kind HQ holds whose fingerprint moved since the last boot, or of every held
+  bridge declares. HQ's start (`cadence.request_boot_reads`) asks a read of each
+  kind HQ holds whose fingerprint moved since the last start, or of every held
   kind when none is stored. So records stored under an older contract are
-  replaced, never served as current. The fingerprint is stored as the boot
+  replaced, never served as current. The fingerprint is stored as the start
   asks, however the request ends, since a held record its schema refuses is
   never carried: the controller's next sweep reads it in full
   (`github_repositories.plan`).
@@ -341,12 +341,15 @@ It says since when, for which packages, and when the restart is scheduled.
 Its step schedules the restart with `shutdown -r 03:00`, or, when one is
 scheduled, cancels it with `shutdown -c`.
 
-`host.rehearsal` is what every page cost in the last release's rehearsal on a
-copy of production's data (`SEVERINO_REHEARSAL_PAGES`): one record naming the
-release's commit, with each page's status, queries, records and HTML bytes.
-Root keeps the walk's document for itself, and the launcher gives each pass a
-copy once a rehearsal has written one. A release's snapshot
-(`release_snapshots`) keeps the pages when the record names that release.
+`host.rehearsal` is the last release's rehearsal on a copy of production's
+data (`SEVERINO_REHEARSAL_PAGES`): one record naming the release's commit and
+image, whether the rehearsal is under way, passed or failed, each check it ran
+with what it found and whether that held, and each page's status, queries,
+records and HTML bytes. Root writes it as the rehearsal starts and again as it
+ends, prints the Deploy job's `Rehearsal:` line from it, and the launcher gives
+each pass a copy. The deploy's Rehearse step reads the record of the image its
+deployment names, and a release's snapshot (`release_snapshots`) keeps the
+pages when the record names that release.
 
 ## Facts about a subject
 
@@ -526,9 +529,21 @@ destructive, so a finding never offers it as a remedy.
 
 ## Topology
 
-Machines, services and domains are nodes of their own
+Machines, services, domains and certificates are nodes of their own
 (`hq.platform.application.topology_estate`). A controller or target that names
-one folds into it; anything else a connection reaches stays a target. A machine
+one folds into it; anything else a connection reaches stays a target. One real
+thing is one node however many providers keep a record of it: a provider
+declares what its record stands for (`ProviderSpec.stands_for`, an entity
+reference as Backstage names one), and the record attaches to that node's
+`records`, keeping its own revision, state and facts. A machine holds its
+declaration and its tailnet device, a domain its zone record, and a
+certificate its own record and each record of where it is installed, with an
+`installs` edge to each connection its `install_on` names, the one edge
+between the two. A finding about an
+attached record sits on the node, naming the record as its part. A record
+whose provider declares nothing is a node of its own: a service is served
+through its DNS records, proxy hosts and routes, which may serve several
+names. A machine
 is reached through the connections the machine catalog names. A domain's join
 keys are every name under it. HQ's own service is a service node, running on
 the machine the catalog names (`hq.platform.application.hq_self`), the same
@@ -542,7 +557,7 @@ the declarations:
   its names, its addresses and its tailnet device's lock key (`Machine.subject`). The edge comes from the connection that read
   it, labeled with the reading's `relation` and carrying its kind, its age and
   each record as a linked entity; it exists only while the reading does. A
-  tailnet device is a subject by its addresses too. A reading HQ takes itself
+  reading HQ takes itself
   comes from its public registry's node; one whose connection no controller
   reports now comes from a node naming that connection.
 - A kind that mirrors live records (`from_record`) is used by the connection
@@ -556,8 +571,8 @@ the declarations:
 
 An estate node's last observed time is the newest of what describes it. For a
 domain that is the zone record; for a machine, the device reading, telemetry
-and containers; for every node, its joined readings and the declarations that
-name it. A node no sweep or reading can observe says so; one that can but has not
+and containers; for every node, its joined readings and the records it holds
+or is served through. A node no sweep or reading can observe says so; one that can but has not
 been read says it is not observed yet.
 
 ## Relationships
@@ -610,9 +625,11 @@ of its queue key (`findings.derived.finding_id`), so two findings a page tells a
 never share one.
 - `certificate-expiring`: any certificate-facet reading within 21 days of
   expiry, by `expiry.days_until`, on the connection that read it
-  (`hq/platform/application/certificate_expiry.py`), and a certificate HQ
-  renews, inside its declared renewal window, on its declaration, offering the
-  renewal.
+  (`hq/platform/application/certificate_expiry.py`).
+- `certificate-renewal`: a certificate HQ renews, inside its declared renewal
+  window, on the certificate, offering the renewal; serious inside a week of
+  expiry (`hq/platform/application/certificate_renewal.py`, a step of its
+  renewal's sequence).
 
 The machine, service, domain and declaration pages render the section, with
 "View on map" (`?focus=<node>`), one "Not readable" line linking to the

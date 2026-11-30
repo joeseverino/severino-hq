@@ -66,6 +66,17 @@ class BuiltTests(TestCase):
 
         self.assertEqual(settings.SEVERINO_POSTURE, "")
 
+    def test_only_a_set_that_scales_is_planted_at_a_scale(self):
+        owner = example_owner()
+        with self.assertRaises(seeds.SeedRefused):
+            seeds.plant("empty", owner, 2)
+        self.assertFalse(seeds.records_held())
+
+        with throwaway_media():
+            seeds.plant("scale", owner, 0.01)
+
+        self.assertTrue(seeds.records_held())
+
 
 def _with_demo(written: list, pages=(), seed=None) -> tuple:
     """A synthetic extension whose demo records who it was written for, or runs ``seed``."""

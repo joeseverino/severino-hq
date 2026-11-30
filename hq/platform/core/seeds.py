@@ -51,6 +51,8 @@ class Seed:
 
     plant: Callable[[Any], object]
     settings: Mapping[str, str] = frozendict()
+    # Writes the set with every count multiplied by a scale, for a set that has one.
+    at_scale: Callable[[Any, float], object] | None = None
 
 
 def records_held() -> dict[str, int]:
@@ -184,6 +186,13 @@ def _unreached(owner) -> None:
     example_estate.infra.unreached()
 
 
+def _fix_from_finding(owner) -> None:
+    """The example estate once a playbook that fixes a finding ran from it, and left it standing."""
+
+    _estate(owner)
+    example_estate.automation.fixed_from_finding(owner)
+
+
 def _worker_image_missing(owner) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
@@ -233,6 +242,16 @@ def _edge(owner) -> None:
 
     _estate(owner)
     example_estate.infra.edge()
+
+
+def _certificate(days: int) -> Callable[[Any], None]:
+    """The example estate with its certificate ``days`` from expiring."""
+
+    def seed(owner) -> None:
+        _estate(owner)
+        example_estate.infra.certificate_expires_in(days)
+
+    return seed
 
 
 def _retired(owner) -> None:
@@ -335,6 +354,22 @@ def _unlisted(owner) -> None:
     example_estate.work.unlisted()
 
 
+def _deploying(state: str) -> Callable[[Any], None]:
+    """The example estate with HQ's deploy at the controller's stage ``state``
+    (``example_estate.work.deploying``), or live given ""."""
+
+    def seed(owner) -> None:
+        _estate(owner)
+        example_estate.work.deploying(state)
+
+    return seed
+
+
+def _rehearsal_refused(owner) -> None:
+    _estate(owner)
+    example_estate.work.rehearsal_refused()
+
+
 def _updates(on: str = "") -> Callable[[Any], None]:
     """The example estate with an update of each app in a state of its own
     (``example_estate.work.update_states``), applied by a playbook written
@@ -413,6 +448,7 @@ SEEDS: dict[str, Seed] = {
     "playbooks-stopped": Seed(lambda _owner: example_estate.automation.unattended()),
     "told-again": Seed(_told_again),
     "worker-image-missing": Seed(_worker_image_missing, _SET_UP),
+    "fix-from-finding": Seed(_fix_from_finding, _SET_UP),
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": Seed(_policy_change, _SET_UP),
@@ -421,6 +457,8 @@ SEEDS: dict[str, Seed] = {
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
     "edge": Seed(_edge, _SET_UP),
     "retired": Seed(_retired, _SET_UP),
+    # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
+    **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
     **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),
@@ -442,6 +480,12 @@ SEEDS: dict[str, Seed] = {
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": Seed(_unlisted, _SET_UP),
     "app-updates": Seed(_updates(), _SET_UP),
+    **{
+        f"deploy-{at}": Seed(_deploying(state), _SET_UP)
+        for at, state in (("running", "running"), ("failed", "failed"), ("live", ""))
+    },
+    # HQ's newest deploy refused by its rehearsal on production's copy.
+    "deploy-rehearsal-failed": Seed(_rehearsal_refused, _SET_UP),
     **{f"app-update-{at}": Seed(_opening(at), _SET_UP) for at in ("asked", "running", "failed", "opened")},
     # The open app update's checks under way.
     "app-update-checks-running": Seed(_checks_running, _SET_UP),
@@ -450,7 +494,7 @@ SEEDS: dict[str, Seed] = {
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.
-    "scale": Seed(lambda owner: bench.seed(owner=owner)),
+    "scale": Seed(lambda owner: bench.seed(owner=owner), at_scale=lambda owner, scale: bench.seed(scale, owner=owner)),
 }
 
 
@@ -466,9 +510,10 @@ def get(name: str) -> Seed:
     return SEEDS[name]
 
 
-def plant(name: str, owner) -> None:
-    """The named set written into this database, owned by ``owner``; refused
-    whole, before anything is written, by a database that holds a record."""
+def plant(name: str, owner, scale: float | None = None) -> None:
+    """The named set written into this database, owned by ``owner``, at
+    ``scale`` where given; refused whole, before anything is written, by a
+    database that holds a record or a scale the set does not have."""
 
     seed = get(name)
     # Merging example rows into real ones would leave a database that is
@@ -478,7 +523,12 @@ def plant(name: str, owner) -> None:
             f"This database already holds records, so nothing was seeded: {counted(held)}. "
             "seed fills an empty database and never merges, so a new database takes this set."
         )
-    seed.plant(owner)
+    if scale is None:
+        seed.plant(owner)
+    elif seed.at_scale is None:
+        raise SeedRefused(f"The {name} set has no scale, so nothing was seeded.")
+    else:
+        seed.at_scale(owner, scale)
 
 
 @contextmanager

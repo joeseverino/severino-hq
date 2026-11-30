@@ -106,3 +106,19 @@ class MapBarTests(TestCase):
         self.assertEqual(lens["view"], "unobserved-resources")
         self.assertEqual(lens["shown"], lens["total"])
         self.assertEqual(lens["held"], [])
+
+
+class RecordStandingTests(TestCase):
+    """A node kept as several records says what they agree on once, for the
+    node, and under each record only what that record says apart."""
+
+    def test_agreed_facts_are_said_once_and_the_rest_under_their_record(self):
+        from hq.platform.core.part_examples.graph import topology_map
+
+        item = topology_map("machine:example-host-01")["topology_detail"]
+        declared, device = (held["standing"] for held in item["records"])
+
+        self.assertEqual(item["standing"].applied, "Applied and checked")
+        self.assertEqual((item["standing"].read_only, item["standing"].unchecked), (False, ()))
+        self.assertEqual((declared.applied, declared.read_only, declared.unchecked), (None, False, ()))
+        self.assertEqual((device.applied, device.read_only, device.unchecked), (None, True, ("hostname",)))

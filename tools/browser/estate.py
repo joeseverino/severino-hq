@@ -28,7 +28,7 @@ from hq.platform.core.tests.browser.estate_pages import (
 )
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.browser.serving import ORIGIN
-from hq.platform.core.tests.browser.shards import sweep
+from hq.platform.core.tests.shards import sweep
 from tools.browser.gate import BrowserGate, unfold
 from tools.browser.in_flight import InFlight
 from tools.browser.probes.boxes import SIDEWAYS

@@ -1,8 +1,9 @@
 # outcomes.gen.go from deploy/outcomes.json: each outcome a variable named for
 # it, so hq-host's exit statuses and HQ's reading of a deployment are the
 # declaration's, and a name the code uses that the declaration drops fails to
-# build.
+# build. The signer is three constants Source.Signer builds the identity from.
 .outcomes as $outcomes |
+.signer as $signer |
 (if ($outcomes | length) == 0 then error("deploy/outcomes.json declares no outcome") else . end) |
 ($outcomes | to_entries | map(
   .key as $name |
@@ -22,4 +23,12 @@ package host
 " + ($declared | map(.line) | join("\n\n")) + "
 
 // DeployOutcomes is every outcome deploy/outcomes.json declares, in its order.
-var DeployOutcomes = []DeployOutcome{" + ($declared | map(.ident) | join(", ")) + "}"
+var DeployOutcomes = []DeployOutcome{" + ($declared | map(.ident) | join(", ")) + "}
+
+// The identity a deployable composition is signed with: the source
+// repository's signerWorkflow at signerRef, as signerIssuer certifies it.
+const (
+	signerIssuer   = " + ($signer.issuer | @json) + "
+	signerWorkflow = " + ($signer.workflow | @json) + "
+	signerRef      = " + ($signer.ref | @json) + "
+)"

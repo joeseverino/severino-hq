@@ -39,7 +39,7 @@ from .topology_model import (
     gate_covers,
     newest_stamp,
 )
-lazy from . import certificate_expiry, reading_facts, tailnet, tailnet_device_findings
+lazy from . import certificate_expiry, reading_facts, tailnet_device_findings
 lazy from .findings import (
     contradiction as contradiction_findings,
     filesystem as filesystem_findings,
@@ -51,13 +51,13 @@ lazy from .hq_self import hq_service
 lazy from .machines import declares_host
 lazy from .service_facets import zone_holding
 lazy from .service_list import listed_services
-lazy from .zones import ZONE_KIND, zone_reads
+lazy from .zones import zone_reads
 
 # Derived node kinds that only stand for a machine something mentioned: a
 # controller is the machine it runs on, a target is the machine it reaches.
 _FOLDS_INTO_MACHINE = {"controller": "Runs the controller", "target": RELATIONS["stands_for"].inverse}
 # How one kept apart by its gate joins the node it names instead.
-_JOINS_WHEN_KEPT = {"controller": "runs_on", "target": "stands_for"}
+_JOINS_WHEN_KEPT = {"controller": "runs_on", "target": "stands_for", "resource": "stands_for"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,9 +126,11 @@ def add_estate(
     """
 
     estate = _machines(nodes, edges)
-    zones = _zones(nodes, edges, resources, estate)
+    zones = _zones(nodes, resources, estate)
     _services(nodes, edges, estate, zones)
-    _fold(nodes, edges, estate)
+    _certificates(nodes, estate, resources)
+    _fold(nodes, edges, estate, resources)
+    _installs(nodes, edges, resources)
     _hosted(nodes, edges, resources, estate)
     _reading_edges(nodes, edges, estate)
     _connects_edges(nodes, edges, estate)
@@ -141,7 +143,7 @@ def _observed(nodes, edges, estate: _Estate) -> None:
     """Each estate node's newest reading, record or declaration observation."""
 
     for edge in edges.values():
-        if edge.kind == "declared_by" and edge.target in nodes:
+        if edge.kind == "served_through" and edge.target in nodes:
             estate.saw(edge.source, nodes[edge.target].observed_at)
     for node_id, stamps in estate.seen.items():
         node = nodes.get(node_id)
@@ -150,12 +152,6 @@ def _observed(nodes, edges, estate: _Estate) -> None:
         stamp = newest_stamp(node.observed_at, *stamps)
         if stamp != node.observed_at:
             nodes[node_id] = replace(node, observed_at=stamp)
-
-
-def _declared_by(edges, node_id: str, resource_id: str, nodes) -> None:
-    if resource_id in nodes:
-        relation = edge_between(node_id, resource_id, "declared_by")
-        edges[relation.id] = relation
 
 
 def _machines(nodes, edges) -> _Estate:
@@ -178,8 +174,6 @@ def _machines(nodes, edges) -> _Estate:
             kind_key="machine",
             actions=open_link(machine.name, machine.url),
         )
-        if machine.declaration:
-            _declared_by(edges, node_id, Kind.RESOURCE.of(machine.declaration), nodes)
         # The connections the catalog says reach it, the same answer as the
         # machine list's "Reached through".
         for ref in machine.reached_by:
@@ -199,7 +193,7 @@ def _machines(nodes, edges) -> _Estate:
     return estate
 
 
-def _zones(nodes, edges, resources, estate: _Estate) -> tuple[str, ...]:
+def _zones(nodes, resources, estate: _Estate) -> tuple[str, ...]:
     names, read = zone_reads(resources)
     for name in names:
         estate.saw(Kind.ZONE.of(name), *read.get(name, ()))
@@ -217,12 +211,6 @@ def _zones(nodes, edges, resources, estate: _Estate) -> tuple[str, ...]:
         # Every name under the domain: its Access applications and edge
         # certificates are the domain's as much as any one service's.
         estate.subjects[node_id] = Subject.of(zones=(name,))
-    for resource in resources:
-        if resource.kind != ZONE_KIND:
-            continue
-        name = normalized_hostname(str((resource.spec or {}).get("zone", "")))
-        if name:
-            _declared_by(edges, Kind.ZONE.of(name), Kind.RESOURCE.of(resource.key), nodes)
     return names
 
 
@@ -261,7 +249,9 @@ def _services(nodes, edges, estate: _Estate, zones: tuple[str, ...]) -> None:
             *(facet.observed.observed_at for facet in service.facets if facet.observed),
         )
         for claim in service.declared_claims:
-            _declared_by(edges, node_id, Kind.RESOURCE.of(claim.resource_key), nodes)
+            if Kind.RESOURCE.of(claim.resource_key) in nodes:
+                relation = edge_between(node_id, Kind.RESOURCE.of(claim.resource_key), "served_through")
+                edges[relation.id] = relation
         machine = estate.machine(service.answers.machine)
         if machine:
             relation = edge_between(node_id, machine, "runs_on")
@@ -283,15 +273,48 @@ def _redirect_edges(nodes, edges) -> None:
             edges[relation.id] = relation
 
 
-def _fold(nodes, edges, estate: _Estate) -> None:
-    """Move controllers and targets that name an estate node onto it.
+def _certificates(nodes, estate: _Estate, resources) -> None:
+    """A node for each certificate, made from its own record."""
+
+    for resource in resources:
+        node_id, record = Kind.CERTIFICATE.of(resource.key), nodes.get(Kind.RESOURCE.of(resource.key))
+        if record is not None and stood_for(resource, estate.machine) == node_id:
+            nodes[node_id] = replace(
+                record, id=node_id, kind="certificate", kind_key="certificate", facts=(), actions=()
+            )
+
+
+def _installs(nodes, edges, resources) -> None:
+    """A certificate to each connection it is installed through (its
+    ``install_on``), as the one edge between the two: the reads edge an
+    install record brought along says less."""
+
+    by_ref, _by_provider = _reader_index(nodes)
+    for resource in resources:
+        certificate = Kind.CERTIFICATE.of(resource.key)
+        refs = (resource.spec or {}).get("install_on") or () if certificate in nodes else ()
+        for connection_id in (each for ref in refs for each in by_ref.get(ref, ())):
+            pair = {certificate, connection_id}
+            for said in [key for key, edge in edges.items() if {edge.source, edge.target} == pair]:
+                del edges[said]
+            relation = edge_between(certificate, connection_id, "installs")
+            edges[relation.id] = relation
+
+
+def _fold(nodes, edges, estate: _Estate, resources) -> None:
+    """Move what names an estate node onto it: a controller and a target, and
+    each record of the real thing a node stands for, which attaches to it.
 
     Only onto a node whose readers may be told of it: one a gated family
     names stays a node of its own, under its gate, joined to the node it
     names, so what it carries reaches nobody that node's gate admits.
     """
 
-    named = _named_estate_nodes(nodes, estate)
+    named = _named_estate_nodes(nodes, estate) | {
+        Kind.RESOURCE.of(each.key): into
+        for each in resources
+        if Kind.RESOURCE.of(each.key) in nodes and (into := stood_for(each, estate.machine)) in nodes
+    }
     folded: dict[str, str] = {}
     for node_id, into in named.items():
         if gate_covers(nodes[into].read_capabilities, nodes[node_id].read_capabilities):
@@ -302,6 +325,9 @@ def _fold(nodes, edges, estate: _Estate) -> None:
     for node_id, into in folded.items():
         node, host = nodes[node_id], nodes[into]
         estate.saw(into, node.observed_at)
+        if node.kind == "resource":
+            nodes[into] = replace(host, records=(*host.records, node))
+            continue
         facts = host.facts
         if host.kind == "machine":
             fact = (_FOLDS_INTO_MACHINE[node.kind], node.label)
@@ -341,6 +367,21 @@ def _carried(actions, held) -> tuple:
     )
 
 
+def stood_for(resource: Any, machine: MachineNodes) -> str:
+    """The node of the real thing ``resource`` is a record of
+    (``ProviderSpec.stands_for``), or "" for a record that is a thing of its own."""
+
+    provider = PROVIDERS.get(resource.kind)
+    if provider is None or provider.stands_for is None:
+        return ""
+    kind, name = provider.stands_for(resource.key, resource.spec or {})
+    if not name:
+        return ""
+    if kind == "machine":
+        return machine(name)
+    return Kind.ZONE.of(normalized_hostname(name)) if kind == "zone" else Kind.CERTIFICATE.of(name)
+
+
 def _named_estate_nodes(nodes, estate: _Estate) -> dict[str, str]:
     """Each controller and target that names an estate node, and that node."""
 
@@ -363,12 +404,11 @@ def _named_estate_nodes(nodes, estate: _Estate) -> dict[str, str]:
 
 
 def _hosted(nodes, edges, resources, estate: _Estate) -> None:
-    """What declares the machine it runs on, a machine's tailnet device, and
-    the connection holding each declaration's live record."""
+    """What declares the machine it runs on, and the connection holding each
+    declaration's live record."""
 
     _runs_edges(nodes, edges, resources, estate)
     _container_subjects(nodes, resources, estate)
-    _tailnet_edges(nodes, edges, resources, estate)
     _holder_edges(nodes, edges, resources)
 
 
@@ -398,30 +438,6 @@ def _runs_edges(nodes, edges, resources, estate: _Estate) -> None:
         if host:
             relation = edge_between(host, resource_id, "runs")
             edges[relation.id] = relation
-
-
-def _tailnet_edges(nodes, edges, resources, estate: _Estate) -> None:
-    devices = None
-    for resource in resources:
-        device_id = Kind.RESOURCE.of(resource.key)
-        if resource.kind != tailnet.TAILNET_KIND or device_id not in nodes:
-            continue
-        devices = tailnet.devices() if devices is None else devices
-        name = str((resource.spec or {}).get("name") or "")
-        device = devices.get(name)
-        # A device is a subject by its addresses, so a reading about an address
-        # (its DNS client identity) reaches the device's own page.
-        if device is not None and device.addresses:
-            estate.subjects[device_id] = Subject.of(addresses=device.addresses)
-        for host in _device_hosts(device, estate):
-            relation = edge_between(host, device_id, "on_tailnet")
-            edges[relation.id] = relation
-
-
-def _device_hosts(device, estate: _Estate) -> set[str]:
-    """The machines holding any of a tailnet device's addresses."""
-
-    return {estate.machine.at(address) for address in (device.addresses if device else ())} - {""}
 
 
 def _holder_edges(nodes, edges, resources) -> None:

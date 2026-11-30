@@ -659,6 +659,12 @@ def _connections(now: datetime, address: dict[str, str]) -> None:
     )
 
 
+# The approvals that wait, the same few at any scale: HQ holds no more than
+# MAX_PENDING_PER_ACTOR from one caller, and the estate's agent asks for more
+# runs after these.
+_WAITING = (1, 16, 31)
+
+
 def _operations(scale: float, resources: list[ManagedResource]) -> None:
     now = timezone.now()
     OperationRequest.objects.bulk_create(
@@ -689,7 +695,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
                 requested_actor="example-agent",
                 requested_interface=API_INTERFACE,
                 expires_at=now + timedelta(days=1),
-                **({"state": "pending"} if index % 15 == 1 else {"state": "approved", "decided_at": now}),
+                **({"state": "pending"} if index in _WAITING else {"state": "approved", "decided_at": now}),
             )
             for index in range(_count(scale, 40))
         ]

@@ -50,7 +50,7 @@ from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
 from .doors import NOBODY
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
+from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
     delivery_targets,
@@ -65,6 +65,7 @@ from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import tailnet, uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
+lazy from .certificate_renewal import Certificate
 lazy from .containers.running import Running
 lazy from .entity_links import record_name
 lazy from .history import asked_by
@@ -763,19 +764,16 @@ def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Senten
 
     if not resource.status.get("not_after"):
         return True, worded("HQ has not read when it expires.")
-    expiry = certificate_expiry(resource.status)
-    if expiry is None:
+    certificate = Certificate(resource)
+    if certificate.expires is None or certificate.opens is None:
         return True, worded("The expiry HQ read is not a date.")
-    window = renewal_window(resource.spec)
-    left = max(0, days_until(expiry))
-    if datetime.now(UTC) >= renewal_opens_at(expiry, window):
-        return True, worded(f"{Span(timedelta(days=left))} remaining.")
-
+    if datetime.now(UTC) >= certificate.opens:
+        return True, worded(f"{Span(timedelta(days=max(0, days_until(certificate.expires))))} remaining.")
     return (
         False,
         worded(
-            f"Renews automatically from {when_day(renewal_opens_at(expiry, window))} "
-            f"({Span(timedelta(days=window))} before it expires)."
+            f"Renews automatically from {when_day(certificate.opens)} "
+            f"({Span(timedelta(days=certificate.window))} before it expires)."
         ),
     )
 

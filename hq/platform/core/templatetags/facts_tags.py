@@ -213,6 +213,13 @@ FACTS = Part(
     decides this, never an option, so the same summary drawn on a page and in a dialog takes each
     one's spacing.
 
+    **Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
+    declares that is a tailnet device too, a certificate and each place it is installed), what they
+    agree on is said once for the thing, and what each says apart is a list of its own under its
+    name, the `{% heading %}` after its facts: a line in the list's voice, set closer to its facts
+    than to the group before it, with no box or inset of its own. A group with nothing apart is its
+    heading alone.
+
     A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
     each fact one phrase, its bold value then its words ("3 rules"), agreeing with it, then a dot
     and its detail ("1 Draft · 22 published"), a fixed gap apart, wrapping fact by fact, so a wide
@@ -223,12 +230,22 @@ FACTS = Part(
     the page. A record page's facts are a `{% card %}` that opens its `{% layout %}`, beside its
     notes and related records. In a flow, a frame of facts grows into its row as every member does.
     """,
-    classes=("facts-band", "facts-inline", "facts-list", "is-large", "is-lead", "is-small"),
+    classes=(
+        "facts-band",
+        "facts-group",
+        "facts-heading",
+        "facts-inline",
+        "facts-list",
+        "is-large",
+        "is-lead",
+        "is-small",
+    ),
     partial=FACTS_PARTIAL,
     about=(
         "Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item "
-        "as a fact and encloses nothing."
+        "as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them."
     ),
+    parts=("content", "heading"),
     options={
         "layout": Option(
             default="list",
@@ -389,9 +406,11 @@ def compile_facts(parser, token) -> SlotsNode:
     given = _options(FACTS, token.split_contents()[1:], parser)
     if FACTS.bare_with in given:
         return SlotsNode(FACTS, {}, given)
-    content = parser.parse(("endfacts",))
-    parser.delete_first_token()
-    return SlotsNode(FACTS, {"content": content}, given)
+    found = {"content": parser.parse(("heading", "endfacts")), "heading": template.NodeList()}
+    if parser.next_token().contents == "heading":
+        found["heading"] = parser.parse(("endfacts",))
+        parser.delete_first_token()
+    return SlotsNode(FACTS, found, given)
 
 
 @register.tag(name="fact")

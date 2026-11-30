@@ -166,18 +166,11 @@ def _lens_url(name: str) -> str:
     return with_query(base, {"lens": name}) if base else ""
 
 
-def _live_connection_url(group, connection) -> str:
-    relationship = next(
-        (action.url for action in connection.actions if action.name == "relationships"),
-        "",
-    )
-    return relationship or route_url(group.spec.web_route)
-
-
 def _live_connection_item(group, connection) -> DiscoveryItem:
     instance = connection.instance
     abilities = tuple(state.ability for state in connection.abilities)
-    named = entity_link("connection", instance.label).label
+    link = entity_link("connection", instance.label)
+    named = link.label
     return DiscoveryItem(
         kind="connection",
         name=instance.id,
@@ -185,7 +178,7 @@ def _live_connection_item(group, connection) -> DiscoveryItem:
         # What kind of connection it is. Its address and its identifiers are
         # searched, and shown on its own page.
         summary=group.spec.label if group.spec.label != named else "",
-        url=_live_connection_url(group, connection),
+        url=link.url or route_url(group.spec.web_route),
         destination_label="",
         badges=(connection.lifecycle.label,),
         search_terms=(

@@ -25,7 +25,7 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.services import UPDATE as RECEIPT_UPDATE, serialize_receipt
-from hq.platform.application import certificate_expiry, readings
+from hq.platform.application import certificate_renewal, readings
 from hq.platform.application.action_items import item_key
 from hq.platform.application.agent_devices import device_anchor
 from hq.platform.application.approvals import REJECT, offers
@@ -64,7 +64,7 @@ _KEPT_REQUEST = "infrastructure.resource.update"
 _KEPT = (
     *(item_key(INFRASTRUCTURE, matter_key(IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name)) for name in sorted(NEWER)),
     item_key(INFRASTRUCTURE, matter_key(UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG)),
-    item_key(INFRASTRUCTURE, matter_key(certificate_expiry.RULE, Kind.RESOURCE.of(CERTIFICATE))),
+    item_key(INFRASTRUCTURE, matter_key(certificate_renewal.DUE.rule, Kind.CERTIFICATE.of(CERTIFICATE), CERTIFICATE)),
 )
 
 

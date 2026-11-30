@@ -24,55 +24,29 @@
     max-height: calc(100vh - var(--site-header-height)); overflow-y: auto; border-top: 0; border-left: 1px solid var(--line);
   }
 }
-/* The lanes run down balanced columns as a list does, as many columns as
-   fit, so however long one lane is the columns end together and none stands
-   empty. A lane breaks between its cards wherever a column ends, and a card
-   stays whole. A lane's first card is its section's lead, kept in one box
-   with its heading, since WebKit honors no break-after: avoid (WebKit bugs
-   5097 and 34155). The page scrolls; the map never does inside it. A lane
-   with nothing in it, or nothing the filter left, is not drawn. */
+/* The map is one grid of card-wide tracks, as many as fit, which each lane
+   and its cards take as their own (`subgrid`), so every card lines up with
+   the cards of the lanes above and below it, and a heading always stands
+   over what it heads. A lane spans the row; a lane of one card takes one
+   track, so lanes of one share a row. The page scrolls; the map never does
+   inside it. A lane with nothing in it, or nothing the filter left, is not
+   drawn. */
 .topology-map {
-  /* A card's shadow reaches this far below it; its slot holds it. */
-  --topology-shadow: 3px;
-  --topology-above: calc(var(--space-3) - var(--topology-shadow));
-  --section-lead-above: var(--topology-above);
-  columns: 15rem; column-gap: var(--space-8);
-  padding: calc(var(--space-5) - var(--topology-above)) var(--space-6) var(--space-5); background: var(--surface-2);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- the one track grid every lane and its cards take as a subgrid */
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-6);
+  align-content: start; align-items: start; padding: var(--space-5) var(--space-6); background: var(--surface-2);
   min-width: 0; max-width: 100%;
 }
-/* The space above a lane's heading and above each card is padding inside a
-   box that never breaks (the head, a card's slot), so every column starts
-   at the same height whatever starts it. A margin there is kept at a
-   column's top in WebKit, and space under a lane is carried to the next
-   column's top, wherever the column ends just there. A card's slot also
-   holds its shadow, which a column ending at the card would otherwise paint
-   at the next column's top. */
-.topology-lane { min-width: 0; }
-/* A map of one lane has no other lane to share its columns with, so the
-   lane's cards run down columns of their own under its one heading, all
-   starting level, never one card under the heading and the rest at the
-   columns' top as though they were no lane's (partials/_topology_map.html). */
-.topology-map:not(:has(> .topology-lane ~ .topology-lane)) {
-  columns: auto;
-  & .topology-node-list { columns: 15rem; column-gap: var(--space-8); }
-}
+.topology-lane:not(:has(.topology-node:not([hidden]) ~ .topology-node:not([hidden]))) { grid-column: auto; }
 .topology-lane:not(:has(.topology-node:not([hidden]))) { display: none; }
-.topology-node-slot { padding-block-end: var(--topology-shadow); break-inside: avoid; }
-.topology-node-list > .topology-node-slot { padding-block-start: var(--topology-above); }
-.topology-node-slot:has(> .topology-node[hidden]) { display: none; }
-.topology-kind-mark { background: var(--muted); }
-.topology-kind-controller { background: var(--topology-controller); }
-.topology-kind-connection { background: var(--accent-2); }
-.topology-kind-ability { background: var(--topology-ability); }
-.topology-kind-resource { background: var(--topology-resource); }
-.topology-kind-target { background: var(--topology-target); }
-.topology-kind-dependency { background: var(--muted-2); }
+.topology-map > .chart-legend { grid-column: 1 / -1; margin: 0; }
 /* A node's name is its identity, so it is never cut: it takes the card's
    whole width and wraps only at its seams or spaces. The count of its links
    stands at the end of the line under it, beside what kind of thing it is, so
-   it never takes a line of its own and a card is as tall as what it says. */
+   it never takes a line of its own. Cards in a row share its height, and
+   what each says stands at its top. */
 .topology-node {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: start;
   gap: 1px var(--space-3); padding: var(--space-4) var(--space-5);
   border-left: 3px solid var(--tone-mark);
   background: var(--surface); --control-lift: var(--shadow-sm);

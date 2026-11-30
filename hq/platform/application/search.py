@@ -88,20 +88,25 @@ def _fetch_records(definition: SearchDefinition, object_ids: list[str]) -> dict:
     }
 
 
-def global_search(query: str, *, principal: Principal, limit_per_scope: int = 8) -> dict:
+def global_search(
+    query: str, *, principal: Principal, limit_per_scope: int = 8, found: frozenset[str] = frozenset()
+) -> dict:
     """Relevance-ranked, snippeted results across every scope the principal
     may search. Scopes the principal lacks (e.g. the audit log for a
-    least-privilege adapter) are omitted entirely, not shown empty."""
+    least-privilege adapter) are omitted entirely, not shown empty.
+
+    ``found`` holds the pages the estate's own matches open: a record that
+    opens one of them is that match, never a second result."""
 
     with projection_scope():
-        return _global_search(query, principal=principal, limit_per_scope=limit_per_scope)
+        return _global_search(query, principal=principal, limit_per_scope=limit_per_scope, found=found)
 
 
 def _may_search(scope: str, principal: Principal) -> bool:
     return principal.permits(*_required(scope))
 
 
-def _global_search(query: str, *, principal: Principal, limit_per_scope: int) -> dict:
+def _global_search(query: str, *, principal: Principal, limit_per_scope: int, found: frozenset[str]) -> dict:
     # Authorization decides which scopes the index is asked about, so a scope
     # the principal may not search is never read, not read and then dropped.
     definitions = by_scope()
@@ -110,7 +115,7 @@ def _global_search(query: str, *, principal: Principal, limit_per_scope: int) ->
     groups = []
     for scope in permitted:
         definition = definitions[scope]
-        items = _global_items(definition, hits_by_scope.get(scope, []))
+        items = _global_items(definition, hits_by_scope.get(scope, []), found)
         groups.append(
             {
                 "scope": scope,
@@ -129,6 +134,7 @@ def _global_search(query: str, *, principal: Principal, limit_per_scope: int) ->
 def _global_items(
     definition: SearchDefinition,
     hits: list[tuple[str, SnippetParts]],
+    estate: frozenset[str],
 ) -> list[dict]:
     if not hits:
         return []
@@ -143,7 +149,9 @@ def _global_items(
             "snippet": snippet,
         }
         for object_id, snippet in hits
-        if (record := records.get(object_id)) is not None and definition.listed(record)
+        if (record := records.get(object_id)) is not None
+        and definition.listed(record)
+        and definition.url(record) not in estate
     ]
     # Hits that read the same are one result: the best ranked of them, dated
     # by the latest and counted (``alike``).

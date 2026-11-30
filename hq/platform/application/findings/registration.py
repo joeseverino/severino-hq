@@ -30,7 +30,8 @@ def _registration_lapsing(estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found: list[Finding] = []
-    for node in estate.nodes():
+    for held in estate.records():
+        node = held.record
         facts = dict(node.facts)
         expires = parse_stamp(facts.get("expires_at", ""))
         # Both halves are the rule. An expiry alone fires on every domain every

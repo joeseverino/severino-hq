@@ -98,6 +98,20 @@ class TopologyPageTests(TestCase):
         self.assertTrue(observable(ability))
         self.assertTrue(ability.observed_at)
 
+    def test_each_record_stands_in_the_lane_of_its_own_kind(self):
+        """Records of two kinds are two lanes, each headed by its kind, never one lane of records."""
+
+        declare("example-authority", "pki.authority", {"name": "Example Root"})
+
+        lanes = {
+            item["node"].id: group["label"]
+            for group in self.page(lens="everything").context["topology_groups"]
+            for item in group["items"]
+        }
+
+        self.assertEqual(lanes["resource:internal-name"], "Internal DNS records")
+        self.assertEqual(lanes["resource:example-authority"], "Certificate authorities")
+
     def test_the_whole_map_leaves_out_quiet_lanes_and_unlinked_cards_until_asked(self):
         from ..topology_lenses import QUIET_KINDS
 

@@ -522,9 +522,10 @@ def _derive(principal: Principal) -> Topology:
     groups = connection_catalog(principal=principal)
     read = kinds_read()
     _connection_nodes(groups, nodes, edges, principal, read)
+    # Before the estate folds each record onto the real thing it stands for.
+    _governs_edges(groups, resources, edges)
     add_estate(nodes, edges, resources)
     add_connection_facts(nodes)
-    _governs_edges(groups, resources, edges)
     _measure(nodes)
 
     ordered_nodes = tuple(
@@ -650,8 +651,8 @@ def topology(*, principal: Principal, **narrowing: object) -> TopologyAnswer:
 
     query = TopologyQuery.model_validate(narrowing).model_dump()
     selected: TopologyLens | None = lens_for(query["lens"]) if query["lens"] else None
-    focus: str = query["focus"]
     projection = derive_topology(principal=principal)
+    focus: str = projection.holding(query["focus"])
     if not selected and not focus:
         return {
             "schema_version": TOPOLOGY_SCHEMA_VERSION,

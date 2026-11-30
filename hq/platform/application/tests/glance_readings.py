@@ -6,7 +6,7 @@ from typing import Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.glance import MACHINE_KIND, WEATHER_KIND
+from hq.domains.control_plane.observations.glance import MACHINE_KIND, WEATHER_KIND, MachineReading, WeatherReading
 
 from ..facts import kept_by
 from ..inventory import keep
@@ -69,10 +69,12 @@ def keep_weather(reading: dict[str, Any], *, at: datetime | None = None) -> None
 def kept_machine(key: str) -> Any:
     """The stored reading of one machine, or None."""
 
-    return kept_by(MACHINE_KIND, "key").get(key)
+    found = kept_by(MACHINE_KIND, "key", MachineReading).get(key)
+    return found.model_dump(mode="json", exclude_unset=True) if found is not None else None
 
 
 def kept_weather(point: str) -> Any:
     """The stored forecast at ``point``, or None."""
 
-    return kept_by(WEATHER_KIND, "point").get(point)
+    found = kept_by(WEATHER_KIND, "point", WeatherReading).get(point)
+    return found.model_dump(mode="json", exclude_unset=True) if found is not None else None

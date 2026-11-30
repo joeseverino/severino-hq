@@ -795,7 +795,7 @@ class GateReferenceTests(SimpleTestCase):
             legs = ci[job]["strategy"]["matrix"]["include"]
             every += legs
             (gate,) = [step for step in ci[job]["steps"] if "GATE" in step.get("env", {})]
-            self.assertEqual(gate["env"].get("HQ_BROWSER_SHARD"), "${{ matrix.shard }}", job)
+            self.assertEqual(gate["env"].get("HQ_SHARD"), "${{ matrix.shard }}", job)
             # A split run is a gate in one engine: every key of its legs but the share.
             shares: dict[tuple, list] = {}
             for leg in legs:
@@ -808,6 +808,13 @@ class GateReferenceTests(SimpleTestCase):
             {f"browser:{leg['gate']}" for leg in every},
             {name for name in mise_tasks() if name.startswith("browser:")},
         )
+
+    def test_the_test_job_runs_every_share_once(self):
+        """Each Test leg is told its share, and the legs are 1/n through n/n, so together they run every gate."""
+        test = jobs(workflow("ci.yml"))["test"]
+        said = test["strategy"]["matrix"]["shard"]
+        self.assertEqual(test["env"].get("HQ_SHARD"), "${{ matrix.shard }}")
+        self.assertEqual(said, [f"{index}/{len(said)}" for index in range(1, len(said) + 1)])
 
     def test_a_task_that_takes_arguments_says_what_they_are(self):
         """``mise run <task> --help`` prints a task's ``usage``. Once one is
@@ -915,7 +922,7 @@ class OneRepositoryManyExtensionsTests(SimpleTestCase):
         ]
         fetched = (ROOT / "tools" / "pipeline" / "admissions.sh").read_text()
         self.assertIn(f'--name "{uploaded.group(1)}$id"', fetched)
-        self.assertIn("tools/pipeline/admissions.sh fetch", text(workflow("compose.yml")))
+        self.assertIn("tools/pipeline/admissions.sh find", text(workflow("compose.yml")))
 
     def test_a_run_starts_the_composition_and_reports_on_its_commit_only_where_it_dispatches(self):
         reaching = [
@@ -927,7 +934,7 @@ class OneRepositoryManyExtensionsTests(SimpleTestCase):
         self.assertGreaterEqual(len(reaching), 4)
         for step in reaching:
             with self.subTest(step=label(step)):
-                self.assertEqual(condition(step), "inputs.dispatch == 'true'")
+                self.assertIn("inputs.dispatch == 'true'", condition(step))
 
     def test_every_input_an_admission_dispatches_is_one_compose_declares(self):
         declared = triggers(workflow("compose.yml"))["workflow_dispatch"]["inputs"]

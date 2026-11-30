@@ -1,0 +1,16 @@
+#!/bin/sh
+#MISE description="The suite's coverage floor over the data in var/coverage: one run's, or every CI share's, which the Test coverage job gathers there"
+#MISE hide=true
+
+# coverage.py's report combines the data files it finds first, and under the
+# floor (pyproject.toml) prints its verdict after the total and exits 2.
+set -eu
+total="$(uv run coverage report --format=total --precision=2)" || {
+    status=$?
+    echo "$total" >&2
+    exit "$status"
+}
+echo "coverage ${total}%"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    echo "### Suite coverage ${total}%" >>"$GITHUB_STEP_SUMMARY"
+fi

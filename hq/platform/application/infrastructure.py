@@ -44,7 +44,6 @@ lazy from .answers.managed import HealthPart, ManagedResourceItem
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
 lazy from .capabilities import Consented, consent
-lazy from .delivery_progress import deploying_label
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
@@ -52,6 +51,7 @@ lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
 lazy from .resource_operations import OperationItem, ResourceSaved, queue_reconcile
+lazy from .sequences import of_record
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -301,9 +301,9 @@ class ResourceState(Toned):
     PENDING = "pending", Tone.ATTENTION
     DRIFTED = "drifted", Tone.SERIOUS
     DEGRADED = "degraded", Tone.SERIOUS
-    # A deploy on its way to production (delivery_progress) is never a fault,
-    # but one may be held for a reviewer, which waits on a person.
-    DEPLOYING = "deploying", Tone.ATTENTION
+    # On its way through a workflow it is the subject of (``sequences``), at a
+    # step that has not failed: never a fault, though it may wait on someone.
+    UNDER_WAY = "under_way", Tone.ATTENTION
     UNKNOWN = "unknown", Tone.NEUTRAL
 
 
@@ -314,7 +314,7 @@ class RecordState(Toned):
 
     OFF = ResourceState.OFF
     DRIFTED = ResourceState.DRIFTED
-    DEPLOYING = ResourceState.DEPLOYING
+    UNDER_WAY = ResourceState.UNDER_WAY
     DEGRADED = ResourceState.DEGRADED
     PENDING = ResourceState.PENDING
     UNSEEN = ResourceState.UNSEEN
@@ -344,13 +344,11 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     ):
         if condition_type in active:
             condition = active[condition_type]
-            deploying = deploying_label(resource) if state is ResourceState.DEGRADED else ""
-            return _health(
-                ResourceState.DEPLOYING if deploying else state,
-                deploying or label,
-                condition.get("reason", ""),
-                condition.get("message", ""),
-            )
+            reason = condition.get("reason", "")
+            going = of_record(resource.kind, resource.key) if state is ResourceState.DEGRADED else None
+            if going is not None and going.under_way and going.at is not None:
+                return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))
+            return _health(state, label, reason, condition.get("message", ""))
     # HQ has asked for something the controller has not confirmed yet. That is
     # the normal state of a resource between being declared and being applied,
     # not a fault: the model already says so by carrying two generations.

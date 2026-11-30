@@ -155,6 +155,8 @@ DEVICE = ProviderSpec(
         "approve-routes": applies(),
     },
     label="Tailnet device",
+    # The tailnet's name for the machine, which the machine catalog knows it by.
+    stands_for=lambda _key, spec: ("machine", str(spec.get("name", ""))),
     connection_providers=("tailscale",),
     console=tailscale_machine,
     readout=_tailnet_device_readout,

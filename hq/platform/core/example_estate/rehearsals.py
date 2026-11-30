@@ -10,17 +10,34 @@ deployed again.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import get_args
 
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.host import DRIFT_UNIT, REHEARSAL_KIND, RehearsedPage
+from hq.domains.control_plane.observations.host import (
+    DRIFT_UNIT,
+    REHEARSAL_FAILED,
+    REHEARSAL_KIND,
+    REHEARSAL_PASSED,
+    RehearsalCheckName,
+    RehearsedPage,
+)
 from hq.platform.core.page_costs import listed_pages
-lazy from hq.platform.application import release_imports, release_reports
-lazy from hq.platform.application.capabilities import run_capability
-lazy from hq.platform.application.refusal_status import refused
-lazy from hq.platform.application.security import cli_principal
+lazy from hq.platform.application.release_measures import (
+    ANONYMOUS,
+    CPU,
+    PAGE_HTML,
+    PAGES,
+    PEAK,
+    QUERIES as PAGE_QUERIES,
+    READY,
+    REPEATED,
+    Measurement,
+    Testbed,
+)
+lazy from hq.platform.application.release_snapshots import KeptRelease
 
-from .names import HQ_REVISION, hexed
+from .names import HQ_DIGEST, HQ_REVISION, digest, hexed
 from .sweep import store
 
 # What a release can change about a page: a query per row more, heavier rows,
@@ -50,6 +67,12 @@ class Release:
     @property
     def sha(self) -> str:
         return HQ_REVISION if self.name == "running" else hexed("release", self.again or self.name, length=40)
+
+    @property
+    def image(self) -> str:
+        """The digest-pinned image its deploy ran."""
+
+        return f"ghcr.io/example/hq@{HQ_DIGEST if self.name == 'running' else digest('hq', self.name)}"
 
     @property
     def went_live(self) -> bool:
@@ -87,6 +110,10 @@ RELEASES = (
     Release("registrars", "Group the domain list by registrar", 255, 30.7, memory_mb=83),
 )
 RUNNING = RELEASES[0]
+# A release after it, which its rehearsal refused: its deploy is the newest.
+REFUSED = Release("refused", "Read each check of the rehearsal", 290, 0.02, "not-deployed")
+# What a check that holds finds, where that is more than "ok".
+_HELD = {"migrate": "ok,12", "live": "untouched"}
 # Releases older than any the GitHub reading keeps, newest first, each
 # known by the Mac's report of it alone, which names it by 12 characters.
 MEASURED_ON_THE_MAC = (
@@ -160,11 +187,37 @@ def walked() -> None:
         REHEARSAL_KIND,
         {
             "revision": RUNNING.sha,
+            "image": RUNNING.image,
+            "result": REHEARSAL_PASSED,
+            "checks": checked(),
             "pages": [page.model_dump() for page in pages(RUNNING)],
             "extensions": list(EXTENSIONS),
             **held(RUNNING),
         },
     )
+
+
+def refused() -> None:
+    """The rehearsal of ``REFUSED``, whose release phase failed to migrate the copy."""
+
+    store(
+        REHEARSAL_KIND,
+        {"revision": REFUSED.sha, "image": REFUSED.image, "result": REHEARSAL_FAILED, "checks": checked("migrate")},
+    )
+
+
+def checked(failed: str = "") -> list[dict]:
+    """Each check a rehearsal runs, every one held; or, given the one that
+    ``failed``, those up to it and the live web left untouched."""
+
+    names = get_args(RehearsalCheckName)
+    ran = (*names[: names.index(failed) + 1], "live") if failed else names
+    return [
+        {"name": name, "outcome": "failed,4", "held": False}
+        if name == failed
+        else {"name": name, "outcome": _HELD.get(name, "ok"), "held": True}
+        for name in ran
+    ]
 
 
 def held(release: Release) -> dict[str, int]:
@@ -179,28 +232,33 @@ def held(release: Release) -> dict[str, int]:
     }
 
 
-def imported() -> None:
-    """The Mac's reports of ``MEASURED_ON_THE_MAC``, imported by the operator from a
-    checkout, which resolves its commit (docs/Deployment.md)."""
+def reported(at: int) -> tuple[str, KeptRelease]:
+    """The ``at``th of ``MEASURED_ON_THE_MAC`` by its commit, as the Mac's report
+    of it keeps it: each a few queries more than the release before it, on
+    its showcase seed, one page more from the second, and production as the
+    Mac read it."""
 
-    _, report, *_ = release_reports.EXAMPLES[2]
-    for at, release in enumerate(MEASURED_ON_THE_MAC):
-        before = MEASURED_ON_THE_MAC[at + 1] if at + 1 < len(MEASURED_ON_THE_MAC) else None
-        # Each release a few queries more than the one before it.
-        queries = 480 - 4 * at
-        payload = {
-            "markdown": report.replace("0123456789ab", mac_sha(release)[:12])
-            .replace("ba9876543210", mac_sha(before)[:12] if before else "ba9876543210")
-            .replace("| 480 | 480 |", f"| {queries - 4} | {queries} |"),
-            "commit": mac_sha(release),
-            "committed_at": (timezone.now() - ended(release)).isoformat(),
-            "subject": release.subject,
-        }
-        answer = run_capability(
-            release_imports.IMPORT, payload, principal=cli_principal(), idempotency_key=f"example-import-{release.name}"
-        )
-        if refused(answer.answer):
-            raise RuntimeError(f"The estate's report import was refused: {answer.answer}")
+    release = MEASURED_ON_THE_MAC[at]
+    mac, production = Testbed.MAC, Testbed.PRODUCTION
+    figures = (
+        (mac, PAGES, "", 43 if at >= 3 else 44),
+        (mac, PAGE_QUERIES, "", 480 - 4 * at),
+        (mac, REPEATED, "", 79 - at % 2),
+        (mac, PAGE_HTML, "", round((3547.7 - 6 * at) * 1024)),
+        (mac, ANONYMOUS, "when idle", round((87.1 + at % 3 * 0.4) * 1_048_576)),
+        (mac, READY, "", 1.4 + at % 2 * 0.2),
+        (production, ANONYMOUS, "", round((150.8 - at) * 1_048_576)),
+        (production, PEAK, "", round(164.6 * 1_048_576)),
+        (production, CPU, "", round(15.7 / (8.1 * 60), 4)),
+    )
+    return mac_sha(release), KeptRelease(
+        went_live_at=timezone.now() - ended(release),
+        subject=release.subject,
+        measurements=tuple(
+            Measurement(measure=measure.name, subject=subject, value=value, testbed=testbed)
+            for testbed, measure, subject, value in figures
+        ),
+    )
 
 
 def kept_at(commit: str) -> datetime:

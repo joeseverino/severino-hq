@@ -19,7 +19,7 @@ from .json_schemas import ObservedMoment
 from .moments import moment
 from .projection import iso
 from .references import Kind
-from .tone import Tone
+from .tone import Tone, Toned, Urgency
 from .ui import ended
 
 
@@ -48,9 +48,12 @@ RELATIONS: dict[str, RelationKind] = {
     # A target a connection names as an estate node, kept apart from it by
     # its gate: the inverse is the fact a folded target leaves on that node.
     "stands_for": RelationKind("Stands for", "Reached as", 71),
-    "on_tailnet": RelationKind("Tailnet device", "Machine", 75),
-    "declared_by": RelationKind("Record in HQ", "For", 80),
-    "carries": RelationKind("Holds the connections", "Held on", 85),
+    # A certificate to each connection one of its installs goes through.
+    "installs": RelationKind("Installed through", "Installs", 50),
+    # A service to each record HQ keeps that names it: a DNS record, a proxy
+    # host or a route is a thing of its own, and may serve several names.
+    "served_through": RelationKind("Served through", "Serves", 80),
+    "carries": RelationKind("Holds", "Held on", 85),
     "used_by": RelationKind("Reads", "Read through", 85),
     "enables": RelationKind("Can read", "Read through", 85),
     "governs": RelationKind("Can change", "Changed through", 85),
@@ -76,17 +79,27 @@ NODE_KIND_ORDER = {
     "machine": 2,
     "service": 3,
     "zone": 4,
-    "ability": 5,
-    "resource": 6,
-    "registry": 7,
-    "target": 8,
-    "dependency": 9,
+    "certificate": 5,
+    "ability": 6,
+    "resource": 7,
+    "registry": 8,
+    "target": 9,
+    "dependency": 10,
 }
 
 
+class Applied(Toned):
+    """Where HQ's copy of a record stands against what was last confirmed back."""
+
+    UNCHECKED = "Applied, not yet checked", Tone.ATTENTION
+    CHECKED = "Applied and checked", Tone.GOOD
+    BEHIND = "Your last change is not applied yet", Tone.ATTENTION
+
+
 @dataclass(frozen=True, slots=True)
-class TopologyNode:
-    """One addressable thing in the derived topology."""
+class TopologyRecord:
+    """One addressable thing in the derived topology: a node, or a record of
+    the real thing a node is, which that node holds."""
 
     id: Annotated[
         str,
@@ -231,6 +244,42 @@ class TopologyNode:
         ),
     ] = ()
 
+    @property
+    def applied(self) -> Applied | None:
+        """How its declared revision stands, or None on a record HQ keeps no copy of."""
+
+        if not (self.declared_revision or self.observed_revision):
+            return None
+        if not self.observed_revision:
+            return Applied.UNCHECKED
+        return Applied.CHECKED if self.observed_revision == self.declared_revision else Applied.BEHIND
+
+    def __post_init__(self) -> None:
+        # A record is a record of some kind, whose lane and words it takes.
+        if self.kind == Kind.RESOURCE and not self.kind_key:
+            raise ValueError(f"Record {self.id!r} names no kind it is a record of (kind_key).")
+
+
+@dataclass(frozen=True, slots=True)
+class TopologyNode(TopologyRecord):
+    """One node of the map."""
+
+    # One real thing is one node however many providers keep a record of it.
+    records: Annotated[
+        tuple[TopologyRecord, ...],
+        Describe(
+            "Each record HQ keeps of the thing this node is, such as a machine's declaration and its "
+            "tailnet device; empty on a node that is itself a record."
+        ),
+    ] = ()
+
+    @property
+    def held(self) -> tuple[TopologyRecord, ...]:
+        """Every record this node stands for: those attached to it, or itself
+        where it is a record. What a reader of HQ's records iterates."""
+
+        return (self,) if self.kind == "resource" else self.records
+
 
 @dataclass(frozen=True, slots=True)
 class TopologyEdge:
@@ -259,6 +308,13 @@ class TopologyEdge:
     ] = ""
 
 
+def edge_state(edge: TopologyEdge) -> Urgency | None:
+    """How a link stands, in its tone's words, or None where it is neutral,
+    since a neutral link says nothing a reader acts on."""
+
+    return None if edge.status == Tone.NEUTRAL else Tone(edge.status).urgency
+
+
 def relation_rank(edge: TopologyEdge) -> int:
     """Where an edge's relation is shown among a node's relationships."""
 
@@ -279,6 +335,11 @@ class Topology:
     # kind last read" is answered from here, carried so a rule costs no query.
     kinds_read: tuple[tuple[str, datetime], ...] = ()
 
+    def holding(self, node_id: str) -> str:
+        """The node that draws ``node_id``: itself, or the real thing it is a record of."""
+
+        return next((node.id for node in self.nodes for record in node.records if record.id == node_id), node_id)
+
 
 @dataclass(frozen=True, slots=True)
 class TopologyTrace:
@@ -292,7 +353,7 @@ class TopologyTrace:
 
 # Node kinds whose ``observed_at`` is the newest of the readings joined to
 # them rather than one sweep's stamp, so siblings are not compared by it.
-JOINED_KINDS = frozenset({"machine", "service", "zone", "registry", "controller"})
+JOINED_KINDS = frozenset({"machine", "service", "zone", "certificate", "registry", "controller"})
 
 # Node kinds a sweep or a reading can observe, beside a declaration or an
 # ability whose kind is observed.
@@ -315,8 +376,10 @@ def read_kind(ability: str) -> str:
 def observable(node: TopologyNode) -> bool:
     """Whether anything can observe this node, so "never observed" is a gap."""
 
+    if any(not unswept(record.kind_key) for record in node.held):
+        return True
     if node.kind == "resource":
-        return not unswept(node.kind_key)
+        return False
     if node.kind == "ability":
         return bool(read_kind(node.id))
     return node.kind in _OBSERVABLE_KINDS

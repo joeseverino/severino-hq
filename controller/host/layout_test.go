@@ -68,7 +68,7 @@ func TestTheUnitsKeepTheBoundsABootNests(t *testing.T) {
 	}{
 		{"the secrets unit's start timeout is one render", unitSetting(t, SecretsUnit, "TimeoutStartSec"), RenderBound, true},
 		// A start first stops a container a killed run left behind.
-		{"the web unit waits out a stop, a render and HQ's start", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), StopBound + RenderBound + HealthStartPeriod, false},
+		{"the web unit waits out a stop, a render, the release phase and HQ's start", unitSetting(t, hostcore.WebUnit, "TimeoutStartSec"), StopBound + RenderBound + ReleaseBound + HealthStartPeriod, false},
 		{"the web unit lets hq-host's own stop finish", unitSetting(t, hostcore.WebUnit, "TimeoutStopSec"), StopBound, false},
 		// Its server's bound, then the bridge's within the lifespan, then a
 		// request cut on a thread as the process exits.

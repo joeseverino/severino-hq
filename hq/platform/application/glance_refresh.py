@@ -16,7 +16,6 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     ProviderConnection,
 )
-from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND, WEATHER_KIND
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 lazy from hq.platform.application.routes import reverse
@@ -32,7 +31,6 @@ from .glance import (
     dashboard_panels,
     machine_routes,
     panel_specs,
-    stored_reading,
 )
 from .moments import moment
 from .security import Principal
@@ -276,10 +274,9 @@ def _keep[Shape: (Machine, Weather)](
     """
 
     failed = reading.refresh_failed
-    previous = kept_by(kind, key).get(getattr(reading, key))
-    last = stored_reading(OBSERVATIONS[kind].record, previous)
-    if failed and previous is not None and last is not None and worked(last):
-        carried = {**previous, "refresh_failed": failed}
-        keep(kind, key, carried, read_at=record_read_at(previous) or now, failed=failed)
+    previous = kept_by(kind, key, type(reading)).get(getattr(reading, key))
+    if failed and previous is not None and worked(previous):
+        carried = {**previous.model_dump(mode="json", exclude_unset=True), "refresh_failed": failed}
+        keep(kind, key, carried, read_at=record_read_at(carried) or now, failed=failed)
         return
     keep(kind, key, reading.model_dump(mode="json", exclude_defaults=True), read_at=now, failed=failed)

@@ -34,11 +34,14 @@ class Subsumed:
     def __init__(self, rules: Iterable[FindingRule], raised: Mapping[str, tuple[Finding, ...]]) -> None:
         self.kinds: set[str] = set()
         self.scopes: dict[str, set[str]] = {}
-        self.subjects: dict[str, set[str]] = {}
+        # By subject and part: a finding about one part of a subject (a
+        # record a machine holds) speaks for that part, one about the whole
+        # subject for every part of it.
+        self.subjects: dict[str, set[tuple[str, str]]] = {}
         for declared in rules:
             found = raised[declared.name]
             scopes = {scope for finding in found for scope in finding_scopes(finding)}
-            subjects = {finding.subject for finding in found if finding.subject}
+            subjects = {(finding.subject, finding.part) for finding in found if finding.subject}
             if declared.subsumes:
                 self.kinds |= scopes
             for name in declared.subsumes:
@@ -48,8 +51,9 @@ class Subsumed:
     def silences(self, finding: Finding, declared: FindingRule, node: TopologyNode | None) -> bool:
         """Whether a higher-order claim already says this fact more usefully."""
 
+        subjects = self.subjects.get(declared.name, set())
         return (
-            finding.subject in self.subjects.get(declared.name, set())
+            bool({(finding.subject, finding.part), (finding.subject, "")} & subjects)
             or finding.scope in self.scopes.get(declared.name, set())
             or (node is not None and node.kind_key in self.kinds)
         )

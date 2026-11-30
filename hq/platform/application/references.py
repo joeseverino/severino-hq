@@ -52,6 +52,7 @@ class Kind(StrEnum):
     MACHINE = "machine"
     SERVICE = "service"
     ZONE = "zone"
+    CERTIFICATE = "certificate"
     ABILITY = "ability"
     RESOURCE = "resource"
     REGISTRY = "registry"
@@ -319,8 +320,8 @@ def _estate(principal: Principal) -> Mapping[str, Mapping[str, str]]:
         for node in derive_topology(principal=principal).nodes:
             if node.kind in ESTATE_KINDS:
                 found[node.kind][node.label] = node_name(node)
-            elif node.kind == "resource" and node.kind_key:
-                found[node.kind_key][node.label] = node_name(node)
+            for record in node.held:
+                found[record.kind_key][record.label] = node_name(record)
         return found
 
     return read_once("references.estate", read)

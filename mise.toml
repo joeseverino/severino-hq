@@ -416,7 +416,6 @@ sources = [
   "LICENSE",
   "README.md",
   "_typos.toml",
-  "entrypoint.sh",
   "hk.pkl",
   "manage.py",
   "mise.fast.toml",

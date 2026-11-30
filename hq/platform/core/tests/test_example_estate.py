@@ -13,7 +13,8 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import OperationRequest, OperationState, SourceProposal
+from hq.domains.control_plane.models import OperationRequest, OperationState, ProviderInventory, SourceProposal
+from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -65,6 +66,14 @@ class ExampleEstateTests(TestCase):
             by = {dimension: views for (when, dimension), views in totals.items() if when == day}
             with self.subTest(day=day):
                 self.assertEqual(set(by.values()), {by["path"]}, by)
+
+    def test_it_holds_a_snapshot_of_every_reading_hq_declares(self):
+        # The upgrade drill loads each one a release wrote through the next
+        # release's shapes (tools/pipeline/image-health.sh), so a kind the
+        # estate leaves out is one whose shape can tighten unseen.
+        held = set(ProviderInventory.objects.values_list("kind", flat=True))
+
+        self.assertEqual(sorted(set(OBSERVATIONS) - held), [])
 
     def test_the_contact_inbox_is_read_and_holds_mail(self):
         current = inbox.current()

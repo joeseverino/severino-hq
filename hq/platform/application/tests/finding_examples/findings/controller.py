@@ -8,8 +8,7 @@ from hq.platform.core.testing import connection, declare
 from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
-from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, on, stored
-from . import delivery as delivery_findings
+from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, on, stored
 
 REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine"
 DEGRADED = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]

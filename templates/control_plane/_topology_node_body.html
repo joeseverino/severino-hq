@@ -1,7 +1,11 @@
 {% comment %}
 The selected node in the details pane: its name, what kind of thing it is,
 how many links it has, how it stands and the way to its own page.
-{% endcomment %}
+{% endcomment %}{% partialdef standing %}
+  {% if standing.read_only %}{% fact "Changes" value="Read only" detail="HQ does not change it" %}{% endif %}
+  {% if standing.applied %}{% fact "Settings" value=standing.applied %}{% endif %}
+  {% if standing.unchecked %}{% fact "HQ could not check" %}{% listed standing.unchecked kind="codes" %}{% endfact %}{% endif %}
+{% endpartialdef %}
 {% section item.link.label counts=item.relations lede=item.node.subtitle data_topology_body_of=item.node.id %}
   {% if item.node.detail %}{% muted element="p" %}{{ item.node.detail }}{% endmuted %}{% endif %}
 
@@ -14,15 +18,13 @@ how many links it has, how it stands and the way to its own page.
     {% if item.node.pageviews is not None %}
       {% fact "Traffic" %}{{ item.node.pageviews|counted:"pageview" }} from {{ item.node.visits|counted:"visit" }}{% detail %}in the last {{ traffic_window_days|span }}{% endfact %}
     {% endif %}
-    {% if not item.node.managed %}{% fact "Changes" value="Read only" detail="HQ does not change it" %}{% endif %}
-    {% if item.node.declared_revision or item.node.observed_revision %}
-      {% fact "Settings" %}{% if not item.node.observed_revision %}{% status "Applied, not yet checked" tone="attention" %}{% elif item.node.observed_revision == item.node.declared_revision %}{% status "Applied and checked" tone="good" %}{% else %}{% status "Your last change is not applied yet" tone="attention" %}{% endif %}{% endfact %}
-    {% endif %}
-    {% if item.node.unconfirmed_fields %}
-      {% fact "HQ could not check" %}{% listed item.node.unconfirmed_fields kind="codes" %}{% endfact %}
-    {% endif %}
-    {% fact "Reading" %}{% if item.observable %}{% include "partials/_reading_age.html" with at=item.observed_age only %}{% else %}None{% endif %}{% detail %}{% if not item.observable %}<small>HQ does not read this</small>{% endif %}{% endfact %}
+    {% with standing=item.standing %}{% partial standing %}{% endwith %}
+    {% fact "Reading" %}{% if item.observable %}{% include "partials/_reading_age.html" with at=item.observed_age only %}{% else %}None{% endif %}{% detail %}{% if not item.observable %}<small>HQ does not read this</small>{% elif item.node.controller_id %}<small>Reported by the controller on {{ item.node.controller_id }}</small>{% endif %}{% endfact %}
   {% endfacts %}
+  {% comment %}What each record says apart from the others, under its name.{% endcomment %}
+  {% for held in item.records %}{% if held.node.id != item.node.id %}{% with standing=held.standing %}
+    {% facts %}{% partial standing %}{% heading %}{% entity held.link %} {% muted %}{{ held.link.kind_label }}{% endmuted %}{% if held.node.status_label %} {% status held.node.status_label tone=held.node.status %}{% endif %}{% endfacts %}
+  {% endwith %}{% endif %}{% endfor %}
 
   {% comment %}Every row walks the graph to the other end.{% endcomment %}
   {% if item.relations %}

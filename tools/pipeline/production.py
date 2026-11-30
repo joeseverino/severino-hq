@@ -4,7 +4,10 @@
 when no other release was live: the Deploy workflow's compare link.
 ``running`` prints the commit production runs now, and fails while none is
 live or what runs is unknown: the one the Deploy Worker workflow deploys the
-Worker from. Stdlib only: the jobs that run it set up no toolchain.
+Worker from. With ``--if-live`` it prints nothing while none is live, as in a
+deployment of HQ that never deployed: the one the upgrade drill upgrades from
+(mise-tasks/image/verify/upgrade). Stdlib only: the jobs that run it set up no
+toolchain.
 """
 
 from __future__ import annotations
@@ -119,7 +122,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python3 -m tools.pipeline.production")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("previous", help="the commit production ran before COMMIT").add_argument("commit")
-    commands.add_parser("running", help="the commit production runs now")
+    running = commands.add_parser("running", help="the commit production runs now")
+    running.add_argument("--if-live", action="store_true", help="print nothing while no release is live")
     args = parser.parse_args(argv)
     try:
         found = releases(getattr(args, "commit", ""), gh(DEPLOYMENTS), statuses)
@@ -134,6 +138,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"What production runs is unknown since the deploy of {found.unknown_since}.", file=sys.stderr)
         return 1
     if found.running is None:
+        if args.if_live:
+            return 0
         print("No release of HQ is live.", file=sys.stderr)
         return 1
     print(found.running)

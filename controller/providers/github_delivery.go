@@ -101,8 +101,7 @@ type GitHubDeliveryExtension struct {
 	Running  string `json:"running"`
 	Admitted string `json:"admitted"`
 	Stage    string `json:"stage"`
-	// StageState is the stage as HQ reads it (delivery_progress.py), for an
-	// extension behind production.
+	// StageState is the stage as HQ reads it, for an extension behind production.
 	StageState string `json:"stage_state,omitempty"`
 	RunURL     string `json:"run_url"`
 }
@@ -122,8 +121,7 @@ func (e extensionDelivery) behind() bool { return e.admitted != "" && e.admitted
 
 func short(sha string, n int) string { return sha[:min(n, len(sha))] }
 
-// Where a delivery behind production stands, as HQ reads it
-// (delivery_progress.py).
+// Where a delivery behind production stands, as HQ reads it.
 const (
 	stageStarting = "not_started"
 	stageWaiting  = "waiting"
@@ -135,8 +133,7 @@ const (
 // condition follow it. A run that ended in success while production still
 // reads behind is between steps: Compose has not yet started its deploy, or
 // production has not been read since it. So only a run that ended otherwise
-// has failed, and a next step that never comes stalls in HQ
-// (delivery_progress.STALLED_AFTER).
+// has failed, and a next step that never comes stalls in HQ.
 func (e extensionDelivery) stage() (state, words string) {
 	run := e.run
 	if run == nil {

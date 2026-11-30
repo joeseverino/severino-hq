@@ -79,9 +79,19 @@ before an extension was added drops it, so Deploy refuses it; run Compose at
 that commit instead, which composes the extensions admitted now onto that host
 commit.
 
-A release that fails is undone whole. Its boot keeps a copy of the database
-before migrating it (`manage.py boot`, at the path `hq-host run-web`
-names). The rollback stops HQ, puts that copy back and starts the previous
+Migrations run in a release phase, as Heroku's release phase and an init
+container run them. Every start of the web unit (a deploy's restart, a boot,
+the first start on an empty volume) runs `manage.py release` in a one-shot
+container of the release's image on the web's own mounts, with no network,
+within three minutes (`ReleaseBound`), its output in the unit's journal. Only
+once it exits 0 does the web container start, so the web serves only a schema
+its release phase migrated, and never loads a migration itself. A release phase still
+running at its bound prints every process's stacks (`PYTHONFAULTHANDLER`)
+before it is removed, and fails the start.
+
+A release that fails is undone whole. Its release phase keeps a copy of the
+database before migrating it (`SEVERINO_SCHEMA_SNAPSHOT`, at the path
+`hq-host run-web` names). The rollback stops HQ, puts that copy back and starts the previous
 image on the schema it was built with. What the failed release wrote is lost
 with it. A rollback by hand, to a release that already stood, keeps the
 schema the newer release left: nothing unapplies a migration. So a migration is
@@ -89,6 +99,19 @@ one the release before it can run on (add a table or a column with a default,
 remove one only in a later release), or that rollback starts from a backup
 ([Backup](Backup.md)). `tools/pipeline/host-boot-drill.sh` deploys a migrating
 release that cannot serve and proves the previous one comes back on its schema.
+
+A release's migrations meet data before it merges, as GitLab's migration
+pipeline runs them on a production-like clone. `image:verify:upgrade`, one of
+the checks `mise run build` runs (Build verify on a pull request), pulls the
+host image of the commit production runs (`tools/pipeline/production.py
+running`). That release migrates a new volume and seeds it with the bench's
+synthetic estate at a scale whose search index is about twice production's
+(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). The candidate's release phase then migrates it,
+its web must come up healthy, and every stored value must load through its
+shapes (`manage.py stored_json`). The job's summary says how long the release
+phase and the start took; neither is held to a bound. `UPGRADE_FROM` names
+another image to upgrade from. With no release live, or one whose seed takes
+no scale, there is nothing to drill.
 
 ### Checked once
 
@@ -181,8 +204,9 @@ commit `main` was at when the run started and succeeds once approved.
 Approve waits on the `production` environment, whose required reviewer is
 you. Approve or reject it on the run's page, in GitHub or GitHub Mobile, which
 notifies you ([Reviewing deployments](https://docs.github.com/en/actions/managing-workflow-runs/reviewing-deployments)).
-HQ shows a waiting run as the `github-waiting` finding, read-only, its link the
-run's page, and never answers GitHub.
+HQ shows a waiting run as the deploy's Approval step and the `github-waiting`
+finding (`deploy_flow`), read-only, its link the run's page, and never
+answers GitHub.
 
 ### When a run fails
 
@@ -358,7 +382,7 @@ from the tree, and every unit and the deploy call it.
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, no host path but `deploy/renovate/config.json`, and the token in an environment file; records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
 | `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
-| `release IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
+| `release IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image (its release phase, then its web) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `install [--check]` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--check` prints what an apply would change and changes nothing |
 | `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
@@ -386,10 +410,10 @@ installs. `controller/host/setup.go` states its security properties.
   `community.docker.nsenter` and runs on the host's own `python3`,
   `systemctl` and `visudo`. Its output goes to
   `/var/log/severino-hq/setup.log`, since a drop-in names the vault.
-- **A check** (`hq-host install --check`, verify, the rehearsal) runs with no
-  capability, no network and a read-only root, lent only the tree and the
-  directories the playbook writes, read-only at their own paths. It reports
-  each file an apply would change.
+- **A check** (`SetupDrift`, which `hq-host install --check`, verify and the
+  rehearsal read) runs with no capability, no network and a read-only root,
+  lent only the tree and the directories the playbook writes, read-only at
+  their own paths. It reports each file an apply would change.
 - **host.json** is validated by `hq-host` and reaches the playbook in a file of
   root's, read through a lookup: Ansible never renders a template in a
   lookup's text, so a value is written as it is.
@@ -512,8 +536,21 @@ nothing. `hq-host deploy`:
      table, the renderer's tmpfs, the port floor under `/proc/sys`) and
      nothing else, so a path the sandbox hides, a system call it filters or a
      setting this systemd refuses fails the release here.
-   - The database is copied read-only, as HQ's account, into a scratch volume.
-   - The image's web process boots on the copy with no network. It is checked
+   - The live application environment must set every variable the release
+     cannot run without, as its own `hq/config/controller-connections.json`
+     declares them (`REQUIRED_APP_VARIABLES` in `hq/config/settings.py`). One
+     it lacks fails the release as `env=unset-<name>`, and the public log
+     gives the `op item edit` that sets it, with the vault and item in the
+     private log alone, and the render to run after.
+   - The database is copied read-only, as HQ's account, into a scratch volume,
+     as `copy=ok`.
+   - The image's release phase migrates the copy, as the live start runs it
+     (`Web` in `controller/host/web.go`, with the rehearsal's differences as
+     its `Copy`), within the same three minutes. The verdict says
+     `migrate=<state>,<seconds>`: `ok`, `failed`, or `timeout` with the stacks
+     in the private log. Nothing past it runs unless it is `ok`.
+   - The image's web process boots on the migrated copy with no network,
+     from the same `Web` as the live one. It is checked
      for readiness, its bridge socket, the copy's integrity, scheduled work
      over the socket and memory kills.
    - Every stored value the migrated copy holds is loaded through the shape
@@ -530,7 +567,7 @@ nothing. `hq-host deploy`:
      release, as `pages=<n>-failed`. A walk that cannot run reads
      `pages=unread` and fails nothing. Each page's status, queries, records
      and HTML bytes are kept for root in
-     `/var/lib/severino-hq/rehearsal-pages.json`, with the release's revision.
+     `/var/lib/severino-hq/rehearsal-pages.json`, the rehearsal's record.
      The next controller pass is given a copy, as the `host.rehearsal`
      reading, and the release's page shows each page beside the release
      before it.
@@ -538,19 +575,27 @@ nothing. `hq-host deploy`:
    - The image's setup playbook runs in check mode against this host, so a
      playbook this host's configuration or Ansible refuses fails here.
 
-   The public log gets one verdict line,
-   `Rehearsal: result=pass sandbox=ok setup=ok ready=yes ...`, and
-   `/var/log/severino-hq/rehearsal.log` each step's output. A failed check, or
+   The rehearsal's record names the release's commit and image, its result
+   (`running` from its start, then `pass` or `fail`) and each check it ran,
+   with what it found and whether that held; a check that fails ends the
+   checks after it that need it. The public log gets one verdict line, printed
+   from the record,
+   `Rehearsal: result=pass sandbox=ok setup=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
+   `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
+   Rehearse step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
    before anything below runs.
 6. Stops every active timer and path the tree ships and waits up to three
    minutes for a controller run or secret render already in flight.
 7. Replaces the tree with the image's, applies the setup's `web` tag (the web
    unit, the credential mount, the renderer and every drop-in), records the
-   image and restarts `severino-hq-web.service`, which returns once HQ is
-   healthy on it. The old HQ cuts a request or stream still open at its
-   graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in `hq/config/serve.py`), so
-   production is down for that and the new image's boot.
+   image and restarts `severino-hq-web.service`: the old HQ stops, the new
+   image's release phase migrates, and its web starts, and the restart returns
+   once HQ is healthy on it. The old HQ cuts a request or stream still open at
+   its graceful bound (`GRACEFUL_SHUTDOWN_SECONDS` in `hq/config/serve.py`),
+   so production is down for that, the release phase and the new web's start.
+   A release phase that fails or runs out of time fails the restart, and the
+   rollback below puts the database back as the release phase found it.
 8. Applies the whole setup, which starts what step 6 stopped among every
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
@@ -562,94 +607,71 @@ own, so its deployment says production's state is unknown.
 
 ### After a release
 
-HQ keeps each release itself. `/hq/releases/` lists each by its commit's
-subject, with what moved since the release production ran before it (pages
-heavier or lighter in its rehearsal, more or less memory, units failing or
+HQ keeps each release itself. `/hq/releases/` opens with DORA's delivery
+measures over the last thirty days (`release_delivery`), derived on read from
+production's deployments: the releases that went live, the change fail rate
+(the share of approved deploys whose check failed) and the median time from a
+failed deploy to the next clean one. Change lead time waits on a commit time
+in the deployment's payload. A strip of charts per testbed follows, then each
+release by its commit's subject, with what moved since the release production
+ran before it (pages heavier or lighter in its rehearsal, units failing or
 recovered, server errors while it was live), or that it redeployed or retried
-a commit, and how its deploy ended: Live for the one production runs, Replaced
-once a later deploy settled production. A release's page opens with its
-findings and its own readings: its container's memory, peak and CPU as HQ read
-them once it went live, and each timed unit's last run since then, or, while
-it runs, when a unit yet to run will. The trend of each measure across the
-releases HQ kept follows, this one marked, once two releases kept it; then the
-pages whose cost moved, each with how and by how much, the unchanged ones
-folded beneath, or why its rehearsal's pages were not read; each server error
-raised while it was live, once, with how often and since when and the release that went
-live after it was last raised; and its commit, pull request and Deploy run.
-Each error's page and row name the release production ran when it failed. A
-release that went live with a check failed, the server errors since it went
-live, and the pages it drew heavier are findings. The rehearsal's verdict line
-in the Deploy job's log says whether each check passed.
+a commit, and how its deploy ended: Live for the one production runs,
+Replaced once a later deploy settled production.
+
+A release's page opens with how it ended, when it deployed and what moved
+since the release before; then its findings, its measures beside the previous
+release's with the change between them, grouped by testbed, and the charts of
+each testbed it was measured on, this release marked; then the pages whose
+cost moved, each with how and by how much, the unchanged ones folded beneath,
+or why its rehearsal's pages were not read; each server error raised while it
+was live, once, with how often and since when and the release that went live
+after it was last raised; and its commit, pull request, Deploy run and
+extensions. Each error's page and row name the release production ran when it
+failed. A release that went live with a check failed, the server errors since
+it went live, and the pages it drew heavier are findings. The rehearsal's
+verdict line in the Deploy job's log says whether each check passed.
 
 #### What a release keeps
 
-A snapshot keeps when its release went live and its commit's subject, so the
-history outlives the ten releases GitHub's reading holds. Each measure, where
-it is read, and whether it may raise a finding:
+A snapshot is a header (when its release went live, its commit's subject, its
+failed units, the extensions composed, why no page was read) and a flat list
+of measurements, each `{measure, subject, value, unit, testbed}`, the shape
+continuous-benchmarking stores keep (Bencher's, github-action-benchmark's), so
+the history outlives the releases GitHub's reading holds. Every measure is
+declared once in `release_measures.MEASURES`, named as OpenTelemetry's
+semantic conventions name it where they have one (`container.memory.usage`)
+and under `hq.` where they do not, with its unit in UCUM. A testbed is where a
+figure was taken, and two testbeds never meet on one axis or in one verdict:
 
-| Measure | Read from | Finding |
-| --- | --- | --- |
-| Each page's queries, repeated queries, rows, HTML and row HTML | the rehearsal's walk (`page_costs`) | more queries on a page, or more than 10% more bytes |
-| Pages walked, and the extensions composed (each one's id and version) | the walk's document | none |
-| The rehearsal container's memory before the walk, and its peak after | its cgroup's `memory.current` and `memory.peak`, read by `docker exec` | none |
-| The rehearsal's time to ready | from the container's `State.StartedAt` to its first ready answer, asked every quarter second | none |
-| Production's memory and CPU since it started | its container's runtime reading | none |
-| Production's memory peak since it started | HQ's own cgroup's `memory.peak`, read by the web process | none |
-| Failed units, and the controller's, glance's and drift's last runs | the `host.unit` reading | the units findings already raise |
-| The drift check's verdict line | the drift unit's `StatusText` in the same reading | none |
+| Testbed | Its measures, read from |
+| --- | --- |
+| `rehearsal` | each page's queries, repeated queries, rows, HTML and row HTML, from the walk (`page_costs`); the pages walked; the container's memory before the walk and its peak after, from its cgroup's `memory.current` and `memory.peak` by `docker exec`; its time to ready, from `State.StartedAt` to its first ready answer, asked every quarter second |
+| `production` | its container's memory and CPU since it started, from the runtime reading; its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
+| `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
 (`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is
 the container's cgroup, and Docker's stats carry no peak on cgroup v2. Both
 include the page cache the container touched, and the peak includes the
-boot's migrations on the copy and the walk's own process, which draws every
-page. Memory and time move with load, so they are shown and never judged.
-Queries are exact and compared so. Bytes are held to 10%: a page's bytes on
-a fixed seed repeat within a quarter of a percent, but the rehearsal draws
-production's data, which grows between releases.
+walk's own process, which draws every page; the migrations ran in the release
+phase's container before it.
 
-#### The releases before HQ kept them
-
-`release.import` takes one release report the Mac wrote before HQ measured
-its own releases, as the text of its markdown file. A pure parse
-(`release_reports.parse`, whose `EXAMPLES` hold one report of each format)
-reads it into the readings it holds, and refuses a file that is no such
-report. It is kept as its release's snapshot, marked imported, with the file
-whole a click deeper on its page. An imported report never replaces a
-snapshot HQ took, and importing the same file again changes nothing.
-
-A report names its commit by 8 to 12 characters and says nothing of when it
-went live. Where GitHub's reading holds the release, its whole commit and
-time are that reading's. Otherwise the call names them as a checkout of HQ
-resolves them, `git show -s --format='%H%n%cI%n%s' <commit>` giving its whole
-commit, its time and its subject, so a release older than any GitHub's
-reading holds keeps its place on the list. A report HQ cannot place, or a
-commit that is not the report's release, is refused, saying which. The call
-goes through `manage.py hq_call` on the host, as any capability's
-(`execute_capability` with the name `release.import`).
-
-A report is one of four:
-
-- **history**: its own release, every reading taken;
-- **marked**: history with what makes it unlike its neighbors (another page
-  set, a base carried forward, no perf run, the host unread, figures that
-  conflict);
-- **raw**: a release that was never deployed, whose production readings are
-  the release before's; kept, never drawn;
-- **record**: measured another commit; kept, never drawn.
-
-The Mac measured the showcase seed and the rehearsal measures production's
-data, so an imported figure is drawn as a series of its own beside the one
-that replaced it, never joined to it, and neither the comparison with the
-release before nor a finding reads one.
+Only a `judged` measure raises a finding or moves a verdict, and only between
+two releases HQ rehearsed. Queries are exact and compared so. Bytes are held
+to 10%: a page's bytes on a fixed seed repeat within a quarter of a percent,
+but the rehearsal draws production's data, which grows between releases.
+Memory, CPU and time move with load, so they are shown and never judged. A
+change is worked from the two figures as the page writes them, and is empty
+where they read alike.
 
 #### The trend
 
-`/hq/releases/` draws each kept measure across every snapshot, in the order
-the releases went live, through the same line charts a release's page draws
-with that release marked. A rule marks each change in the pages walked,
-since the totals step with the page set rather than the code.
+Each chart's steps are the releases that kept its measure, named by commit, in
+the order they went live, and a rule marks each change in the pages walked,
+since the totals step with the page set rather than the code. A measure of a
+page is drawn as every page summed.
 
 ### The bridge
 
@@ -746,7 +768,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `SEVERINO_TAILSCALED_SOCKET` | platform | tailscaled's local API socket, which places each agent call on the tailnet device that sent it. Set by `hq-host run-web` to `/var/run/tailscale/tailscaled.sock` on a host where tailscaled is enabled, which binds `/var/run/tailscale` read-only at the same path; a socket missing or unanswering there makes a call wait (503). Empty, the default, is a deployment with no tailnet: a call is placed on no device and the client is the finest unit |
 | `SEVERINO_CONTROLLER_DOORBELL` | platform | the file HQ touches when it queues controller work |
 | `SEVERINO_HANDED_LISTENER` | platform | the Unix socket the image's server waits on for the listener it serves HQ on, which only root may send and which must be a listening TCP socket; unset, the server binds `127.0.0.1:8000` itself. Either way it answers its HEALTHCHECK on `/run/hq-web/ready.sock` from the start |
-| `SEVERINO_SCHEMA_SNAPSHOT` | platform | where boot keeps a copy of the database before migrating it |
+| `SEVERINO_SCHEMA_SNAPSHOT` | platform | where the release phase (`manage.py release`) keeps a copy of the database before migrating it |
 | `SEVERINO_LOG_LEVEL` | development | a standard Python log level; `INFO` by default |
 | `DJANGO_TEMPLATE_CACHE` | development | whether rendered templates are cached; on unless `DJANGO_DEBUG` |
 | `DJANGO_WHITENOISE_AUTOREFRESH` | development | serves static files from the source trees, uncached; refused with `DJANGO_DEBUG` off in a deployment check |

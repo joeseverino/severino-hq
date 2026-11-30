@@ -1,0 +1,35 @@
+#!/bin/sh
+#MISE description="It upgrades the release production runs (UPGRADE_FROM, else the host image of the commit GitHub's production deployment runs) on a database that release seeds larger than production's: its release phase migrates it, it comes up healthy and every stored value loads; says how long the migration and the start took"
+#MISE lock=["gate", "heavy"]
+#MISE timeout="30m"
+#MISE hide=true
+#MISE depends=["image:build"]
+#MISE depends_post=["image:docker stop"]
+set -eu
+# shellcheck source=tools/lib/heavy-turn.sh
+. ./tools/lib/heavy-turn.sh
+
+# As GitLab's migration pipeline runs each migration on a production-like
+# clone before merge: CI cannot read production's data, so the release before
+# this one writes the bench's synthetic estate (`manage.py seed scale`) at a
+# fixed scale, whose search index, production's largest table, is about twice
+# production's. A seconds
+# figure is reported, never held to a bound: what grows with rows in a
+# migration's receivers is held by its own test.
+scale=11
+
+previous="${UPGRADE_FROM:-}"
+if [ -z "${previous}" ]; then
+    commit="$(python3 -m tools.pipeline.production running --if-live)"
+    if [ -z "${commit}" ]; then
+        echo "No release of HQ is live, so there is no upgrade to drill."
+        exit 0
+    fi
+    repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+    # The tag CI's Build job gives a main commit's host image.
+    previous="ghcr.io/${repository}:sha-$(printf '%.12s' "${commit}")"
+    # The one platform CI publishes the host image for, its runners'; a
+    # machine of another runs it emulated.
+    docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
+fi
+UPGRADE_FROM="${previous}" UPGRADE_SCALE="${scale}" exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"

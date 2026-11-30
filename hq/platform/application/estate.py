@@ -8,12 +8,8 @@ center read ``estate_reading``; none keeps a list of its own.
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.provider_adapters.tls import (
-    CERTIFICATE_KIND,
-    UPLOADED_CERTIFICATE_KIND,
-)
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
@@ -21,11 +17,11 @@ lazy from hq.domains.control_plane.names import in_zone
 
 from .action_links import read_link
 from .card_items import Counted, Kpi
-from .certificate_expiry import serving
+from .certificate_expiry import WARN_DAYS, serving
 from .connections.lifecycle import Lifecycle
 from .drawings import Dot, Dots
-from .entity_links import entity_link, record_name
-from .expiry import DEFAULT_RENEWAL_WINDOW_DAYS, days_until, renewal_window
+from .entity_links import entity_link
+from .expiry import days_until
 from .integration_specs import ListRead, ResourceSpec
 from .moments import moment, span, when_day
 from .projection import read_once
@@ -36,19 +32,19 @@ from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
+lazy from .certificate_renewal import renewing
 lazy from .connections.catalog import connection_total
 lazy from .connections.credential_sight import credential_refusals
 lazy from .connections.lifecycle import connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
-lazy from .infrastructure import enabled_resources
 lazy from .machines import MachineState, in_states
 lazy from .service_list import listed_services
 lazy from .zones import ZONE_KIND
 
-# An edge certificate renews itself well before this; inside it, renewal is failing.
-EDGE_RENEWAL_OVERDUE_DAYS = 14
-MANAGED_CERTIFICATE_KINDS = (CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND)
+if TYPE_CHECKING:
+    from .certificate_renewal import Certificate
+
 # The connection states HQ cannot read through.
 _TROUBLED = frozenset({Lifecycle.UNREPORTED, Lifecycle.REVOKED, Lifecycle.UNREACHABLE})
 
@@ -72,9 +68,6 @@ class Expiry:
     link: ActionLink | None = None
     # A registration's auto-renew, when the registrar was read.
     auto_renew: bool | None = None
-    # A managed certificate's declaration and renewal window.
-    resource_key: str = ""
-    renewal_window_days: int = DEFAULT_RENEWAL_WINDOW_DAYS
 
     @property
     def days(self) -> int:
@@ -87,22 +80,6 @@ class Expiry:
     @property
     def url(self) -> str:
         return self.link.url if self.link else ""
-
-    @property
-    def managed(self) -> bool:
-        """Renewed by the operator, through a declaration HQ holds."""
-
-        return bool(self.resource_key)
-
-    @property
-    def overdue(self) -> bool:
-        """A certificate its provider renews, inside the window it should have."""
-
-        return not self.managed and self.days <= EDGE_RENEWAL_OVERDUE_DAYS
-
-    @property
-    def needs_operator(self) -> bool:
-        return self.managed or self.overdue
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +98,9 @@ class Estate:
     domains: tuple[str, ...] = ()
     connections: tuple[ConnectionState, ...] = ()
     registrations: tuple[Expiry, ...] = ()
-    certificates: tuple[Expiry, ...] = ()
+    # Each certificate HQ renews, and each edge one its issuer did not renew in time.
+    renewals: tuple[Certificate, ...] = ()
+    missed: tuple[Expiry, ...] = ()
 
     @property
     def down(self) -> tuple[Any, ...]:
@@ -136,9 +115,14 @@ class Estate:
 
     @property
     def operator_certificates(self) -> tuple[Expiry, ...]:
-        """Certificates the operator renews, and provider-renewed ones that did not renew."""
+        """Each certificate HQ renews and each its issuer missed, soonest to expire first."""
 
-        return tuple(item for item in self.certificates if item.needs_operator)
+        renewed = (
+            Expiry(each.name, "Certificate", each.expires, subject_link("resource", each.record.key))
+            for each in self.renewals
+            if each.expires is not None
+        )
+        return tuple(sorted((*renewed, *self.missed), key=lambda item: item.expires))
 
 
 def estate_reading() -> Estate:
@@ -155,7 +139,8 @@ def _estate() -> Estate:
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
-        certificates=certificates(domains, hostnames),
+        renewals=renewing(),
+        missed=tuple(item for item in edge_certificates(domains, hostnames) if item.days <= WARN_DAYS.value),
     )
 
 
@@ -197,18 +182,7 @@ def _registrations(domains: tuple[str, ...]) -> tuple[Expiry, ...]:
     return tuple(sorted(found, key=lambda item: item.expires))
 
 
-def certificates(
-    domains: tuple[str, ...], hostnames: set[str] | frozenset[str] = frozenset(), *, keys: set[str] | None = None
-) -> tuple[Expiry, ...]:
-    """Edge certificates read under the domains, one per name it serves, and
-    the certificates HQ manages (those declared as ``keys``, when named),
-    soonest to expire first: every page that counts certificates counts these."""
-
-    managed = [item for item in managed_certificates() if keys is None or item.resource_key in keys]
-    return tuple(sorted([*_edge_certificates(domains, hostnames), *managed], key=lambda item: item.expires))
-
-
-def _edge_certificates(domains: tuple[str, ...], hostnames: set[str]) -> list[Expiry]:
+def edge_certificates(domains: tuple[str, ...], hostnames: set[str] | frozenset[str] = frozenset()) -> list[Expiry]:
     """Each name a reading holds a certificate for that says when it expires,
     judged by the certificate that serves it, linked to its service when HQ
     serves the name, else to its zone."""
@@ -228,29 +202,6 @@ def _edge_certificates(domains: tuple[str, ...], hostnames: set[str]) -> list[Ex
         link = subject_link("service", name) if name in hostnames else subject_link("zone", zone)
         expiries.append(Expiry(name, source, when, link))
     return expiries
-
-
-def managed_certificates() -> list[Expiry]:
-    """Each certificate HQ manages whose status says when it expires."""
-
-    found = []
-    for resource in enabled_resources():
-        if resource.kind not in MANAGED_CERTIFICATE_KINDS:
-            continue
-        if (when := moment((resource.status or {}).get("not_after"))) is None:
-            continue
-        spec = resource.spec or {}
-        found.append(
-            Expiry(
-                record_name(resource.kind, spec, resource.key),
-                "Certificate",
-                when,
-                subject_link("resource", resource.key),
-                resource_key=resource.key,
-                renewal_window_days=renewal_window(spec),
-            )
-        )
-    return found
 
 
 # ----- Dashboard ------------------------------------------------------------
@@ -305,6 +256,7 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
     ):
         if expiries:
             first = expiries[0]
+            missed = first in estate.missed
             found.append(
                 {
                     "id": card_id,
@@ -312,8 +264,8 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     "value": span(max(first.days, 0)),
                     "url": first.url or reverse(listed),
                     "detail": Phrase(
-                        dotted(first.subject, first.source, "not renewed by its issuer" if first.overdue else ""),
-                        Tone.ATTENTION if first.overdue else "",
+                        dotted(first.subject, first.source, "not renewed by its issuer" if missed else ""),
+                        Tone.ATTENTION if missed else "",
                     ),
                 }
             )
@@ -399,7 +351,7 @@ def overview(*, principal: Principal):
         ("hq.estate.registration", estate.registrations),
         ("hq.estate.certificate", estate.operator_certificates),
     ):
-        if expiries and not expiries[0].overdue:
+        if expiries and expiries[0] not in estate.missed:
             notes[card_id] = dotted(expiries[0].subject, when_day(expiries[0].expires))
     icons = {
         "hq.estate.machines": "server",

@@ -27,6 +27,11 @@ held request writes nothing and queues nothing by design.
 
 {% if container.problems %}{% include "partials/_problems.html" with problems=container.problems.page %}{% else %}{% problems_about as problems %}{% include "partials/_problems.html" %}{% endif %}
 
+{% comment %}The way of a record a workflow is the subject of (sequences.of_record), drawn again alone while a step moves.{% endcomment %}
+{% if sequence %}
+{% partialdef sequence inline %}{% section sequence.about id="sequence" data_fragment_name="sequence" data_fragment_live=sequence.follows %}{% steps of=sequence %}{% endsection %}{% endpartialdef %}
+{% endif %}
+
 {% comment %}
 A running container is summarized by what it runs rather than by the
 declaration's machinery: the controller's actions are the buttons above, and
@@ -49,12 +54,11 @@ declaration's machinery: the controller's actions are the buttons above, and
         {% fact "Name" value=resource.certificate.certificate_name %}
         {% fact "Issuer" value=resource.status.issuer|default:"Not read yet" %}
         {% fact "Expires" %}{% if resource.status.not_after %}{{ resource.status.not_after|expiry }}{% else %}Not read yet{% endif %}{% endfact %}
-        {% fact "Renews" %}{% if resource.expiry %}From {{ resource.expiry.renewal_at|when:"day" }}, {% endif %}{{ resource.certificate.renewal_window_days|span }} before it expires{% endfact %}
       {% endfacts %}
       {% section "Names" %}<p>{% for domain in resource.certificate.domains %}{% status domain chip=True %}{% endfor %}</p>{% endsection %}
     {% endsection %}
     {% section "Installed on" %}
-      {% if resource.consumers %}
+      {% if installed.rows %}
       {% data_table installed %}
       {% elif resource.resolution_error %}
         {% comment %}Why it is installed nowhere, where the list would be.{% endcomment %}

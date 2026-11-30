@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from .freshness import behind
 from .moments import moment
 from .tone import Tone
-from .topology_model import JOINED_KINDS, Topology, TopologyTrace
+from .topology_model import JOINED_KINDS, Topology, TopologyNode, TopologyTrace
 
 TRACE_DIRECTIONS = ("inbound", "outbound", "both")
 MAX_TRACE_DEPTH = 5
@@ -37,8 +37,8 @@ def _incoming_kinds(topology: Topology) -> dict[str, set[str]]:
     return incoming
 
 
-def _without_inbound(topology: Topology, kind: str, edge_kind: str) -> frozenset[str]:
-    """Nodes of one kind that nothing currently relates to in one way.
+def _without_inbound(topology: Topology, holds: Callable[[TopologyNode], bool], edge_kind: str) -> frozenset[str]:
+    """Nodes ``holds`` picks that nothing currently relates to in one way.
 
     The absence is the finding: a resource nothing observes and a resource
     nothing governs are different gaps, and neither is visible from a node in
@@ -47,8 +47,12 @@ def _without_inbound(topology: Topology, kind: str, edge_kind: str) -> frozenset
 
     incoming = _incoming_kinds(topology)
     return frozenset(
-        node.id for node in topology.nodes if node.kind == kind and edge_kind not in incoming.get(node.id, frozenset())
+        node.id for node in topology.nodes if holds(node) and edge_kind not in incoming.get(node.id, frozenset())
     )
+
+
+def _holds_records(node: TopologyNode) -> bool:
+    return bool(node.held)
 
 
 def _needs_attention(topology: Topology) -> frozenset[str]:
@@ -56,15 +60,15 @@ def _needs_attention(topology: Topology) -> frozenset[str]:
 
 
 def _unobserved_resources(topology: Topology) -> frozenset[str]:
-    return _without_inbound(topology, "resource", "used_by")
+    return _without_inbound(topology, _holds_records, "used_by")
 
 
 def _ungoverned_resources(topology: Topology) -> frozenset[str]:
-    return _without_inbound(topology, "resource", "governs")
+    return _without_inbound(topology, _holds_records, "governs")
 
 
 def _unobserved_abilities(topology: Topology) -> frozenset[str]:
-    return _without_inbound(topology, "ability", "enables")
+    return _without_inbound(topology, lambda node: node.kind == "ability", "enables")
 
 
 def _unresolved_dependencies(topology: Topology) -> frozenset[str]:
@@ -82,10 +86,11 @@ def _stale_observations(topology: Topology) -> frozenset[str]:
     read = dict(topology.kinds_read)
     stale = set()
     for node in topology.nodes:
-        if not node.observed_at or node.kind in JOINED_KINDS or node.kind_key not in read:
-            continue
-        if behind(moment(node.observed_at, naive="keep"), read[node.kind_key]):
-            stale.add(node.id)
+        for each in node.held or (node,):
+            if not each.observed_at or each.kind in JOINED_KINDS or each.kind_key not in read:
+                continue
+            if behind(moment(each.observed_at, naive="keep"), read[each.kind_key]):
+                stale.add(node.id)
     return frozenset(stale)
 
 

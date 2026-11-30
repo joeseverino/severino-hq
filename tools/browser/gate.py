@@ -32,7 +32,7 @@ from hq.platform.core.test_runner import browser_engine, browser_failures
 from hq.platform.core.tests.browser.answers import Sent, SentFile
 from hq.platform.core.tests.browser.selectors import SELECTORS, css
 from hq.platform.core.tests.browser.serving import ORIGIN, static_file
-from hq.platform.core.tests.browser.shards import share, sweeps
+from hq.platform.core.tests.shards import share, sweeps
 from tools.browser.probes.axe import rules_read
 from tools.browser.probes.palette import (
     FILL_PAINTERS,

@@ -460,6 +460,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
             overview=Viewed("hq.platform.application.estate:overview"),
             calendars=_provider("hq.platform.application.calendar_sources:estate_sources"),
             resources=_provider("hq.platform.application.estate:resources"),
+            sequences=_provider("hq.platform.application.certificate_renewal:sequences"),
         ),
     ),
     DomainDescriptor(
@@ -478,6 +479,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.infrastructure_specs:capabilities"),
             resources=_provider("hq.platform.application.infrastructure_specs:resources"),
+            sequences=_provider("hq.platform.application.deploy_flow:sequences"),
         ),
         apps=("hq.domains.control_plane",),
         mounts=(Mount("infrastructure/", "hq.domains.control_plane.urls"),),
@@ -521,7 +523,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
                 "Infrastructure",
             ),
         ),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.machines:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.machines:resources"),
+            sequences=_provider("hq.platform.application.unit_flow:sequences"),
+        ),
     ),
     DomainDescriptor(
         id="hq.containers",
@@ -609,6 +614,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         integration=PluginIntegration(
             capabilities=_provider("hq.platform.application.automation_adoption:capability_specs"),
             resources=_provider("hq.platform.application.run_reads:resources"),
+            sequences=_provider("hq.platform.application.finding_flow:sequences"),
             outbound=_provider("hq.platform.application.host_work:outbound"),
         ),
         apps=("hq.domains.jobs",),
@@ -664,10 +670,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="How HQ itself is doing, read as its own page shows it.",
         # HQ itself, after what configures it: the page that says how it is doing.
         navigation=(NavigationItem("HQ", "hq_self", "", HOST_ORDER_MACHINERY + 3, "System"),),
-        integration=PluginIntegration(
-            resources=_provider("hq.platform.application.hq_context:resources"),
-            capabilities=_provider("hq.platform.application.release_imports:capabilities"),
-        ),
+        integration=PluginIntegration(resources=_provider("hq.platform.application.hq_context:resources")),
         mounts=(Mount("hq/releases/", "hq.platform.core.release_urls"),),
     ),
     DomainDescriptor(

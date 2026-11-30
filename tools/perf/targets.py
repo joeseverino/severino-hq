@@ -412,7 +412,32 @@ class Image:
         return self._docker("network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}").strip()
 
     def __enter__(self) -> Image:
+        settings = (
+            "--mount",
+            f"type=volume,source={self.name},target=/data",
+            "--env",
+            "DJANGO_SECRET_KEY=perf-only-container-key-0123456789abcdef0123456789abcdef",
+            "--env",
+            "DJANGO_ALLOWED_HOSTS=127.0.0.1",
+            "--env",
+            "DJANGO_SESSION_COOKIE_SECURE=0",
+            "--env",
+            "DJANGO_CSRF_COOKIE_SECURE=0",
+            "--env",
+            "SEVERINO_LOG_LEVEL=WARNING",
+            *(f"--env={name}={value}" for name, value in shown_under(self.seed).items()),
+            # HQ refuses any caller outside its trusted networks, and a
+            # published port's requests come from the bridge, not loopback.
+            "--env",
+            f"SEVERINO_TRUSTED_NETWORKS=127.0.0.0/8,{self._gateway()}/32",
+        )
         try:
+            self.started = True
+            # As a host starts it: the release phase migrates in a container
+            # of its own, and the web serves only what it migrated. Migrate is
+            # the release phase's whole work on a volume that keeps no copy,
+            # and an image older than the release phase runs it too.
+            self._docker("run", "--rm", *settings, self.image, "python", "manage.py", "migrate")
             self._docker(
                 "run",
                 "--detach",
@@ -422,24 +447,9 @@ class Image:
                 f"127.0.0.1::{PORT}",
                 "--env",
                 f"{serve.HANDOFF}={HANDOFF_SOCKET}",
-                "--env",
-                "DJANGO_SECRET_KEY=perf-only-container-key-0123456789abcdef0123456789abcdef",
-                "--env",
-                "DJANGO_ALLOWED_HOSTS=127.0.0.1",
-                "--env",
-                "DJANGO_SESSION_COOKIE_SECURE=0",
-                "--env",
-                "DJANGO_CSRF_COOKIE_SECURE=0",
-                "--env",
-                "SEVERINO_LOG_LEVEL=WARNING",
-                *(f"--env={name}={value}" for name, value in shown_under(self.seed).items()),
-                # HQ refuses any caller outside its trusted networks, and a
-                # published port's requests come from the bridge, not loopback.
-                "--env",
-                f"SEVERINO_TRUSTED_NETWORKS=127.0.0.0/8,{self._gateway()}/32",
+                *settings,
                 self.image,
             )
-            self.started = True
             self._serve(FIRST_BOOT_S)
             self._seed()
         except BaseException:
@@ -457,6 +467,7 @@ class Image:
                 encoding="utf-8",
             )
             subprocess.run(["docker", "rm", "--force", self.name], capture_output=True, check=False)
+            subprocess.run(["docker", "volume", "rm", "--force", self.name], capture_output=True, check=False)
             self.started = False
 
     def session(self) -> tuple[str, str]:

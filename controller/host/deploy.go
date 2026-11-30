@@ -24,8 +24,6 @@ import (
 // build that names no source deploys nothing.
 var BuildSource string
 
-const signerIssuer = "https://token.actions.githubusercontent.com"
-
 var sourceNamed = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // Source is a repository a deploy accepts images from.
@@ -36,9 +34,9 @@ type Source string
 func (s Source) Composition() string { return "ghcr.io/" + strings.ToLower(string(s)) + "/composition" }
 
 // Signer is the certificate identity a deployable image is signed with: the
-// source's compose workflow, on main.
+// source's workflow at the ref deploy/outcomes.json's signer names.
 func (s Source) Signer() string {
-	return `^https://github\.com/` + regexp.QuoteMeta(string(s)) + `/\.github/workflows/compose\.yml@refs/heads/main$`
+	return `^https://github\.com/` + regexp.QuoteMeta(string(s)+"/"+signerWorkflow+"@"+signerRef) + `$`
 }
 
 // Runner is the source's automation worker image. CI builds it beside the
@@ -207,34 +205,19 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	}
 	// Deferred first, so it is released after a rollback restarts what was held.
 	defer release()
-	units, err := d.SnapshotUnits()
+	kept, err := d.keep(ctx, strings.TrimSpace(string(previous)))
 	if err != nil {
 		d.restart(held)
 		return err
 	}
-	tree, err := d.backupTree()
-	if err != nil {
-		d.restart(held)
-		return err
-	}
-	defer os.RemoveAll(tree)
-	kept, err := d.schemaSnapshot(ctx)
-	if err != nil {
-		d.restart(held)
-		return err
-	}
-	// One left by an earlier release is not the database this one finds.
-	if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
-		d.restart(held)
-		return err
-	}
+	defer os.RemoveAll(kept.tree)
 	stands := false
 	defer func() {
 		if err == nil || stands {
 			return
 		}
 		// A rollback that fails leaves neither release known to be running.
-		if failed := d.rollBack(strings.TrimSpace(string(previous)), tree, units, kept, held); failed != nil {
+		if failed := d.rollBack(kept, held); failed != nil {
 			err = outcomeError{fmt.Errorf("%w; and the rollback failed, so production's state is unknown: %w", err, failed), DeployRollbackFailed}
 		}
 	}()
@@ -255,7 +238,10 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	if err := d.prepareSeal(); err != nil {
 		return err
 	}
-	// Returns once HQ answers its health check on the new image, or fails.
+	// The stop first, then the new image's release phase migrates in a
+	// container of its own, then its web starts (WebRunner.Run): returns once
+	// HQ answers its health check on the new image, or fails, a migration that
+	// failed or ran out of time among the ways.
 	if err := d.run(ctx, "systemctl", "restart", hostcore.WebUnit); err != nil {
 		_ = d.private(context.WithoutCancel(ctx), "Application failure diagnostics", "application-failure",
 			"journalctl", "--unit", hostcore.WebUnit, "--lines", "80", "--no-pager")
@@ -268,8 +254,8 @@ func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 		return err
 	}
 	// The release stands, so the copy is not needed; the backups hold that state.
-	if err := os.Remove(kept); err != nil && !errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(d.Out, "The database kept before migrating is still at %s: %v\n", kept, err)
+	if err := removeIn(kept.data, SchemaSnapshot); err != nil {
+		fmt.Fprintf(d.Out, "The database kept before migrating is still in %s: %v\n", kept.data, err)
 	}
 	fmt.Fprintf(d.Out, "Deployed %s.\n", image)
 	stands = true
@@ -373,14 +359,51 @@ func (d *Deployer) verifyRelease(ctx context.Context) error {
 	return nil
 }
 
-func (d *Deployer) rollBack(previous, tree string, units func() error, kept string, held []string) error {
+// undo is everything a rollback puts back, kept together before a release
+// changes anything, as Kamal and Heroku keep a release's state together: the
+// image the web ran, a copy of the tree, every unit file, and where the
+// release phase keeps the database before it migrates it (SchemaSnapshot, in
+// data). A rollback reads nothing else.
+type undo struct {
+	image, tree, data string
+	units             unitFiles
+}
+
+// keep records the host as it is, image the release its web runs. The
+// caller removes the tree's copy.
+func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
+	units, err := d.installedUnits()
+	if err != nil {
+		return nil, err
+	}
+	data, err := d.dataDir(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// One left by an earlier release is not the database this one finds.
+	if err := removeIn(data, SchemaSnapshot); err != nil {
+		return nil, err
+	}
+	tree, err := os.MkdirTemp(d.Runtime, "severino-hq-tree.")
+	if err != nil {
+		return nil, err
+	}
+	if err := d.run(ctx, "cp", "-a", d.Lib+"/.", tree+"/"); err != nil {
+		os.RemoveAll(tree)
+		return nil, err
+	}
+	return &undo{image: image, tree: tree, data: data, units: units}, nil
+}
+
+// rollBack puts the host back as kept recorded it and restarts HQ on it.
+func (d *Deployer) rollBack(kept *undo, held []string) error {
 	ctx := context.Background()
-	fmt.Fprintf(d.Out, "Restoring %s.\n", previous)
-	errs := []error{d.Record(previous), d.restoreTree(tree), units(), d.run(ctx, "systemctl", "daemon-reload")}
+	fmt.Fprintf(d.Out, "Restoring %s.\n", kept.image)
+	errs := []error{d.Record(kept.image), d.restoreTree(kept.tree), d.putUnits(kept.units), d.run(ctx, "systemctl", "daemon-reload")}
 	// The previous image knows only the schema it was built with, so the
 	// database goes back first; an error here leaves HQ stopped, not running
 	// on a schema it cannot read.
-	if err := d.restoreSchema(ctx, kept); err != nil {
+	if err := d.restoreSchema(ctx, kept.data); err != nil {
 		errs = append(errs, err)
 	} else {
 		errs = append(errs, d.run(ctx, "systemctl", "restart", hostcore.WebUnit))
@@ -389,23 +412,29 @@ func (d *Deployer) rollBack(previous, tree string, units func() error, kept stri
 	return errors.Join(errs...)
 }
 
-// restoreSchema puts back the database a boot of the failed release kept
-// before migrating it. What that release wrote after its boot is discarded:
-// it never became healthy.
-func (d *Deployer) restoreSchema(ctx context.Context, kept string) error {
-	if _, err := os.Stat(kept); errors.Is(err, os.ErrNotExist) {
+// restoreSchema puts back the database the failed release's release phase
+// kept before migrating it. What that release wrote since is discarded: it
+// never became healthy.
+func (d *Deployer) restoreSchema(ctx context.Context, data string) error {
+	dir, err := os.OpenRoot(data)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if _, err := dir.Stat(SchemaSnapshot); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err := d.run(ctx, "systemctl", "stop", hostcore.WebUnit); err != nil {
 		return fmt.Errorf("could not stop HQ to restore its database: %w", err)
 	}
-	database := filepath.Join(filepath.Dir(kept), Database)
-	if err := os.Rename(kept, database); err != nil {
+	if err := dir.Rename(SchemaSnapshot, Database); err != nil {
 		return err
 	}
 	// The log of the migrated database is not this one's.
-	for _, log := range []string{database + "-wal", database + "-shm"} {
-		if err := os.Remove(log); err != nil && !errors.Is(err, os.ErrNotExist) {
+	for _, log := range []string{Database + "-wal", Database + "-shm"} {
+		if err := removeIn(data, log); err != nil {
 			return err
 		}
 	}
@@ -461,18 +490,6 @@ func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
 // which would have. The deploy's own error is the one it returns.
 func (d *Deployer) restart(held []string) {
 	_ = d.start(context.Background(), d.UnitDir(), held)
-}
-
-func (d *Deployer) backupTree() (string, error) {
-	backup, err := os.MkdirTemp(d.Runtime, "severino-hq-tree.")
-	if err != nil {
-		return "", err
-	}
-	if err := d.run(context.Background(), "cp", "-a", d.Lib+"/.", backup+"/"); err != nil {
-		os.RemoveAll(backup)
-		return "", err
-	}
-	return backup, nil
 }
 
 func (d *Deployer) restoreTree(backup string) error {
@@ -534,6 +551,21 @@ func (d *Deployer) registryConfig(stage string, credentials io.Reader) (string, 
 		return "", err
 	}
 	return dir, nil
+}
+
+// removeIn removes name from dir, if it is there.
+func removeIn(dir, name string) error {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	defer root.Close()
+	if err := root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func withEnv(build func(context.Context, string, ...string) *exec.Cmd, env []string) func(context.Context, string, ...string) *exec.Cmd {

@@ -35,6 +35,18 @@ _MARKED = """([groups, items, marked]) => [...document.querySelectorAll(groups)]
 })"""
 _COLUMNS = """(detail) => getComputedStyle(document.querySelector(detail).parentElement)
   .gridTemplateColumns.split(" ").length"""
+# The trace's links listed, those whose two ends are cards shown, and the
+# count its list's heading states.
+_LISTED = """() => {
+  const shown = new Set([...document.querySelectorAll('[data-topology-node]')]
+    .filter((node) => node.checkVisibility()).map((node) => node.dataset.topologyNode));
+  const rows = [...document.querySelectorAll('[data-topology-edge]')];
+  const listed = rows.filter((row) => row.checkVisibility()).map((row) => row.dataset.topologyEdge);
+  const between = rows.map((row) => row.dataset.topologyEdge)
+    .filter((ends) => ends.split(' ').every((end) => shown.has(end)));
+  const ledger = document.getElementById(document.querySelector('[data-topology]').dataset.topologyLedger);
+  return [listed, between, ledger.querySelector('.section-head .count').textContent.trim()];
+}"""
 _SHOWN = "(selector) => getComputedStyle(document.querySelector(selector)).display !== 'none'"
 
 
@@ -133,6 +145,26 @@ class CurrentStateBrowserTests(BrowserGate):
         )
         self.assert_marked(self.marks(SELECTORS["map_node"]), marked=0)
         self.assertEqual(self.page.evaluate(_COLUMNS, self.css(SELECTORS["map_detail"])), 1)
+
+    @with_script
+    def test_the_links_listed_are_those_between_the_cards_drawn(self):
+        """The trace's list holds each link whose two ends the map draws, and
+        its count says how many, on the trace and with another card selected."""
+
+        self.open_map()
+        self.page.wait_for_function("() => document.querySelector('[data-topology-edge]')")
+        for selected in (self.focused, self.neighbor):
+            with self.subTest(selected=selected):
+                if selected != self.focused:
+                    self.page.locator(f'[data-topology-node="{selected}"]').locator(
+                        self.css(SELECTORS["map_select"])
+                    ).click()
+                    self.page.wait_for_function(
+                        '(id) => document.querySelector(`[data-topology-node="${id}"] [aria-current]`)', arg=selected
+                    )
+                listed, between, count = self.page.evaluate(_LISTED)
+                self.assertEqual(listed, between)
+                self.assertEqual(count, str(len(listed)))
 
     @with_script
     def test_the_command_center_marks_the_option_enter_opens(self):

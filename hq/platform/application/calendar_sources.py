@@ -14,6 +14,7 @@ from typing import Any
 
 from django.utils import timezone
 
+from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
@@ -21,8 +22,10 @@ from hq.platform.application.url_query import with_query
 from .calendar import CalendarEvent, CalendarSource
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
+from .entity_links import entity_link
 from .estate import Expiry, estate_reading
 from .ui import counted
+lazy from .certificate_renewal import Certificate
 lazy from .history import CONTAINERS, DEPLOYS, OUTSIDE_HQ, Moment, changes, external
 
 # How many windows of one history source are kept current: the one the
@@ -82,21 +85,26 @@ def _whose(expiry: Expiry, what: str) -> str:
     return f"{expiry.subject}'s {what}"
 
 
-def _certificate_event(expiry: Expiry) -> CalendarEvent:
-    ends = _expiry_day(expiry)
-    if expiry.managed:
-        return CalendarEvent(
-            id=f"certificate:{expiry.resource_key}",
-            title=f"Renew {_whose(expiry, 'certificate')}",
-            starts=ends - timedelta(days=expiry.renewal_window_days),
-            ends=ends + timedelta(days=1),
-            detail=f"Expires {expiry.phrase}",
-            url=expiry.url,
-        )
+def _renewal_event(certificate: Certificate) -> CalendarEvent | None:
+    """A certificate HQ renews: its renewal's window, from the day it opens to the day it expires."""
+
+    if certificate.expires is None or certificate.opens is None:
+        return None
+    return CalendarEvent(
+        id=f"certificate:{certificate.record.key}",
+        title=f"Renew {certificate.name}'s certificate",
+        starts=timezone.localtime(certificate.opens).date(),
+        ends=timezone.localtime(certificate.expires).date() + timedelta(days=1),
+        detail=f"Expires {expiry_phrase(certificate.expires)}",
+        url=entity_link("resource", certificate.record.key).url,
+    )
+
+
+def _missed_event(expiry: Expiry) -> CalendarEvent:
     return CalendarEvent(
         id=f"certificate:{expiry.source}:{expiry.subject}",
         title=f"{_whose(expiry, 'certificate')} expires",
-        starts=ends,
+        starts=_expiry_day(expiry),
         detail=f"{expiry.source} renews it and has not yet",
         url=expiry.url,
     )
@@ -104,14 +112,15 @@ def _certificate_event(expiry: Expiry) -> CalendarEvent:
 
 @derivation("calendar.certificates", reads=ESTATE_READS, vary=_whatever_window)
 def certificate_events(_first: date, _last: date) -> tuple[CalendarEvent, ...]:
-    """Only what needs a person: a certificate its provider renews is silent.
+    """Only what needs a person: a certificate its issuer renews is silent until it misses that.
 
-    A managed certificate is its renewal window, opening the day renewal is
-    due to start and ending the day it expires. A provider-renewed one that
-    did not renew is its expiry.
+    A certificate HQ renews is its renewal's window (``certificate_renewal``).
+    One its issuer did not renew in time is its expiry.
     """
 
-    return tuple(_certificate_event(expiry) for expiry in estate_reading().operator_certificates)
+    estate = estate_reading()
+    renewals = (event for each in estate.renewals if (event := _renewal_event(each)) is not None)
+    return (*renewals, *(_missed_event(expiry) for expiry in estate.missed))
 
 
 def _registration_event(expiry: Expiry) -> CalendarEvent:

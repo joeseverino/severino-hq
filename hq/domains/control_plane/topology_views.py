@@ -1,22 +1,28 @@
 """The topology workspace and the drill-in for one node."""
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from typing import Any, override
 
+from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404
+from django.utils.text import capfirst
 from django.views.generic import TemplateView
 
 from hq.platform.application.action_links import topology_url
 from hq.platform.application.domains import HOST_TRAFFIC_DAYS
+from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
+from hq.platform.application.labels import lower_first
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
+from hq.platform.application.references import Kind
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import web_principal
+from hq.platform.application.status_pill import tone_class
 from hq.platform.application.tables import Cell, DataTable, Row, TableColumn
-from hq.platform.application.tone import Tone
+from hq.platform.application.tone import Tally, Tone
 from hq.platform.application.topology import derive_topology
 from hq.platform.application.topology_lenses import (
     QUIET_KINDS,
@@ -26,19 +32,88 @@ from hq.platform.application.topology_lenses import (
     lens_for,
     topology_lenses,
 )
-from hq.platform.application.topology_model import RELATIONS, TopologyTrace, observable, relation_rank
+from hq.platform.application.topology_model import (
+    NODE_KIND_ORDER,
+    RELATIONS,
+    Applied,
+    TopologyRecord,
+    TopologyTrace,
+    edge_state,
+    observable,
+    relation_rank,
+)
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 
-# What a lane of the map is called, and what one card in it is counted as. A
-# node kind with no entry here takes its noun from the node kind registry.
+from .providers import PROVIDERS
+
+# What a lane of the map is called, and what one card in it is counted as,
+# where the node kind registry's words are not what the map says.
 _LANE_NOUNS: dict[str, tuple[str, str, str]] = {
     "ability": ("What HQ can read", "thing HQ can read", "things HQ can read"),
-    "resource": ("Records", "record", "records"),
     "registry": ("Lookups", "lookup", "lookups"),
     "target": ("Accounts and items", "account or item", "accounts and items"),
     "dependency": ("Not in HQ", "thing not in HQ", "things not in HQ"),
 }
+
+# A lane is one declared kind, so every card stands under the heading of what
+# it is: each node kind's, and in place of "record" a record's own kind, or
+# the kind of thing a record of it stands for (a tailnet device is a machine,
+# whether or not HQ's machines name it). A kind with no lane, or two lanes
+# under one heading, fail here, as the module loads.
+_RECORD_LANES: dict[str, str] = {
+    kind: spec.stands_for("", {})[0] if spec.stands_for else Kind.RESOURCE.of(kind) for kind, spec in PROVIDERS.items()
+}
+_LANES: dict[str, tuple[str, str, str]] = {
+    **{
+        kind: _LANE_NOUNS.get(kind)
+        or (NODE_KINDS[kind].plural.capitalize(), NODE_KINDS[kind].noun, NODE_KINDS[kind].plural)
+        for kind in NODE_KIND_ORDER
+        if kind != Kind.RESOURCE
+    },
+    **{
+        Kind.RESOURCE.of(kind): (capfirst(spec.many), lower_first(spec.label), lower_first(spec.many))
+        for kind, spec in PROVIDERS.items()
+        if not spec.stands_for
+    },
+}
+if repeated := [heading for heading, count in Counter(nouns[0] for nouns in _LANES.values()).items() if count > 1]:
+    raise ImproperlyConfigured(f"Map lanes share a heading: {', '.join(repeated)}. Name each kind apart.")
+
+
+@dataclass(frozen=True, slots=True)
+class Standing:
+    """What a node's details say of how one record stands; each field at its
+    default says nothing."""
+
+    read_only: bool = False
+    applied: Applied | None = None
+    unchecked: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, record: TopologyRecord) -> Standing:
+        return cls(not record.managed, record.applied, record.unconfirmed_fields)
+
+
+def said_once(records: tuple[TopologyRecord, ...]) -> tuple[Standing, tuple[Standing, ...]]:
+    """What every record of a thing agrees on, said once for the thing, and
+    what each says apart from that, said under its own name."""
+
+    standings = tuple(Standing.of(record) for record in records)
+    agreed = {
+        each.name: getattr(standings[0], each.name)
+        for each in fields(Standing)
+        if standings and len({getattr(standing, each.name) for standing in standings}) == 1
+    }
+    unsaid = {name: getattr(Standing(), name) for name in agreed}
+    return Standing(**agreed), tuple(replace(standing, **unsaid) for standing in standings)
+
+
+def lane_of(node) -> str:
+    """The lane a node's card stands in."""
+
+    return _RECORD_LANES[node.kind_key] if node.kind == Kind.RESOURCE else node.kind
+
 
 # The view that draws every card, the main lanes' context too; and each view
 # the map's select offers, by the value it sends as `lens`.
@@ -57,20 +132,10 @@ _TRACE_DIRECTIONS = (
 )
 
 
-def _lane_nouns(kind: str) -> tuple[str, str, str]:
-    """A lane's heading, and the singular and plural its cards are counted in."""
-
-    if kind in _LANE_NOUNS:
-        return _LANE_NOUNS[kind]
-    known = NODE_KINDS[kind]
-    return known.plural.capitalize(), known.noun, known.plural
-
-
 def _lane(kind: str, items: list[dict[str, Any]]) -> dict[str, Any]:
     """One lane of the map, named by its heading."""
 
-    heading, _noun, _plural = _lane_nouns(kind)
-    return {"kind": kind, "label": heading, "items": items}
+    return {"kind": kind, "label": _LANES[kind][0], "items": items}
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,12 +160,12 @@ class _Lanes:
             if everything or kept_on_the_map(item["node"].kind, item["degree"]):
                 drawn.append(item)
             else:
-                held[item["node"].kind] += 1
-        by_kind: dict[str, list[dict[str, Any]]] = {}
-        for item in drawn:
-            by_kind.setdefault(item["node"].kind, []).append(item)
+                held[item["lane"]] += 1
+        by_lane: dict[str, list[dict[str, Any]]] = {}
+        for item in sorted(drawn, key=lambda item: (NODE_KIND_ORDER[item["node"].kind], _LANES[item["lane"]][0])):
+            by_lane.setdefault(item["lane"], []).append(item)
         return cls(
-            groups=tuple(_lane(kind, cards) for kind, cards in by_kind.items()),
+            groups=tuple(_lane(lane, cards) for lane, cards in by_lane.items()),
             shown=len(drawn),
             left_out=held.total(),
             held=tuple(_held(kind, count) for kind, count in held.items()),
@@ -108,12 +173,30 @@ class _Lanes:
         )
 
 
-def _held(kind: str, count: int) -> str:
+@dataclass(frozen=True, slots=True)
+class _Legend:
+    """What each card's edge color says, for ``partials/_chart_legend.html``:
+    a key for each tone the drawn cards stand in, most severe first, in the
+    words that tone is said in everywhere."""
+
+    legend_keys: tuple[LegendKey, ...]
+
+    @classmethod
+    def of(cls, groups: tuple[dict[str, Any], ...]) -> _Legend:
+        tally = Tally(item["node"].status for group in groups for item in group["items"])
+        return cls(
+            tuple(
+                LegendKey(mark=f"swatch-key {tone_class(tone)}", label=Tone(tone).urgency.label) for tone in tally.tones
+            )
+        )
+
+
+def _held(lane: str, count: int) -> str:
     """A lane's held-back cards, counted: a quiet lane's every card, another's
     unlinked ones."""
 
-    _, noun, plural = _lane_nouns(kind)
-    if kind in QUIET_KINDS:
+    _, noun, plural = _LANES[lane]
+    if lane in QUIET_KINDS:
         return counted(count, noun, plural)
     return counted(count, f"{noun} with no links", f"{plural} with no links")
 
@@ -151,7 +234,8 @@ class TopologyView(PageMixin, TemplateView):
             topology,
             asked.get("focus", "").strip(),
             direction=asked.get("direction", "both").strip(),
-            depth=asked.get("depth", "2").strip(),
+            # One step, the links a card selected on the page shows.
+            depth=asked.get("depth", "1").strip(),
         )
         context.update(
             topology=topology,
@@ -185,6 +269,7 @@ class TopologyView(PageMixin, TemplateView):
             # produced the figures the moment either changes.
             traffic_window_days=HOST_TRAFFIC_DAYS,
             topology_detail=lanes.detail,
+            topology_legend=_Legend.of(lanes.groups),
             # The cards drawn, out of every card the view holds, those held
             # back too, and what is held back.
             topology_shown=lanes.shown,
@@ -284,6 +369,7 @@ class TopologyView(PageMixin, TemplateView):
                 "entities": edge.entities,
                 "observed_age": cls._observed_age(edge.observed_at),
                 "observed_at": edge.observed_at,
+                "state": edge_state(edge),
             }
             relation = RELATIONS.get(edge.kind)
             relations[edge.source].append(
@@ -293,7 +379,6 @@ class TopologyView(PageMixin, TemplateView):
                     "label": edge.label,
                     "other": by_id[edge.target],
                     "other_link": node_link(by_id[edge.target]),
-                    "status": edge.status,
                     "url": cls._focus_link(edge.target, lens_name),
                     **evidence,
                 }
@@ -307,7 +392,6 @@ class TopologyView(PageMixin, TemplateView):
                     "label": relation.inverse if relation and relation.phrase else edge.label,
                     "other": by_id[edge.source],
                     "other_link": node_link(by_id[edge.source]),
-                    "status": edge.status,
                     "url": cls._focus_link(edge.source, lens_name),
                     **evidence,
                 }
@@ -326,17 +410,31 @@ class TopologyView(PageMixin, TemplateView):
                 ),
             )
             link = node_link(node)
+            lane = lane_of(node)
+            standing, apart = said_once(node.held)
             items.append(
                 {
                     "node": node,
                     "link": link,
-                    # A subtitle that repeats the name says nothing under it.
-                    "subtitle": "" if node.subtitle.casefold() == str(link.label).casefold() else node.subtitle,
+                    "lane": lane,
+                    # A subtitle that repeats the name, or the kind its lane's
+                    # heading names, says nothing under it.
+                    "subtitle": (
+                        ""
+                        if node.subtitle.casefold() in {str(link.label).casefold(), _LANES[lane][1].casefold()}
+                        else node.subtitle
+                    ),
                     "neighbors": " ".join(sorted(neighbors[node.id])),
                     "degree": len(rows),
                     "relations": rows,
                     "observed_age": cls._observed_age(node.observed_at),
                     "observable": observable(node),
+                    "standing": standing,
+                    # Each record HQ keeps of it, the node itself where it is one.
+                    "records": tuple(
+                        {"node": record, "link": node_link(record), "standing": own}
+                        for record, own in zip(node.held, apart, strict=True)
+                    ),
                     "hop": hops.get(node.id),
                     "focus_url": cls._focus_link(node.id, lens_name),
                     "body_url": (
@@ -406,7 +504,7 @@ def _link_row(edge, source, target) -> Row:
     """One link a trace shows, from one end to the other, which the map finds by its ends."""
 
     return Row(
-        (_end(source), Cell(edge.label), _end(target), Cell.state(Tone(edge.status).urgency)),
+        (_end(source), Cell(edge.label), _end(target), Cell.state(state) if (state := edge_state(edge)) else Cell()),
         data={"topology-edge": f"{edge.source} {edge.target}"},
     )
 

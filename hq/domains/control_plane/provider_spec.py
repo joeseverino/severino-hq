@@ -24,7 +24,7 @@ from pydantic import (
 from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.labels import dotted, field_label
+from hq.platform.application.labels import dotted, field_label, plural
 from hq.platform.application.moments import span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
@@ -769,22 +769,16 @@ class ProviderSpec:
     # may be blank: a certificate has no authored expiry, only a found one.
     readout: Callable[[dict[str, Any], dict[str, Any]], tuple[tuple[str, str, str], ...]] | None = None
     # ----- Identity ----------------------------------------------------------
-    #
     # How to tell that a live record and a declaration are the same thing.
-    #
-    # This defaults to ``hostnames`` and for two providers that is exactly
-    # right: an AdGuard rewrite and an NPM proxy host are each the only record
-    # their name can have, so "same name" and "same record" mean the same thing.
-    #
-    # They stop meaning the same thing the moment a provider holds several
-    # records for one name. A zone apex routinely carries three TXT records,
-    # four CAA records, two MX records and a CNAME: nine distinct records, one
-    # hostname. Identified by hostname they collapse into one, and adoption
-    # picks whichever the provider happened to list first. Worse, the types that
-    # carry policy rather than address deliberately declare no hostname at all,
-    # so they would report as having no identity and be permanently invisible to
-    # the one screen built to find unmanaged things.
+    # Unset, it is ``hostnames``, right where a name has one record (an AdGuard
+    # rewrite, an NPM proxy host). A provider holding several records for one
+    # name (a zone apex's TXT, CAA and MX records), or records of policy that
+    # name no host, says its own, so none collapse into another or go unadopted.
     identity: Callable[[dict[str, Any]], tuple[str, ...]] | None = None
+    # The real thing a record of this kind describes, as a Backstage-style
+    # entity reference ``(kind, name)``: the map draws it once and attaches
+    # every record standing for it. Unset: the record is a thing of its own.
+    stands_for: Callable[[str, dict[str, Any]], tuple[Literal["machine", "zone", "certificate"], str]] | None = None
     # What a record of this kind is called on a page, from its settings: the
     # name it stands for, where its key is only HQ's filing of it. Left unset,
     # a record is named by its first hostname and where that leads, then by
@@ -897,6 +891,12 @@ class ProviderSpec:
         anchor of its history and is listed nowhere."""
 
         return self.sourced is not None and not self.sourced(resource)
+
+    @property
+    def many(self) -> str:
+        """What many of them are called."""
+
+        return self.label_plural or plural(self.label)
 
     @property
     def sweeps(self) -> bool:

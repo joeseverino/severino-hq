@@ -357,13 +357,15 @@ with `secret-scan: false` on all but one call.
 
 One run admits them all. The admission job is a matrix over the package
 directories, each leg passing `dispatch: "false"`. A final job that needs every
-leg starts the composition once, so it reads a run in which every package was
-admitted.
+leg starts the composition once, after every leg has ended, unless the run was
+cancelled (`if: ${{ !cancelled() }}`), so a release waiting on the run composes
+whether it passed or failed.
 
 That job dispatches **Compose** as the action does, with `admission-run` set to
 `$GITHUB_RUN_ID`. The run is still finishing. Compose takes that repository's
 extensions from it once it has checked that the run is that repository's
-admission workflow on `main` and has not failed.
+admission workflow on `main` and that none of its jobs or steps failed. One
+that failed it passes over as it does any failed admission.
 
 ```yaml
   admit:
@@ -472,9 +474,20 @@ it is in [Deployment](Deployment.md#the-pipeline).
 
 Compose takes each extension's newest successful admission, so an extension whose
 latest admission failed ships its last good wheel and holds back neither the
-host nor the others. The composed suite runs every installed extension's tests
+host nor the others. A cancelled run is no failure: a newer push cancels the
+one before it. The composed suite runs every installed extension's tests
 against the host it is composed with, so whatever wheel is chosen is proven
 together before it is published.
+
+A composition is made of a settled set: each repository's admission is for its
+main head and under the host's admission policy, with none newer in flight. A
+release of an unsettled set defers, green, and its summary names the admission
+it waits on, whose end starts the composition again. One in flight already
+does; for a head with no admission run, or an admission under another policy
+(a raised `PLUGIN_API_VERSION`), the release starts that repository's admission
+itself, once. A host and an extension merged together therefore compose once
+both have landed. A pull request composes past an admission in flight and
+refuses one under another policy (`tools/pipeline/admissions.sh`).
 
 An extension's admission starts the composition, and nothing polls. The last step
 of the host's `admit-plugin` action mints a token as HQ's GitHub App, asking
@@ -487,7 +500,9 @@ environment limited to `main`, and on a `host-checks` environment for the
 pull request job that starts its checks here. A deploy still waits for a person's approval in
 the `production` environment, which no app can give.
 
-A dispatch that fails fails the admission, where it happened. So nothing is
+The action dispatches after an earlier step failed too, so a release waiting
+on the admission still composes. A dispatch that fails fails the admission,
+where it happened. So nothing is
 missed silently, and no schedule backs it up.
 
 ```
@@ -1123,6 +1138,9 @@ work stands and links to its page.
 `status_pill`'s `tone`: words in a tone are a `hq_sdk.ui.Phrase`, the words
 and their tone as one value, so a fact or a state is drawn only in the tone
 of the words it leads with.
+`PLUGIN_API_VERSION` 36 retires `line_chart`'s `in_order`: a chart of events
+whose order is the question passes `steps`, each event's name by the instant
+its readings are dated by, and draws each one step after the one before.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

@@ -9,7 +9,7 @@
 # source tests, which run in Lint.
 #MISE sources=[
 #MISE   ".github/**/*", "composition/**/*", "controller/**/*", "demo/**/*", "deploy/**/*",
-#MISE   "Dockerfile", "Dockerfile.dockerignore", "entrypoint.sh", "examples/**/*",
+#MISE   "Dockerfile", "Dockerfile.dockerignore", "examples/**/*",
 #MISE   "hq/**/*", "hq_sdk/**/*", "hq_runner/**/*", "manage.py", "mise-tasks/**/*", "mise.fast.toml", "mise.lock", "mise.toml",
 #MISE   "policy/**/*", "pyproject.toml", "static/**/*", "templates/**/*", "tests/**/*", "tools/**/*", "uv.lock", "worker/**/*",
 #MISE ]
@@ -51,12 +51,26 @@ fi
 # run is a step of one verdict, headed by its Python; the composed suite and
 # the Go tests stay out of the loop, and Go runs once after it. The project's
 # own interpreter, the first of PYTHON_VERSIONS, runs in the project's
-# environment; each other has one of its own beside it.
+# environment; each other has one of its own beside it. The suite judges its
+# coverage floor itself (test:coverage).
+#
+# A share of CI's Test job (HQ_SHARD) runs its share of the suite's classes
+# and each other gate whose name its share picks, leaving out the rest
+# (hq/platform/core/tests/shards.py, elsewhere).
+if [ -n "${HQ_SHARD:-}" ]; then
+    tasks="$(mktemp)"
+    mise tasks ls --hidden --json >"$tasks"
+    elsewhere="$(uv run python -m hq.platform.core.tests.shards test: <"$tasks")"
+    rm -f "$tasks"
+    MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}$elsewhere"
+    export MISE_TASK_SKIP
+fi
 set --
 for version in ${TEST_PYTHONS:-$PYTHON_VERSIONS}; do
     environment="${UV_PROJECT_ENVIRONMENT:-.venv}"
     [ "$version" = "${PYTHON_VERSIONS%% *}" ] || environment="$environment-$version"
-    set -- "$@" --step "Python $version" env MISE_TASK_SKIP=test:composed,test:controller UV_PYTHON="$version" \
-        UV_PROJECT_ENVIRONMENT="$environment" mise run -c 'test:*'
+    set -- "$@" --step "Python $version" \
+        env MISE_TASK_SKIP="${MISE_TASK_SKIP:+$MISE_TASK_SKIP,}test:composed,test:controller,test:coverage" \
+        UV_PYTHON="$version" UV_PROJECT_ENVIRONMENT="$environment" mise run -c 'test:*'
 done
 exec uv run python -m tools.gate.verdict test "$@" --step "Go controller" mise run test:controller

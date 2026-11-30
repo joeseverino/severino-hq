@@ -247,8 +247,8 @@ class ServiceTests(SentinelMixin, TestCase):
         with host_only():
             topology = services.get_topology(focus="resource:mcp-zone", direction="inbound", depth=2)
 
-        self.assertIn("resource:mcp-zone", {node["id"] for node in topology["nodes"]})
-        self.assertEqual(topology["trace"]["focus"], "resource:mcp-zone")
+        # A record of the zone is traced from the zone, which holds it.
+        self.assertEqual(topology["trace"]["focus"], "zone:example.com")
         self.assertEqual(topology["trace"]["direction"], "inbound")
 
     def test_an_agent_can_ask_the_topology_one_standing_question(self):

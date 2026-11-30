@@ -54,6 +54,7 @@ from hq.platform.application.resource_operations import (
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next, web_principal
+from hq.platform.application.sequences import of_record
 from hq.platform.application.service_context import operation_history
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
 from hq.platform.application.topology_model import RELATIONS
@@ -352,8 +353,10 @@ def _change_cells(change: dict) -> tuple[Cell, ...]:
     )
 
 
-# The part of a container's page its Upgrade card is drawn from alone.
+# The parts of a record's page drawn alone while they move: a container's
+# Upgrade card, and the way of a record a workflow is the subject of.
 UPGRADE = "upgrade"
+SEQUENCE = "sequence"
 
 
 class InfrastructureDetailView(RecordPageMixin, TemplateView):
@@ -363,14 +366,14 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
 
     @override
     def get(self, request, *args, **kwargs):
-        if fragments.requested(request) != UPGRADE:
+        if fragments.requested(request) not in (UPGRADE, SEQUENCE):
             return super().get(request, *args, **kwargs)
 
         def drawn():
             self.read(request, kwargs)
             return self.get_context_data(**kwargs)
 
-        # A container's Upgrade card alone while its update moves, or 304
+        # A part alone while it moves, or 304
         # while nothing it reads was written.
         return fragments.render(request, self.template_name, drawn, revision=every_revision())
 
@@ -423,7 +426,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
     def home(self):
         """The machine, service or domain this declaration belongs to, if any."""
 
-        return next(
+        return self.all_relationships.of or next(
             (
                 item.entity
                 for group in self.all_relationships.groups
@@ -502,6 +505,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             self.capabilities.actions, lambda verb: capability_words(ACTION_CAPABILITY[verb])
         )
         context["status"] = record["standing"]
+        context["sequence"] = of_record(kind, record["key"])
         # A running container is summarized by what it runs, in its own band.
         if not (self.container and self.container["standing"]):
             context["page_aside"] = "control_plane/_record_status.html"
@@ -512,7 +516,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         relations = {group.phrase for group in self.relationships.groups}
         context["service_links"] = (
             ()
-            if RELATIONS["declared_by"].inverse in relations
+            if RELATIONS["served_through"].inverse in relations
             else [service["hostname"] for service in record["services"]]
         )
         # A DNS record answers with an address; a proxy sends requests on.
@@ -542,29 +546,26 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             else ""
         )
         # The readings joined to it are raw data beside its own, in one fold.
-        context["relationships"] = replace(self.relationships, readouts=())
+        # Where a certificate is installed is its own panel, with the names checked there.
+        installs = RELATIONS["installs"].phrase
+        context["relationships"] = replace(self.relationships.without(installs), readouts=())
         context["readouts"] = self.relationships.readouts
         context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], _readout(record), beside_readout=True)
         history = operation_history(run_rows(changes(self.row.operations.all(), HISTORY_ROWS)))
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
         context["diagnostic_status"] = _json(record["status"])
-        context["installed"] = DataTable.of("Installed on", CONSUMER_COLUMNS, record.get("consumers") or ())
+        checked = {entity_link("connection", ref).url: names for ref, names in (record.get("checked") or {}).items()}
+        places = self.relationships.group(installs)
+        context["installed"] = DataTable.of(
+            "Installed on",
+            INSTALL_COLUMNS,
+            [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
+        )
         context["saved"] = DataTable.of(
             "Saved to 1Password", SAVED_COLUMNS, record["status"].get("published_facts") or ()
         )
         return context
-
-
-def _consumer(consumer: dict) -> Cell:
-    """Where a certificate is installed, and the connection that installs it there."""
-
-    through = consumer["connection_ref"]
-    return Cell(
-        consumer["name"],
-        consumer["url"],
-        lines=(Cell("through", muted=True, parts=(Cell.of(entity_link("connection", through)),)),) if through else (),
-    )
 
 
 def _saved(publication: dict) -> Cell:
@@ -581,12 +582,13 @@ def _saved(publication: dict) -> Cell:
     return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
-CONSUMER_COLUMNS = (
-    TableColumn("Place", kind="identifier", cell=_consumer),
+# Each ``(connection, names checked there)`` a certificate is installed through.
+INSTALL_COLUMNS = (
+    TableColumn("Place", kind="identifier", cell=lambda place: Cell.of(place[0])),
     TableColumn(
         "Names checked",
         kind="identifier",
-        cell=lambda consumer: run(Cell.of(entity_link("service", domain)) for domain in consumer["domains"]),
+        cell=lambda place: run(Cell.of(entity_link("service", domain)) for domain in place[1]),
     ),
 )
 SAVED_COLUMNS = (

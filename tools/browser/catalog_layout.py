@@ -9,7 +9,7 @@ from unittest import mock
 from django.test import tag
 
 from hq.platform.core.tests.browser.catalog import PAGES, left_out_on, page, premise_of
-from hq.platform.core.tests.browser.shards import sweep
+from hq.platform.core.tests.shards import sweep
 from tools.browser import survey
 from tools.browser.gate import BrowserGate
 from tools.browser.layout import LayoutBrowserTests

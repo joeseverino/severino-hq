@@ -536,7 +536,7 @@ def _unapprovable(update: AppUpdate) -> Sentence:
         return worded("It changes files outside the apps it names. Review it on GitHub.")
     if not update.readable:
         return worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub.")
-    if (checks := (update.checks or {}).get("state")) == "pending":
+    if (checks := update.checks.state if update.checks else "") == "pending":
         return worded("Its checks are running. Approve it once they pass.")
     if checks != "success":
         return worded("Its checks are not passing. Approve it once they pass.")

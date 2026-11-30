@@ -228,33 +228,39 @@ class _StrictBody:
         if scope["method"] != "POST":
             await self.app(scope, receive, send)
             return
-        first = await receive()
         # A body that is empty, or that the client stopped sending, is left
         # to the SDK, which refuses either.
-        body = first.get("body", b"") if first["type"] == "http.request" and not first.get("more_body") else b""
+        body, replay = await whole_body(receive)
         if body:
             try:
                 strict_json.loads(body)
             except ValueError, RecursionError:
-                await _parse_error(scope, receive, send)
+                await rpc_error(scope, receive, send, status=400, code=types.PARSE_ERROR, message="Parse error")
                 return
-        replayed: deque[Message] = deque([first])
-
-        async def replay() -> Message:
-            return replayed.popleft() if replayed else await receive()
-
         await self.app(scope, replay, send)
 
 
-async def _parse_error(scope: Scope, receive: Receive, send: Send) -> None:
-    """JSON-RPC's parse error, framed as the SDK's transport writes one: no id, and no parser's words."""
+async def whole_body(receive: Receive) -> tuple[bytes, Receive]:
+    """A request's body, when its first message holds it whole (as it does past the
+    door's limit), and a receive that hands the application that message again."""
 
-    error = types.JSONRPCError(
-        jsonrpc="2.0", id=None, error=types.ErrorData(code=types.PARSE_ERROR, message="Parse error")
-    )
+    first = await receive()
+    body = first.get("body", b"") if first["type"] == "http.request" and not first.get("more_body") else b""
+    replayed: deque[Message] = deque([first])
+
+    async def replay() -> Message:
+        return replayed.popleft() if replayed else await receive()
+
+    return body, replay
+
+
+async def rpc_error(scope: Scope, receive: Receive, send: Send, *, status: int, code: int, message: str) -> None:
+    """A JSON-RPC error outside any request, framed as the SDK's transport writes one: no id, and HQ's words."""
+
+    error = types.JSONRPCError(jsonrpc="2.0", id=None, error=types.ErrorData(code=code, message=message))
     response = JSONResponse(
         error.model_dump(mode="json", by_alias=True, exclude_unset=True),
-        status_code=400,
+        status_code=status,
         headers={"Cache-Control": "private, no-store"},
     )
     await response(scope, receive, send)

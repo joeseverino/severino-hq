@@ -8,26 +8,20 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from django.utils.text import capfirst
-
 from hq.domains.control_plane.certificate_authorities import UPLOADED
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
-from .action_links import command_url
 from .entity_links import node_link
 from .expiry import days_until
 from .facts import Joined, inventory_records
-from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import Does
+from .findings.model import Finding, FindingEstate, FindingRule
 from .labels import lower_first
 from .moments import expiry_words, moment
-from .references import Kind
 from .thresholds import Threshold
 from .tone import Tone
 from .topology_model import TopologyNode
-lazy from .estate import Expiry, managed_certificates
 lazy from .topology_estate import machine_nodes, readers_of
 
 # A provider that renews on its own does so with thirty days left; a
@@ -145,10 +139,10 @@ def serving[T](found: Iterable[tuple[Hashable, datetime, T]]) -> list[T]:
 
 def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     """A certificate a connection serves its names with, or one that serves
-    none, inside three weeks of expiry or past it, then each HQ renews inside
-    its renewal window."""
+    none, inside three weeks of expiry or past it. One HQ renews is its
+    renewal's (``certificate_renewal``)."""
 
-    return judged(_held_on(estate), estate.now) + renewals_judged(_renewals(estate), estate.now)
+    return judged(_held_on(estate), estate.now)
 
 
 def judged(found: Iterable[tuple[Any, HeldCertificate]], now: datetime) -> tuple[Finding, ...]:
@@ -259,40 +253,6 @@ _SERVING_EXPLANATION = "Every name it serves breaks when it expires."
 _UNUSED_EXPLANATION = "It serves no name, so delete it."
 
 
-def _renewals(estate: FindingEstate) -> Iterator[tuple[TopologyNode, Expiry]]:
-    """Each certificate HQ renews, with its declaration's node."""
-
-    nodes = {node.id: node for node in estate.nodes()}
-    for expiry in managed_certificates():
-        if (node := nodes.get(Kind.RESOURCE.of(expiry.resource_key))) is not None:
-            yield node, expiry
-
-
-def renewals_judged(found: Iterable[tuple[Any, Expiry]], now: datetime) -> tuple[Finding, ...]:
-    """A certificate HQ renews, inside its renewal window as of ``now``: the renewal has not run."""
-
-    findings = []
-    for node, expiry in found:
-        if (days := days_until(expiry.expires, now)) > expiry.renewal_window_days:
-            continue
-        findings.append(
-            Finding(
-                rule=RULE,
-                subject=node.id,
-                severity=Tone.SERIOUS if days <= SERIOUS_DAYS.value else Tone.ATTENTION,
-                claim=capfirst(expiry_words(days)),
-                part_label=expiry.subject,
-                explanation="Its renewal has not run.",
-                evidence=(("Expires", expiry_phrase(expiry.expires)),),
-                primary=opens("Open certificate", expiry.url),
-                fixes=(Does("certificate.renew", node.label, url=command_url("certificate.renew", node.label)),),
-            )
-        )
-    return tuple(findings)
-
-
-# The rule this module raises: one family, whether HQ renews the certificate or
-# where it is held does.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         RULE,
@@ -301,7 +261,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         expiring,
         gathered=True,
-        operator_action="Renew it from its page or where it is held, or fix its renewal.",
+        operator_action="Renew it where it is held, or fix its renewal there.",
         no_help_reason="HQ cannot renew this certificate.",
         bars={
             Tone.SERIOUS: f"a certificate in use expires within {SERIOUS_DAYS}",

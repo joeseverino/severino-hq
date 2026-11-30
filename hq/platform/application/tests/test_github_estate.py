@@ -4,7 +4,14 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
-from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND, WORKFLOW_RUN_KIND
+from hq.domains.control_plane.observations.github import (
+    PULL_REQUEST_KIND,
+    REPOSITORY_KIND,
+    WORKFLOW_RUN_KIND,
+    PullRequestRecord,
+    RepositoryRecord,
+    WorkflowRunRecord,
+)
 
 from ..attention import raised
 from ..dashboard import work_queue
@@ -53,11 +60,6 @@ def store(pull_requests=(), runs=(), **record):
         )
 
 
-def waiting_deploy() -> None:
-    started = (timezone.now() - timedelta(hours=3)).isoformat()
-    store(waiting=[{"id": 9, "name": "Deploy", "environments": ["production"], "created_at": started, "url": "u"}])
-
-
 def read(ago: timedelta) -> None:
     ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(observed_at=timezone.now() - ago)
 
@@ -67,7 +69,8 @@ class ReadingAgeTests(TestCase):
     never stands in the queue as something happening now."""
 
     def test_an_item_from_an_out_of_date_reading_is_a_notice_of_what_was_read(self):
-        waiting_deploy()
+        # A critical alert, serious while the reading is current.
+        store(alerts={"dependabot": {"critical": 1}})
         read(stale_after(REPOSITORY_KIND) + timedelta(hours=1))
 
         (item,) = raised_items()
@@ -129,8 +132,14 @@ UNANSWERED = {
 
 
 def repository(pull_requests=(), **record) -> Repository:
+    """example/alpha as its records are stored, each pull request's given fields its own."""
+
+    held = {"connection_ref": "github-app", "repository": "example/alpha"}
     return Repository(
-        "example/alpha", {"repository": "example/alpha", **record}, None, pull_requests=tuple(pull_requests)
+        "example/alpha",
+        RepositoryRecord.model_validate({**held, **record}),
+        None,
+        pull_requests=tuple(PullRequestRecord.model_validate({**held, **pull}) for pull in pull_requests),
     )
 
 
@@ -151,7 +160,14 @@ ALPHA = "https://github.com/example/alpha"
 
 class WorkflowRunTests(SimpleTestCase):
     def test_a_finished_run_with_no_verdict_is_neutral(self):
-        self.assertEqual(workflow_run({"status": "completed", "conclusion": "skipped"}).status, "neutral")
+        self.assertEqual(
+            workflow_run(
+                WorkflowRunRecord(
+                    connection_ref="github-app", repository="example/alpha", status="completed", conclusion="skipped"
+                )
+            ).status,
+            "neutral",
+        )
 
 
 class ToneTests(SimpleTestCase):

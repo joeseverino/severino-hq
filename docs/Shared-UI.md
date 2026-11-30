@@ -24,7 +24,7 @@ and those that hold across parts in [Design](Design.md).
 | `partials/_cadence.html` | `cadence` | nothing | Whether a thing happened, period by period, from `hq_sdk.ui.Cadence`. |
 | `partials/_cadence_matrix.html` | `matrix` | `compact`, `label` | Several cadences over the same periods, from `hq_sdk.ui.CadenceMatrix`. |
 | `partials/_chart.html` | `chart` | nothing | A measure over time from `hq_sdk.ui.line_chart`, or quantities that add up from `hq_sdk.ui.stacked_bar_chart`, or a spatial path from `hq_sdk.ui.PathChart`. |
-| `partials/_chart_tabs.html` | `charts`, `group` | nothing | Up to four charts of one thing in the space of one. |
+| `partials/_chart_tabs.html` | `charts`, `group` | `heading` | Up to four charts of one thing in the space of one. |
 | `partials/_document_picture.html` | `alt`, `src` | nothing | A picture of a document (a scan, a photo of a receipt), held in a page's shape before it arrives. |
 | `partials/_dropzone.html` | `field` | `hint`, `title` | A file field that also accepts a drop. |
 | `partials/_empty_state.html` | `message` | `absent`, `action_label`, `action_url`, `inline`, `remedy`, `why` | The one empty state: what is missing, then what would fill it. |
@@ -57,7 +57,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% empty_value %}` | nothing | The mark for a value that is not there, where there is no value to test; `\|or_empty` tests one. | `{% empty_value %}` |
 | `{% entity %}` | nothing | One thing named, as the link builder answered for it: a link to its page, or its name. | `{% entity "machine"\|entity_of:name %}` |
 | `{% fact %}` | `detail`, `heading`, `panel`, `foot` | One fact of a `{% facts %}`: its label, its value and the detail under it. Given `value=` it encloses nothing; a value in markup is its block, its detail after `{% detail %}`, and a panel its value opens in place after `{% heading %}`, `{% panel %}` and `{% foot %}`. | `{% facts %}{% fact "Version" icon="layers" %}<code>1.4.2</code>{% detail %}Tag only{% endfact %}{% endfacts %}` |
-| `{% facts %}` | nothing | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
+| `{% facts %}` | `heading` | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
 | `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
@@ -69,7 +69,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% reference %}` | nothing | The link for the reference a record holds, for `{% entity %}`, or none the viewer may not see. | `{% reference expense "paid_from" as account %}{% entity account %}` |
 | `{% referenced_by %}` | nothing | Everything that names a thing, for that thing's page, a card per kind of reference. | `{% referenced_by "machine" machine.name %}` |
 | `{% row_editor %}` | nothing | The way into a row's editor, and the editor itself under the row where the page's address opens it. | `{% row_editor form row.pk label="Edit" action=row.edit_url verb="Save" %}` |
-| `{% section %}` | `lead`, `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
+| `{% section %}` | `aside`, `empty`, `foot` | A titled part of a page in its frame, its head on the page and its body in the frame. | `{% section "Agents" counts=agents %}<p>Body</p>{% aside %}A line.{% empty %}None yet.{% endsection %}` |
 | `{% status %}` | nothing | One short state, drawn in its tone and said in sentence case, the one way a page draws a state. | `{% status state %}` |
 | `{% with_query %}` | nothing | An address with a query added to its own, each value encoded: written where it stands, or kept with `as` for the part that links it. | `{% with_query "/example/" kind="host" as hosts_url %}{% button "Hosts" hosts_url %}` |
 | `{% words %}` | nothing | What a button for a command says, from its declaration, for prose that names the one to press. | `Press {% words "agent.access.set" %}.` |
@@ -218,6 +218,7 @@ and those that hold across parts in [Design](Design.md).
 | `section` | `open` | `False` |  | A folded section drawn open. |
 | `section` | `remedy_label` |  |  | The label of the link the empty line offers. |
 | `section` | `remedy_url` |  |  | Where the empty line's link leads. |
+| `section` | `tracks` | `False` |  | Its body's members laid in the tracks of the grid it stands in, under its head. |
 | `section` | `when` |  |  | The `when` form the moment is drawn in. |
 | `section` | `data_*` | | | Each a `data-` attribute. |
 | `status` | `*parts`, first and unnamed |  |  | Its words, several being one label, only the first sentence-cased. |
@@ -845,6 +846,13 @@ popover, a dialog) or set above what a form changes keeps one pair to a row, sit
 ends with what holds it. A table row's small print keeps one pair to a row too. Where it stands
 decides this, never an option, so the same summary drawn on a page and in a dialog takes each
 one's spacing.
+
+**Facts about several things are grouped by thing.** Where one thing is several (a machine HQ
+declares that is a tailnet device too, a certificate and each place it is installed), what they
+agree on is said once for the thing, and what each says apart is a list of its own under its
+name, the `{% heading %}` after its facts: a line in the list's voice, set closer to its facts
+than to the group before it, with no box or inset of its own. A group with nothing apart is its
+heading alone.
 
 A line (`layout="inline"`) is a card's summary, the counts across a domain or the whole of HQ:
 each fact one phrase, its bold value then its words ("3 rules"), agreeing with it, then a dot
@@ -1495,8 +1503,12 @@ narrows what it already holds.
 ### partials/_topology_map.html (host only)
 
 **One map.** A graph is drawn by this part from what the map's view (`drawn`) hands it: the filter bar
-that narrows it, a lane of cards for each kind, and the one panel beside the lanes that holds the
-selected node, never a card. The edges a node stands at the end of are
+that narrows it, a lane of cards for each declared kind (a record's own kind, never "records"),
+and the one panel beside the lanes that holds the selected node, never a card. A card's edge is
+its tone, which the legend above the lanes says in each tone's words. The lanes share one grid of card-wide tracks, which each lane and its cards
+take as their own (a subgrid), so a card lines up with the cards of every lane and no lane
+declares tracks of its own: a lane spans the row, its heading over its cards, so a heading always
+stands over what it heads, and a lane of one card takes one track beside the next. The edges a node stands at the end of are
 `partials/_relation_list.html`, grouped by direction under a kicker each, every row the link to
 the other end. A page's own list of what a record relates to, grouped by what each says, is
 `partials/_relationships.html` instead. The `graph/` examples draw both from one example graph.
@@ -1702,13 +1714,6 @@ foot under the list. With no address the link is left out, so a page passes the 
 line that dates or sources a section goes beside its heading, not loose under it. A section whose
 rows are the latest of more names the rest as its `more_label` and `more_url`.
 
-`{% lead %}` is the start of the body, drawn in one box with the head, for a section whose body
-runs down columns: the head is kept whole, so it never ends a column with what it heads in the
-next. The body after it continues the same list (`{% section "Lane" %}the rest{% lead %}the
-first{% endsection %}`). The columns' container sets the space above each head as
-`--section-lead-above`, which the head holds as padding so every column starts level. A folded
-section's toggle and a figure's caption take none.
-
 `figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
 chart, a calendar) whose title, line under it and legend are a section's head like any other. A
 section inside a section heads itself a level down inside the outer frame, and so does one inside
@@ -1739,6 +1744,10 @@ above it by the stack gap, so it is never closer to what came before than to wha
 `edge` takes a status tone (`{% section "Request" edge=entry.tone %}`) for a section that stands
 out from those beside it while it is in a state, such as a request waiting for a decision. The
 tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
+
+`tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
+across them and its body's members in them, so sections one over another (the map's lanes) line
+their members up through one declaration of tracks, the grid's, and none declares its own.
 
 A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
 it, and a template meets that only as it renders. A heading that names a moment gives it as

@@ -4,10 +4,13 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.models import ManagedResource
+
 from ..calendar_sources import certificate_events, registration_events
+from ..certificate_renewal import Certificate
 from ..estate import Expiry
 
 SUBJECT = "example.com"
@@ -16,15 +19,22 @@ TODAY = date(2026, 10, 14)
 
 def _estate() -> SimpleNamespace:
     """One domain with every shape of certificate and registration the
-    estate holds: managed or provider-renewed, auto-renewing or not, or not
-    known."""
+    estate holds: renewed by HQ or missed by its issuer, auto-renewing or not,
+    or not known."""
 
     expires = timezone.now() + timedelta(days=40)
     return SimpleNamespace(
-        operator_certificates=(
-            Expiry(subject=SUBJECT, source="Example CA", expires=expires, resource_key="example-cert"),
-            Expiry(subject=SUBJECT, source="Example CA", expires=expires),
+        renewals=(
+            Certificate(
+                ManagedResource(
+                    key="example-cert",
+                    kind="tls.certificate",
+                    spec={"domains": [SUBJECT]},
+                    status={"not_after": expires.isoformat()},
+                )
+            ),
         ),
+        missed=(Expiry(subject=SUBJECT, source="Example CA", expires=expires),),
         registrations=(
             Expiry(subject=SUBJECT, source="Example Registrar", expires=expires, auto_renew=True),
             Expiry(subject=SUBJECT, source="Example Registrar", expires=expires, auto_renew=False),
@@ -33,7 +43,7 @@ def _estate() -> SimpleNamespace:
     )
 
 
-class ExpiryTitleTests(SimpleTestCase):
+class ExpiryTitleTests(TestCase):
     def test_each_title_names_its_subject_and_what_of_it_runs_out(self):
         with mock.patch("hq.platform.application.calendar_sources.estate_reading", _estate):
             titled = {

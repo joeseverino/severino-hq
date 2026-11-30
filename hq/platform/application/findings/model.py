@@ -17,6 +17,7 @@ from ..display_words import Code, as_members, in_words
 from ..entity_links import EntityLink, link_url
 from ..moments import moment
 from ..non_empty import RequiredText, holds_something
+from ..references import Kind
 from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
 from ..ui import ended
@@ -342,6 +343,27 @@ Gathered = Mapping[str, tuple[Finding, ...]]
 
 
 @dataclass(frozen=True, slots=True)
+class Held:
+    """A record HQ keeps, and the node the map draws it on: itself, or the
+    real thing it is a record of (``TopologyNode.records``)."""
+
+    record: TopologyNode
+    node: TopologyNode
+
+    @property
+    def placed(self) -> dict[str, str]:
+        """A finding's subject, and its part when the record is one of a real thing's."""
+
+        return {"subject": self.node.id} | ({} if self.record is self.node else {"part": self.record.label})
+
+
+def records_by_part(topology: Topology) -> dict[tuple[str, str], TopologyNode]:
+    """Each record a real thing holds, by its ``Held.placed``."""
+
+    return {(node.id, record.label): record for node in topology.nodes for record in node.records}
+
+
+@dataclass(frozen=True, slots=True)
 class FindingEstate:
     """The projection plus the two indices every rule wants, built once."""
 
@@ -360,6 +382,16 @@ class FindingEstate:
 
     def nodes(self) -> tuple[TopologyNode, ...]:
         return self.topology.nodes
+
+    def records(self) -> Iterator[Held]:
+        """Every record HQ keeps, each on the node that draws it."""
+
+        return (Held(record, node) for node in self.topology.nodes for record in node.held)
+
+    def by_key(self) -> dict[str, Held]:
+        """Every record HQ keeps that the reader may see, by its key."""
+
+        return {Kind.RESOURCE.identity_in(held.record.id): held for held in self.records()}
 
 
 def open_the_path(node: TopologyNode) -> tuple[Does, ...]:

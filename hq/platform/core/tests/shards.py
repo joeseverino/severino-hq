@@ -1,22 +1,32 @@
-"""A browser gate's share of its tests, when CI runs it as several jobs side by side.
+"""A CI job's share of a job's work, when CI runs it as several jobs side by side.
 
-A job is told its share as ``HQ_BROWSER_SHARD=i/n``; with none set it is the
-whole gate. A sweep (``@sweep``) runs in every share and keeps its share of
-the pages it reads (``share``); every other test runs in one share, chosen by
-its id (``runs_here``). Either way each page and test lands in exactly one of
-the n shares, so the shares together run what the whole gate runs.
+A job is told its share as ``HQ_SHARD=i/n``; with none set it is the
+whole job. A sweep runs in every share and keeps its share of what it reads
+(``share``); everything else runs in one share, chosen by its id
+(``runs_here``). Either way each item lands in exactly one of the n shares, so
+the shares together run what the whole job runs.
+
+In a browser gate a sweep is a test marked ``@sweep``, keeping its share of
+the pages, and any other test is chosen by its id. In the Test job the suite
+is the sweep, keeping the test classes its share picks (the test runner), and
+every other ``test:*`` gate is chosen by its name (``elsewhere``, run by
+``mise run test``); a gate tagged ``shares`` divides itself the same way.
 
 GitHub's matrix has no sharding of its own and Django's runner none either;
 Playwright's ``--shard`` belongs to its own test runner, which HQ does not use.
 """
 
+import json
 import os
 import re
+import sys
 import zlib
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-VARIABLE = "HQ_BROWSER_SHARD"
+VARIABLE = "HQ_SHARD"
+# The mise tag of a gate that runs in every share and divides itself.
+DIVIDES = "shares"
 
 
 def shard(environ: Mapping[str, str] = os.environ) -> tuple[int, int]:
@@ -62,3 +72,19 @@ def sweep[F: Callable[..., Any]](test: F) -> F:
 
 def sweeps(test: Any) -> bool:
     return getattr(getattr(test, getattr(test, "_testMethodName", ""), None), "sweeps", False)
+
+
+def elsewhere(tasks: Iterable[Mapping[str, Any]], prefix: str, at: tuple[int, int] | None = None) -> list[str]:
+    """The gates named ``prefix``* among mise's ``tasks`` that another share runs:
+    each runs in the one share its name picks, unless it divides itself."""
+
+    return [
+        task["name"]
+        for task in tasks
+        if task["name"].startswith(prefix) and DIVIDES not in task["tags"] and not runs_here(task["name"], at)
+    ]
+
+
+if __name__ == "__main__":
+    # `mise tasks ls --hidden --json` on stdin, the gates' prefix as the one argument.
+    print(",".join(elsewhere(json.load(sys.stdin), sys.argv[1])))

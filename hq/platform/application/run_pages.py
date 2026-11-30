@@ -9,6 +9,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.jobs.models import JobState
 
+from . import finding_flow
 from .action_links import command_url
 from .automation_findings import worker_problems
 from .automation_runs import operation_registry
@@ -46,6 +47,8 @@ def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
         "evidence": evidence_of(record),
         "reading": _declared_reading(record),
         "duration": _duration(record),
+        # The way of the finding it was started from, while it is that way's newest run.
+        "sequence": finding_flow.way_of(record["correlation"], operation),
     }
 
 

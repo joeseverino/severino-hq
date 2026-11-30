@@ -73,15 +73,18 @@ hqFragment.each("[data-topology]", (workspace) => {
     }
   };
 
+  // A trace's page draws the trace: its focus selected shows every card the
+  // trace holds, and only another card selected isolates that card's links.
   const render = () => {
     const selected = nodes.find((node) => node.dataset.topologyNode === focused);
     const related = new Set(selected?.dataset.topologyNeighbors.split(" ").filter(Boolean) || []);
+    const isolated = Boolean(selected) && focused !== workspace.dataset.focus;
     workspace.classList.toggle("has-focus", Boolean(selected));
     if (reset) reset.hidden = !selected;
     nodes.forEach((node) => {
       const id = node.dataset.topologyNode;
       const matchesFilter = passesToolbar(node);
-      const inNeighborhood = !selected || id === focused || related.has(id);
+      const inNeighborhood = !isolated || id === focused || related.has(id);
       node.hidden = !matchesFilter || !inNeighborhood;
       node.classList.toggle("is-related", related.has(id));
       const select = node.querySelector("[data-topology-select]");
@@ -100,13 +103,19 @@ hqFragment.each("[data-topology]", (workspace) => {
         count.setAttribute("aria-label", label);
       }
     });
+    // The links listed are those between the cards drawn, and the count says so.
+    const drawn = new Set(nodes.filter((node) => !node.hidden).map((node) => node.dataset.topologyNode));
     edges.forEach((edge) => {
       const ends = edge.dataset.topologyEdge.split(" ");
-      const touchesFocus = Boolean(selected) && ends.includes(focused);
-      edge.hidden = Boolean(selected) && !touchesFocus;
-      edge.toggleAttribute("data-emphasized", touchesFocus);
+      edge.hidden = !ends.every((end) => drawn.has(end));
+      edge.toggleAttribute("data-emphasized", Boolean(selected) && ends.includes(focused));
     });
-    if (ledger) ledger.hidden = edges.length > 0 && edges.every((edge) => edge.hidden);
+    if (ledger) {
+      const listed = edges.filter((edge) => !edge.hidden).length;
+      ledger.hidden = edges.length > 0 && listed === 0;
+      const count = ledger.querySelector(".section-head .count");
+      if (count) count.textContent = listed.toLocaleString("en-US");
+    }
     if (shown) shown.textContent = nodes.filter((node) => !node.hidden).length.toLocaleString("en-US");
   };
 

@@ -5,7 +5,7 @@
 # pins, these admitted wheels (ADMISSIONS, from admissions.sh find) and this
 # admission policy. Two runs agreeing on all four produce the same image, so
 # there is nothing to build and nothing to deploy. Asked before anything is
-# downloaded or verified.
+# verified.
 #
 # Writes fingerprint, tag (ghcr.io/$GITHUB_REPOSITORY/composition:fp-…),
 # changed and build to $GITHUB_OUTPUT. FORCE=false, which only an admission's

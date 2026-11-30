@@ -61,6 +61,7 @@ from .model import (
     FindingEvidence,
     Gathered,
     parse_stamp,
+    records_by_part,
     written_fact,
 )
 from .steps import ByHand, Do, Does, Press, Step, WrittenReason, WrittenSteps
@@ -90,8 +91,10 @@ def _controllers_by_kind(topology: Topology, by_id: dict[str, TopologyNode]) -> 
     controllers_by_kind: dict[str, set[str]] = {}
     for resource_id, controllers in _proven_controllers(_causal_edges(topology)):
         node = by_id.get(resource_id)
-        if node is not None and node.kind_key and controllers:
-            controllers_by_kind.setdefault(node.kind_key, set()).update(controllers)
+        if node is None or not controllers:
+            continue
+        for kind in {node.kind_key, *(record.kind_key for record in node.records)} - {""}:
+            controllers_by_kind.setdefault(kind, set()).update(controllers)
     return {kind: frozenset(items) for kind, items in controllers_by_kind.items()}
 
 
@@ -119,7 +122,7 @@ def _carrying(indexed: dict[str, dict[str, set[str]]], connections: set[str]) ->
 
 def _estate(topology: Topology, principal: Principal | None = None) -> FindingEstate:
     observed: dict[str, datetime] = {}
-    for node in topology.nodes:
+    for node in (*topology.nodes, *(record for each in topology.nodes for record in each.records)):
         moment = parse_stamp(node.observed_at)
         if moment is None or not node.kind_key or node.kind in JOINED_KINDS:
             continue
@@ -130,7 +133,7 @@ def _estate(topology: Topology, principal: Principal | None = None) -> FindingEs
     latest = dict(topology.kinds_read)
     governed = frozenset(edge.target for edge in topology.edges if edge.kind == "governs")
     counts = Counter(
-        node.kind_key for node in topology.nodes if node.kind == "resource" and node.managed and node.kind_key
+        record.kind_key for node in topology.nodes for record in node.held if record.managed and record.kind_key
     )
     by_id = {node.id: node for node in topology.nodes}
     return FindingEstate(
@@ -161,7 +164,9 @@ def _playbooks(
     finding: Finding, subject: TopologyNode | None, principal: Principal
 ) -> tuple[list[Does], list[ActionLink]]:
     """Adopted fixes and read-only investigations for this rule and machine:
-    its subject, or the one it names to look into where its subject is no machine."""
+    its subject, or the one it names to look into where its subject is no
+    machine. Each opens its run on the finding, which the run keeps, so its
+    way reads the finding again once it ends (``finding_flow``)."""
 
     fixes: list[Does] = []
     investigations: list[ActionLink] = []
@@ -172,19 +177,18 @@ def _playbooks(
         return fixes, investigations
     for manifest in automation_runs.playbooks_for(finding.rule, machine):
         name = automation_runs.capability_name(manifest.id)
+        if not (url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding))):
+            continue
         if finding.rule not in manifest.investigates:
             # A fix is run as it stands, so one whose run needs an input of
             # its own is the press of whatever supplies that input; one that
             # destroys is never a finding's press.
             if automation_runs.asks_nothing(manifest) and manifest.effect != Effect.DESTRUCTIVE:
-                url = automation_runs.run_here_url(manifest.id, (machine,))
                 fixes.append(Does(name, url=url))
             continue
         allowed, _ = _permitted(name, principal)
         # An investigation is offered only where it reads what the finding names.
-        if not allowed or not automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
-            continue
-        if url := automation_runs.run_here_url(manifest.id, (machine,), finding=finding_key(finding)):
+        if allowed and automation_runs.reads_what_is_named(manifest, finding.look_into.inputs):
             investigations.append(
                 command_action(PLAYBOOK_INVESTIGATION, name, url, intent=capabilities.command_spec(name).label)
             )
@@ -394,11 +398,15 @@ def derive_findings(
     # the whole kind when it speaks for one.
     subsumed = Subsumed(rules.RULES, raised)
     by_id = {node.id: node for node in topology.nodes}
-    # What a subject runs, by the name a finding names it by as its part.
-    runs = {
-        (edge.source, part.label): part
-        for edge in topology.edges
-        if edge.kind == "runs" and (part := by_id.get(edge.target)) is not None
+    # What a subject runs and the records it holds, by the name a finding
+    # names it by as its part.
+    parts = {
+        **{
+            (edge.source, part.label): part
+            for edge in topology.edges
+            if edge.kind == "runs" and (part := by_id.get(edge.target)) is not None
+        },
+        **records_by_part(topology),
     }
     findings = []
     for declared in rules.RULES:
@@ -407,9 +415,10 @@ def derive_findings(
             if wanted is not None and wanted.name not in (declared.name, finding.rule):
                 continue
             node = by_id.get(finding.subject)
-            if wanted is None and subsumed.silences(finding, declared, node):
+            part = parts.get((finding.subject, finding.part))
+            if wanted is None and subsumed.silences(finding, declared, part or node):
                 continue
-            findings.append(_resolved(finding, principal, node, runs.get((finding.subject, finding.part))))
+            findings.append(_resolved(finding, principal, node, part))
 
     return tuple(sorted(beneath_causes(findings), key=lambda f: (f.severity.rank, f.rule, f.subject)))
 
@@ -678,13 +687,13 @@ def auto_remediable(*, principal: Principal, limit: int = 10) -> tuple[Repair, .
     # answering, which is the amplifier this guard exists to prevent.
     unreached = {finding.scope for finding in raised if finding.rule == "kind-never-swept"}
     unreachable = _unreachable_kinds(topology)
-    by_id = {node.id: node for node in topology.nodes}
+    held = {(node.id, ""): node for node in topology.nodes} | records_by_part(topology)
 
     repairs = []
     for finding in raised:
         if finding.rule not in _AUTO_RULES or not finding.presses:
             continue
-        node = by_id.get(finding.subject)
+        node = held.get((finding.subject, finding.part))
         if node is None or node.kind_key not in automatic_kinds:
             continue
         if node.kind_key in unreached or node.kind_key in unreachable:
@@ -714,12 +723,11 @@ def _unreachable_kinds(topology: Topology) -> frozenset[str]:
         edge.target for edge in topology.edges if edge.kind == "enables" and status_of.get(edge.source) != Tone.SERIOUS
     }
     governed_by: dict[str, set[str]] = {}
-    kinds_of = {node.id: node.kind_key for node in topology.nodes}
+    kinds_of = {node.id: {record.kind_key for record in node.held} - {""} for node in topology.nodes}
     for edge in topology.edges:
         if edge.kind != "governs":
             continue
-        kind_key = kinds_of.get(edge.target, "")
-        if kind_key:
+        for kind_key in kinds_of.get(edge.target, ()):
             governed_by.setdefault(kind_key, set()).add(edge.source)
     return frozenset(
         kind_key for kind_key, abilities in governed_by.items() if abilities and not (abilities & live_abilities)

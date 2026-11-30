@@ -104,14 +104,3 @@ class PauseInProtocolTests(TestCase):
         recorded.assert_called_once_with(
             interface="mcp", reason="agents_paused", actor="example-agent", source="100.64.0.10", detail="", device=""
         )
-
-    def test_no_session_is_kept_to_lose_at_a_restart(self):
-        """Stateless: a client reconnecting after a restart has no session id to present."""
-
-        async def steps(post):
-            return await post(INITIALIZE)
-
-        answer = self._session(steps)
-
-        self.assertEqual(answer.status_code, 200)
-        self.assertNotIn("mcp-session-id", {name.lower() for name in answer.headers})

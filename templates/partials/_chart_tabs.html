@@ -5,6 +5,8 @@ Tabbed charts: several drawings of one thing, in the space of one.
 
 `charts` is a sequence of LineChart or StackedBarChart, at most four. `group`
 must be unique on the page: it names the radio group the tabs are built from.
+`heading` names what every chart in the strip is of, in a section's head
+over the tabs, where a page draws more than one strip.
 
 Radios and CSS rather than JavaScript, for the same reason the rest of HQ is
 server-rendered: the panel works before any script runs, arrow keys move
@@ -18,6 +20,7 @@ shared name, and a tablist owning no tabs would say otherwise. Each panel is
 its chart's own figure, so the strip stands over the frame of the one shown.
 {% endcomment %}
 <div class="chart-tabs">
+  {% if heading %}{% include "partials/_section_head.html" with heading=heading only %}{% endif %}
   <div class="chart-tablist">
     {% for chart in charts %}
       <label class="chart-tab"><input type="radio" name="tabs-{{ group }}" class="chart-tab-input"{% if forloop.first %} checked{% endif %}>{{ chart.title }}</label>

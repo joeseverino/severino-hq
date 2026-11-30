@@ -258,12 +258,11 @@ RUN mkdir -p /data /media /exports /spool /run/hq-web /run/hq-bridge /run/hq-aut
 USER severino
 EXPOSE 8000
 
-COPY --chown=severino:severino entrypoint.sh /entrypoint.sh
-ENTRYPOINT ["/entrypoint.sh"]
-
 # One process, which serves Uvicorn's server itself: the agent limits
 # (hq/platform/application/agent_limits.py) are counted in it. The module
-# says where it listens and with which options.
+# says where it listens and with which options, and serves only a database
+# the release phase migrated (`manage.py release`, which the host runs in a
+# container of its own before each web: controller/host/web.go).
 CMD ["python", "-m", "hq.config.serve"]
 
 # The check is the static controller binary already in the image: no

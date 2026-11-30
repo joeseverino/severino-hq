@@ -467,20 +467,19 @@ def _access(subject) -> Cell:
     access = subject.access
     if not access:
         return Cell("Access not read", muted=True)
-    others = len(access["collaborators"]) - 1
+    others = len(access.collaborators) - 1
     reach = (
         Cell.toned(f"{counted(others, 'other person has', 'other people have')} access", "serious")
         if others > 0
         else Cell("Only you")
     )
     parts = []
-    for key in access["deploy_keys"]:
-        parts.append(replace(Cell.toned(key["title"], "", icon="lock", ink="context"), dot=True))
-        if not key["read_only"]:
+    for key in access.deploy_keys:
+        parts.append(replace(Cell.toned(key.title, "", icon="lock", ink="context"), dot=True))
+        if not key.read_only:
             parts.append(replace(Cell.toned("Can write", "serious"), dot=True))
-        used = moment(key.get("last_used") or "")
-        parts.append(Cell(f"used {when(used)}" if used else "never used", dot=True))
-    if not access["deploy_keys"]:
+        parts.append(Cell(f"used {when(key.last_used)}" if key.last_used else "never used", dot=True))
+    if not access.deploy_keys:
         parts.append(Cell("no deploy keys", dot=True))
     if variables := subject.variables:
         named = counted(len(variables), "Actions variable", "Actions variables")

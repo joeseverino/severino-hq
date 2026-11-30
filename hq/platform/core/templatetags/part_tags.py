@@ -39,7 +39,7 @@ def _option(field: Field) -> Option:
 
 def _section() -> Part:
     named = {field.name: field for field in fields(SectionPart)}
-    parts = ("content", "lead", "aside", "empty", "foot")
+    parts = ("content", "aside", "empty", "foot")
     return Part(
         name="section",
         rules="""
@@ -69,13 +69,6 @@ def _section() -> Part:
         foot under the list. With no address the link is left out, so a page passes the one it has. A
         line that dates or sources a section goes beside its heading, not loose under it. A section whose
         rows are the latest of more names the rest as its `more_label` and `more_url`.
-
-        `{% lead %}` is the start of the body, drawn in one box with the head, for a section whose body
-        runs down columns: the head is kept whole, so it never ends a column with what it heads in the
-        next. The body after it continues the same list (`{% section "Lane" %}the rest{% lead %}the
-        first{% endsection %}`). The columns' container sets the space above each head as
-        `--section-lead-above`, which the head holds as padding so every column starts level. A folded
-        section's toggle and a figure's caption take none.
 
         `figure=True` draws the section as a `<figure>`, its head the `<figcaption>`, for a drawing (a
         chart, a calendar) whose title, line under it and legend are a section's head like any other. A
@@ -108,6 +101,10 @@ def _section() -> Part:
         out from those beside it while it is in a state, such as a request waiting for a decision. The
         tone runs down the starting edge of whichever box frames it, and with no tone it has no edge.
 
+        `tracks=True` lays a section in the tracks of the grid it stands in: it spans them, its head
+        across them and its body's members in them, so sections one over another (the map's lanes) line
+        their members up through one declaration of tracks, the grid's, and none declares its own.
+
         A heading is plain words, never markup a filter draws (`|when`): `SectionPart` refuses markup in
         it, and a template meets that only as it renders. A heading that names a moment gives it as
         `moment`, in the `when` form `|when` takes, and the part draws the `<time>`: after the heading's
@@ -117,7 +114,7 @@ def _section() -> Part:
         `{{ part }}`. The part is the head, the frame and the spacing between, so a page states the
         content and never the spacing, the frame or the count's look.
         """,
-        classes=("section-aside", "section-body", "section-head", "section-lead", "section-lede"),
+        classes=("section-aside", "section-body", "section-head", "section-lede"),
         pieces=("partials/_section_head.html",),
         partial=SECTION_PARTIAL,
         about="A titled part of a page in its frame, its head on the page and its body in the frame.",
@@ -160,11 +157,11 @@ class SectionNode(TagHelperNode):
         part = SectionPart(heading=heading, level=level, data=data, **options)
         root[_LEVEL] = min(level + 1, LAST_LEVEL)
         try:
-            body, lead, aside, empty, foot = (self._rendered(name, context) for name in SECTION.parts)
+            body, aside, empty, foot = (self._rendered(name, context) for name in SECTION.parts)
         finally:
             root[_LEVEL] = level
         values = part.drawn(
-            body=body, lead=lead, aside=aside, empty=empty, foot=foot, heading_id=_unique(context, part.heading_id)
+            body=body, aside=aside, empty=empty, foot=foot, heading_id=_unique(context, part.heading_id)
         )
         if values is None:
             return ""

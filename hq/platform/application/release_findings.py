@@ -3,7 +3,7 @@ it went live, where no other rule says it.
 
 A unit that failed, a deploy that failed verification, one on its way or
 waiting on a reviewer each have their own rule (``findings.unit``,
-``findings.repository``, ``findings.delivery``); these read what only the
+``findings.repository``, ``deploy_flow``); these read what only the
 release says: how its deploy ended, the pages that failed since, and the
 pages its rehearsal on production's copy drew heavier than the release
 before's.
@@ -15,7 +15,7 @@ from typing import Any
 from django.db.models import Count, Min
 from django.utils.text import get_text_list
 
-from . import release_pages
+from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, opens
 from .moments import moment, when
@@ -169,11 +169,11 @@ RULES: tuple[FindingRule, ...] = (
         bars={
             Tone.ATTENTION: (
                 "a page of the release production runs makes more queries in its rehearsal than in the release "
-                f"before's, or draws more than {release_pages.GROWTH} more bytes, once or per row"
+                f"before's, or draws more than {release_measures.GROWTH} more bytes, once or per row"
             )
         },
         clears=(
-            f"no page of the release production runs makes more queries or draws more than {release_pages.GROWTH} more bytes "
+            f"no page of the release production runs makes more queries or draws more than {release_measures.GROWTH} more bytes "
             "than in the release before's rehearsal, or the release before had no page measured"
         ),
         domain="hq.self",

@@ -175,26 +175,12 @@ class ReadoutPart(TypedDict):
     observed: Annotated[str, Describe("What was last read of it; empty when not read.")]
 
 
-class ExpiryPart(TypedDict):
-    not_after: Annotated[str, DateTime(), Describe("When the certificate expires, an ISO 8601 date-time.")]
-    days_left: Annotated[int, Describe("Whole days until it expires.")]
-    renewal_at: Annotated[str, DateTime(), Describe("When its renewal window opens, an ISO 8601 date-time.")]
-
-
 class CertificatePart(TypedDict):
     """A certificate as the controller resolves its declaration."""
 
     certificate_name: Annotated[str, Describe("The name the certificate is filed under.")]
     renewal_window_days: Annotated[int, Describe("How many days before it expires it renews.")]
     domains: Annotated[list[str], Describe("The names it is issued for.")]
-
-
-class ConsumerPart(TypedDict):
-    name: Annotated[str, Describe("Where the certificate is installed, by the name its declaration gives it.")]
-    kind: Annotated[str, Describe("What kind of place it is.")]
-    domains: Annotated[list[str], Describe("The names checked there: those last read, else those it is told to check.")]
-    connection_ref: Annotated[str, Describe("The connection that installs it there, by ref; empty for none.")]
-    url: Annotated[str, Describe("The page in HQ of the record that delivers it there; empty for none.")]
 
 
 class ManagedResourceListed(ManagedResourceItem):
@@ -221,12 +207,17 @@ class ManagedResourceRecord(ManagedResourceListed):
     ]
     services: Annotated[list[ServicePointer], Describe("The services it is part of.")]
     readout: Annotated[list[ReadoutPart], Describe("Its settings, what HQ expects beside what was last read.")]
-    expiry: Annotated[ExpiryPart | None, Describe("A certificate's expiry and renewal; null for anything else.")]
     awaiting_approval: Annotated[int, Describe("How many changes to it wait for an operator's approval.")]
     certificate: Annotated[
         CertificatePart | None, Describe("A certificate as the controller resolves it; null for anything else.")
     ]
-    consumers: Annotated[list[ConsumerPart], Describe("Where a certificate is installed.")]
+    checked: Annotated[
+        dict[str, list[str]],
+        Describe(
+            "The names checked where a certificate is installed, by the connection that installs it there: "
+            "those last read, else those it is told to check. Where it is installed is the map's `installs` edges."
+        ),
+    ]
     resolution_error: Annotated[str, Describe("Why a certificate could not be resolved; empty when it was.")]
     used_by: Annotated[list[str], Describe("The hostnames served with a certificate.")]
     unused_names: Annotated[list[str], Describe("The names on a certificate nothing is served under.")]

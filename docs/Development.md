@@ -617,6 +617,11 @@ suites share the machine's memory:
 | `build` | the image build and what an image must pass |
 | `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
 
+CI runs `test` in shares side by side (`HQ_SHARD`, as the browser gates
+are split): each runs the suite's test classes its share picks and each
+other `test:*` gate whose name it picks, and the Test coverage job judges
+the floor over every share's data (`test:coverage`).
+
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
 target for a bounded time, as the weekly Fuzz workflow does. A parser of
@@ -1216,7 +1221,7 @@ host name outside the reserved and shared ranges it names.
 | --- | --- |
 | both estates in another engine | `HQ_BROWSER_ENGINE=chromium` or `firefox` |
 | the legs named | `mise run browser <leg>...` (`webkit`, `catalog`, `demo`) |
-| one CI share of a leg | `HQ_BROWSER_SHARD=2/7 mise run browser:webkit` |
+| one CI share of a leg | `HQ_SHARD=2/7 mise run browser:webkit` |
 | one browser test | `mise run test <label>`, which installs the engine first |
 | a failure only CI's Linux shows | `mise run browser --linux` with a leg (`chromium`) or test labels |
 
@@ -1237,7 +1242,7 @@ Chromium on Linux (`browser:chromium`). On a Mac, `mise run browser` runs
 CI splits each engine's gate into shares that run side by side, `i/n` in
 the browser jobs' matrices. A sweep marked `@sweep` runs in every share and reads
 its share of the pages (`BrowserGate.mine`); any other test runs in the one
-share its id picks (`hq/platform/core/tests/browser/shards.py`). The shares
+share its id picks (`hq/platform/core/tests/shards.py`). The shares
 together run the whole gate, which GateReferenceTests holds.
 
 `browser --linux` draws in Chromium unless `--engine` names another. It runs
@@ -1258,7 +1263,7 @@ What the browser gates read from the environment:
 | `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, `chromium` or `firefox` |
 | `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
 | `HQ_BROWSER_FACE` | development | `fallback` draws the browser gates with Inter withheld, in the stack's next face (`--fallback-face`) |
-| `HQ_BROWSER_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole gate |
+| `HQ_SHARD` | CI's Test and browser matrices | `i/n` runs one share of a browser gate or of `mise run test`; unset, the whole of it |
 
 #### Policy, fonts and stalls
 

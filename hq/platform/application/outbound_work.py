@@ -33,6 +33,7 @@ from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
 from .ui import ended
+lazy from .cadence import request_boot_reads
 lazy from .domains import host_specs
 lazy from .plugins import Composition, composition, plugin_outbound_work
 lazy from .routes import reverse
@@ -437,8 +438,9 @@ def start_for_host(name: str) -> bool:
 
 def start_due_at_start() -> tuple[str, ...]:
     """Start the host's own work due as HQ starts serving, each on a job of its
-    own; the names started. Best effort: HQ serves without it, and its next
-    start asks again."""
+    own, and ask for what a new image reads (``request_boot_reads``); the
+    names started. Best effort: HQ serves without it, and its next start asks
+    again."""
 
     started = []
     with connections_of_its_own():
@@ -448,6 +450,10 @@ def start_due_at_start() -> tuple[str, ...]:
                     started.append(work.name)
             except Exception:  # serving never waits on derived work
                 logger.exception("outbound_work.not_started name=%s", work.name)
+        try:
+            request_boot_reads()
+        except Exception:  # nor on the controller
+            logger.exception("outbound_work.boot_reads_not_asked")
     return tuple(started)
 
 

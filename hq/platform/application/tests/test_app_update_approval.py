@@ -178,8 +178,10 @@ class ApproveUpdateTests(TestCase):
         self.assertNotIn("then", claimed["input"])
         # An API or MCP reader sees what the page shows.
         from ..containers.reads import get_app_update
+        from ..sequence_reads import get_sequence
 
-        steps = {step["title"]: step["standing"] for step in get_app_update("example:alpha:7:app")["steps"]}
+        way = get_sequence(get_app_update("example:alpha:7:app")["sequence"])
+        steps = {step["title"]: step["standing"] for step in way["steps"]}
         self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))
         self.assertEqual(steps["Preview"]["url"], run_url(str(preview.pk)))
 

@@ -869,12 +869,20 @@
   ],
   "host.rehearsal": [
     {
+      "checks": [
+        {
+          "held": true,
+          "name": "migrate",
+          "outcome": "failed,3"
+        }
+      ],
       "extensions": [
         {
           "id": "example",
           "version": "example"
         }
       ],
+      "image": "ghcr.io/example/hq@sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
       "memory_before": 1,
       "memory_peak": 1,
       "pages": [
@@ -890,6 +898,7 @@
       ],
       "ready_ms": 1,
       "reason": "example",
+      "result": "fail",
       "revision": "0123456789abcdef0123456789abcdef01234567"
     }
   ],

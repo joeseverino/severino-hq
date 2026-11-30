@@ -14,14 +14,14 @@ from datetime import timedelta
 from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.labels import dotted
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.providers import service_facets
 
 from . import docker_sections
-from .absence import NOT_MANAGED, DoesNotApply
-from .entity_links import entity_link, kind_label, provider_label
+from .absence import DoesNotApply
+from .entity_links import entity_link, kind_label, node_link, provider_label
 from .moments import Span
 from .projection import projection_scope
+from .references import Kind
 from .security import Principal
 from .service_context import Cell, ServiceSection, recent_changes, recent_work
 lazy from .answers.machine import MachineRecord
@@ -38,6 +38,7 @@ lazy from .read_requests import connection_providers
 lazy from .routes import reverse
 lazy from .service_list import listed_services, served_on
 lazy from .tailnet import TAILNET_KIND
+lazy from .topology import relation_graph
 lazy from .topology_model import RELATIONS
 lazy from .work_runs import runs_on
 
@@ -54,34 +55,20 @@ def sections_for(machine, *, principal: Principal) -> tuple[ServiceSection, ...]
     return tuple(found)
 
 
-def _identity(machine) -> ServiceSection | None:
-    """The declarations that constitute this machine, each named with its
-    kind beneath, since two that name one machine (a machine, and the device
-    the tailnet knows) are called by the same name."""
+def _identity(machine, *, principal: Principal) -> ServiceSection | None:
+    """The records HQ keeps of this machine, as its node on the map holds
+    them, each named with its kind beneath, since two that name one machine
+    (a machine, and the device the tailnet knows) are called by the same name."""
 
-    keys = list(
-        dict.fromkeys(
-            key
-            for key in (
-                machine.declaration,
-                machine.route_approval_key,
-            )
-            if key
-        )
-    )
-    # One declaration is the machine itself, which its page already is: there
-    # is nothing to explain until a second one names it.
-    if len(keys) < 2:
+    node_id = Kind.MACHINE.of(machine.name)
+    node = next((node for node in relation_graph(principal=principal).topology.nodes if node.id == node_id), None)
+    # One record is the machine itself, which its page already is: there is
+    # nothing to explain until a second one names it.
+    if node is None or len(node.records) < 2:
         return None
-    by_key = {r.key: r for r in ManagedResource.objects.filter(key__in=keys)}
     records = tuple(
-        (
-            replace(
-                Cell.of(entity_link(by_key[key].kind if key in by_key else "resource", key)),
-                lines=(Cell(kind_label(by_key[key].kind) if key in by_key else NOT_MANAGED, muted=True),),
-            ),
-        )
-        for key in keys
+        (replace(Cell.of(node_link(record)), lines=(Cell(kind_label(record.kind_key), muted=True),)),)
+        for record in node.records
     )
     return ServiceSection(id="identity", label="Records in HQ", columns=("Record",), records=records)
 
@@ -328,4 +315,4 @@ SECTIONS: tuple[Callable[..., ServiceSection | None], ...] = (
     _activity,
 )
 # The sections whose rows depend on who reads them, each handed the reader.
-_READ_BY = frozenset({_names, _runs, _activity})
+_READ_BY = frozenset({_identity, _names, _runs, _activity})

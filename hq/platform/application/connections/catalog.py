@@ -35,7 +35,7 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standing
-lazy from ..entity_links import entity_link, link_url
+lazy from ..entity_links import link_url
 lazy from .credential_sight import PARTIAL, READABLE, REFUSED, UNREADABLE, read_through
 
 # The family the controller observes on HQ's behalf. It leads every inventory
@@ -256,19 +256,6 @@ class ConnectionView:
         return not self.says_missing and self.lifecycle in WORKING and self.authority in QUIET_AUTHORITY
 
     @property
-    def name_link(self):
-        """The connection's name, linked to what it reaches and what uses it.
-
-        The link builder's own mention of the connection, pointed at its
-        relationships when it has them: on the connections page its own row
-        is where the reader already is.
-        """
-
-        link = entity_link("connection", self.instance.label)
-        relationships = next((action for action in self.actions if action.name == "relationships"), None)
-        return replace(link, url=relationships.url) if relationships else link
-
-    @property
     def mixed_evidence(self) -> bool:
         """Whether the abilities differ in what proves them.
 
@@ -293,14 +280,10 @@ class ConnectionView:
         """What is true of this connection rather than of its whole family.
 
         Documentation, Manage and Set up belong to the family, once. What stays
-        on the row is the command this connection can run and its topology node.
+        on the row is the command this connection can run and its links on the map.
         """
 
-        return tuple(
-            action
-            for action in self.other_actions
-            if action.name not in FAMILY_ACTIONS and action.name != "relationships"
-        )
+        return tuple(action for action in self.other_actions if action.name not in FAMILY_ACTIONS)
 
 
 def _validate_instance(spec: ConnectionSpec, instance: ConnectionInstance) -> ConnectionInstance:

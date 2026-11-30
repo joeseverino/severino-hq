@@ -1,6 +1,6 @@
 # The Browser job: each browser:* gate is a leg of it. CI splits an engine's
-# gate into shares that run side by side (HQ_BROWSER_SHARD, set by the job's
-# matrix; hq/platform/core/tests/browser/shards.py), and run here it is whole.
+# gate into shares that run side by side (HQ_SHARD, set by the job's
+# matrix; hq/platform/core/tests/shards.py), and run here it is whole.
 
 ["browser:demo"]
 description = "Build the demo and check it in WebKit"

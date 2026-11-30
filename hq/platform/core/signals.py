@@ -16,6 +16,7 @@ from .audit import record_event
 from .database import optimize
 from .models import AuditLog
 lazy from .network import client_ip
+lazy from .revisions import after_migrate
 
 
 @receiver(user_logged_in)
@@ -70,11 +71,15 @@ def _superuser_is_an_operator(instance, created, *, raw=False, **kwargs):
         roles.give_operator(instance)
 
 
-@receiver(post_migrate, dispatch_uid="hq.core.optimize_after_migrate")
-def _optimize_after_migrate(sender, using, **kwargs):
-    # Sent once per app; this app's is the one that answers, so once per run.
-    # Every container start migrates, which is also the daily floor.
+@receiver(post_migrate, dispatch_uid="hq.core.after_migrate")
+def _after_migrate(sender, using, **kwargs):
+    # Sent once per app after the whole migrate, so every app's tables exist;
+    # this app's is the one that answers, so once per run. Every container
+    # start migrates, which is also optimize's daily floor. Nothing here may
+    # grow with a table's rows: migrate runs before HQ serves, so its cost is
+    # the release's, and work over rows is a job once HQ serves.
     if sender.name == "hq.platform.core":
+        after_migrate(using)
         optimize(using)
 
 

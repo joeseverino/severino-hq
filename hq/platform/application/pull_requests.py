@@ -7,10 +7,9 @@ agent watching one (``hq://pull_requests/{key}``) is told the moment a read
 of its checks is stored.
 """
 
-from collections.abc import Mapping
 from typing import Annotated, Any, TypedDict
 
-from hq.domains.control_plane.observations.github import JobFailure
+from hq.domains.control_plane.observations.github import PullRequestRecord as Stored
 
 from .answer_fields import PullDraft, PullTitle, PullUrl
 from .describe import Describe
@@ -19,7 +18,7 @@ from .projection import page_of, projection_scope
 from .record_errors import one_of
 from .resources import BoundedQuery
 from .security import Capability
-lazy from .github_estate import pull_checks, repositories
+lazy from .github_estate import pull_checks_of, repositories
 
 PULL_REQUESTS = "pull_requests"
 
@@ -75,44 +74,34 @@ class PullRequestRecord(PullRequestRow):
     failures: Annotated[dict[str, FailureRow], Describe("Why each failing job failed, by the job's name.")]
 
 
-def _key(pull: Mapping[str, Any]) -> str:
+def _key(pull: Stored) -> str:
     # A dot parts what no owner and no number holds, so the key is one path segment.
-    return f"{str(pull.get('repository')).replace('/', '.', 1)}.{pull.get('number')}"
+    return f"{pull.repository.replace('/', '.', 1)}.{pull.number}"
 
 
-def _row(pull: Mapping[str, Any]) -> dict[str, Any]:
-    checks = pull_checks(pull)
+def _row(pull: Stored) -> dict[str, Any]:
+    checks = pull_checks_of(pull)
     return {
         "key": _key(pull),
-        "repository": str(pull.get("repository") or ""),
-        "number": int(pull.get("number") or 0),
-        "title": str(pull.get("title") or ""),
-        "url": str(pull.get("url") or ""),
-        "author": str(pull.get("author") or ""),
-        "branch": str(pull.get("branch") or ""),
-        "head": str(pull.get("head") or ""),
-        "draft": bool(pull.get("draft")),
+        **pull.model_dump(include={"repository", "number", "title", "url", "author", "branch", "head", "draft"}),
         "checks": checks.badge,
         "failing": checks.failing,
         "why": checks.why,
     }
 
 
-def _record(pull: Mapping[str, Any]) -> dict[str, Any]:
-    failures = (pull.get("checks") or {}).get("failures") or {}
+def _record(pull: Stored) -> dict[str, Any]:
     return {
         **_row(pull),
-        "jobs": [
-            {field: str(run.get(field) or "") for field in typed_keys(JobRow)} for run in pull.get("check_runs") or ()
-        ],
+        "jobs": [run.model_dump(mode="json", include=set(typed_keys(JobRow))) for run in pull.check_runs],
         "failures": {
-            name: JobFailure.model_validate(failure).model_dump(mode="json", include=set(typed_keys(FailureRow)))
-            for name, failure in failures.items()
+            name: failure.model_dump(mode="json", include=set(typed_keys(FailureRow)))
+            for name, failure in (pull.checks.failures if pull.checks is not None else {}).items()
         },
     }
 
 
-def _pulls() -> list[Mapping[str, Any]]:
+def _pulls() -> list[Stored]:
     return [pull for repository in repositories().values() for pull in repository.pull_requests]
 
 

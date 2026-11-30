@@ -5,17 +5,15 @@ says what was read, in the past tense, as a notice only.
 """
 
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import PurePosixPath
-from typing import Any
 
 from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
-from ..derivations import reached, whole
 from ..entity_links import web_url
 from ..github_estate import (
     ARTIFACT_ATTENTION_DAYS,
@@ -23,14 +21,13 @@ from ..github_estate import (
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     VULNERABILITY,
-    WAITING_SERIOUS_AFTER,
     Repository,
     failure_cause,
     repositories,
 )
 from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
-from ..moments import Span, moment
+from ..moments import Span
 from ..standards import Check
 from ..tone import Tone
 from ..ui import counted, ended
@@ -41,7 +38,6 @@ lazy from .. import domains
 lazy from ..plugins import installed_plugins
 
 PROJECTS = "hq.projects"
-WAITING = "github-waiting"
 FAILING = "github-failing"
 UNVERIFIED = "github-unverified"
 ALERTS = "github-alerts"
@@ -93,34 +89,14 @@ def _each(said: Callable[[Repository], Iterator[Said]]) -> Callable[[FindingEsta
     return detect
 
 
-def _waiting(repo: Repository) -> Iterator[Said]:
-    for run in repo.waiting or ():
-        started = moment(run.get("created_at", ""))
-        hours = max(0, whole(started, timedelta(hours=1))) if started else 0
-        where = ", ".join(run.get("environments") or ()) or "an environment"
-        name = run.get("name") or "A run"
-        finding = _about(
-            repo,
-            WAITING,
-            str(run.get("id")),
-            claim=f"{name} waits for your approval to deploy to {where}",
-            severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
-            explanation=f"Commit {run.get('sha', '')[:7]} of {repo.short}",
-            evidence=(("Waiting", Span(timedelta(hours=hours))),),
-            primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
-        )
-        yield finding, f"{name} was waiting for your approval to deploy to {where}"
-
-
 def _failing(repo: Repository) -> Iterator[Said]:
     if not repo.failing:
         return
-    checks = repo.record["checks"]
+    checks = repo.record.checks
     # Each job by the step it failed at, and why, where the reading says.
-    failures = checks.get("failures") or {}
-    jobs = checks.get("failing") or []
-    failing = [f"{job} (at {failures[job]['step']})" if failures.get(job, {}).get("step") else job for job in jobs]
-    causes = [(job, cause) for job in jobs if (cause := failure_cause(failures.get(job) or {}))]
+    failures, jobs = checks.failures, checks.failing
+    failing = [f"{job} (at {failures[job].step})" if job in failures and failures[job].step else job for job in jobs]
+    causes = [(job, cause) for job in jobs if job in failures and (cause := failure_cause(failures[job]))]
     said = [cause if len(jobs) == 1 else f"{job}: {cause}" for job, cause in causes]
     runs = repo.failing_runs
     one = runs[0] if len(runs) == 1 else None
@@ -134,7 +110,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
         evidence=(("Failing", str(len(failing) or 1)),),
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
-        fixes=tuple(dict.fromkeys(step for job in jobs if (step := _next_step(failures.get(job) or {})))),
+        fixes=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
     )
     yield finding, f"Was failing on {repo.default_branch}"
 
@@ -146,11 +122,11 @@ _UNLOCKED = re.compile(r"mise ERROR .*(is not in the lockfile|cannot lock)")
 _FIXED_IN_GO = re.compile(r"^Fixed in: (\S+)@(go\d\S*)")
 
 
-def _next_step(failure: Mapping[str, Any]) -> Advice | None:
+def _next_step(failure: JobFailure) -> Advice | None:
     """What to do about a job's failure in its own terms, where its log says
     which: none for any other, which the rule's step answers."""
 
-    log = [line.strip() for line in JobFailure.model_validate(failure).log]
+    log = [line.strip() for line in failure.log]
     if any(_UNLOCKED.search(line) for line in log):
         return ByHand("Lock every tool mise.toml pins, then commit mise.lock", "mise lock", Why.OTHER_MACHINE)
     vulnerability = next((found[1] for line in log if (found := VULNERABILITY.match(line))), "")
@@ -206,7 +182,7 @@ def _alerts(repo: Repository) -> Iterator[Said]:
     unmatched = sum(1 for alert in repo.unmatched_alerts if alert.get("severity") in SERIOUS_ALERTS)
     unfixed = sum(
         1
-        for alert in repo.record.get("dependabot_alerts") or ()
+        for alert in repo.record.dependabot_alerts or ()
         if alert.get("severity") in SERIOUS_ALERTS and not alert.get("first_patched_version")
     )
     updates = _updates_url(repo) if unmatched else ""
@@ -304,21 +280,6 @@ REPOSITORY_STANDARD = Standard(
 
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
-    FindingRule(
-        WAITING,
-        "Deployments awaiting approval",
-        Tone.ATTENTION,
-        _each(_waiting),
-        operator_action="Approve or reject the run on GitHub, as one of its required reviewers.",
-        no_help_reason="Only a required reviewer can approve a deployment.",
-        bars={
-            Tone.SERIOUS: f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
-            Tone.ATTENTION: "a run waits on a reviewer",
-        },
-        clears="a reviewer approves or rejects the run",
-        domain=PROJECTS,
-        gathered=True,
-    ),
     FindingRule(
         FAILING,
         "Failing workflows",

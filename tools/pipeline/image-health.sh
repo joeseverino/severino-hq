@@ -1,50 +1,144 @@
 #!/usr/bin/env bash
 # Boots an image the way production does and waits for its health check.
 #
-#   tools/pipeline/image-health.sh IMAGE [ENV=VALUE ...]
+#   tools/pipeline/image-health.sh IMAGE
+#
+# Every container is run with the arguments the image's own hq-host gives a
+# copy of production (`hq-host drill`, host.Web), so the release phase and the
+# web start here exactly as a host starts them, on an empty database.
 #
 # Exits non-zero if it never reports healthy, with the container's last log
 # lines: printed, or written to WITHHELD_DIR when that is set, because the
 # composed image's logs describe the extensions and the Actions log is public.
 # Used for the host image (CI) and the composed image (Compose), so both are
 # held to the same check.
+#
+# With UPGRADE_FROM naming the release IMAGE follows, it is an upgrade. That
+# release writes its example estate (`manage.py seed standard`,
+# hq/platform/core/example_estate), which holds a snapshot of every reading kind
+# it declares and the rest of what HQ stores, and IMAGE's release phase
+# migrates it and loads every stored value through its shapes (`manage.py
+# stored_json`), so a shape that tightens refuses here what it would refuse on
+# a host. A release that seeds a scaled estate also seeds the database the web
+# serves at UPGRADE_SCALE times the bench's counts (`manage.py seed scale`,
+# hq/platform/core/bench.py), which IMAGE's release phase migrates and its web
+# loads the same way, saying how long the release phase and the start took and
+# failing on neither.
 set -euo pipefail
 
-image="${1:?usage: image-health.sh IMAGE [ENV=VALUE ...]}"
-shift
+image="${1:?usage: image-health.sh IMAGE}"
+root=$(cd "$(dirname "$0")/../.." && pwd)
 name="severino-hq-health-$$"
+data="$name-data"
+examples="$name-examples"
+volume=$data
+# Under the checkout, which Colima's VM mounts, as it mounts nothing in /tmp.
+mkdir -p "$root/var"
+scratch=$(mktemp -d "$root/var/image-health.XXXXXX")
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
-cleanup() { docker rm --force "$name" >/dev/null 2>&1 || true; }
+cleanup() {
+  docker rm --force --volumes "$name" "$name-release" >/dev/null 2>&1 || true
+  docker volume rm --force "$data" "$examples" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
 trap cleanup EXIT
 
-env_args=(
-  --env DJANGO_SECRET_KEY=ci-only-container-key-0123456789abcdef0123456789abcdef
-  --env DJANGO_ALLOWED_HOSTS=127.0.0.1
-  --env SEVERINO_LOG_LEVEL=WARNING
-)
-for pair in "$@"; do env_args+=(--env "$pair"); done
+# The doorbell, which HQ's account rings, and the application environment.
+mkdir "$scratch/bell"
+chmod 0777 "$scratch/bell"
+printf '%s\n' "DJANGO_SECRET_KEY='ci-only-container-key-0123456789abcdef0123456789abcdef'" \
+  "DJANGO_ALLOWED_HOSTS='127.0.0.1'" "SEVERINO_LOG_LEVEL='WARNING'" >"$scratch/app.env"
+chmod 0644 "$scratch/app.env"
 
-docker run --detach --name "$name" \
-  --publish 127.0.0.1::8000 \
-  --health-interval 2s --health-timeout 3s --health-retries 5 --health-start-period 1s \
-  "${env_args[@]}" "$image" >/dev/null
+# The docker arguments IMAGE's hq-host gives a web or release phase
+# (`web IMAGE` or `release IMAGE [COMMAND...]`) on the database in $volume.
+host_run() {
+  docker run --rm --network none --entrypoint /app/deploy/bin/hq-host "$image" drill \
+    --name "$name" --data "$volume" --run-dir "$scratch/bell" --app-env "$scratch/app.env" "$@" >"$scratch/args"
+  run=()
+  while IFS= read -r arg; do run+=("$arg"); done <"$scratch/args"
+}
 
-# Unhealthy is not final: boot migrates first, and Docker reports healthy again
-# once a later check passes. Only the deadline, or a container that exited, ends it.
-deadline=$((SECONDS + 90))
+# The error, with the last lines of the log of the run that failed.
+log="$scratch/log"
+failed() {
+  local title=$1 said=$2
+  if [ -n "${WITHHELD_DIR:-}" ]; then
+    mkdir -p "$WITHHELD_DIR"
+    tail -n 200 "$log" >"$WITHHELD_DIR/image-health.log"
+    echo "::error title=$title::$said Its log is in this run's sealed failure logs."
+  else
+    echo "::error title=$title::$said"
+    tail -n 40 "$log"
+  fi
+  exit 1
+}
+
+if [ -n "${UPGRADE_FROM:-}" ]; then
+  volume=$examples
+  host_run release "$UPGRADE_FROM" python manage.py seed standard --owner drill
+  docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not write its example estate."
+  host_run release "$image"
+  docker "${run[@]}" >"$log" 2>&1 || failed "Image not migrated" "The release phase failed on $UPGRADE_FROM's example estate."
+  # Each refusal names its table, row, field and the shape's errors: the seed's
+  # synthetic rows, never a person's.
+  host_run release "$image" python manage.py stored_json
+  docker "${run[@]}" >"$log" 2>&1 ||
+    failed "Stored values refused" "A value $UPGRADE_FROM's example estate stored does not load through this release's shapes."
+  volume=$data
+
+  scale="${UPGRADE_SCALE:?UPGRADE_SCALE says how many times the bench counts to seed}"
+  host_run release "$UPGRADE_FROM" python manage.py seed --help
+  case "$(docker "${run[@]}" 2>/dev/null)" in
+    *--scale*)
+      started=$SECONDS
+      host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+      docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+      echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s"
+      ;;
+    *)
+      echo "$UPGRADE_FROM seeds no scaled estate, so its example estate alone is drilled."
+      scale=""
+      ;;
+  esac
+fi
+
+# As a host starts it: the release phase migrates in a container of its own,
+# and the web serves only a database it migrated.
+started=$SECONDS
+host_run release "$image"
+docker "${run[@]}" >"$log" 2>&1 || failed "Image not migrated" "The release phase failed."
+migrated=$((SECONDS - started))
+
+started=$SECONDS
+host_run web "$image"
+docker "${run[@]}" >/dev/null
+
+# Unhealthy is not final: Docker reports healthy again once a later check
+# passes. Only the deadline, or a container that exited, ends it.
+deadline=$((started + 90))
+healthy=""
 while [ "$SECONDS" -lt "$deadline" ]; do
   case "$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$name")" in
-    *" healthy") echo "the image came up healthy in ${SECONDS}s"; exit 0 ;;
+    *" healthy") healthy=$((SECONDS - started)); break ;;
     exited*|dead*) break ;;
   esac
   sleep 2
 done
-if [ -n "${WITHHELD_DIR:-}" ]; then
-  mkdir -p "$WITHHELD_DIR"
-  docker logs --tail 200 "$name" >"$WITHHELD_DIR/image-health.log" 2>&1
-  echo "::error title=Image not healthy::The container did not report healthy within 90 seconds, or exited. Its log is in this run's sealed failure logs."
-else
-  echo "::error title=Image not healthy::The container did not report healthy within 90 seconds, or exited."
-  docker logs --tail 40 "$name" 2>&1
+# The web's own log, if it fails from here.
+docker logs "$name" >"$log" 2>&1
+[ -n "$healthy" ] || failed "Image not healthy" "The container did not report healthy within 90 seconds, or exited."
+
+if [ -z "${UPGRADE_FROM:-}" ]; then
+  echo "the image came up healthy in ${healthy}s"
+  exit 0
 fi
-exit 1
+if [ -z "$scale" ]; then
+  echo "The upgrade from $UPGRADE_FROM loaded every value its example estate stored, and came up healthy in ${healthy}s."
+  exit 0
+fi
+docker exec "$name" python manage.py stored_json ||
+  failed "Stored values refused" "A value $UPGRADE_FROM stored does not load through this release's shapes."
+said="The upgrade from $UPGRADE_FROM migrated in ${migrated}s and came up healthy in ${healthy}s, every stored value loading."
+echo "$said"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$said" >>"$GITHUB_STEP_SUMMARY"; fi

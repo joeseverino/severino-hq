@@ -25,7 +25,6 @@ from hq.domains.control_plane.observations.host import (
     UNIT_KIND,
     ComposedExtension,
 )
-from hq.domains.control_plane.observations.portainer import MEMORY_BASES
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
@@ -33,11 +32,12 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots
 from hq.platform.application.adoption import adopt_discovered
-from hq.platform.application.conditions import READY
+from hq.platform.application.conditions import DEGRADED, READY
 from hq.platform.application.freshness import cadence
 from hq.platform.application.github_findings import TAKEN
 from hq.platform.application.images import ImageRef
-from hq.platform.application.release_snapshots import ReleaseReadings, UnitRun
+from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
+from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
@@ -245,6 +245,21 @@ def repositories():
         return record
 
     _store_repositories([repository(name) for name in REPOSITORIES])
+    # The App's hourly allowance as this sweep began, and what the sweep spent.
+    store(
+        ALLOWANCE_KIND,
+        {
+            "connection_ref": GITHUB,
+            "installation": 41,
+            "account": "example",
+            "limit": 5000,
+            "used": 212,
+            "remaining": 4788,
+            "resets_at": iso(-timedelta(minutes=38)),
+            "started_at": iso(timedelta(minutes=4)),
+            "spent": 37,
+        },
+    )
     # This morning's update run of the opted-in repositories, finished cleanly.
     started = timedelta(hours=5)
     store(
@@ -573,11 +588,11 @@ def _deployment(release: rehearsals.Release) -> dict:
 
     ended = rehearsals.ended(release)
     running = release is rehearsals.RUNNING
-    run = 4090 - 10 * rehearsals.RELEASES.index(release)
+    run = 4090 - 10 * rehearsals.RELEASES.index(release) if release in rehearsals.RELEASES else 4100
     return {
         "environment": "production",
         "sha": release.sha,
-        "image": f"ghcr.io/example/hq@{HQ_DIGEST if running else digest('hq', release.name)}",
+        "image": release.image,
         "state": "success" if running else "inactive" if release.went_live else "failure",
         "outcome": release.outcome,
         "check_failed": release.outcome != "live",
@@ -604,7 +619,8 @@ def _deployment(release: rehearsals.Release) -> dict:
 def releases() -> None:
     """What HQ read of itself once each release went live: the running one's
     as a sweep takes it from the readings just stored, every one before it
-    forty minutes after it went live."""
+    forty minutes after it went live, and the Mac's reports of the releases
+    before those, imported."""
 
     hq = internal_principal(doors.CONTROLLER)
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
@@ -615,44 +631,33 @@ def releases() -> None:
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
                 release_snapshots.keep(release.sha, _readings(release, at))
+        for at in range(len(rehearsals.MEASURED_ON_THE_MAC)):
+            release_snapshots.keep(*rehearsals.reported(at))
 
 
-def _readings(release: rehearsals.Release, at: int) -> ReleaseReadings:
-    """What HQ read of itself forty minutes after ``release`` went live."""
+def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
+    """What HQ read of itself forty minutes after ``release`` went live, and
+    what its rehearsal measured."""
 
-    ago = rehearsals.ended(release)
-    read = rehearsals.kept_at(release.sha)
-    return ReleaseReadings(
-        memory=release.memory_mb * 1_048_576,
-        memory_basis=MEMORY_BASES["anon"],
-        cpu_time=int(timedelta(minutes=40).total_seconds() * 1e9 * (0.015 + at % 3 * 0.003)),
-        started_at=timezone.now() - ago,
-        runtime_read_at=read,
+    def production(measure: Measure, value: float, subject: str = "") -> Measurement:
+        return Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION)
+
+    return KeptRelease(
+        went_live_at=timezone.now() - rehearsals.ended(release),
+        subject=release.subject,
         failed=release.failed,
-        units=(
-            # Read by its own pass, as it always is: its run before ended, and how.
-            UnitRun(unit=CONTROLLER_UNIT, result="success", ended_at=timezone.now() - ago + timedelta(minutes=39)),
-            _unit_run(GLANCE_UNIT, "success", ago - timedelta(minutes=37), timedelta(seconds=2 + at % 2)),
-            _unit_run(
-                DRIFT_UNIT,
-                "exit-code" if DRIFT_UNIT in release.failed else "success",
-                ago - timedelta(minutes=5),
-                timedelta(seconds=3),
-            ),
-        ),
-        units_read_at=read,
-        pages=rehearsals.pages(release),
-        memory_peak=(release.memory_mb + 24) * 1_048_576,
-        rehearsal_memory=(held := rehearsals.held(release))["memory_before"],
-        rehearsal_peak=held["memory_peak"],
-        ready_seconds=held["ready_ms"] / 1000,
         extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
+        measurements=(
+            *release_snapshots.rehearsed(
+                {"pages": [page.model_dump() for page in rehearsals.pages(release)], **rehearsals.held(release)}
+            ),
+            production(ANONYMOUS, release.memory_mb * 1_048_576),
+            production(PEAK, (release.memory_mb + 24) * 1_048_576),
+            production(CPU, 0.015 + at % 3 * 0.003),
+            production(UNIT_RUN, 2 + at % 2, GLANCE_UNIT),
+            production(UNIT_RUN, 3, DRIFT_UNIT),
+        ),
     )
-
-
-def _unit_run(unit: str, result: str, ago: timedelta, took: timedelta) -> UnitRun:
-    started = timezone.now() - ago
-    return UnitRun(unit=unit, result=result, started_at=started, ended_at=started + took)
 
 
 def units(*more: dict):
@@ -830,6 +835,60 @@ def unlisted() -> None:
     held = {kind: ProviderInventory.objects.get(kind=kind).records for kind in (DIGEST_KIND, VULNERABILITY_KIND)}
     store(DIGEST_KIND, *({**each, "packages": []} if each["digest"] == pinned else each for each in held[DIGEST_KIND]))
     store(VULNERABILITY_KIND, *(each for each in held[VULNERABILITY_KIND] if each["digest"] != pinned))
+
+
+def deploying(state: str) -> None:
+    """HQ's deploy with nothing held for its reviewer: an extension's
+    admission on its way at the controller's stage ``state``
+    (``github_delivery.go``), or, given "", every admission live."""
+
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    store(REPOSITORY_KIND, *({**record, "waiting": []} for record in held.records), observed_at=held.observed_at)
+    if not state:
+        return
+    stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
+    admitted, running = hexed("admitted", "example.alpha", length=40), hexed("running", "example.alpha", length=40)
+    extension = {
+        "plugin": "example.alpha",
+        "running": running,
+        "admitted": admitted,
+        "stage": stage,
+        "stage_state": state,
+        "run_url": "https://github.com/example/hq/actions/runs/4101",
+    }
+    said = f"example.alpha: {admitted[:7]} is approved, production still runs {running[:7]}. {stage}."
+    ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
+        status={**ManagedResource.objects.get(key="delivery").status, "production": said, "extensions": [extension]},
+        conditions=[
+            {
+                "type": DEGRADED,
+                "status": True,
+                "reason": "Reported",
+                "message": said,
+                "since": (timezone.now() - timedelta(minutes=4)).isoformat(),
+            }
+        ],
+    )
+
+
+def rehearsal_refused() -> None:
+    """HQ's deploy with nothing held for its reviewer, its newest the
+    release its rehearsal refused (``rehearsals.REFUSED``)."""
+
+    deploying("")
+    held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
+    refused = _deployment(rehearsals.REFUSED)
+    store(
+        REPOSITORY_KIND,
+        *(
+            {**record, "deployments": [refused, *record["deployments"]]}
+            if record["repository"] == "example/hq"
+            else record
+            for record in held.records
+        ),
+        observed_at=held.observed_at,
+    )
+    rehearsals.refused()
 
 
 def update_states(newer: dict[str, str]) -> None:

@@ -15,14 +15,12 @@ from django.utils.text import Truncator
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
 from .asks import APPLIES_SHORTLY
 from .display_words import as_members
 from .entity_links import entity_link, kind_label, record_name
-from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
 from .infrastructure import (
     RecordState,
     ResourceState,
@@ -172,7 +170,7 @@ def _fault_status(resource, health: dict[str, str]) -> RecordStatus | None:
             held_since(resource.conditions, DRIFTED),
             read_at,
         )
-    if state in (ResourceState.DEPLOYING, ResourceState.DEGRADED):
+    if state in (ResourceState.UNDER_WAY, ResourceState.DEGRADED):
         return RecordStatus(
             RecordState(state),
             health["label"],
@@ -221,54 +219,24 @@ def record_status(resource, *, health: dict[str, str] | None = None) -> RecordSt
     return RecordStatus(RecordState.UNREAD, health["label"], health["message"], None, read_at)
 
 
-@dataclass(frozen=True, slots=True)
-class ExpiryWindow:
-    not_after: datetime
-    days_left: int
-    renewal_at: datetime
-
-
-def expiry_of(resource) -> ExpiryWindow | None:
-    expires = certificate_expiry(resource.status)
-    if expires is None:
-        return None
-    return ExpiryWindow(
-        expires,
-        max(0, days_until(expires)),
-        renewal_opens_at(expires, renewal_window(resource.spec)),
-    )
-
-
-def _consumers(resource) -> tuple[dict[str, Any] | None, tuple[dict[str, Any], ...], str]:
-    """``(resolved spec, consumers with their observed names, error)`` of a certificate."""
+def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], str]:
+    """``(resolved spec, names checked at each connection, error)`` of a certificate."""
 
     if resource.kind != CERTIFICATE_KIND:
-        return None, (), ""
+        return None, {}, ""
     try:
         resolved = controller_contract(resource)["resource"]["spec"]
     except (KeyError, ValueError) as exc:
-        return resource.spec, (), str(exc)
+        return resource.spec, {}, str(exc)
     observed: dict[str, set[str]] = {}
     for observation in resource.status.get("consumers", []):
         observed.setdefault(observation.get("consumer", ""), set()).add(observation.get("domain", ""))
-    targets = {
-        target.spec.get("connection_ref"): target.key
-        for target in ManagedResource.objects.filter(kind=DELIVERY_TARGET_KIND, enabled=True)
-    }
-    consumers = tuple(
-        {
-            **consumer,
-            "url": (
-                entity_link("resource", targets[consumer["connection_ref"]]).url
-                if consumer.get("connection_ref") in targets
-                else ""
-            ),
-            "display_domains": sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
-            or consumer.get("verify_domains", []),
-        }
+    checked = {
+        consumer["connection_ref"]: sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
+        or consumer.get("verify_domains", [])
         for consumer in resolved.get("consumers", ())
-    )
-    return resolved, consumers, ""
+    }
+    return resolved, checked, ""
 
 
 def listed(resource: ManagedResource, machines=None, at=None, targets=None) -> ManagedResourceListed:
@@ -321,10 +289,9 @@ class ResourceContext:
     provider_machine: dict[str, Any] | None
     service_links: tuple[tuple[str, str], ...]
     readout_rows: tuple[tuple[str, str, str], ...]
-    expiry: ExpiryWindow | None
     awaiting_approval: tuple[Any, ...]
     resolved_spec: dict[str, Any] | None
-    display_consumers: tuple[dict[str, Any], ...]
+    checked: dict[str, list[str]]
     resolution_error: str
     # A certificate's services, and its names nothing is served under.
     certificate_use: Any = None
@@ -332,7 +299,7 @@ class ResourceContext:
     def record(self) -> ManagedResourceRecord:
         """The record whole with what HQ derives from it, as the API, MCP and its page read it."""
 
-        resource, provider, expiry = self.resource, self.provider_machine, self.expiry
+        resource, provider = self.resource, self.provider_machine
         resolved = self.resolved_spec if resource.kind == CERTIFICATE_KIND else None
         return {
             **listed(resource),
@@ -351,15 +318,6 @@ class ResourceContext:
                 {"label": label, "desired": desired, "observed": observed}
                 for label, desired, observed in self.readout_rows
             ],
-            "expiry": (
-                {
-                    "not_after": iso(expiry.not_after),
-                    "days_left": expiry.days_left,
-                    "renewal_at": iso(expiry.renewal_at),
-                }
-                if expiry
-                else None
-            ),
             "awaiting_approval": len(self.awaiting_approval),
             "certificate": (
                 {
@@ -370,16 +328,7 @@ class ResourceContext:
                 if resolved is not None
                 else None
             ),
-            "consumers": [
-                {
-                    "name": consumer.get("name", ""),
-                    "kind": consumer.get("kind", ""),
-                    "domains": list(consumer.get("display_domains") or ()),
-                    "connection_ref": consumer.get("connection_ref", ""),
-                    "url": consumer.get("url", ""),
-                }
-                for consumer in self.display_consumers
-            ],
+            "checked": self.checked,
             "resolution_error": self.resolution_error,
             "used_by": list(self.certificate_use.used_by) if self.certificate_use else [],
             "unused_names": list(self.certificate_use.unused) if self.certificate_use else [],
@@ -431,17 +380,16 @@ def capabilities_of(resource: ManagedResource) -> ResourceCapabilities:
 def resource_context(resource: ManagedResource) -> ResourceContext:
     """Every fact HQ derives about one resource, derived once."""
 
-    resolved, consumers, error = _consumers(resource)
+    resolved, checked, error = _resolved(resource)
     return ResourceContext(
         resource=resource,
         capabilities=capabilities_of(resource),
         provider_machine=provider_machine(resource),
         service_links=service_links(resource),
         readout_rows=readout_rows(resource),
-        expiry=expiry_of(resource),
         awaiting_approval=awaiting_approval(resource.key),
         resolved_spec=resolved,
-        display_consumers=consumers,
+        checked=checked,
         resolution_error=error,
         certificate_use=_certificate_use(resource, resolved),
     )

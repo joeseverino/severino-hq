@@ -35,6 +35,7 @@ press, approval and merge that set it going, linking the whole chain.
     {% run_evidence evidence layout="facts" %}
   {% endfacts %}
 {% endsection %}
+{% if sequence %}{% section sequence.about %}{% steps of=sequence %}{% endsection %}{% endif %}
 {% endlayout %}
 {% if evidence.raw_readings %}{% section "Raw data" fold=True %}<pre tabindex="0">{{ evidence.raw_readings }}</pre>{% endsection %}{% endif %}
 </div>

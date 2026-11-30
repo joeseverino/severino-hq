@@ -20,8 +20,9 @@ Type=notify
 NotifyAccess=main
 User=root
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host run-web
-# The wait for the environment (four minutes) and the image's start period.
-TimeoutStartSec=6min
+# The wait for the environment (four minutes), the release phase's migration
+# (three) and the image's start period.
+TimeoutStartSec=9min
 # Past hq-host's own bound on a stop (StopBound in controller/host/layout.go),
 # so hq-host ends the stop, never systemd's kill, which would leave the
 # container running for the next start to wait on.

@@ -342,7 +342,7 @@ def _unfronted_ports(_estate: FindingEstate) -> tuple[Finding, ...]:
 # ----- A host serving a certificate other than the one HQ installed ---------
 
 
-def _served_not_held(_estate: FindingEstate) -> tuple[Finding, ...]:
+def _served_not_held(estate: FindingEstate) -> tuple[Finding, ...]:
     """A consumer the controller found serving a different certificate.
 
     The controller compares what each consumer serves with the fingerprint it
@@ -351,16 +351,17 @@ def _served_not_held(_estate: FindingEstate) -> tuple[Finding, ...]:
     """
 
     found = []
+    records = estate.by_key()
     for resource in enabled_resources():
         consumers = (resource.status or {}).get("consumers") or []
         wrong = [item for item in consumers if isinstance(item, dict) and item.get("matches_expected") is False]
-        if not wrong:
+        if not wrong or (held := records.get(resource.key)) is None:
             continue
         names = ", ".join(str(item.get("domain") or item.get("consumer") or "") for item in wrong)
         found.append(
             Finding(
                 rule="served-certificate-not-held",
-                subject=Kind.RESOURCE.of(resource.key),
+                **held.placed,
                 claim=f"{names} serves another certificate",
                 severity=Tone.SERIOUS,
                 explanation="Visitors will not get HQ's renewals.",

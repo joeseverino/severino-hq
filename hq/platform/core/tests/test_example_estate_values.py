@@ -69,7 +69,7 @@ GENERIC_TLDS = frozenset(
     {"com", "net", "org", "io", "dev", "app", "cloud", "ai", "co", "info", "me", "sh", "xyz", "goog", "page", "site"}
     | {"local", "lan", "home", "internal", "arpa", "example", "test", "invalid", "localhost"}
 )
-NOT_A_HOST = re.compile(r"\.(ya?ml|sock|json|txt|md|py|pem|csv|pdf|service|timer|path)$")
+NOT_A_HOST = re.compile(r"\.(ya?ml|sock|json|txt|md|py|pem|csv|pdf|service|timer|path|go)$")
 
 
 def literals(source: str) -> list[str]:

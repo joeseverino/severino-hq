@@ -150,7 +150,7 @@ func appEnvironment(input Input) ([]byte, int, error) {
 		// Whatever the field's type, the web reads it as its configuration,
 		// which holds its secrets: no log line of the renderer carries one.
 		mask.Learn(value)
-		out.WriteString(label + "='" + strings.ReplaceAll(value, "'", `'\''`) + "'\n")
+		out.WriteString(label + "=" + Quoted(value) + "\n")
 		count++
 	}
 	if out.Len() == 0 {
@@ -159,15 +159,15 @@ func appEnvironment(input Input) ([]byte, int, error) {
 	if bytes.Contains(out.Bytes(), []byte("op://")) {
 		return nil, 0, refuse("Refusing: an unresolved reference survived injection.")
 	}
-	if missing := unset(input.Registry.RequiredAppVariables, seen); len(missing) > 0 {
+	if missing := Unset(input.Registry.RequiredAppVariables, seen); len(missing) > 0 {
 		return nil, 0, refuse("Refusing an application environment without ", strings.Join(missing, ", "), ".")
 	}
 	return out.Bytes(), count, nil
 }
 
-// unset is each required name not rendered, in the registry's order. Names
+// Unset is each required name not rendered, in the registry's order. Names
 // only: they are the registry's, never the item's values.
-func unset(required []string, rendered map[string]bool) []string {
+func Unset(required []string, rendered map[string]bool) []string {
 	var missing []string
 	for _, name := range required {
 		if !rendered[name] {
@@ -175,6 +175,40 @@ func unset(required []string, rendered map[string]bool) []string {
 		}
 	}
 	return missing
+}
+
+// Quoted is value as one single-quoted shell word: the form each value of the
+// application environment takes, and a value in a command HQ prints.
+func Quoted(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// Rendered is each variable an application environment appEnvironment
+// rendered sets, read back from its KEY='value' lines; anything else is
+// refused, naming no value.
+func Rendered(env []byte) (map[string]bool, error) {
+	set := map[string]bool{}
+	for rest := string(env); rest != ""; {
+		name, value, ok := strings.Cut(rest, "='")
+		if !ok || !appVariable.MatchString(name) {
+			return nil, refuse("Refusing: the application environment is not one the renderer wrote.")
+		}
+		// A value ends at a quote that no \'' continues.
+		for rest = value; ; {
+			end := strings.IndexByte(rest, '\'')
+			if end < 0 {
+				return nil, refuse("Refusing: the application environment ends inside a value.")
+			}
+			if rest, ok = strings.CutPrefix(rest[end+1:], `\''`); !ok {
+				break
+			}
+		}
+		if rest, ok = strings.CutPrefix(rest, "\n"); !ok {
+			return nil, refuse("Refusing: the application environment is not one the renderer wrote.")
+		}
+		set[name] = true
+	}
+	return set, nil
 }
 
 // reservedPrefixes are the namespaces of what the launcher and the image set

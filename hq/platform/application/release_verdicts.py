@@ -9,15 +9,16 @@ from typing import Annotated, Any, TypedDict
 from django.utils.text import capfirst, get_text_list
 
 from .describe import Describe
-from .labels import human_bytes
-from .release_pages import Measure, Moved, moved, page_moves
-from .release_snapshots import ReleaseReadings
+from .release_measures import Testbed
+from .release_pages import Moved, page_moves
+from .release_snapshots import KeptRelease
 from .tone import Tone
 from .ui import counted, ended
 
-MEMORY = Measure("Memory", "memory", human_bytes, by_share=True)
 # The words each kind of change is counted in, the worse way and the better.
-PAGE, READING, UNIT = "page", "reading", "unit"
+PAGE, UNIT = "page", "unit"
+# The testbed two releases must share to be judged: HQ's own rehearsal of each.
+JUDGED_ON = Testbed.REHEARSAL
 COUNTED = {
     PAGE: (("page heavier", "pages heavier"), ("page lighter", "pages lighter")),
     UNIT: (("unit failing", "units failing"), ("unit no longer failing", "units no longer failing")),
@@ -71,13 +72,12 @@ class Verdict:
 
     def _words(self, *, worse: bool) -> list[str]:
         said = []
-        for kind in (PAGE, READING, UNIT):
-            found = [change for each, change in self.moves if each == kind and change.worse is worse]
-            if not found:
-                continue
-            if kind == READING:
-                said.extend(f"{'more' if worse else 'less'} {change.heading.lower()}" for change in found)
-            else:
+        for kind in (PAGE, UNIT):
+            # A page that moved two ways counts once, the worse way.
+            found = {change.about for each, change in self.moves if each == kind and change.worse is worse}
+            if not worse:
+                found -= {change.about for change in self.worse}
+            if found:
                 one, many = COUNTED[kind][0 if worse else 1]
                 said.append(counted(len(found), one, many))
         if worse and self.server_errors:
@@ -133,9 +133,9 @@ class Verdict:
 
 def verdict(
     went_live: bool,
-    taken: ReleaseReadings | None,
+    taken: KeptRelease | None,
     before: str,
-    earlier: ReleaseReadings | None,
+    earlier: KeptRelease | None,
     *,
     server_errors: int = 0,
     redeploy: str = "",
@@ -148,23 +148,17 @@ def verdict(
         return Verdict(False, before)
     if redeploy:
         return Verdict(True, redeploy=redeploy)
-    if taken is None or earlier is None:
+    # Two releases are judged only where HQ rehearsed both: its pages, and its
+    # units beside them, never another testbed's sums.
+    if taken is None or earlier is None or JUDGED_ON not in taken.testbeds or JUDGED_ON not in earlier.testbeds:
         return Verdict(True, server_errors=server_errors)
     return Verdict(True, before, _moves(taken, earlier), server_errors)
 
 
-def _moves(taken: ReleaseReadings, before: ReleaseReadings) -> tuple[tuple[str, Moved], ...]:
-    memory = moved(MEMORY.heading, MEMORY, taken.memory, before.memory)
-    failing = [
-        Moved(unit, "Failed units", f"{unit} failing", True) for unit in taken.failed if unit not in before.failed
-    ]
-    recovered = [
-        Moved(unit, "Failed units", f"{unit} no longer failing", False)
-        for unit in before.failed
-        if unit not in taken.failed
-    ]
+def _moves(taken: KeptRelease, before: KeptRelease) -> tuple[tuple[str, Moved], ...]:
+    failing = [Moved(unit, f"{unit} failing", True) for unit in taken.failed if unit not in before.failed]
+    recovered = [Moved(unit, f"{unit} no longer failing", False) for unit in before.failed if unit not in taken.failed]
     return (
         *((PAGE, change) for change in page_moves(taken, before)),
-        *(((READING, memory),) if memory is not None else ()),
         *((UNIT, change) for change in (*failing, *recovered)),
     )

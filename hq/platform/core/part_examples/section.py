@@ -140,19 +140,6 @@ SECTION_STATES = {
         "{% aside %}2 example accounts{% endsection %}",
         lambda: {"allocation": AllocationBar("Example allocation", (Share("Cash", 3, 1), Share("Owed", 1, 2)))},
     ),
-    # Sections down a run of columns, as the map's lanes run, each body's
-    # first line its lead, kept with its head wherever a column ends.
-    "lead": Example(
-        '<div style="columns: 12rem 2; max-inline-size: 26rem">'
-        '{% section "Example lane" counts=lane %}{% for name in lane|slice:"1:" %}<p>{{ name }}</p>{% endfor %}'
-        "{% lead %}<p>{{ lane.0 }}</p>{% endsection %}"
-        '{% section "Another example lane" counts=other %}<p>{{ other.1 }}</p>'
-        "{% lead %}<p>{{ other.0 }}</p>{% endsection %}</div>",
-        {
-            "lane": ("Example one", "Example two", "Example three", "Example four"),
-            "other": ("Example five", "Example six"),
-        },
-    ),
     "fold-empty": Example(
         '{% section "Example dismissed" fold=True open=True %}{% empty %}Nothing example is dismissed.{% endsection %}'
     ),

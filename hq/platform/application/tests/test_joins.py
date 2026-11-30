@@ -559,10 +559,10 @@ class ZoneFactsTests(TestCase):
             status={"unreachable_consumers": [{"domain": "app.example.com"}]},
         )
         with host_only():
-            nodes = {node.id: node for node in derive_topology(principal=READER).nodes}
+            records = {record.id: record for node in derive_topology(principal=READER).nodes for record in node.held}
 
-        self.assertIn(("unreachable", "app.example.com"), nodes["resource:example-certificate"].facts)
-        self.assertIn(("domain", "example.com"), nodes["resource:example-com"].facts)
+        self.assertIn(("unreachable", "app.example.com"), records["resource:example-certificate"].facts)
+        self.assertIn(("domain", "example.com"), records["resource:example-com"].facts)
 
 
 class ConnectionSpecFixture:

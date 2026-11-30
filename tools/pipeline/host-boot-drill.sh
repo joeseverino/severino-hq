@@ -255,8 +255,7 @@ for unit in severino-hq-secrets.timer severino-hq-controller.timer severino-hq-u
   systemctl is-active --quiet "$unit" || setup_failed "$unit is not started."
 done
 sudo test -f /etc/sudoers.d/severino-hq-deploy || setup_failed "the deploy rule is not installed."
-check=$(sudo "$lib/deploy/bin/hq-host" install --check) || setup_failed "the check did not run: $check"
-grep -q 'changed=0 ' <<<"$check" || setup_failed "a check right after the apply would change something: $check"
+check=$(sudo "$lib/deploy/bin/hq-host" install --check 2>&1) || setup_failed "a check right after the apply would change something, or did not run: $check"
 echo "Setup: the playbook applied through the runner image and nsenter, and a check finds nothing to change."
 
 echo '# edited' | sudo tee -a "$units/severino-hq-web.service" >/dev/null

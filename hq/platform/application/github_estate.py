@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.contract import ReadingPart
+from hq.domains.control_plane.observations.contract import ReadingPart, stored_records
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -28,9 +28,11 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
     CheckRun,
+    Checks,
     JobFailure,
     PullRequestRecord,
     RepositoryRecord,
+    WorkflowRunRecord,
 )
 from hq.platform.application.labels import dotted
 
@@ -52,7 +54,7 @@ from .tone import Phrase, Severity, Tone
 from .ui import counted
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
-lazy from .facts import record_read_at, snapshots_of
+lazy from .facts import snapshots_of
 lazy from .images import GHCR, ImageRef
 
 # An admission artifact that lapses stops the composition admitting its
@@ -120,26 +122,24 @@ UPDATE_BRANCH = "renovate/"
 PRODUCTION = "production"
 
 
-def workflow_run(run: Mapping[str, Any]) -> ListRow:
+def workflow_run(run: WorkflowRunRecord) -> ListRow:
     """One ``github.workflow_run`` record, as a row of a repository's panel:
     the workflow, its failing jobs and why (``failing_said``), what it came
     to (or where it is while it has not finished) in its tone, then its
     branch, commit and age."""
 
-    said = str(run.get("conclusion") or run.get("status") or "")
+    said = run.conclusion or run.status
     state = check_state(said) if said else None
-    failing = [
-        str(job.get("name") or "") for job in run.get("jobs") or () if job.get("conclusion") in FAILING_CONCLUSIONS
-    ]
+    failing = [job.name for job in run.jobs if job.conclusion in FAILING_CONCLUSIONS]
     return ListRow(
-        RowTitle(str(run.get("name") or "Workflow"), web_url(run.get("url")), external=True),
-        detail=dotted(*failing_said(failing, run.get("failures") or {})),
-        meta=dotted(str(run.get("branch") or ""), str(run.get("sha") or "")[:7], _age(run.get("created_at"))),
+        RowTitle(run.name or "Workflow", web_url(run.url), external=True),
+        detail=dotted(*failing_said(failing, run.failures)),
+        meta=dotted(run.branch, run.sha[:7], _age(run.created_at)),
         state=Badge(state.word, state.tone) if state else None,
     )
 
 
-def failing_said(failing: Sequence[str], failures: Mapping[str, Any], *first: Mapping[str, Any]) -> tuple[str, str]:
+def failing_said(failing: Sequence[str], failures: Mapping[str, JobFailure], *first: JobFailure) -> tuple[str, str]:
     """Failing checks as every page names them, and why in the failing tool's
     own words: the first of ``first`` that says (an update run's artifact
     problem), else the first failing check's cause (``failure_cause``)."""
@@ -151,19 +151,18 @@ def failing_said(failing: Sequence[str], failures: Mapping[str, Any], *first: Ma
     return ", ".join(failing), next((each for each in causes if each), "")
 
 
-def _age(stamp: object) -> str:
+def _age(stamp: datetime | None) -> str:
     """How long ago a provider's stamp was, or nothing where it has none."""
 
-    found = moment(str(stamp or ""))
-    return when(found) if found else ""
+    return when(stamp) if stamp else ""
 
 
-def _pull_row(pull: Mapping[str, Any], *details: str, meta: str = "", state: Badge | None = None) -> ListRow:
+def _pull_row(pull: PullRequestRecord, *details: str, meta: str = "", state: Badge | None = None) -> ListRow:
     """A pull request as a row: its title leading to it on GitHub, its number first in the detail."""
 
     return ListRow(
-        RowTitle(str(pull.get("title") or ""), web_url(pull.get("url")), external=True),
-        detail=dotted(f"#{pull.get('number')}", *details),
+        RowTitle(pull.title, web_url(pull.url), external=True),
+        detail=dotted(f"#{pull.number}", *details),
         meta=meta,
         state=state,
     )
@@ -181,16 +180,19 @@ class PullChecks(NamedTuple):
     why: str
 
 
-def pull_checks(pull: Mapping[str, Any]) -> PullChecks:
-    checks = pull.get("checks") or {}
-    state = check_state(said) if (said := str(checks.get("state") or "")) else None
+def pull_checks(checks: Checks | None, artifact_problem: Sequence[str]) -> PullChecks:
+    state = check_state(checks.state) if checks is not None and checks.state else None
     badge, tone = (f"Checks {state.word.lower()}", state.tone) if state else ("No checks", Tone.NEUTRAL)
-    if checks.get("state") != "failure":
+    if checks is None or checks.state != "failure":
         return PullChecks(badge, tone, "", "")
-    failing, why = failing_said(
-        checks.get("failing") or (), checks.get("failures") or {}, {"log": pull.get("artifact_problem") or ()}
-    )
+    failing, why = failing_said(checks.failing, checks.failures, JobFailure(log=list(artifact_problem)))
     return PullChecks(badge, tone, failing, why)
+
+
+def pull_checks_of(pull: PullRequestRecord) -> PullChecks:
+    """``pull_checks`` of a ``github.open_pull_request`` record."""
+
+    return pull_checks(pull.checks, pull.artifact_problem)
 
 
 class PullCheck(NamedTuple):
@@ -230,13 +232,12 @@ VULNERABILITY = re.compile(r"^Vulnerability #\d+: (\S+)")
 _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECASE)
 
 
-def failure_cause(failure: Mapping[str, Any]) -> str:
+def failure_cause(said: JobFailure) -> str:
     """Why a job failed, in its own words: the error GitHub's log marks,
     where it says more than an exit code; else the first line of output
     before it that says what failed, else the last; empty where the reading
     read no log (``JobFailure``)."""
 
-    said = JobFailure.model_validate(failure)
     if said.error and not _EXITED.fullmatch(said.error):
         return said.error
     log = [line.strip() for line in said.log]
@@ -253,38 +254,33 @@ def _severity_rank(level: str) -> int:
 @dataclass(frozen=True, slots=True)
 class Repository:
     name: str
-    record: Mapping[str, Any]
+    record: RepositoryRecord
     observed_at: datetime | None
     # Labels of the parts GitHub would not answer for this repository.
     refused: tuple[str, ...] = field(default=())
     # Its ``github.workflow_run`` records, newest first, and its
     # ``github.open_pull_request`` records, as the controller listed them.
-    runs: tuple[Mapping[str, Any], ...] = ()
-    pull_requests: tuple[Mapping[str, Any], ...] = ()
+    runs: tuple[WorkflowRunRecord, ...] = ()
+    pull_requests: tuple[PullRequestRecord, ...] = ()
 
     def __getattr__(self, item: str) -> Any:
-        """A field of the record, or the reading schema's default for it."""
+        """A field of the record, as its kind's schema reads it."""
 
-        if item in self.record:
-            return self.record[item]
-        declared = RepositoryRecord.model_fields.get(item)
-        if declared is None:
-            raise AttributeError(item)
-        return declared.get_default(call_default_factory=True)
+        return getattr(self.record, item)
 
     def pull_check_runs(self) -> dict[int, tuple[PullCheck, ...]]:
         """Each open pull request's checks by its number: each as it was read,
         with what a job's event said since that read laid over it as told,
         the one place a told check stands in for a read one."""
 
-        said = told(PROVIDER, self.name, moment(str(self.record.get("read_at") or "")))
+        said = told(PROVIDER, self.name, self.record.read_at)
         found = {}
         for pull in self.pull_requests:
-            checks = {run.name: PullCheck(run) for run in PullRequestRecord.model_validate(pull).check_runs}
-            for each in said.get(str(pull.get("head") or ""), ()):
+            checks = {run.name: PullCheck(run) for run in pull.check_runs}
+            for each in said.get(pull.head, ()):
                 if isinstance(each.fact, CheckRun):
                     checks[each.fact.name] = PullCheck(each.fact, told=True)
-            found[int(pull.get("number") or 0)] = tuple(checks.values())
+            found[pull.number] = tuple(checks.values())
         return found
 
     @property
@@ -297,13 +293,13 @@ class Repository:
 
     @property
     def failing(self) -> bool:
-        return self.record.get("checks", {}).get("state") == "failure"
+        return self.record.checks.state == "failure"
 
     @property
     def checks_said(self) -> Phrase:
         """The head's checks in a word and their tone: none while nothing runs on it."""
 
-        said = str(self.record.get("checks", {}).get("state") or "")
+        said = self.record.checks.state
         words = {"failure": "Failing", "pending": "Running", "success": "Passing"}.get(said, "None")
         return Phrase(words, check_state(said).tone if said else "")
 
@@ -313,10 +309,10 @@ class Repository:
 
         found = []
         for run in self.runs:
-            if run.get("branch") != self.default_branch or run.get("conclusion") not in FAILING_CONCLUSIONS:
+            if run.branch != self.record.default_branch or run.conclusion not in FAILING_CONCLUSIONS:
                 continue
-            if url := web_url(run.get("url")):
-                name = run.get("name") or "Workflow"
+            if url := web_url(run.url):
+                name = run.name or "Workflow"
                 found.append(read_link("failing-run", f"{name} run", url, reason=f"{name} failed on this branch."))
         return tuple(found)
 
@@ -324,8 +320,8 @@ class Repository:
     def workflow_runs(self) -> tuple[ListRow, ...]:
         """Each workflow's newest run on any branch, as the repository's panel shows it."""
 
-        newest = {str(run.get("name") or ""): run for run in reversed(self.runs)}
-        return tuple(workflow_run(run) for run in self.runs if newest[str(run.get("name") or "")] is run)
+        newest = {run.name: run for run in reversed(self.runs)}
+        return tuple(workflow_run(run) for run in self.runs if newest[run.name] is run)
 
     @property
     def serious_alerts(self) -> int:
@@ -336,14 +332,14 @@ class Repository:
         return self.alerts_at(LEAKED)
 
     def alerts_at(self, level: str) -> int:
-        return sum(counts.get(level, 0) for counts in (self.record.get("alerts") or {}).values())
+        return sum(counts.get(level, 0) for counts in self.record.alerts.values())
 
     @property
     def severities(self) -> list[str]:
         """Open alerts by severity in words, worst first: ``["2 high", "1 low"]``."""
 
         totals: dict[str, int] = {}
-        for counts in (self.record.get("alerts") or {}).values():
+        for counts in self.record.alerts.values():
             for level, n in counts.items():
                 totals[level] = totals.get(level, 0) + n
         return [f"{totals[level]} {level}" for level in sorted(totals, key=_severity_rank)]
@@ -352,7 +348,7 @@ class Repository:
     def alerts_said(self) -> Phrase:
         """The open alerts counted in their tone: "Not available" where GitHub offers none."""
 
-        if not self.record.get("alerts"):
+        if not self.record.alerts:
             return Phrase("Not available")
         if not self.open_alerts:
             return Phrase("Clear", Tone.GOOD)
@@ -360,23 +356,16 @@ class Repository:
         return Phrase(words, Tone.SERIOUS if self.serious_alerts else Tone.ATTENTION)
 
     @property
-    def update_pulls(self) -> list[dict[str, Any]]:
-        """Open pull requests Renovate opened, newest first, each with when it
-        was opened (``opened``) and its age in whole days (``age_days``)."""
+    def update_pulls(self) -> tuple[PullRequestRecord, ...]:
+        """Open pull requests Renovate opened, newest first."""
 
-        found = []
-        for pull in self.pull_requests:
-            if str(pull.get("branch") or "").startswith(UPDATE_BRANCH):
-                opened = moment(pull.get("created_at", ""))
-                age = max(0, whole(opened, timedelta(days=1))) if opened else None
-                found.append({**pull, "opened": opened, "age_days": age})
-        return found
+        return tuple(pull for pull in self.pull_requests if pull.branch.startswith(UPDATE_BRANCH))
 
     @property
-    def other_pulls(self) -> list[dict[str, Any]]:
+    def other_pulls(self) -> tuple[PullRequestRecord, ...]:
         """Open pull requests a person or another tool opened."""
 
-        return [pull for pull in self.pull_requests if not str(pull.get("branch") or "").startswith(UPDATE_BRANCH)]
+        return tuple(pull for pull in self.pull_requests if not pull.branch.startswith(UPDATE_BRANCH))
 
     @property
     def pull_rows(self) -> tuple[ListRow, ...]:
@@ -386,17 +375,17 @@ class Repository:
 
         rows = []
         for pull in self.other_pulls:
-            checks = pull_checks(pull)
-            alerts = sum((pull.get("alerts") or {}).get("code_scanning", {}).values())
+            checks = pull_checks_of(pull)
+            alerts = sum(pull.alerts.get("code_scanning", {}).values())
             rows.append(
                 _pull_row(
                     pull,
-                    str(pull.get("author") or ""),
-                    "draft" if pull.get("draft") else "",
+                    pull.author,
+                    "draft" if pull.draft else "",
                     checks.failing,
                     checks.why,
                     counted(alerts, "code scanning alert", "code scanning alerts") if alerts else None,
-                    meta=_age(pull.get("updated_at")),
+                    meta=_age(pull.updated_at),
                     state=Badge(checks.badge, checks.tone),
                 )
             )
@@ -414,9 +403,9 @@ class Repository:
             if update.repository == self.name:
                 apps.setdefault(update.number, []).extend((update.app, update.fixes_counted))
         for pull in self.update_pulls:
-            checks = pull_checks(pull)
-            opened = f"opened {when(pull['opened'])}" if pull["opened"] else ""
-            said = apps.get(pull.get("number"), ())
+            checks = pull_checks_of(pull)
+            opened = f"opened {when(pull.created_at)}" if pull.created_at else ""
+            said = apps.get(pull.number, ())
             rows.append(
                 _pull_row(pull, *said, checks.failing, checks.why, meta=opened, state=Badge(checks.badge, checks.tone))
             )
@@ -438,7 +427,10 @@ class Repository:
 
     @property
     def oldest_update_days(self) -> int | None:
-        return max((pull["age_days"] for pull in self.update_pulls if pull["age_days"] is not None), default=None)
+        """How many whole days the longest open update has been open."""
+
+        opened = [pull.created_at for pull in self.update_pulls if pull.created_at is not None]
+        return max((max(0, whole(at, timedelta(days=1))) for at in opened), default=None)
 
     @property
     def unmatched_alerts(self) -> list[dict[str, Any]]:
@@ -449,9 +441,9 @@ class Repository:
         update's branch or title, ignoring case.
         """
 
-        updates = [f"{pull.get('branch') or ''} {pull.get('title') or ''}".lower() for pull in self.update_pulls]
+        updates = [f"{pull.branch} {pull.title}".lower() for pull in self.update_pulls]
         found = []
-        for alert in self.record.get("dependabot_alerts") or ():
+        for alert in self.record.dependabot_alerts or ():
             package = str(alert.get("package") or "").lower()
             if not package or not any(package in text for text in updates):
                 found.append(alert)
@@ -459,7 +451,7 @@ class Repository:
 
     @property
     def open_alerts(self) -> int:
-        return sum(sum(counts.values()) for counts in (self.record.get("alerts") or {}).values())
+        return sum(sum(counts.values()) for counts in self.record.alerts.values())
 
     def alert_links(self, levels: Collection[str] = ()) -> tuple[ActionLink, ...]:
         """A link to GitHub's list of each part's open alerts, the part holding
@@ -467,7 +459,8 @@ class Repository:
 
         found = []
         for part, page in ALERT_PAGES.items():
-            held = [level for level, n in ((self.record.get("alerts") or {}).get(part.name) or {}).items() if n]
+            counts = next((counts for name, counts in self.record.alerts.items() if name == part.name), {})
+            held = [level for level, n in counts.items() if n]
             if held and (not levels or any(level in levels for level in held)):
                 link = read_link(f"alerts-{part.name}", part.label, f"{self.url}/security/{page}")
                 found.append((min(map(_severity_rank, held)), link))
@@ -492,13 +485,12 @@ class Repository:
         """Checks that run on a pull request but the default branch's rules do not
         require: the ones that could stop a merge and do not."""
 
-        rules = self.record.get("rules") or {}
-        required = set(rules.get("required_checks") or ())
-        return [name for name in self.record.get("pull_request_checks") or () if name not in required]
+        required = set((self.record.rules or {}).get("required_checks") or ())
+        return [name for name in self.record.pull_request_checks if name not in required]
 
     @property
     def production_environment(self) -> Mapping[str, Any] | None:
-        return next((item for item in self.record.get("environments") or () if item.get("name") == PRODUCTION), None)
+        return next((item for item in self.record.environments if item.get("name") == PRODUCTION), None)
 
     @property
     def production_verified(self) -> bool | None:
@@ -522,7 +514,7 @@ class Repository:
     def releases(self) -> tuple[Mapping[str, Any], ...]:
         """Production's deployments the reading keeps, newest first."""
 
-        return tuple(item for item in self.record.get("deployments") or () if item.get("environment") == PRODUCTION)
+        return tuple(item for item in self.record.deployments if item.get("environment") == PRODUCTION)
 
     @property
     def production(self) -> Mapping[str, Any] | None:
@@ -566,7 +558,7 @@ class Repository:
         """Whether the default branch has moved past what production runs: None
         when either commit was not read, so an unread deploy is never "current"."""
 
-        head, deployed = str((self.head or {}).get("sha", "")), str((self.production or {}).get("sha", ""))
+        head, deployed = str(self.record.head.get("sha", "")), str((self.production or {}).get("sha", ""))
         if not head or not deployed:
             return None
         return head != deployed
@@ -579,7 +571,7 @@ class Repository:
         """
 
         last: dict[str, tuple[Any, dict[str, Any]]] = {}
-        for item in self.record.get("artifacts") or ():
+        for item in self.record.artifacts:
             when = moment(item.get("expires_at", ""))
             name = item.get("name", "")
             if when is None or name not in names:
@@ -600,35 +592,36 @@ def repositories() -> dict[str, Repository]:
     return read_once("github_estate.repositories", _load)
 
 
-def _by_repository(kind: str) -> dict[str, list[Mapping[str, Any]]]:
-    """A kind's records by the repository each names."""
+def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: type[R]) -> dict[str, list[R]]:
+    """A kind's records by the repository each names, as its schema reads them."""
 
-    found: dict[str, list[Mapping[str, Any]]] = {}
+    found: dict[str, list[R]] = {}
     for snapshot in snapshots_of(kind):
-        for record in snapshot.records or ():
-            if isinstance(record, Mapping) and record.get("repository"):
-                found.setdefault(str(record["repository"]), []).append(record)
+        for record in stored_records(kind, snapshot.records):
+            if isinstance(record, shape) and record.repository:
+                found.setdefault(record.repository, []).append(record)
     return found
 
 
-def _newest_first(runs: list[Mapping[str, Any]]) -> tuple[Mapping[str, Any], ...]:
-    return tuple(sorted(runs, key=lambda run: str(run.get("created_at") or ""), reverse=True))
+def _newest_first(runs: list[WorkflowRunRecord]) -> tuple[WorkflowRunRecord, ...]:
+    return tuple(sorted(runs, key=lambda run: run.created_at.timestamp() if run.created_at else 0.0, reverse=True))
 
 
 def _load() -> dict[str, Repository]:
     found: dict[str, Repository] = {}
-    runs, pulls = _by_repository(WORKFLOW_RUN_KIND), _by_repository(PULL_REQUEST_KIND)
+    runs = _by_repository(WORKFLOW_RUN_KIND, WorkflowRunRecord)
+    pulls = _by_repository(PULL_REQUEST_KIND, PullRequestRecord)
     for snapshot in snapshots_of(REPOSITORY_KIND):
         refused_by_repo: dict[str, list[str]] = {}
         for item in snapshot.refused_parts:
             if isinstance(item, Mapping):
                 refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
-        for record in snapshot.records or ():
-            if isinstance(record, Mapping) and record.get("repository"):
-                name = str(record["repository"])
+        for record in stored_records(REPOSITORY_KIND, snapshot.records):
+            if isinstance(record, RepositoryRecord) and record.repository:
+                name = record.repository
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.
-                read_at = record_read_at(record) or snapshot.observed_at
+                read_at = record.read_at or snapshot.observed_at
                 found[name] = Repository(
                     name,
                     record,

@@ -356,12 +356,12 @@ func (m *Machine) mountpoint(ctx context.Context, volume Volume) (string, error)
 	return strings.TrimSpace(string(out)), nil
 }
 
-// schemaSnapshot is where a boot keeps the database before migrating it.
-func (m *Machine) schemaSnapshot(ctx context.Context) (string, error) {
+// dataDir is where the data volume is on this host, where the release phase
+// keeps the database before migrating it (SchemaSnapshot).
+func (m *Machine) dataDir(ctx context.Context) (string, error) {
 	for _, volume := range Volumes {
 		if volume.Target == "/data" {
-			data, err := m.mountpoint(ctx, volume)
-			return filepath.Join(data, SchemaSnapshot), err
+			return m.mountpoint(ctx, volume)
 		}
 	}
 	return "", errors.New("HQ declares no data volume")

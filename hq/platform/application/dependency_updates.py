@@ -18,7 +18,8 @@ from typing import Any
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
-from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY
+from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 
@@ -149,24 +150,19 @@ def last_run(repository: str) -> Run | None:
 def _last_runs() -> dict[str, Run]:
     found: dict[str, Run] = {}
     records = ProviderInventory.objects.filter(kind=KIND).values_list("records", flat=True).first()
-    for record in records or ():
-        started = moment(record.get("started_at"))
+    for record in (stored_record(KIND, each, DependencyRunRecord) for each in records or ()):
+        started = record.started_at
         if started is None:
             continue
-        for name in record.get("repositories") or ():
-            key = str(name).lower()
+        for name in record.repositories:
+            key = name.lower()
             if key not in found or found[key].started_at < started:
                 branches = tuple(
-                    Branch(
-                        str(each.get("branch", "")),
-                        str(each.get("result", "")),
-                        each.get("pull_request"),
-                        tuple(map(str, each.get("files") or ())),
-                    )
-                    for each in record.get("branches") or ()
-                    if str(each.get("repository", "")).lower() == key
+                    Branch(each.branch, each.result, each.pull_request, tuple(each.files))
+                    for each in record.branches
+                    if each.repository.lower() == key
                 )
-                found[key] = Run(str(record.get("outcome", "")), started, moment(record.get("finished_at")), branches)
+                found[key] = Run(record.outcome, started, record.finished_at, branches)
     return found
 
 

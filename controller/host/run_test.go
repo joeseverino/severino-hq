@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,6 +23,8 @@ type harness struct {
 	notes  []string
 	mu     sync.Mutex
 	run    *exec.Cmd
+	// migrating is the release phase's container.
+	migrating *exec.Cmd
 	// inspects counts the health reads, so a scenario can change HQ's
 	// health after the first.
 	inspects int
@@ -56,6 +59,17 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 			}
 			return exec.CommandContext(ctx, "/bin/sh", "-c", "echo "+health)
 		case "run":
+			if args[len(args)-1] == "release" {
+				script := "exit 0"
+				switch scenario {
+				case "unmigrated":
+					script = "exit 1"
+				case "stalled":
+					script = "exec sleep 10"
+				}
+				h.migrating = exec.CommandContext(ctx, "/bin/sh", "-c", script)
+				return h.migrating
+			}
 			script := `trap 'kill $!; exit 0' TERM; sleep 10 & wait`
 			switch scenario {
 			case "crash":
@@ -66,6 +80,10 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 			}
 			h.run = exec.CommandContext(ctx, "/bin/sh", "-c", script)
 			return h.run
+		case "rm":
+			if h.migrating != nil && h.migrating.Process != nil && slices.Contains(args, hostcore.Container+ReleaseSuffix) {
+				_ = h.migrating.Process.Kill()
+			}
 		case "stop":
 			if h.run != nil && h.run.Process != nil {
 				_ = h.run.Process.Signal(syscall.SIGTERM)
@@ -100,7 +118,7 @@ func newHarness(t *testing.T, scenario string) *harness {
 			h.notes = append(h.notes, state)
 			return nil
 		},
-		Poll: 20 * time.Millisecond, Await: 200 * time.Millisecond, Stop: 5 * time.Second,
+		Poll: 20 * time.Millisecond, Await: 200 * time.Millisecond, Stop: 5 * time.Second, Migrate: time.Minute,
 		Stdout: io.Discard, Stderr: io.Discard,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
@@ -229,6 +247,54 @@ func TestAContainerThatDiesFailsTheUnit(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "stopped on its own") {
 		t.Fatalf("a crash was not a failure: %v", err)
+	}
+}
+
+// Every start migrates in a release phase of its own before the web starts,
+// and a release phase that fails, or is still running at its bound, fails the
+// start with no web started; a stalled one prints its stacks first.
+func TestAStartMigratesBeforeTheWebAndAFailedMigrationStartsNone(t *testing.T) {
+	for _, tc := range []struct {
+		scenario, says string
+	}{
+		{"unmigrated", "failed"},
+		{"stalled", "timeout"},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			h := newHarness(t, tc.scenario)
+			h.runner.Migrate = 50 * time.Millisecond
+
+			err := h.runner.Run(context.Background())
+
+			if err == nil || !strings.Contains(err.Error(), tc.says) {
+				t.Fatalf("a release phase that %s started HQ: %v", tc.scenario, err)
+			}
+			calls := h.calls()
+			if strings.Contains(calls, "run --rm --name "+hostcore.Container+" ") {
+				t.Errorf("a web started on a database its release phase did not migrate:\n%s", calls)
+			}
+			stacks := "exec " + hostcore.Container + ReleaseSuffix + " sh -c " + stacksScript
+			if signaled := strings.Contains(calls, stacks); signaled != (tc.scenario == "stalled") {
+				t.Errorf("the stacks were asked for: %v, for a release phase that %s:\n%s", signaled, tc.scenario, calls)
+			}
+		})
+	}
+
+	h := newHarness(t, "healthy")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runner.Run(ctx) }()
+	for deadline := time.Now().Add(5 * time.Second); !h.ready() && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a requested stop is not a failure: %v", err)
+	}
+	calls := h.calls()
+	migrated, served := strings.Index(calls, "run --rm --name "+hostcore.Container+ReleaseSuffix+" "), strings.Index(calls, "run --rm --name "+hostcore.Container+" ")
+	if migrated < 0 || served < migrated {
+		t.Errorf("the web did not start after its release phase:\n%s", calls)
 	}
 }
 

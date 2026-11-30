@@ -49,7 +49,7 @@ from hq.platform.core.stalls import stall_watch
 lazy from hq.platform.application import plugins, roles
 lazy from hq.platform.core import append_only
 lazy from hq.platform.core.attribution import bind_this_thread, bound, command_operation, from_the_shell
-lazy from hq.platform.core.tests.browser import shards
+lazy from hq.platform.core.tests import shards
 
 
 def performance_cores() -> int | None:
@@ -387,6 +387,14 @@ def in_this_share(test: unittest.TestCase) -> bool:
     return not drives_a_browser(test) or shards.sweeps(test) or shards.runs_here(test.id())
 
 
+def in_this_suite_share(test: unittest.TestCase) -> bool:
+    """Whether a test of the whole suite runs in this job's share of the Test
+    job (``shards``): by its class, so a class sets up its data once."""
+
+    kind = type(test)
+    return not drives_a_browser(test) and shards.runs_here(f"{kind.__module__}.{kind.__qualname__}")
+
+
 def browser_failures() -> Path:
     """Where a browser run keeps the shots of what failed: in the checkout,
     since they outlive the run, in a folder of the task that ran it, so each
@@ -465,7 +473,7 @@ class SeverinoTestRunner(DiscoverRunner):
         tests = super().load_tests_for_label(label, discover_kwargs)
         if self.named:
             return self.test_suite(test for test in tests_in(tests) if in_this_share(test))
-        return self.test_suite(test for test in tests_in(tests) if not drives_a_browser(test))
+        return self.test_suite(test for test in tests_in(tests) if in_this_suite_share(test))
 
     def build_suite(self, test_labels=None, **kwargs):
         # A run with no labels is the whole suite: the host's and every

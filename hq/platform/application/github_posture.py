@@ -15,12 +15,14 @@ from typing import Any
 
 lazy from django.conf import settings
 
+from hq.domains.control_plane.observations.contract import stored_record
+from hq.domains.control_plane.observations.github import REPOSITORY_KIND, DeployKey, RepositoryAccess, RepositoryRecord
 from hq.domains.control_plane.secret_words import NAMED
 
 from .derivations import passed
 from .github_estate import Repository, repositories
 from .github_public import repository_key
-from .moments import Span, moment
+from .moments import Span
 from .standards import Check as _Check, Examples, Measurement, Reading, measure
 from .ui import ended
 
@@ -52,40 +54,36 @@ WIRED_SECRETS = frozenset({APP_KEY, APP_CLIENT_ID})
 _OWNER = {"login": "example", "role": "admin"}
 
 
-def _access(repo: Repository) -> dict[str, Any] | None:
-    return repo.record.get("access")
-
-
-def _on_access(test: Callable[[Repository, dict[str, Any]], bool]) -> Callable[[Repository], Reading]:
+def _on_access(test: Callable[[Repository, RepositoryAccess], bool]) -> Callable[[Repository], Reading]:
     """A check of the access reading, unavailable when it was not read."""
 
     def check(repo: Repository) -> Reading:
-        access = _access(repo)
+        access = repo.record.access
         return Reading.unavailable(ACCESS_UNREAD) if access is None else Reading.judged(test(repo, access))
 
     return check
 
 
-def _only_you(repo: Repository, access: dict[str, Any]) -> bool:
+def _only_you(repo: Repository, access: RepositoryAccess) -> bool:
     owner = repo.name.split("/", 1)[0].lower()
-    return all(item["login"].lower() == owner for item in access["collaborators"])
+    return all(item.login.lower() == owner for item in access.collaborators)
 
 
-def _keys_read_only(_repo: Repository, access: dict[str, Any]) -> bool:
-    return all(key["read_only"] for key in access["deploy_keys"])
+def _keys_read_only(_repo: Repository, access: RepositoryAccess) -> bool:
+    return all(key.read_only for key in access.deploy_keys)
 
 
-def _idle(key: dict[str, Any]) -> bool:
-    seen = moment(key.get("last_used") or key.get("created_at") or "")
+def _idle(key: DeployKey) -> bool:
+    seen = key.last_used or key.created_at
     return seen is not None and passed(seen + KEY_IDLE)
 
 
-def _keys_in_use(_repo: Repository, access: dict[str, Any]) -> bool:
-    return not any(_idle(key) for key in access["deploy_keys"])
+def _keys_in_use(_repo: Repository, access: RepositoryAccess) -> bool:
+    return not any(_idle(key) for key in access.deploy_keys)
 
 
 def _setting(name: str, *, expected: Any) -> Callable[[Repository], Reading]:
-    return _on_access(lambda _repo, access: access.get(name) == expected)
+    return _on_access(lambda _repo, access: getattr(access, name) == expected)
 
 
 # A variable is public configuration, printed unmasked; one named for a
@@ -103,18 +101,18 @@ def _secret_named(name: str) -> bool:
 
 
 def _secrets_in_variables(repo: Repository) -> tuple[str, ...]:
-    return tuple(name for name in repo.record.get("variables") or () if _secret_named(name))
+    return tuple(name for name in repo.record.variables or () if _secret_named(name))
 
 
 def _no_secret_variables(repo: Repository) -> Reading:
-    if repo.record.get("variables") is None:
+    if repo.record.variables is None:
         return Reading.unavailable("Its Actions variables have not been read")
     return Reading.judged(not _secrets_in_variables(repo))
 
 
 def _rule(name: str) -> Callable[[Repository], Reading]:
     def test(repo: Repository) -> Reading:
-        rules = repo.record.get("rules")
+        rules = repo.record.rules
         return (
             Reading.unavailable("Its rulesets have not been read")
             if rules is None
@@ -126,16 +124,17 @@ def _rule(name: str) -> Callable[[Repository], Reading]:
 
 def _security(name: str) -> Callable[[Repository], Reading]:
     def test(repo: Repository) -> Reading:
-        security = (_access(repo) or {}).get("security")
-        if not security:
+        access = repo.record.access
+        security = access.security if access is not None else None
+        if security is None or not security.model_fields_set:
             return Reading.unavailable("Its security settings have not been read")
-        return Reading.judged(security.get(name) == "enabled")
+        return Reading.judged(getattr(security, name) == "enabled")
 
     return test
 
 
 def _code_scanning(repo: Repository) -> Reading:
-    if "code_scanning" in (repo.record.get("alerts") or {}):
+    if "code_scanning" in repo.record.alerts:
         return Reading.met()
     return Reading.unavailable("No code scanning alerts have been read")
 
@@ -297,9 +296,9 @@ def _api(repo: Repository, method: str, path: str, *fields: str) -> str:
 def _others(repo: Repository) -> Runs:
     owner = repo.name.split("/", 1)[0].lower()
     return tuple(
-        (f"{repo.short}: remove {item['login']}", _api(repo, "DELETE", f"/collaborators/{item['login']}"))
-        for item in (_access(repo) or {}).get("collaborators", ())
-        if item["login"].lower() != owner
+        (f"{repo.short}: remove {item.login}", _api(repo, "DELETE", f"/collaborators/{item.login}"))
+        for item in (repo.record.access.collaborators if repo.record.access else ())
+        if item.login.lower() != owner
     )
 
 
@@ -314,22 +313,26 @@ def _writable_keys(repo: Repository) -> Runs:
     return tuple(
         (
             (
-                f"{repo.short}: delete the writable key {key['title']}, then add its public key back "
+                f"{repo.short}: delete the writable key {key.title}, then add its public key back "
                 f"with gh repo deploy-key add -R {repo.name}, which is read-only unless told otherwise"
             ),
-            _delete_key(repo, key["title"]),
+            _delete_key(repo, key.title),
         )
-        for key in (_access(repo) or {}).get("deploy_keys", ())
-        if not key["read_only"]
+        for key in _deploy_keys(repo)
+        if not key.read_only
     )
 
 
 def _idle_keys(repo: Repository) -> Runs:
     return tuple(
-        (f"{repo.short}: delete the unused key {key['title']}", _delete_key(repo, key["title"]))
-        for key in (_access(repo) or {}).get("deploy_keys", ())
+        (f"{repo.short}: delete the unused key {key.title}", _delete_key(repo, key.title))
+        for key in _deploy_keys(repo)
         if _idle(key)
     )
+
+
+def _deploy_keys(repo: Repository) -> tuple[DeployKey, ...]:
+    return repo.record.access.deploy_keys if repo.record.access else ()
 
 
 def _variables(repo: Repository) -> Runs:
@@ -403,7 +406,7 @@ def _pinning(repo: Repository) -> Runs:
     if pins_unread(repo):
         # Nothing to pin is not the same as not knowing what to pin.
         return ()
-    pins = repo.record.get("pins") or []
+    pins = repo.record.pins or []
     runs: list[tuple[str, str]] = []
     by_path: dict[str, list[dict[str, Any]]] = {}
     for pin in pins:
@@ -428,17 +431,17 @@ def _pinning(repo: Repository) -> Runs:
 
 
 def pins_unread(repo: Repository) -> bool:
-    return repo.record.get("pins") is None
+    return repo.record.pins is None
 
 
 def pins_unresolved(repo: Repository) -> tuple[str, ...]:
-    return tuple(sorted({str(pin.get("uses", "")) for pin in repo.record.get("pins") or () if not pin.get("sha")}))
+    return tuple(sorted({str(pin.get("uses", "")) for pin in repo.record.pins or () if not pin.get("sha")}))
 
 
 def calls_workflows(repo: Repository) -> tuple[str, ...]:
     """The workflows from other repositories this one calls, as its ``uses:`` lines name them."""
 
-    return tuple(repo.record.get("called_workflows") or ())
+    return tuple(repo.record.called_workflows or ())
 
 
 _ANALYSIS = "security_and_analysis[{}][status]=enabled"
@@ -521,7 +524,7 @@ def _intended(repo: Repository) -> dict[str, str]:
     unpinned names a workflow or action of the host's own repository."""
 
     host = _host()
-    pins = repo.record.get("pins") or ()
+    pins = repo.record.pins or ()
     if not host or repo.name.lower() == host or not pins:
         return {}
     if all(str(pin.get("uses", "")).lower().startswith(f"{host}/") for pin in pins):
@@ -546,7 +549,13 @@ def _offered(repo: Repository, check: _Check) -> bool:
 # default branch protected.
 EXAMPLES = Examples(
     checks=STANDARD,
-    subject=lambda record: Repository("example/alpha", record, None),
+    subject=lambda record: Repository(
+        "example/alpha",
+        stored_record(
+            REPOSITORY_KIND, {"connection_ref": "", "repository": "example/alpha", **record}, RepositoryRecord
+        ),
+        None,
+    ),
     kept={
         "private": False,
         "access": {

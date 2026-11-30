@@ -58,9 +58,13 @@ type Registry struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Projections   map[string]map[string]Entry `json:"projections"`
 	// RequiredAppVariables must each be set, and not empty, on the application
-	// environment item, or the render is refused naming the ones that are not.
+	// environment item, or the render is refused naming the ones that are not,
+	// and a release's rehearsal is refused before anything live is touched.
 	RequiredAppVariables []string `json:"required_app_variables"`
 }
+
+// RegistryFile is where a release's tree holds its registry.
+const RegistryFile = "hq/config/controller-connections.json"
 
 // RegistryVersion is the only registry version the renderer reads, as the
 // bridge contract states it.

@@ -11,18 +11,12 @@ trap 'rm -rf "${work}"' EXIT HUP INT TERM
 failures=0
 fail() { echo "FAIL $1" >&2; failures=$((failures + 1)); }
 
-# 1. A start collects nothing.
-if grep -v '^[[:space:]]*#' entrypoint.sh | grep -q collectstatic; then
-    fail "entrypoint.sh collects static files at container start"
-fi
-
-# 2. Every image build collects, as root, after the last thing it installs.
+# 1. Every image build collects, as root, after the last thing it installs.
 #    The last line of each build file that matters is the one that decides.
 collects_last() {
     file="$1"
     label="$2"
-    order="$(grep -nE 'collectstatic|^[[:space:]]*(COPY|USER)[[:space:]]' "${file}" |
-        grep -vE 'COPY --chown=severino:severino entrypoint\.sh' || true)"
+    order="$(grep -nE 'collectstatic|^[[:space:]]*(COPY|USER)[[:space:]]' "${file}" || true)"
     collect="$(printf '%s\n' "${order}" | grep -n 'collectstatic' | tail -n 1 | cut -d: -f1)"
     [ -n "${collect}" ] || { fail "${label} never collects its static files"; return 0; }
     after="$(printf '%s\n' "${order}" | sed -n "$((collect + 1)),\$p")"
@@ -57,7 +51,7 @@ for image in release candidate; do
         fail "composition/Dockerfile's ${image} collects over the host's assets rather than writing only what differs (composition/collectstatic.sh)"
 done
 
-# 3. The application's bytecode is compiled into the image, valid without a
+# 2. The application's bytecode is compiled into the image, valid without a
 #    timestamp, and every extension wheel is installed with its own.
 grep -q 'compileall .*--invalidation-mode unchecked-hash' Dockerfile ||
     fail "Dockerfile does not compile the application with hash-based bytecode"

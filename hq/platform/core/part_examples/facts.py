@@ -119,6 +119,15 @@ _WHOLE = """(facts) => [...document.querySelectorAll(facts)].flatMap((fact) => {
 
 
 FACTS_STATES = {
+    # One thing kept as two records: what they agree on said once, what one
+    # says apart under its name, and one with nothing apart its name alone.
+    "grouped": Example(
+        '{% section "Example machine" %}{% facts %}{% fact "Example settings" value="Applied and checked" %}'
+        '{% endfacts %}{% facts %}{% fact "Example changes" value="Read only" detail="An example reason" %}'
+        '{% heading %}<a href="/example/records/one/">example-record-one</a> {% muted %}Example device{% endmuted %}'
+        '{% endfacts %}{% facts %}{% heading %}<a href="/example/records/two/">example-record-two</a> '
+        "{% muted %}Example machine{% endmuted %}{% endfacts %}{% endsection %}"
+    ),
     # A detail line naming something longer than its cell, cut at its end on
     # one line and read whole from its tip, over a line opening a tip of its
     # own in a cell four share, so each must be a target clear of the other.

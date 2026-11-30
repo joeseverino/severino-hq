@@ -43,6 +43,43 @@ func TestTheContainerRunsUnprivilegedAndIsTheUnitsToRestart(t *testing.T) {
 	}
 }
 
+// The release phase runs on what the web runs on, with nothing but the
+// network taken away, and is the only container that keeps the database
+// before migrating it.
+func TestTheReleasePhaseRunsOnTheWebsOwnMountsWithNoNetwork(t *testing.T) {
+	web := Web{Image: "ghcr.io/example/hq@" + digest}
+	served, migrated := web.Args(), web.ReleaseArgs()
+	snapshot := "SEVERINO_SCHEMA_SNAPSHOT=/data/" + SchemaSnapshot
+
+	shared := func(args []string) []string {
+		var kept []string
+		for i := 0; i < len(args); i++ {
+			switch args[i] {
+			case "--name", "--network", "--health-start-period", "--health-start-interval":
+				i++
+			case "--env":
+				if args[i+1] != snapshot {
+					kept = append(kept, args[i], args[i+1])
+				}
+				i++
+			default:
+				kept = append(kept, args[i])
+			}
+		}
+		return kept
+	}
+	if got, want := shared(migrated), append(shared(served), "python", "manage.py", "release"); !slices.Equal(got, want) {
+		t.Errorf("the release phase does not run as the web does:\n%v\n%v", got, want)
+	}
+	joined := strings.Join(migrated, " ")
+	if !strings.Contains(joined, "--name "+hostcore.Container+ReleaseSuffix+" --network none") || !strings.Contains(joined, "--env "+snapshot) {
+		t.Errorf("the release phase is not a container of its own, with no network, keeping the database: %s", joined)
+	}
+	if strings.Contains(strings.Join(served, " "), snapshot) {
+		t.Errorf("the web keeps the database, which only the release phase migrates: %v", served)
+	}
+}
+
 func TestEveryVolumeIsMountedAndNoBindIsCreated(t *testing.T) {
 	args := Web{Image: "ghcr.io/example/hq@" + digest}.Args()
 

@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst
 
+from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
+
 from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
@@ -106,7 +108,7 @@ class AppUpdate:
     # clear of; and what the new pins bring of their own. Worst first.
     fixes: tuple[Mapping[str, Any], ...]
     brings: tuple[Mapping[str, Any], ...]
-    checks: Mapping[str, Any]
+    checks: Checks | None
     # What its update run said it could not update, while its checks fail.
     artifact_problem: tuple[str, ...]
     # Whether its Compose files loaded at base and head with every image
@@ -138,7 +140,7 @@ class AppUpdate:
 
     @property
     def checks_said(self) -> PullChecks:
-        return pull_checks({"checks": self.checks, "artifact_problem": self.artifact_problem})
+        return pull_checks(self.checks, self.artifact_problem)
 
     @property
     def publisher(self) -> str:
@@ -271,14 +273,14 @@ def _app_updates() -> tuple[AppUpdate, ...]:
     found = []
     for _name, repository in sorted(repositories().items()):
         checks = repository.pull_check_runs()
-        for pull in sorted(repository.update_pulls, key=lambda pull: -int(pull.get("number") or 0)):
-            for change in pull.get("apps") or ():
+        for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
+            for change in pull.apps or ():
                 app = str(change.get("app") or "")
                 files = {
                     _tail(path)
                     for path in (
                         *repository.compose,
-                        *(str(each.get("path") or "") for each in pull.get("files") or ()),
+                        *(each.path for each in pull.files or ()),
                     )
                     if _app(path) == app
                 }
@@ -288,7 +290,7 @@ def _app_updates() -> tuple[AppUpdate, ...]:
 
 def _update(
     repository: Repository,
-    pull: Mapping[str, Any],
+    pull: PullRequestRecord,
     change: Mapping[str, Any],
     files: set[str],
     running: list[Container],
@@ -319,28 +321,28 @@ def _update(
             fixes.setdefault(str(each.get("id", "")), each)
         for each in brought:
             brings.setdefault((str(each.get("id", "")), str(each.get("package", ""))), each)
-    changed = pull.get("files") or ()
-    named = {str(each.get("app") or "") for each in pull.get("apps") or ()}
+    changed = pull.files or ()
+    named = {str(each.get("app") or "") for each in pull.apps or ()}
     return AppUpdate(
         repository=repository.name,
-        number=int(pull.get("number") or 0),
-        url=str(pull.get("url") or ""),
-        title=str(pull.get("title") or ""),
-        head=str(pull.get("head") or ""),
+        number=pull.number,
+        url=pull.url,
+        title=pull.title,
+        head=pull.head,
         app=str(change.get("app") or ""),
         pins=pins,
         containers=moved,
         fixes=ranked(fixes.values()),
         brings=ranked(brings.values()),
-        checks=pull.get("checks") or {},
-        artifact_problem=tuple(pull.get("artifact_problem") or ()),
-        check_runs=checks.get(int(pull.get("number") or 0), ()),
+        checks=pull.checks,
+        artifact_problem=tuple(pull.artifact_problem),
+        check_runs=checks.get(pull.number, ()),
         readable=bool(change.get("read")),
         renovates=bool(repository.updater)
-        and pull.get("author") == repository.updater
-        and str(pull.get("head_repository") or "").casefold() == repository.name.casefold(),
-        within_apps=all(each.get("app") in named for each in changed),
-        whole=len(changed) == int(pull.get("changed_files") or 0),
+        and pull.author == repository.updater
+        and pull.head_repository.casefold() == repository.name.casefold(),
+        within_apps=all(each.app in named for each in changed),
+        whole=len(changed) == pull.changed_files,
     )
 
 
@@ -448,13 +450,6 @@ class UpdateState:
         flow, at = self.flow, self.flow.at
         ended = flow.next is None and (at is None or at.standing.state != FAILED)
         return bool(flow.steps) and (ended or (at is not None and at.by == PERSON and at.live))
-
-    @property
-    def follows(self) -> str:
-        """The read set its card is asked for again on while a step of its way,
-        or a part of one, is under way (``core.live``); "" while none is."""
-
-        return "estate" if self.flow.live else ""
 
     @property
     def flow(self) -> Sequence:
