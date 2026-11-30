@@ -1,5 +1,6 @@
 """Findings about the systemd units a machine runs for HQ: failed, not
-installed or enabled, not started, restarting, or unread.
+installed or enabled, not started, restarting, or unread; and a unit failed
+on a machine no controller reads, as the host health reading names it.
 
 A failed unit stays failed in its journal and nothing else notices. The rules
 name no unit, so one added to ``deploy/systemd`` is covered once installed.
@@ -18,13 +19,14 @@ from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 from ..action_links import ActionLink
 from ..moments import Span, moment, when
 from ..quoted import Quoted
-from ..reading_facts import OnEachMachine, ReadingRow, stated, unjudged
+from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
 from ..security import Capability
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
 from ..unit_flow import OVERDUE_AFTER, STALLED_RULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
+from .health import HostHealth
 from .model import (
     Finding,
     FindingEstate,
@@ -358,6 +360,38 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(found)
 
 
+# A unit systemd holds as failed on a machine as a run of the host health
+# playbook read it: names alone, so whether something starts it again is not known.
+_failed_by_name = OnEachMachine(
+    rule=FAILED,
+    row=HostHealth,
+    picked=lambda row: bool(row.units_failed),
+    severity=lambda _rows: Tone.SERIOUS,
+    claim=lambda rows: (
+        f"{rows[0].units_failed[0].said} failed"
+        if len(rows[0].units_failed) == 1
+        else f"{counted(len(rows[0].units_failed), 'unit')} failed"
+    ),
+    explanation=lambda rows: agreed(len(rows[0].units_failed), "It has not run since.", "None has run since."),
+    evidence=lambda row: tuple(("Job", unit.said) for unit in row.units_failed),
+    fixes=lambda node, row: tuple(
+        step
+        for unit in row.units_failed
+        for step in ByHand.on(
+            node.label, f"Start {unit.said} again", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
+        )
+    ),
+)
+
+
+def _any_failed(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A failed unit, from the controller's unit reading where it reads the
+    machine, else from the host health reading's names."""
+
+    read_units = {found.node.id for found in read(estate, UnitState)}
+    return (*_failed(estate), *(each for each in _failed_by_name(estate) if each.subject not in read_units))
+
+
 def _why(unit: UnitState) -> Quoted:
     """Why the unit's last run failed, as HQ's own program told systemd."""
 
@@ -611,14 +645,14 @@ CANNOT_CHECK = "HQ cannot check its units"
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         FAILED,
-        "HQ unit failed",
+        "Unit failed",
         Tone.SERIOUS,
-        _failed,
+        _any_failed,
         gathered=True,
         operator_action="Read the job's log on the machine, fix what it names, then start it again.",
         no_help_reason=cannot_run_commands(),
         bars={
-            Tone.SERIOUS: "a job nothing starts again on its own has failed",
+            Tone.SERIOUS: "a job failed that nothing is known to start again on its own",
             Tone.ATTENTION: "a scheduled job failed, which its timer runs again",
         },
     ),

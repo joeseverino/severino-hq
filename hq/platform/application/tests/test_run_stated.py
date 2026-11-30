@@ -6,7 +6,7 @@ each reading it stated with its records. Every procedure here is a synthetic
 
 from unittest import mock
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import OperationRequest, ProviderInventory
 
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..run_outcome import Ending, ended_as
@@ -17,6 +17,17 @@ FILESYSTEM = {"mount": "/", "free_bytes": 1024, "total_bytes": 4096, "read_at": 
 STATED = {
     "readings": {APP: {"host.filesystem": [FILESYSTEM], "host.reboot": [{"required": False}]}},
     "preview": {APP: ["would write /etc/example.conf"]},
+}
+HEALTH = {
+    "journal_errors": 2,
+    "journal_errors_by_unit": {"example-agent.service": 2},
+    "units_failed": ["example-agent.service"],
+    "upgrades_waiting": 4,
+    "security_upgrades": 1,
+    "sources_disabled": ["example-agent.sources.disabled"],
+    "clock_synchronized": True,
+    "ntp_enabled": True,
+    "uptime_seconds": 86400,
 }
 
 
@@ -103,3 +114,28 @@ class HeadlineTests(RunStatedTestCase):
 
         (found,) = [row for row in self.listed() if row.id == str(run.pk)]
         self.assertNotIn("example-app-left-alone", found.note)
+
+
+class KeptTests(RunStatedTestCase):
+    """A reading whose kind a run reads is kept in the readings store, one
+    record per machine by its name in the run; any other stays on the run."""
+
+    def test_a_reading_a_run_reads_is_kept_by_its_machine_and_no_other_kind_is(self):
+        run = self.claimed(self.run_of(APP))
+
+        self.report(run, {"readings": {APP: {"host.health": [HEALTH], "host.filesystem": [FILESYSTEM]}}})
+
+        (record,) = ProviderInventory.objects.get(kind="host.health").records
+        self.assertEqual(record["machine"], APP)
+        self.assertEqual(record["units_failed"], ["example-agent.service"])
+        self.assertFalse(ProviderInventory.objects.filter(kind="host.filesystem").exists())
+
+    def test_a_record_short_of_a_field_is_left_out_never_read_as_zero(self):
+        run = self.claimed(self.run_of(APP))
+        short = {name: value for name, value in HEALTH.items() if name != "security_upgrades"}
+
+        self.report(run, {"readings": {APP: {"host.health": [short]}}})
+
+        run.refresh_from_db()
+        self.assertEqual(run.state, OperationRequest.State.SUCCEEDED)
+        self.assertFalse(ProviderInventory.objects.filter(kind="host.health").exists())

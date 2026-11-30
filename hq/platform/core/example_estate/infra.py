@@ -3,6 +3,7 @@ the connections HQ reads them through."""
 
 from datetime import timedelta
 
+from django.utils import timezone
 from django.utils.timezone import localtime
 
 from hq.domains.control_plane.models import (
@@ -19,7 +20,7 @@ from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.platform.application import cadence
 from hq.platform.application.conditions import READY
-from hq.platform.application.inventory import keep
+from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
@@ -333,6 +334,36 @@ def edge():
         },
     )
     _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
+    # Two weeks after a release upgrade disabled its agent's package source:
+    # the agent's update job failing on it, and security upgrades waiting.
+    stated_health(
+        EDGE,
+        journal_errors=3,
+        journal_errors_by_unit={"example-agent-update.service": 3},
+        units_failed=["example-agent-update.service"],
+        upgrades_waiting=14,
+        security_upgrades=5,
+        sources_disabled=["example-agent.sources.disabled"],
+    )
+
+
+def stated_health(machine, **said):
+    """What a run of the host health playbook stated of ``machine`` two hours
+    ago: up two weeks with its clock kept, and what ``said`` adds."""
+
+    record = {
+        "journal_errors": 0,
+        "journal_errors_by_unit": {},
+        "units_failed": [],
+        "upgrades_waiting": 0,
+        "security_upgrades": 0,
+        "sources_disabled": [],
+        "clock_synchronized": True,
+        "ntp_enabled": True,
+        "uptime_seconds": 14 * 86400,
+        **said,
+    }
+    keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - timedelta(hours=2))
 
 
 # Two host-network containers on the machine started only on demand, each
@@ -469,6 +500,9 @@ def host():
     }
     store("host.reboot", restart)
     store("host.edge_reboot", {"connection_ref": SSH, **restart})
+    # The machine's units are the controller's to judge; the playbook's
+    # reading of it says what else it found.
+    stated_health(MACHINE, upgrades_waiting=3)
 
     # A root a build has all but filled, beside a roomy boot partition.
     store(

@@ -35,7 +35,7 @@ from . import agent_access
 from .adoption import manages_through, observes_only
 from .conditions import DRIFTED, PROBLEMS, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import read_as, read_since, strike_removed
+from .inventory import keep_stated, read_as, read_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
@@ -707,8 +707,9 @@ def _stated_bytes(stated: dict[str, Any]) -> int:
 
 
 def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
-    """Record how a run ended, as evidence on the run alone, struck of
-    secrets, beside the tasks its renewals held (``renew_operation``).
+    """Record how a run ended, as evidence on the run, struck of secrets,
+    beside the tasks its renewals held (``renew_operation``), and keep each
+    reading it stated that a run reads (``inventory.keep_stated``).
 
     What its playbook stated is struck again here, so one built outside a
     request holds no secret either.
@@ -720,6 +721,7 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
         result[LEFT_OUT] = report.message
     if report.stated:
         result["stated"] = struck(report.stated, declared_names())[0]
+        keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
     ending = (report.outcome or {}).get("ending")
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:

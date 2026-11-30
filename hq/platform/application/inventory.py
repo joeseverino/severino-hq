@@ -184,6 +184,27 @@ def keep(
     )
 
 
+def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime) -> None:
+    """Keep each reading a run stated whose kind a run reads (``read_by``
+    "run"), one record per machine, named by the machine's name in the run.
+
+    A run states only of its own machines (``controller._hold_stated``), so
+    a worker misstates only the machines of the runs it claims, and only the
+    kinds a run reads. A record its kind's schema refuses is left out, never
+    kept as a zero.
+    """
+
+    for machine, kinds in readings.items():
+        for kind, records in kinds.items():
+            reading = OBSERVATIONS.get(kind)
+            if reading is None or reading.read_by != "run":
+                continue
+            for record in records:
+                held = {**record, "machine": machine}
+                if not reading.clean([held])[1]:
+                    keep(kind, "machine", held, read_at=read_at)
+
+
 def _record_report(kind: str, report: dict[str, Any], controller_id: str, observed_at: datetime) -> ProviderInventory:
     """Store what one kind's report says, keeping the last records when the
     provider could not be reached, and log a change in records worth one."""

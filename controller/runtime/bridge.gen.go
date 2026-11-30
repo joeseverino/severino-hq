@@ -1069,6 +1069,7 @@ const (
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
 	ResourceKindHostFilesystem               ResourceKind = "host.filesystem"
 	ResourceKindHostFirewall                 ResourceKind = "host.firewall"
+	ResourceKindHostHealth                   ResourceKind = "host.health"
 	ResourceKindHostPerimeter                ResourceKind = "host.perimeter"
 	ResourceKindHostReboot                   ResourceKind = "host.reboot"
 	ResourceKindHostRehearsal                ResourceKind = "host.rehearsal"
@@ -1184,6 +1185,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindHostFilesystem:
 		return true
 	case ResourceKindHostFirewall:
+		return true
+	case ResourceKindHostHealth:
 		return true
 	case ResourceKindHostPerimeter:
 		return true

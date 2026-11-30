@@ -43,6 +43,7 @@ lazy from . import certificate_expiry, reading_facts, tailnet_device_findings
 lazy from .findings import (
     contradiction as contradiction_findings,
     filesystem as filesystem_findings,
+    health as health_findings,
     reboot as reboot_findings,
     render_status as render_status_findings,
     unit as unit_findings,
@@ -534,6 +535,7 @@ def _derived_from_readings(nodes, estate: _Estate) -> None:
             filesystem_findings.FilesystemSpace,
             reboot_findings.RebootState,
             reboot_findings.EdgeRebootState,
+            health_findings.HostHealth,
         ),
     )
     tailnet_device_findings.add(nodes, estate.machine)
@@ -625,6 +627,13 @@ def _readers(joined: Joined, by_ref, by_provider, nodes, machine: Callable[[Any]
             ),
         )
         return (node_id,)
+    if joined.spec.read_by == "run":
+        # A run reads a machine through the worker's own login to it, drawn as
+        # the SSH connections that are that machine; none stands for it else.
+        about = {machine(name) for name in joined.machines} - {""}
+        return tuple(
+            node_id for node_id in by_provider.get("ssh", ()) if machine(nodes[node_id].connection_ref) in about
+        )
     if joined.connection_ref and joined.connection_ref in by_ref:
         return tuple(by_ref[joined.connection_ref])
     found = by_provider.get(joined.spec.provider, [])
