@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,7 +51,8 @@ func sealedArtifact(t *testing.T, logs map[string]string, to ...age.Recipient) s
 // A failed job's sealed failure logs say why it failed: the controller opens
 // the artifact with the identity its connection holds, in memory, and keeps
 // each log's last lines; one sealed to other keys alone says nothing and
-// refuses nothing.
+// refuses nothing. Either is read whole and never asked again; a download
+// GitHub refuses is a refused part, asked again on the next read.
 func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 	controller, err := age.GenerateHybridIdentity()
 	if err != nil {
@@ -64,11 +66,12 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 	suite.WriteString("\nFAIL: test_composes (example.alpha.tests.CompositionTests)\nAssertionError: example.alpha is not installed\n")
 	logs := map[string]string{"composed-suite.log": suite.String(), "image-health.log": "\x1b[31merror\x1b[0m: the container exited\n", "empty.log": "\n"}
 	for _, test := range []struct {
-		name string
-		to   []age.Recipient
-		want []GitHubWithheld
+		name    string
+		to      []age.Recipient
+		refused int
+		want    []GitHubWithheld
 	}{
-		{"sealed to the controller and the operator", []age.Recipient{operator.Recipient(), controller.Recipient()}, []GitHubWithheld{
+		{"sealed to the controller and the operator", []age.Recipient{operator.Recipient(), controller.Recipient()}, 0, []GitHubWithheld{
 			{Name: "composed-suite.log", Log: append(
 				slices.Collect(func(yield func(string) bool) {
 					for i := githubLogLines + 2; i < githubLogLines*2; i++ {
@@ -80,7 +83,8 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 			)},
 			{Name: "image-health.log", Log: []string{"error: the container exited"}},
 		}},
-		{"sealed to the operator alone", []age.Recipient{operator.Recipient()}, nil},
+		{"sealed to the operator alone", []age.Recipient{operator.Recipient()}, 0, nil},
+		{"a download GitHub refuses", []age.Recipient{controller.Recipient()}, http.StatusBadGateway, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			routes := githubRepositoryRoutes()
@@ -96,15 +100,19 @@ func TestAFailedJobsSealedLogsSayWhy(t *testing.T) {
 			h.r.Supplied = supplied(app)
 			h.stepLog(81, 4, githubLog("##[error]The admitted set does not compose. The reason is in this run's sealed failure logs."))
 			h.signed("/repos/example/app/actions/artifacts/11/zip", sealedArtifact(t, logs, test.to...))
+			if test.refused != 0 {
+				h.refuse(githubLogHost, "/signed/repos/example/app/actions/artifacts/11/zip?sig=example", test.refused)
+			}
 			record, refused := readRepository(t, h)
 
-			if got := record.Checks.Failures["Build HQ"].Withheld; !slices.EqualFunc(got, test.want, func(a, b GitHubWithheld) bool {
+			failure := record.Checks.Failures["Build HQ"]
+			if !slices.EqualFunc(failure.Withheld, test.want, func(a, b GitHubWithheld) bool {
 				return a.Name == b.Name && slices.Equal(a.Log, b.Log)
 			}) {
-				t.Errorf("withheld %q", got)
+				t.Errorf("withheld %q", failure.Withheld)
 			}
-			if len(refused) != 0 {
-				t.Errorf("refused %+v", refused)
+			if asked := test.refused != 0; (len(refused) != 0) != asked || (failure.Job == 0) != asked {
+				t.Errorf("job %d, refused %+v", failure.Job, refused)
 			}
 			for _, call := range h.recorded() {
 				if call.host == githubLogHost && call.auth != "" {

@@ -29,9 +29,9 @@ import (
 // GitHub's log marks there, the step's last lines of output before it, the
 // annotations its check run carries, and what it sealed (github_sealed.go).
 // A log GitHub would not hand out leaves the error and lines unsaid, and is a
-// refused job_logs part. Job is the job's id once its log was read: a job that
-// ended never changes, so HQ's plan hands the failure back by it and no later
-// read asks again.
+// refused job_logs part. Job is the job's id once its log and sealed logs were
+// both read: a job that ended never changes, so HQ's plan hands the failure
+// back by it and no later read asks again.
 type GitHubFailure struct {
 	Step        string             `json:"step"`
 	Error       string             `json:"error"`
@@ -94,15 +94,16 @@ func (g *githubRepository) failure(ctx context.Context, job int) (GitHubFailure,
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
 			return found, nil
 		}
-		found.Error, found.Log, found.Job = said, lines, job
+		found.Error, found.Log = said, lines
 		withheld, err := g.withheld(ctx, job)
 		if limited, ok := errors.AsType[*ProviderError](err); ok && limited.Limited {
 			return found, err
 		}
 		if err != nil {
 			refuse(ctx, runtime.PartJobLogs, g.c.ref, g.name, err)
+			return found, nil
 		}
-		found.Withheld = withheld
+		found.Withheld, found.Job = withheld, job
 		return found, nil
 	}
 	return GitHubFailure{}, nil
