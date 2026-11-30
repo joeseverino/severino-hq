@@ -26,8 +26,8 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import (
-    OBSERVATION_KINDS,
     PROVIDERS,
+    STORED_KINDS,
     observation,
     read_spec,
     record_spec,
@@ -105,9 +105,12 @@ def record_inventory(
     observed_at = _read_at(controller_id)
     stored = []
     summary: dict[str, dict[str, Any]] = {}
+    # A reading since removed leaves its last snapshot, which every reader of
+    # the stored snapshots would show as current.
+    ProviderInventory.objects.exclude(kind__in=STORED_KINDS).delete()
     # Each member is read as the type the contract gives it.
     for kind, report in sorted(payload.items()):
-        if kind not in PROVIDERS and kind not in OBSERVATION_KINDS:
+        if kind not in STORED_KINDS:
             # A controller ahead of this HQ. Ignored rather than rejected: the
             # rest of the sweep is still true, and refusing it would make a
             # controller upgrade take the whole inventory down.

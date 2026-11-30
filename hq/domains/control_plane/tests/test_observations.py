@@ -121,6 +121,13 @@ class IngestTests(TestCase):
         self.assertEqual(stored.records, [])
         self.assertIn("did not match", stored.error)
 
+    def test_a_sweep_deletes_the_snapshot_of_a_reading_since_removed(self):
+        ProviderInventory.objects.create(kind="example.removed", records=[])
+
+        self._sweep([])
+
+        self.assertFalse(ProviderInventory.objects.filter(kind="example.removed").exists())
+
 
 class NotConnectedIngestTests(TestCase):
     def test_not_connected_is_stored(self):

@@ -25,7 +25,7 @@ from .observations import OBSERVATIONS
 from .provider_adapters import ADMITTED, CONNECTIONS, INBOUND
 from .provider_adapters.contracts import FAILURES, REFUSALS
 from .provider_spec import ConnectionShape, SharedValue
-from .providers import OBSERVATION_KINDS, PROVIDERS
+from .providers import STORED_KINDS
 from .reading_parts import parts_of
 lazy from .models import InboundSource
 
@@ -88,11 +88,11 @@ def _enumeration(description: str, values: Iterable[str], prefix: str, *, blank:
 def swept_kinds() -> list[str]:
     """Every kind a controller reads in a sweep (``cadence.swept``)."""
 
-    return sorted(kind for kind in {*OBSERVATIONS, *PROVIDERS} if swept(kind))
+    return sorted(kind for kind in STORED_KINDS if swept(kind))
 
 
 def _enumerations() -> dict[str, dict[str, Any]]:
-    kinds = sorted(set(PROVIDERS) | set(OBSERVATION_KINDS))
+    kinds = sorted(STORED_KINDS)
     parts = sorted({part for kind in kinds for part in parts_of(kind)})
     return {
         "ResourceKind": _enumeration(
