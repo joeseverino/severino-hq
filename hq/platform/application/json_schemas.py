@@ -7,6 +7,7 @@ given at a use into the alias's definition.
 """
 
 import copy
+import dataclasses
 import functools
 import re
 from collections.abc import Iterable, Iterator, Mapping
@@ -92,6 +93,8 @@ class PublishedSchema(GenerateJsonSchema):
         written = _untitled(super().dataclass_schema(schema), schema["cls"])
         if self.mode == "serialization":
             written["additionalProperties"] = False
+        if self.refers_inherited:
+            self._refer_inherited(written, schema["cls"])
         return written
 
     @override
@@ -226,13 +229,17 @@ class DocumentSchema(PublishedSchema):
 _INHERITED = "hq_inherited"
 
 
-def _keys(typed_dict: Any) -> frozenset[str]:
-    return typed_dict.__required_keys__ | typed_dict.__optional_keys__
+def _keys(kind: Any) -> frozenset[str]:
+    if dataclasses.is_dataclass(kind):
+        return frozenset(field.name for field in dataclasses.fields(kind))
+    return kind.__required_keys__ | kind.__optional_keys__
 
 
 def _ancestors(cls: type) -> list[type]:
-    """Each TypedDict ``cls`` extends, its own bases first."""
+    """Each TypedDict or dataclass ``cls`` extends, its own bases first."""
 
+    if dataclasses.is_dataclass(cls):
+        return [base for base in cls.__mro__[1:] if dataclasses.is_dataclass(base)]
     found: list[type] = []
     waiting = list(get_original_bases(cls))
     while waiting:

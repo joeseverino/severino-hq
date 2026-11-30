@@ -89,8 +89,9 @@ NODE_KIND_ORDER = {
 
 
 @dataclass(frozen=True, slots=True)
-class TopologyNode:
-    """One addressable thing in the derived topology."""
+class TopologyRecord:
+    """One addressable thing in the derived topology: a node, or a record of
+    the real thing a node is, which that node holds."""
 
     id: Annotated[
         str,
@@ -234,17 +235,23 @@ class TopologyNode:
             "its connection family's own."
         ),
     ] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TopologyNode(TopologyRecord):
+    """One node of the map."""
+
     # One real thing is one node however many providers keep a record of it.
     records: Annotated[
-        tuple[TopologyNode, ...],
+        tuple[TopologyRecord, ...],
         Describe(
             "Each record HQ keeps of the thing this node is, such as a machine's declaration and its "
-            "tailnet device, as a `resource` node of its own; empty on a node that is itself a record."
+            "tailnet device; empty on a node that is itself a record."
         ),
     ] = ()
 
     @property
-    def held(self) -> tuple[TopologyNode, ...]:
+    def held(self) -> tuple[TopologyRecord, ...]:
         """Every record this node stands for: those attached to it, or itself
         where it is a record. What a reader of HQ's records iterates."""
 

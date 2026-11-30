@@ -15,7 +15,6 @@ from django.utils.text import Truncator
 
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
-from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
 
@@ -239,36 +238,24 @@ def expiry_of(resource) -> ExpiryWindow | None:
     )
 
 
-def _consumers(resource) -> tuple[dict[str, Any] | None, tuple[dict[str, Any], ...], str]:
-    """``(resolved spec, consumers with their observed names, error)`` of a certificate."""
+def _resolved(resource) -> tuple[dict[str, Any] | None, dict[str, list[str]], str]:
+    """``(resolved spec, names checked at each connection, error)`` of a certificate."""
 
     if resource.kind != CERTIFICATE_KIND:
-        return None, (), ""
+        return None, {}, ""
     try:
         resolved = controller_contract(resource)["resource"]["spec"]
     except (KeyError, ValueError) as exc:
-        return resource.spec, (), str(exc)
+        return resource.spec, {}, str(exc)
     observed: dict[str, set[str]] = {}
     for observation in resource.status.get("consumers", []):
         observed.setdefault(observation.get("consumer", ""), set()).add(observation.get("domain", ""))
-    targets = {
-        target.spec.get("connection_ref"): target.key
-        for target in ManagedResource.objects.filter(kind=DELIVERY_TARGET_KIND, enabled=True)
-    }
-    consumers = tuple(
-        {
-            **consumer,
-            "url": (
-                entity_link("resource", targets[consumer["connection_ref"]]).url
-                if consumer.get("connection_ref") in targets
-                else ""
-            ),
-            "display_domains": sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
-            or consumer.get("verify_domains", []),
-        }
+    checked = {
+        consumer["connection_ref"]: sorted(domain for domain in observed.get(consumer["name"], set()) if domain)
+        or consumer.get("verify_domains", [])
         for consumer in resolved.get("consumers", ())
-    )
-    return resolved, consumers, ""
+    }
+    return resolved, checked, ""
 
 
 def listed(resource: ManagedResource, machines=None, at=None, targets=None) -> ManagedResourceListed:
@@ -324,7 +311,7 @@ class ResourceContext:
     expiry: ExpiryWindow | None
     awaiting_approval: tuple[Any, ...]
     resolved_spec: dict[str, Any] | None
-    display_consumers: tuple[dict[str, Any], ...]
+    checked: dict[str, list[str]]
     resolution_error: str
     # A certificate's services, and its names nothing is served under.
     certificate_use: Any = None
@@ -370,16 +357,7 @@ class ResourceContext:
                 if resolved is not None
                 else None
             ),
-            "consumers": [
-                {
-                    "name": consumer.get("name", ""),
-                    "kind": consumer.get("kind", ""),
-                    "domains": list(consumer.get("display_domains") or ()),
-                    "connection_ref": consumer.get("connection_ref", ""),
-                    "url": consumer.get("url", ""),
-                }
-                for consumer in self.display_consumers
-            ],
+            "checked": self.checked,
             "resolution_error": self.resolution_error,
             "used_by": list(self.certificate_use.used_by) if self.certificate_use else [],
             "unused_names": list(self.certificate_use.unused) if self.certificate_use else [],
@@ -431,7 +409,7 @@ def capabilities_of(resource: ManagedResource) -> ResourceCapabilities:
 def resource_context(resource: ManagedResource) -> ResourceContext:
     """Every fact HQ derives about one resource, derived once."""
 
-    resolved, consumers, error = _consumers(resource)
+    resolved, checked, error = _resolved(resource)
     return ResourceContext(
         resource=resource,
         capabilities=capabilities_of(resource),
@@ -441,7 +419,7 @@ def resource_context(resource: ManagedResource) -> ResourceContext:
         expiry=expiry_of(resource),
         awaiting_approval=awaiting_approval(resource.key),
         resolved_spec=resolved,
-        display_consumers=consumers,
+        checked=checked,
         resolution_error=error,
         certificate_use=_certificate_use(resource, resolved),
     )

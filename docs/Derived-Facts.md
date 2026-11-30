@@ -535,7 +535,8 @@ reference as Backstage names one), and the record attaches to that node's
 `records`, keeping its own revision, state and facts. A machine holds its
 declaration and its tailnet device, a domain its zone record, and a
 certificate its own record and each record of where it is installed, with an
-`installs` edge to each connection an install goes through. A finding about an
+`installs` edge to each connection its `install_on` names, the one edge
+between the two. A finding about an
 attached record sits on the node, naming the record as its part. A record
 whose provider declares nothing is a node of its own: a service is served
 through its DNS records, proxy hosts and routes, which may serve several

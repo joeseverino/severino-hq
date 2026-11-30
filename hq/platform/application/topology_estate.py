@@ -15,7 +15,6 @@ from typing import Any
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.adguard import QUERY_KIND
-from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 from hq.domains.control_plane.providers import PROVIDERS, record_spec
 lazy from hq.domains.control_plane.observations.contract import container_key
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
@@ -286,15 +285,18 @@ def _certificates(nodes, estate: _Estate, resources) -> None:
 
 
 def _installs(nodes, edges, resources) -> None:
-    """A certificate to each connection one of its install records names."""
+    """A certificate to each connection it is installed through (its
+    ``install_on``), as the one edge between the two: the reads edge an
+    install record brought along says less."""
 
-    holders = {record.id: node.id for node in nodes.values() if node.kind == "certificate" for record in node.records}
     by_ref, _by_provider = _reader_index(nodes)
     for resource in resources:
-        certificate = holders.get(Kind.RESOURCE.of(resource.key))
-        if certificate is None or resource.kind != DELIVERY_TARGET_KIND:
-            continue
-        for connection_id in by_ref.get(str((resource.spec or {}).get("connection_ref", "")), ()):
+        certificate = Kind.CERTIFICATE.of(resource.key)
+        refs = (resource.spec or {}).get("install_on") or () if certificate in nodes else ()
+        for connection_id in (each for ref in refs for each in by_ref.get(ref, ())):
+            pair = {certificate, connection_id}
+            for said in [key for key, edge in edges.items() if {edge.source, edge.target} == pair]:
+                del edges[said]
             relation = edge_between(certificate, connection_id, "installs")
             edges[relation.id] = relation
 

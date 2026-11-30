@@ -93,7 +93,7 @@ def declare():
         spec={
             "certificate_name": CERTIFICATE,
             "domains": [f"*.{ZONE}"],
-            "install_on": [PROXY_REF],
+            "install_on": [PROXY_REF, SSH, "onepassword"],
             "renewal_window_days": 30,
         },
     )

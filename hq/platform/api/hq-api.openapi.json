@@ -1560,12 +1560,7 @@
               "certificate.certificate_name",
               "certificate.renewal_window_days",
               "certificate.domains",
-              "consumers",
-              "consumers.name",
-              "consumers.kind",
-              "consumers.domains",
-              "consumers.connection_ref",
-              "consumers.url",
+              "checked",
               "resolution_error",
               "used_by",
               "unused_names",
@@ -10379,63 +10374,6 @@
           },
           "status_label": {
             "$ref": "#/components/schemas/ConnectionStandingRow/properties/status_label"
-          }
-        },
-        "type": "object"
-      },
-      "ConsumerPart": {
-        "additionalProperties": false,
-        "properties": {
-          "connection_ref": {
-            "description": "The connection that installs it there, by ref; empty for none.",
-            "type": "string"
-          },
-          "domains": {
-            "description": "The names checked there: those last read, else those it is told to check.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "description": "What kind of place it is.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Where the certificate is installed, by the name its declaration gives it.",
-            "type": "string"
-          },
-          "url": {
-            "description": "The page in HQ of the record that delivers it there; empty for none.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "domains",
-          "connection_ref",
-          "url"
-        ],
-        "type": "object"
-      },
-      "ConsumerPartPartial": {
-        "additionalProperties": false,
-        "properties": {
-          "connection_ref": {
-            "$ref": "#/components/schemas/ConsumerPart/properties/connection_ref"
-          },
-          "domains": {
-            "$ref": "#/components/schemas/ConsumerPart/properties/domains"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ConsumerPart/properties/kind"
-          },
-          "name": {
-            "$ref": "#/components/schemas/ConsumerPart/properties/name"
-          },
-          "url": {
-            "$ref": "#/components/schemas/ConsumerPart/properties/url"
           }
         },
         "type": "object"
@@ -20287,15 +20225,18 @@
             ],
             "description": "A certificate as the controller resolves it; null for anything else."
           },
+          "checked": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "The names checked where a certificate is installed, by the connection that installs it there: those last read, else those it is told to check. Where it is installed is the map's `installs` edges.",
+            "type": "object"
+          },
           "conditions": {
             "$ref": "#/components/schemas/ManagedResourceItem/properties/conditions"
-          },
-          "consumers": {
-            "description": "Where a certificate is installed.",
-            "items": {
-              "$ref": "#/components/schemas/ConsumerPart"
-            },
-            "type": "array"
           },
           "enabled": {
             "$ref": "#/components/schemas/ManagedResourceRow/properties/enabled"
@@ -20446,7 +20387,7 @@
           "expiry",
           "awaiting_approval",
           "certificate",
-          "consumers",
+          "checked",
           "resolution_error",
           "used_by",
           "unused_names",
@@ -20480,15 +20421,11 @@
             ],
             "description": "A certificate as the controller resolves it; null for anything else."
           },
+          "checked": {
+            "$ref": "#/components/schemas/ManagedResourceRecord/properties/checked"
+          },
           "conditions": {
             "$ref": "#/components/schemas/ManagedResourceItemPartial/properties/conditions"
-          },
-          "consumers": {
-            "description": "Where a certificate is installed.",
-            "items": {
-              "$ref": "#/components/schemas/ConsumerPartPartial"
-            },
-            "type": "array"
           },
           "enabled": {
             "$ref": "#/components/schemas/ManagedResourceRowPartial/properties/enabled"
@@ -32971,7 +32908,129 @@
       },
       "TopologyNode": {
         "additionalProperties": false,
-        "description": "One addressable thing in the derived topology.",
+        "description": "One node of the map.",
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/actions"
+          },
+          "connection_ref": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/connection_ref"
+          },
+          "controller_id": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/controller_id"
+          },
+          "declared_revision": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/declared_revision"
+          },
+          "detail": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/detail"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/facts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/kind"
+          },
+          "kind_key": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/kind_key"
+          },
+          "label": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/label"
+          },
+          "managed": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/managed"
+          },
+          "name": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/name"
+          },
+          "observed_at": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/observed_at"
+          },
+          "observed_revision": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/observed_revision"
+          },
+          "on_demand": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/on_demand"
+          },
+          "pageviews": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/pageviews"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/provider"
+          },
+          "read_capabilities": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/read_capabilities"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/reason"
+          },
+          "records": {
+            "default": [],
+            "description": "Each record HQ keeps of the thing this node is, such as a machine's declaration and its tailnet device; empty on a node that is itself a record.",
+            "items": {
+              "$ref": "#/components/schemas/TopologyRecord"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/status"
+          },
+          "status_label": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/status_label"
+          },
+          "subtitle": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/subtitle"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/summary"
+          },
+          "unconfirmed_fields": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/unconfirmed_fields"
+          },
+          "url": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/url"
+          },
+          "visits": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/visits"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "subtitle",
+          "name",
+          "summary",
+          "status",
+          "status_label",
+          "detail",
+          "url",
+          "kind_key",
+          "provider",
+          "connection_ref",
+          "controller_id",
+          "observed_at",
+          "declared_revision",
+          "observed_revision",
+          "reason",
+          "managed",
+          "on_demand",
+          "unconfirmed_fields",
+          "facts",
+          "pageviews",
+          "visits",
+          "actions",
+          "read_capabilities",
+          "records"
+        ],
+        "type": "object"
+      },
+      "TopologyRecord": {
+        "additionalProperties": false,
+        "description": "One addressable thing in the derived topology: a node, or a record of\nthe real thing a node is, which that node holds.",
         "properties": {
           "actions": {
             "default": [],
@@ -33097,14 +33156,6 @@
             "description": "The reason on its current condition, verbatim. A live read sets it, or applying HQ's copy before a read confirms it.",
             "type": "string"
           },
-          "records": {
-            "default": [],
-            "description": "Each record HQ keeps of the thing this node is, such as a machine's declaration and its tailnet device, as a `resource` node of its own; empty on a node that is itself a record.",
-            "items": {
-              "$ref": "#/components/schemas/TopologyNode"
-            },
-            "type": "array"
-          },
           "status": {
             "default": "neutral",
             "description": "How it stands: `serious`, `attention`, `neutral` or `good`.",
@@ -33176,8 +33227,7 @@
           "pageviews",
           "visits",
           "actions",
-          "read_capabilities",
-          "records"
+          "read_capabilities"
         ],
         "type": "object"
       },

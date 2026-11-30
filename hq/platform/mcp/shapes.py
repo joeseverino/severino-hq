@@ -32,28 +32,25 @@ _MANY = frozenset({"anyOf", "oneOf", "allOf", "prefixItems"})
 _NAMED = frozenset({"properties", "patternProperties"})
 
 
-def _bare(schema: Any, definitions: Mapping[str, Schema], within: frozenset[str] = frozenset()) -> Any:
+def _bare(schema: Any, definitions: Mapping[str, Schema]) -> Any:
     """``schema`` as a document of its own: each ``$ref`` written out where it is
-    used, without the words, and a type or null said as the one ``type`` list.
-    A type inside itself (a node's records) is written out once, an object below."""
+    used, without the words, and a type or null said as the one ``type`` list."""
 
     if not isinstance(schema, dict):
         return schema
     if ref := schema.get("$ref"):
-        if ref in within:
-            return {"type": "object"}
         beside = {key: value for key, value in schema.items() if key != "$ref"}
-        return _bare({**definitions[ref.removeprefix(LOCAL)], **beside}, definitions, within | {ref})
+        return _bare({**definitions[ref.removeprefix(LOCAL)], **beside}, definitions)
     kept: Schema = {}
     for key, value in schema.items():
         if key in _WORDS:
             continue
         if key in _ONE:
-            kept[key] = _bare(value, definitions, within)
+            kept[key] = _bare(value, definitions)
         elif key in _MANY:
-            kept[key] = [_bare(item, definitions, within) for item in value]
+            kept[key] = [_bare(item, definitions) for item in value]
         elif key in _NAMED:
-            kept[key] = {name: _bare(item, definitions, within) for name, item in value.items()}
+            kept[key] = {name: _bare(item, definitions) for name, item in value.items()}
         else:
             kept[key] = value
     return _one_type(kept)

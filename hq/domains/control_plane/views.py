@@ -546,29 +546,26 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
             else ""
         )
         # The readings joined to it are raw data beside its own, in one fold.
-        context["relationships"] = replace(self.relationships, readouts=())
+        # Where a certificate is installed is its own panel, with the names checked there.
+        installs = RELATIONS["installs"].phrase
+        context["relationships"] = replace(self.relationships.without(installs), readouts=())
         context["readouts"] = self.relationships.readouts
         context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], _readout(record), beside_readout=True)
         history = operation_history(run_rows(changes(self.row.operations.all(), HISTORY_ROWS)))
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
         context["diagnostic_status"] = _json(record["status"])
-        context["installed"] = DataTable.of("Installed on", CONSUMER_COLUMNS, record.get("consumers") or ())
+        checked = {entity_link("connection", ref).url: names for ref, names in (record.get("checked") or {}).items()}
+        places = self.relationships.group(installs)
+        context["installed"] = DataTable.of(
+            "Installed on",
+            INSTALL_COLUMNS,
+            [(item.entity, checked.get(item.entity.url, ())) for item in places.items] if places else (),
+        )
         context["saved"] = DataTable.of(
             "Saved to 1Password", SAVED_COLUMNS, record["status"].get("published_facts") or ()
         )
         return context
-
-
-def _consumer(consumer: dict) -> Cell:
-    """Where a certificate is installed, and the connection that installs it there."""
-
-    through = consumer["connection_ref"]
-    return Cell(
-        consumer["name"],
-        consumer["url"],
-        lines=(Cell("through", muted=True, parts=(Cell.of(entity_link("connection", through)),)),) if through else (),
-    )
 
 
 def _saved(publication: dict) -> Cell:
@@ -585,12 +582,13 @@ def _saved(publication: dict) -> Cell:
     return replace(Cell.toned("Saved", "good"), lines=(Cell(", ".join(fields), muted=True),) if fields else ())
 
 
-CONSUMER_COLUMNS = (
-    TableColumn("Place", kind="identifier", cell=_consumer),
+# Each ``(connection, names checked there)`` a certificate is installed through.
+INSTALL_COLUMNS = (
+    TableColumn("Place", kind="identifier", cell=lambda place: Cell.of(place[0])),
     TableColumn(
         "Names checked",
         kind="identifier",
-        cell=lambda consumer: run(Cell.of(entity_link("service", domain)) for domain in consumer["domains"]),
+        cell=lambda place: run(Cell.of(entity_link("service", domain)) for domain in place[1]),
     ),
 )
 SAVED_COLUMNS = (

@@ -189,14 +189,6 @@ class CertificatePart(TypedDict):
     domains: Annotated[list[str], Describe("The names it is issued for.")]
 
 
-class ConsumerPart(TypedDict):
-    name: Annotated[str, Describe("Where the certificate is installed, by the name its declaration gives it.")]
-    kind: Annotated[str, Describe("What kind of place it is.")]
-    domains: Annotated[list[str], Describe("The names checked there: those last read, else those it is told to check.")]
-    connection_ref: Annotated[str, Describe("The connection that installs it there, by ref; empty for none.")]
-    url: Annotated[str, Describe("The page in HQ of the record that delivers it there; empty for none.")]
-
-
 class ManagedResourceListed(ManagedResourceItem):
     """One managed record as its list says it: whole, and where it stands."""
 
@@ -226,7 +218,13 @@ class ManagedResourceRecord(ManagedResourceListed):
     certificate: Annotated[
         CertificatePart | None, Describe("A certificate as the controller resolves it; null for anything else.")
     ]
-    consumers: Annotated[list[ConsumerPart], Describe("Where a certificate is installed.")]
+    checked: Annotated[
+        dict[str, list[str]],
+        Describe(
+            "The names checked where a certificate is installed, by the connection that installs it there: "
+            "those last read, else those it is told to check. Where it is installed is the map's `installs` edges."
+        ),
+    ]
     resolution_error: Annotated[str, Describe("Why a certificate could not be resolved; empty when it was.")]
     used_by: Annotated[list[str], Describe("The hostnames served with a certificate.")]
     unused_names: Annotated[list[str], Describe("The names on a certificate nothing is served under.")]

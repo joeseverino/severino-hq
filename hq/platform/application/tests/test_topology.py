@@ -55,8 +55,12 @@ class OneNodePerThingTests(TestCase):
     def test_each_real_thing_is_one_node_holding_every_record_of_it(self):
         declare("example-host", "machine", {"name": "example-host", "addresses": ["192.0.2.10"]})
         declare("example-host-device", "tailscale.device", {"name": "example-host"})
-        declare("example-wildcard", "tls.certificate", {"certificate_name": "example", "domains": ["*.example.com"]})
         places = {"example-npm": "npm", "example-ssh": "ssh", "example-vault": "onepassword"}
+        declare(
+            "example-wildcard",
+            "tls.certificate",
+            {"certificate_name": "example", "domains": ["*.example.com"], "install_on": list(places)},
+        )
         for ref, provider in places.items():
             connection(provider, ref)
             declare(
@@ -83,3 +87,8 @@ class OneNodePerThingTests(TestCase):
             {node.id for node in nodes.values() if node.kind == "connection" and node.connection_ref in places},
         )
         self.assertEqual(len(installs), len(places))
+        # The install is the one edge between a certificate and each connection.
+        between = {
+            e.kind for e in topology.edges if {e.source, e.target} - installs == {"certificate:example-wildcard"}
+        }
+        self.assertEqual(between, {"installs"})
