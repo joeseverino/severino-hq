@@ -15,6 +15,7 @@ class ControlPlaneConfig(AppConfig):
     @override
     def ready(self):
         from hq.platform.application.approvals import AUDIT_LABEL as APPROVAL_AUDIT_LABEL
+        from hq.platform.application.entity_links import record_name
         from hq.platform.application.references import Kind
         from hq.platform.core.audit import Subject, register_audit
 
@@ -42,6 +43,7 @@ class ControlPlaneConfig(AppConfig):
             connection=_resource_connection,
             redact_for=_withheld_fields,
             subject=Subject(lambda resource: resource.key, Kind.RESOURCE),
+            named=lambda resource: record_name(resource.kind, resource.spec or {}, resource.key),
         )
         register_audit(
             OperationRequest,

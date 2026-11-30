@@ -17,15 +17,13 @@ lazy from django.utils.text import capfirst, slugify
 from hq.platform.application.roles import Role
 from hq.platform.application.tone import Tone, TonedChoices
 lazy from hq.platform.application.doors import Attribution
-lazy from hq.platform.application.entity_links import entity_link
 lazy from hq.platform.application.labels import dotted, plural
-lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.release_snapshots import loaded as loaded_snapshot
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
 from .stored_json import StoredJSONField
-lazy from .audit import CONNECTION_AUDIT_TYPE, audited_labels, subject_kind
+lazy from .audit import audited_labels
 
 
 @functools.cache
@@ -149,6 +147,9 @@ class AuditLog(models.Model):
     action = models.CharField(max_length=32, choices=Action.choices)
     object_type = models.CharField(max_length=64, blank=True)
     object_id = models.CharField("object ID", max_length=64, blank=True)
+    # What a person called the object when the row was written: a record
+    # stored by its key by the name it stands for (``register_audit``'s
+    # ``named``, ``record_event``'s ``name``); else its own name.
     object_repr = models.CharField(max_length=200, blank=True)
     # Stable application-operation identity. Domain status tables may retain
     # this value without importing or foreign-keying the host audit model, and
@@ -227,7 +228,7 @@ class AuditLog(models.Model):
     @override
     def __str__(self) -> str:
         who = self.actor_label
-        subject = self.object_name or self.type_label
+        subject = self.object_repr or self.type_label
         target = f" {subject}" if subject else ""
         return f"[{self.created_at:%Y-%m-%d %H:%M}] {who} {self.action}{target}"
 
@@ -237,19 +238,6 @@ class AuditLog(models.Model):
     @property
     def type_label(self) -> str:
         return object_type_label(self.object_type)
-
-    @property
-    def object_name(self) -> str:
-        """What the row's object is called: a record stored by its key, by the
-        name it stands for (``entity_link``); else the name stored with the row."""
-
-        subject = str((self.metadata or {}).get("subject") or "")
-        if subject and self.object_repr == subject and (kind := subject_kind(self.object_type)):
-            return entity_link(kind, subject).label
-        # A row about a connection is about the one its row went through.
-        if self.object_type == CONNECTION_AUDIT_TYPE and self.connection:
-            return entity_link(Kind.CONNECTION, self.connection).label
-        return self.object_repr
 
     @property
     def actor_label(self) -> str:
@@ -285,13 +273,13 @@ class AuditLog(models.Model):
         first = (self.message or "").strip().splitlines()
         if first:
             return first[0][:120]
-        return f"{self.get_action_display()} {self.object_name or self.type_label}".strip()
+        return f"{self.get_action_display()} {self.object_repr or self.type_label}".strip()
 
     @property
     def search_title(self) -> str:
         """The change and the object's label, never its raw identifier."""
 
-        subject = self.object_name or self.type_label
+        subject = self.object_repr or self.type_label
         return f"{self.get_action_display()} {subject}".strip() if subject else self.summary
 
 
