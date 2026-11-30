@@ -362,6 +362,7 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             ReadingPart("answers", "Worker answers by route", (Cloudflare.ACCOUNT_ANALYTICS_READ,)),
         ),
         hostnames=worker_addresses,
+        fronted_as="cloudflare.dns_record",
         title=lambda record: str(record.get("name", "")),
         relation="Runs on Worker",
         facet="runtime",

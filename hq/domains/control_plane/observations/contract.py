@@ -171,6 +171,11 @@ class ObservationSpec:
     # proxied Cloudflare record. A zone subject is not narrowed. Blank: the
     # hostname key alone joins.
     fronted_by: str = ""
+    # A resource kind whose proxied record each of a record's hostnames is
+    # served as: its provider keeps the name's DNS and certificate and answers
+    # it at its edge, so the name is a route that ends there, fronted as that
+    # kind's record fronts. A Worker's custom domains and workers.dev address.
+    fronted_as: str = ""
     # Whether a record's hostnames are names something answers at, so each
     # is a service even where nothing declares it.
     names_services: bool = False

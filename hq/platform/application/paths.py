@@ -148,7 +148,14 @@ def routed_names() -> tuple[str, ...]:
     would otherwise report HQ's gap in knowledge as a fault in the estate.
     """
 
-    return tuple(sorted({name for kind in _kinds("dns") for name in (*_rows(kind), *_declared(kind)) if name}))
+    found = {name for kind in _kinds("dns") for name in (*_rows(kind), *_declared(kind), *_edge_served(kind))}
+    return tuple(sorted(name for name in found if name))
+
+
+def _edge_served(kind: str) -> tuple[str, ...]:
+    """The names readings serve as a proxied record of ``kind`` (``fronted_as``)."""
+
+    return readings().hostnames(fronted_as=kind)
 
 
 def reads_every_route() -> bool:
@@ -244,7 +251,21 @@ def _routes(name: str, *, depth: int) -> list[Route]:
             route = Route(dns_label(kind), tuple(_from_dns(name, row, depth)))
             found.append(route)
             found.extend(_forwards(route))
+        found.extend(Route(dns_label(kind), _at_edge(name, kind, joined)) for joined in _fronted_as(name, kind))
     return found
+
+
+def _fronted_as(name: str, kind: str) -> tuple[Joined, ...]:
+    return tuple(joined for joined in _about(name) if joined.spec.fronted_as == kind and name in joined.hostnames)
+
+
+def _at_edge(name: str, kind: str, joined: Joined) -> tuple[Hop, ...]:
+    """A name a reading's provider serves as a proxied record of ``kind``: its
+    record, kept by the provider, then the edge, which ends the path."""
+
+    source = _reading_source(joined)
+    record = Hop("dns", dns_label(kind), joined.label, detail="Proxied", source=source)
+    return (record, *_edge(name, kind, source)[0])
 
 
 def _forwards(route: Route) -> list[Route]:
@@ -323,7 +344,7 @@ def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
         )
     ]
     if fronted:
-        edge, done = _edge(name, row)
+        edge, done = _edge(name, row.kind, row.source)
         hops.extend(edge)
         if done:
             return hops
@@ -332,8 +353,9 @@ def _from_dns(name: str, row: _Row, depth: int) -> list[Hop]:
     return hops
 
 
-def _edge(name: str, row: _Row) -> tuple[list[Hop], bool]:
-    """The provider answering in front of the name, and whether it ends the path."""
+def _edge(name: str, kind: str, source: HopSource) -> tuple[list[Hop], bool]:
+    """The provider a record of ``kind`` puts in front of the name, and whether
+    it ends the path."""
 
     overlays = tuple(
         (joined.relation, entity_link(joined.kind, "", record=joined.record))
@@ -344,10 +366,10 @@ def _edge(name: str, row: _Row) -> tuple[list[Hop], bool]:
     hop = Hop(
         "edge",
         "Edge",
-        _edge_operator(row.kind),
+        _edge_operator(kind),
         overlays=overlays,
-        source=row.source,
-        certificate=_edge_certificate(name, row.kind),
+        source=source,
+        certificate=_edge_certificate(name, kind),
         # Whether the edge redirects the name is unknown while a connected
         # redirect reading, or a part of one, is refused.
         unread="" if terminal else _refused_gap(_redirect_kinds(), name),

@@ -122,6 +122,12 @@ Rules:
   An edge certificate, for one, serves a name only through a proxied Cloudflare
   record, which says so through `ProviderSpec.fronts`. A zone subject is not
   narrowed: a domain holds its certificates whatever each record does.
+  `fronted_as` is the other side: a reading whose provider keeps the DNS and
+  certificate of each of its names and serves them at its edge, as a Worker
+  answers at its custom domains and workers.dev. Each name is then a route
+  fronted as that kind's proxied record is, so its path, its reach, the
+  certificate it is served with and what HQ offers to set up for it are
+  derived as for any proxied name.
 - **A reading can say what it supplies.** `facet` is a service facet
   (`runtime`, `dns`, `proxy`, `certificate`) or `registration` or `network`: an
   edge certificate supplies a name's certificate, a Worker its runtime,
@@ -392,12 +398,12 @@ this once; the machine list, the machine page and the connections page read it.
 ## Request paths
 
 `paths.path_to(hostname)` walks what a request for a name meets, one route per
-DNS answer that names it. A route starts at the public record (proxied or not)
-or the internal rewrite. It then meets the provider edge, a redirect, a Pages
+DNS answer that names it. A route starts at the public record (proxied or not),
+a name a reading is `fronted_as` a record, or the internal rewrite. It then meets the provider edge, a redirect, a Pages
 project or a tunnel, the proxy host or Caddy route, and the machine and
 container behind it. Which kinds
 answer each hop is read from the registries (a provider's `facet`, `origin`,
-`fronts` and `served_certificate`; a reading's `facet`, `fronted_by`,
+`fronts` and `served_certificate`; a reading's `facet`, `fronted_by`, `fronted_as`,
 `redirects_to` and `upstream`). Each hop names the reading and connection it
 came from; a kind no connection reads falls back to its declarations, marked
 declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
