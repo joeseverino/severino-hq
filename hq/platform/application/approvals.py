@@ -723,7 +723,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
 
     if held.state != ApprovalRequest.State.PENDING:
         return _said(_decided(held))
-    if derivations.reached(held.expires_at):
+    if APPROVAL_LAPSE.holds(held, derivations.clock()):
         return _said(ApprovalError("That request expired before it was decided."))
     need = [*capabilities.capability_spec(decision).required_capabilities]
     if decision == APPROVE:

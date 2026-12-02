@@ -41,6 +41,9 @@ class Lifecycle(TonedChoices):
 
 # The states in which the connection works: the ones drawn good.
 WORKING = frozenset(state for state in Lifecycle if state.tone is Tone.GOOD)
+# The states HQ cannot read through: the failures, but a credential that
+# answers without one permission, which reads all the rest.
+UNREADABLE = frozenset(state for state in Lifecycle if state.tone is Tone.SERIOUS) - {Lifecycle.UNAUTHORIZED}
 
 # The unreported state as other records carry it, with the values they already
 # stored: the fact a topology node holds when it was reported (its value the

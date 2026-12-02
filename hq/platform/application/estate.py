@@ -20,7 +20,7 @@ lazy from hq.domains.control_plane.names import in_zone
 from .action_links import read_link
 from .card_items import Counted, Kpi
 from .certificate_expiry import WARN_DAYS, serving
-from .connections.lifecycle import Lifecycle
+from .connections.lifecycle import UNREADABLE, Lifecycle
 from .drawings import Dot, Dots
 from .entity_links import entity_link
 from .expiry import days_until
@@ -45,9 +45,6 @@ lazy from .zones import ZONE_KIND
 
 if TYPE_CHECKING:
     from .certificate_renewal import Certificate
-
-# The connection states HQ cannot read through.
-_TROUBLED = frozenset({Lifecycle.UNREPORTED, Lifecycle.REVOKED, Lifecycle.UNREACHABLE})
 
 
 def subject_link(kind: str, name: str) -> ActionLink | None:
@@ -159,7 +156,7 @@ def _connections() -> tuple[ConnectionState, ...]:
     found = []
     for row in connection_rows():
         state = connection_standing(row)
-        if state in _TROUBLED:
+        if state in UNREADABLE:
             detail = refusal(row) if state == Lifecycle.REVOKED else row.detail
             found.append(ConnectionState(row.connection_ref, state, detail))
     return tuple(sorted(found, key=lambda item: item.ref))
