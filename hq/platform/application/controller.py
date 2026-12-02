@@ -367,8 +367,10 @@ def _check_lease(lease_seconds: int) -> None:
         raise ValueError("Lease duration must be between 30 and 3600 seconds.")
 
 
-def _claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None):
-    """The queued operations a claim naming ``capabilities`` and ``profile`` is offered, oldest first."""
+def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = None):
+    """The queued operations a claim naming ``capabilities`` and ``profile`` is
+    offered, oldest first: what a claim takes, and what makes a pass due
+    (``cadence.pass_due``)."""
 
     operations = (
         OperationRequest.objects.select_related("resource")
@@ -391,7 +393,7 @@ def waiting_profiles(profiles: tuple[str, ...], *, capabilities: tuple[tuple[str
     workers. Work whose lease ran out is put back first, as before a claim."""
 
     release_lapsed(timezone.now())
-    queued = _claimable(capabilities, None).order_by().values_list("resource__spec__privilege", flat=True).distinct()
+    queued = claimable(capabilities).order_by().values_list("resource__spec__privilege", flat=True).distinct()
     due = {claimant(privilege) for privilege in queued}
     return [profile for profile in profiles if profile in due]
 
@@ -433,7 +435,7 @@ def claim_next_operation(
             result = _pending(held, claimed=True)
             result.update(controller_contract(held.resource))
             return result
-    operation, contract = _next_resolvable(_claimable(capabilities, profile).select_for_update(skip_locked=True))
+    operation, contract = _next_resolvable(claimable(capabilities, profile).select_for_update(skip_locked=True))
     if operation is None:
         return {"ok": True, "operation": None}
     operation.state = OperationRequest.State.CLAIMED

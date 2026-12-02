@@ -65,6 +65,7 @@ from .tone import Tone, Toned
 lazy from . import outbound_work
 lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
+lazy from .controller import claimable
 lazy from .facts import stored_snapshots
 lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
@@ -545,7 +546,9 @@ def pass_due() -> str:
     """
 
     now = timezone.now()
-    if OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exists():
+    # What a controller's claim would take: a playbook's run, or work an agent
+    # held back, is no controller's to start.
+    if claimable(enabled_controller_actions()).exists():
         return "Work is queued."
     if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():
         return "Work a controller took did not finish in time."

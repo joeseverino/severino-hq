@@ -19,7 +19,7 @@ from django.utils import timezone
 from hq.platform.application import cadence
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.certificates import UploadCertificateCommand, store_certificate
-from hq.platform.application.controller import schedule_automatic_operations
+from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
 from hq.platform.application.security import cli_principal
@@ -28,6 +28,7 @@ from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_c
 from hq.platform.core.testing import declare, managing_everything
 
 from ..models import ManagedResource, OperationRequest
+from ..providers import PROVIDERS, enabled_controller_actions
 from .certificate_cases import certificate_spec, declare_targets
 
 PROXY = {
@@ -280,3 +281,44 @@ class AWriteStartsAPassAtOnceTests(_Estate):
 
         self.assertTrue(result["ok"], result)
         self.assertFalse(self.doorbell.exists())
+
+
+class APassThatFindsNothingLeavesNothingDueTests(_Estate):
+    """A pass leaves nothing behind that `pass_due` rings for again, so a ring
+    with nothing to do cannot loop."""
+
+    def test_every_kind_and_action(self):
+        for kind in PROVIDERS:
+            for action in OperationRequest.Action.values:
+                with self.subTest(kind=kind, action=action):
+                    OperationRequest.objects.all().delete()
+                    ManagedResource.objects.all().delete()
+                    # Its settings moved, and work of ``action`` waits on it.
+                    resource = declare("example-record", kind, generation=2, observed_generation=1)
+                    OperationRequest.objects.create(
+                        resource=resource,
+                        action=action,
+                        requested_actor="example",
+                        requested_interface="cli",
+                        input={"generation": resource.generation},
+                    )
+                    for _ in range(5):
+                        if not self.controller_pass():
+                            break
+                    else:
+                        self.fail("Every pass found work.")
+
+                    self.assertEqual(cadence.pass_due(), "")
+
+    @staticmethod
+    def controller_pass():
+        """What the controller's pass asks of HQ, its schedule then its claim,
+        the work it takes failing; whether it took any."""
+
+        schedule_automatic_operations("example-controller")
+        taken = claim_next_operation("example-controller", capabilities=enabled_controller_actions())["operation"]
+        if taken is not None:
+            OperationRequest.objects.filter(pk=taken["id"]).update(
+                state=OperationRequest.State.FAILED, completed_at=timezone.now()
+            )
+        return taken is not None
