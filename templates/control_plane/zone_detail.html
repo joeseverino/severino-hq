@@ -20,10 +20,7 @@ four domains behind a click and then need a second one to go anywhere.
 
 {% if not public_dns_enabled %}
   {% notice tone="info" title="Read-only records" %}
-    <p>
-      Public DNS changes are off, so HQ does not change these records. Set
-      <code>SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS</code> to allow changes.
-    </p>
+    <p>Public DNS changes are off in HQ's settings.</p>
   {% endnotice %}
 {% endif %}
 
