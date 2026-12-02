@@ -738,7 +738,7 @@ class ApproveUpdateTests(TestCase):
     def test_a_container_read_running_an_older_pin_after_it_applied_is_applied_again(self):
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         self.merged()
         self.worked()

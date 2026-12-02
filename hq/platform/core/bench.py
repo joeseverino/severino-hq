@@ -28,8 +28,8 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     OperationRequest,
     ProviderConnection,
-    ProviderInventory,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs.models import Job

@@ -598,7 +598,7 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(self.offered(), [])
 
     def test_multiple_restarting_services_leave_the_input_open(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         (url,) = self.offered()
         for inventory in ProviderInventory.objects.filter(kind="host.unit"):
@@ -636,7 +636,7 @@ class FindingInvestigationTests(TestCase):
     def test_a_job_on_hqs_machine_is_looked_into_on_that_machine(self):
         """A worker that stopped reporting is about no machine; the one its unit runs on is the one read."""
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         unit = "severino-hq-events.service"
         inventory = ProviderInventory.objects.get(kind="host.unit")

@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.domains.projects.services import DEPENDENCY_UPDATES, get_project
 from hq.domains.projects.views import run_now_ask

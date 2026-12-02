@@ -4,8 +4,9 @@ and the public zone at Cloudflare."""
 import json
 from datetime import timedelta
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
 
 from .docker import BY_TAG

@@ -36,7 +36,7 @@ lazy from .moments import moment
 lazy from .read_requests import forced_reads
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 RUN_NOW = "project.dependency_updates.run"
 # Each outcome a run reports, as the job state every page words and tones.

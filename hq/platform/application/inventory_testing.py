@@ -5,7 +5,7 @@ from typing import Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 def store(kind: str, *records: Any, age: timedelta = timedelta(0), **fields: Any) -> None:

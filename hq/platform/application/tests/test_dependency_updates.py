@@ -7,8 +7,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 
 from .. import dependency_updates

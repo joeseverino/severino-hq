@@ -17,7 +17,8 @@ from django.db import transaction
 from django.test import TestCase, override_settings, tag
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import channel_heard, connection
 
 from .. import readings

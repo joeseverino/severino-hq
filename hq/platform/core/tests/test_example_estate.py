@@ -13,14 +13,9 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import (
-    ManagedResource,
-    OperationRequest,
-    OperationState,
-    ProviderInventory,
-    SourceProposal,
-)
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState, SourceProposal
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -408,7 +403,7 @@ class WalkedStatesTests(TestCase):
     def test_a_name_one_reading_holds_twice_is_one_item_and_no_source_repeats_a_key(self):
         # The queue knows an item by its key; a source answering two under one
         # has given it one item it cannot tell apart, row or dismissal.
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
         from hq.platform.application.dashboard import work_queue
         from hq.platform.application.inventory_testing import store
         from hq.platform.application.projection import projection_scope

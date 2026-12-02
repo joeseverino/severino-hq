@@ -9,8 +9,9 @@ from hq.platform.application.controller import ControllerReport, report_operatio
 from hq.platform.application.infrastructure import resolved_spec
 from hq.platform.core.testing import connection, declare
 
-from ..models import ManagedResource, OperationRequest, ProviderInventory
+from ..models import ManagedResource, OperationRequest
 from ..provider_adapters.declarations import TLSDeliveryTargetSpec
+from ..provider_inventory import ProviderInventory
 from ..provider_spec import ProviderResolutionContext
 from ..providers import resolve_provider_spec
 from .certificate_cases import certificate_spec, declare_targets

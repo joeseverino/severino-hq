@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
-lazy from hq.domains.control_plane.models import ProviderInventory
+lazy from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from .entity_links import kind_label
 from .freshness import freshness

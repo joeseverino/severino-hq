@@ -6,13 +6,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import (
-    InboundEvent,
-    InboundOutcome,
-    InboundSource,
-    ManagedResource,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
 from hq.domains.control_plane.observations.github import (
     DEPENDENCY_RUN_KIND,
     PROVIDER,
@@ -20,6 +14,7 @@ from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
 )
 from hq.domains.control_plane.provider_adapters import INBOUND, github as delivery
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.audit import stamped
 
 from . import doors

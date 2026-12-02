@@ -26,7 +26,7 @@ from .provider_adapters.contracts import (
 lazy from .providers import PROVIDERS
 
 if TYPE_CHECKING:
-    from .models import ProviderInventory
+    from .provider_inventory import ProviderInventory
 
 # The whole kind on one scope: a zone whose certificate packs are refused
 # while other zones read.

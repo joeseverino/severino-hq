@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from django.test import TestCase
 
 from hq.domains.analytics.services import record_analytics
-from hq.domains.control_plane.models import ProviderConnection, ProviderInventory
+from hq.domains.control_plane.models import ProviderConnection
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.glance_refresh import record_dashboard_observations
 from hq.platform.application.inventory import record_connections, record_step_failures
 from hq.platform.application.security import cli_principal, internal_principal

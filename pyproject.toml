@@ -292,6 +292,26 @@ allowed_importers = [
 broken_contract_guidance = "Leave the binding to the capability runner or the job runner (attribution.own_operation); work outside both is a door."
 
 [[tool.importlinter.contracts]]
+name = "Only the store queries the stored readings, so a page reaches them through the one read a request shares and never asks for the same rows twice"
+type = "protected"
+protected_modules = ["hq.domains.control_plane.provider_inventory"]
+# The app registers it, and its models module names its choices for a
+# migration; the store writes it and facts reads it once per request; the
+# example estate, the demo, the bench and test support seed it.
+allowed_importers = [
+  "demo.first_glance",
+  "hq.**.tests",
+  "hq.domains.control_plane.apps",
+  "hq.domains.control_plane.models",
+  "hq.platform.application.facts",
+  "hq.platform.application.inventory",
+  "hq.platform.application.inventory_testing",
+  "hq.platform.core.bench",
+  "hq.platform.core.example_estate.**",
+]
+broken_contract_guidance = "Read a stored snapshot through facts (stored_snapshot, stored_snapshots, every_snapshot, kinds_tried); a write goes through inventory.record_inventory. A type annotation imports it under TYPE_CHECKING."
+
+[[tool.importlinter.contracts]]
 name = "Only the bridge's events action and HQ's own host jobs say an event happened, so no other door can force a read by claiming one"
 type = "protected"
 protected_modules = ["hq.platform.application.inbound"]

@@ -6,9 +6,9 @@ from datetime import datetime, timedelta
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence, release_snapshots
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.release_measures import SETTLE, UNIT_RUN, Testbed

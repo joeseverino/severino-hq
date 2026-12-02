@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import NOBODY, READER, declare, operator
 
 from ..paths import hq_path, path_to, why_unread

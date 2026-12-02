@@ -54,7 +54,7 @@ lazy from .topology_estate import machine_nodes, stood_for
 lazy from .zones import ZONE_KIND, find_zone, told_apart
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 def _moment(value: Any) -> str | None:

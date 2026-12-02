@@ -19,6 +19,9 @@ class ControlPlaneConfig(AppConfig):
         from hq.platform.application.references import Kind
         from hq.platform.core.audit import Subject, register_audit
 
+        # The stored readings' model lives in a module only its store imports,
+        # so the app registers it here.
+        from . import provider_inventory  # noqa: F401
         from .models import (
             AdoptedCatalog,
             ApprovalRequest,

@@ -23,7 +23,7 @@ lazy from hq.platform.application.projection import read_once
 lazy from hq.platform.application.references import Kind
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 READING = CONTACT_SUBMISSION_KIND
 DECLARATION = CONTACT_INBOX_KIND

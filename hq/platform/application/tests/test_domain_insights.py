@@ -248,7 +248,7 @@ class TLSPostureInsightTests(TestCase):
     def _zone(self, posture=None, refused_parts=()):
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         from ..zones import Zone
 
@@ -349,7 +349,7 @@ class TLSPostureInsightTests(TestCase):
     def test_a_refused_registration_read_says_so(self):
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         from ..zone_insights import registration
         from ..zones import Zone
@@ -384,7 +384,7 @@ class DomainRegistrationInsightTests(TestCase):
     def _zone(self, registration=None):
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         from ..zones import Zone
 

@@ -6,7 +6,8 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import OperationRequest, ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import OperationRequest, ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import declare, operator
 
 from ..cadence_testing import controller_arrived

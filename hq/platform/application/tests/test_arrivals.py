@@ -10,9 +10,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.sqlite import base as sqlite
 from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived
@@ -220,7 +220,7 @@ class ArrivalTests(TestCase):
     def test_it_is_not_said_of_the_machine_hq_runs_on(self):
         """Its controller reaches HQ without a request, so its last request says nothing."""
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         declare("a-laptop", "machine", {"name": "a-laptop", "addresses": [LAPTOP]})
         arrivals.note(a_request())

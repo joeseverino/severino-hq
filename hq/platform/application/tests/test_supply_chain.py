@@ -6,8 +6,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.public_registry import DIGEST_KIND as DIGEST
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import operator
 
 from ..containers.running import DECLARED, LABEL, PROVENANCE, REGISTRY, VULNERABLE, containers

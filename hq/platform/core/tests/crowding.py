@@ -28,7 +28,6 @@ from hq.domains.control_plane.models import (
     DashboardMachine,
     ManagedResource,
     OperationRequest,
-    ProviderInventory,
 )
 from hq.domains.control_plane.observations.github import PROFILE_KIND, REPOSITORY_KIND
 from hq.domains.control_plane.observations.portainer import IMAGE_KIND as PULLED_KIND, STACK_KIND
@@ -36,6 +35,7 @@ from hq.domains.control_plane.observations.public_registry import (
     IMAGE_KIND as PUBLISHED_KIND,
     VULNERABILITY_KIND,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.projects.models import Project
 from hq.platform.application.approvals import is_held
 from hq.platform.application.capabilities import execute_capability

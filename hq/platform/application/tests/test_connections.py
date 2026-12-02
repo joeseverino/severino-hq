@@ -569,7 +569,8 @@ class AdoptionSafetyTests(SignedInTestCase):
     def _service_page(self, portainer_managed):
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         ProviderInventory.objects.update_or_create(
             kind="portainer.container",

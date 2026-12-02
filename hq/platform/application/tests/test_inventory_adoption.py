@@ -12,7 +12,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import PROVIDERS, validate_spec
 from hq.platform.application.markup_testing import select
 from hq.platform.application.plugin_testing import form_keyed

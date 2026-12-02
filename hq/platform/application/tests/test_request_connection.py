@@ -10,7 +10,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..request.connection import connection
 from .connection_requests import A_TAILNET_ADDRESS, a_device, a_request, a_tailnet

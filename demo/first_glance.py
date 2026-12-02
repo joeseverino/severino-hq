@@ -10,13 +10,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
-from hq.domains.control_plane.models import (
-    ApprovalRequest,
-    InboundSource,
-    OperationRequest,
-    OperationState,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, OperationState
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
@@ -32,6 +26,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job

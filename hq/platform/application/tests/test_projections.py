@@ -541,7 +541,7 @@ class DashboardProjectionTests(TestCase):
             status=Project.Status.ACTIVE,
         )
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         ProviderInventory.objects.create(
             kind="cloudflare.contact_submission",

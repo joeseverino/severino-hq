@@ -71,7 +71,7 @@ PROFILE = {
 def hold(profile=PROFILE, *, at=None, **fields):
     """Store a ``github.profile`` reading as a sweep would have."""
 
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
     snapshot, _ = ProviderInventory.objects.update_or_create(
         kind=github_profile.KIND,
@@ -370,7 +370,7 @@ class CardTests(TestCase):
 
 class AppProofTests(TestCase):
     def test_the_app_reading_your_repositories_is_a_second_proof(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         user = get_user_model().objects.create_user("operator", is_staff=True)
         self.client.force_login(user)

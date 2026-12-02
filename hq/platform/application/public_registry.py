@@ -54,7 +54,7 @@ lazy from .osv import OSVReadError, finding
 lazy from .tailnet_presence import tailnet_presence
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 # What a digest carries never changes, so a record of one is never read again.
 _UNCHANGING = frozenset({DIGEST_KIND})

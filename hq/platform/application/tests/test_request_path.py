@@ -10,7 +10,7 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements
 from hq.platform.core.testing import READER, declare, operator
 from hq.platform.core.tests.forwarding import arrived

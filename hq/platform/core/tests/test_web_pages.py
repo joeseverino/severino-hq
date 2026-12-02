@@ -8,12 +8,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.content.models import ContentItem
-from hq.domains.control_plane.models import (
-    DashboardConfiguration,
-    DashboardMachine,
-    DashboardRefreshRequest,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import DashboardConfiguration, DashboardMachine, DashboardRefreshRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.action_links import command_url

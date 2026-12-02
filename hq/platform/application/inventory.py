@@ -18,14 +18,10 @@ from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import (
-    ManagedResource,
-    OperationRequest,
-    ProviderConnection,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     STORED_KINDS,
@@ -321,6 +317,7 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         type_label=READING_AUDIT_TYPE,
         message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
+        name=f"{registry_label(row.kind)}, as its provider holds them",
     )
 
 

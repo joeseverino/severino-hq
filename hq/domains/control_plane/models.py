@@ -21,7 +21,7 @@ from hq.platform.core.rules import Rule, has_text, one_of, singleton
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
-lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES, REFUSALS
+lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES
 lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.approval_review import title as approval_title
 lazy from hq.platform.application.automation_runs import CHECK, run_title
@@ -30,16 +30,13 @@ lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 
+lazy from .provider_inventory import refusal_choices  # noqa: F401 - migration 0036 names the choices here
 lazy from .providers import registry_label, resource_home
 
 
 # Choices as callables, which Django reads on first use: the contracts live in
 # the provider package, whose import loads every provider. Migrations name
 # them, so they keep their names.
-def refusal_choices() -> list[tuple[str, str]]:
-    return [(value, value) for value in REFUSALS]
-
-
 def failure_choices() -> list[tuple[str, str]]:
     return [(value, value) for value in FAILURES]
 
@@ -166,53 +163,6 @@ class ManagedResource(TimestampedModel):
         if kind_converges(self.kind) is None:
             return None
         return Applied.CHECKED if generation == self.generation else Applied.BEHIND
-
-
-class ProviderInventory(TimestampedModel):
-    """What a provider actually holds, as a controller last saw it.
-
-    A cache, and named to stay one: AdGuard or Nginx Proxy Manager own their
-    state, so nothing reconciles from this or derives anything from it that
-    outlives the next sweep. It exists so an operator can see what is out there
-    and adopt it.
-    """
-
-    kind = models.CharField(primary_key=True, max_length=64)
-    # Read through its kind's schema, as every write holds it.
-    records = StoredJSONField(
-        default=list, blank=True, load="hq.domains.control_plane.observations.contract.snapshot_records"
-    )
-    reachable = models.BooleanField(default=True)
-    # False when the controller holds no connection that could read the kind.
-    connected = models.BooleanField(default=True)
-    error = models.CharField(max_length=500, blank=True)
-    # The cause's own text behind ``error``, kept apart so a page draws HQ's
-    # words and folds the machine's.
-    detail = models.CharField(max_length=500, blank=True)
-    # What the provider refused when unreachable: the credential, or one
-    # permission. Blank when the read failed for another reason.
-    refusal = models.CharField(max_length=16, blank=True, choices=refusal_choices)
-    # Parts of the kind the last read could not read while the rest read, as
-    # ``control_plane.reading_parts.clean_refused_parts`` stores them.
-    refused_parts = models.JSONField(default=list, blank=True)
-    # A row is only a claim about a moment, and a surface showing it has to be
-    # able to say how old that moment is: the last read that answered, or none
-    # when no read has.
-    observed_at = models.DateTimeField(null=True, blank=True)
-    # When its provider was last asked, answered or not, never later than
-    # the read itself, so nothing asked after a read takes it for an answer
-    # (``application.read_requests.ReadMoments``). ``observed_at`` is this
-    # moment of the last read that answered.
-    read_at = models.DateTimeField(default=timezone.now)
-    controller_id = models.CharField("controller ID", max_length=160, blank=True)
-
-    class Meta:
-        ordering = ("kind",)
-        verbose_name_plural = "provider inventories"
-
-    @override
-    def __str__(self) -> str:
-        return f"{registry_label(self.kind)}, as its provider holds them"
 
 
 class ProviderConnection(TimestampedModel):

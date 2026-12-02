@@ -6,10 +6,11 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ProviderInventory
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import UNIT_FAILED, UNIT_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import readings
 from hq.platform.application.inbound_events import channel
 from hq.platform.application.read_requests import read_request_lifetime

@@ -12,7 +12,8 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.models import HEARTBEAT_GRACE, Job
 from hq.domains.jobs.testing import held_jobs
 from hq.domains.projects.models import Project

@@ -11,8 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ReadRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
 from hq.platform.application.asks import QUEUED
 from hq.platform.application.capabilities import execute_capability

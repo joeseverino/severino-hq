@@ -8,9 +8,9 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from mcp import Client
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import REPOSITORY_KIND, carry_held
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.read_requests import forced_kinds
 from hq.platform.mcp.identity import set_principal
 from hq.platform.mcp.listing import widest_caller

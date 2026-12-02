@@ -7,7 +7,8 @@ from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import text
 from hq.platform.core import append_only
 from hq.platform.core.bindings import operation_context

@@ -29,7 +29,7 @@ lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 class SightState(TonedChoices):

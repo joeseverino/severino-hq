@@ -48,7 +48,7 @@ lazy from .projection import read_once
 lazy from .resource_context import shared_names, value_summary
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
     from hq.platform.application.resource_capabilities import Offered
 
 logger = logging.getLogger("severino.zones")

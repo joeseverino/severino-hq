@@ -33,7 +33,6 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     OperationRequest,
     ProviderConnection,
-    ProviderInventory,
     ReadRequest,
 )
 from hq.platform.core.duties import Duty
@@ -686,7 +685,7 @@ def request_boot_reads() -> tuple[str, ...]:
     current = {kind: spec.fingerprint(declared_names()) for kind, spec in OBSERVATIONS.items()}
     reading = readings.stored(RECORD_CONTRACTS)
     stored = reading.value if reading is not None and isinstance(reading.value, dict) else {}
-    held = set(ProviderInventory.objects.values_list("kind", flat=True))
+    held = set(stored_snapshots())
     delivery = GITHUB_KIND in held or ManagedResource.objects.filter(kind=GITHUB_KIND).exists()
     moved = sorted(kind for kind in held if kind in current and stored.get(kind) != current[kind] and swept(kind))
     deployed = (REPOSITORY_KIND,) if REPOSITORY_KIND in held else ()

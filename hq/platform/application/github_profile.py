@@ -31,7 +31,7 @@ lazy from .moments import moment
 lazy from .read_requests import asked_at
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 READ_NOW = "github.profile.read"
 

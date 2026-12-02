@@ -4,10 +4,10 @@ one resource, the same on the machine API and on MCP."""
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import WORKFLOW_RUN_KIND
 from hq.domains.control_plane.observations.npm import REDIRECT_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.host_only import host_only
 
 from ..testing import ContractClient

@@ -4,7 +4,7 @@ under Advanced HQ posture (``standards.Standard``, held in test_standards)."""
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import connection
 
 from ..connections.catalog import connection_catalog

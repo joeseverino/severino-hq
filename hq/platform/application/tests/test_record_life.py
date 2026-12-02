@@ -16,7 +16,8 @@ from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.testing import managing_everything

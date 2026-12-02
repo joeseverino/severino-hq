@@ -3,7 +3,8 @@
 from django.test import TestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import derivations
 from hq.platform.application.cadence import note_activity
 from hq.platform.application.dashboard import waiting

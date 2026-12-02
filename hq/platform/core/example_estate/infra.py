@@ -13,12 +13,12 @@ from hq.domains.control_plane.models import (
     DashboardRefreshRequest,
     ManagedResource,
     OperationRequest,
-    ProviderInventory,
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
 from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY

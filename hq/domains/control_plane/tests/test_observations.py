@@ -5,13 +5,13 @@ import re
 
 from django.test import SimpleTestCase, TestCase
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import (
     OBSERVATIONS,
     ObservationRecord,
     ObservationSpec,
     Stamp,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.inventory import record_inventory
 from hq.platform.application.tests.sentinel import SENTINEL
 

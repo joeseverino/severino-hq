@@ -16,12 +16,8 @@ from django.test import RequestFactory, SimpleTestCase, TestCase, override_setti
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import (
-    OperationRequest,
-    ProviderConnection,
-    ProviderInventory,
-    ReadRequest,
-)
+from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.models import AuditLog

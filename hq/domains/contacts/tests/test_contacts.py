@@ -15,8 +15,9 @@ from hq.domains.contacts.services import (
     execute_contact_review,
     list_contact_submissions,
 )
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.permissions import Cloudflare
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.absence import NotRead
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.deletion import DeleteCommand

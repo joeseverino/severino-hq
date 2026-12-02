@@ -7,7 +7,8 @@ follow the work, and nothing read, run or changed by the time it has answered.
 
 from django.test import Client, TestCase
 
-from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs.models import Job
 from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.plugin_testing import form_keyed
