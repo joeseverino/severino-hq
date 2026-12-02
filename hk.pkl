@@ -107,16 +107,6 @@ hooks {
         ) + toolchain
         check = "uv run python -m hq.platform.application.file_rules . templates static hq tests examples"
       }
-      // mise.toml's SEVERINO_FILE_LINE_* say which files the ceiling holds, so
-      // the step is handed every file and keeps those.
-      ["file-lines"] {
-        glob = List("**/*")
-        check = "uv run python -m tools.file_lines {{files}}"
-      }
-      ["file-lines-whole"] {
-        glob = List("tools/file_lines.py") + toolchain
-        check = "uv run python -m tools.file_lines"
-      }
       // A changed module's lazy importers are anywhere in the tree, so the
       // step is handed the changed modules and reads every lazy import.
       ["lazy-imports"] {

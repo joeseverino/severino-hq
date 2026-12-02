@@ -1,9 +1,13 @@
 # Structural Gate
 
 The gate fails a near-duplicate pair of executable code that its baseline
-does not list. File size is `lint:file-lines`' job: the ceiling, the files it
-covers (`SEVERINO_FILE_LINE_HELD`) and the exemptions `mise.toml` declares
-(`SEVERINO_FILE_LINE_*`).
+does not list. Import direction is `lint:imports`' job: beside its contracts,
+it holds the count of modules that import one another in a cycle to the one
+`pyproject.toml` declares, so the count only falls. File size fails no gate:
+the brief check warns of a file near the ceiling `mise.toml` declares
+(`SEVERINO_FILE_LINE_*`), with the declaration and seed modules exempt. A move
+made for room is a commit of its own with no behavior change, so its diff reads
+as a move.
 
 The forms below, classified from the source, leave the pair check. There is no
 list of exempt pairs, symbols or paths.
@@ -184,7 +188,7 @@ With the repository indexed in a code knowledge graph, ask:
 | Did I re-implement something? | `mise run lint:structural`, which compares every fingerprint (`f.fp`) at the bar's threshold; the graph's `SIMILAR_TO` edges hold only the pairs at 95% | no new executable pair outside tests; the classifications above |
 | Hidden O(n²)? | `MATCH (f) WHERE (f:Function OR f:Method) AND f.linear_scan_in_loop >= 1 RETURN f.qualified_name, f.linear_scan_in_loop` | every hit bounded by a fixed or small input |
 | Did I tangle the call graph? | `get_architecture(aspects: ["cycles"])` | no new confirmed cycle |
-| Which modules import each other in a cycle, and which imports would break it? | `mise run audit:cycle`, from grimp's graph rather than this one; the orchestrator runs it before briefing cycle work, and a review before measuring the cycle | no new module in a cycle |
+| Which modules import each other in a cycle, and which imports would break it? | `mise run audit:cycle`, from grimp's graph rather than this one; the orchestrator runs it before briefing cycle work, and a review before measuring the cycle | no new module in a cycle, held by `lint:imports` |
 
 Index the checkout you work in before asking the graph anything; a worktree is
 its own checkout. Write the queries exactly as given, and mind the traps in

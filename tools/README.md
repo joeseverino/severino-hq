@@ -17,7 +17,7 @@ import of `tools` from outside it.
 | `lib/` | shell libraries the file tasks source: the heavy-gate lock, the tree export, the composed set, the source URL, the worker's environment |
 | `pipeline/` | CI and release programs: reports, composition, image checks, the release rehearsals |
 | `structural/` | the structural bar and its baseline |
-| `lint/` | the locked lint tools (axe-core, browser-compat-data, ESLint, Redocly, Stylelint), installed by `setup:lint-tools`, and the browser floor Stylelint and `audit:bcd` hold the stylesheet to |
+| `lint/` | the locked lint tools (axe-core, browser-compat-data, ESLint, Redocly, Stylelint), installed by `setup:lint-tools`, the browser floor Stylelint and `audit:bcd` hold the stylesheet to, and the import contract that counts the modules in a cycle (`import_cycles.py`) |
 | `tests/` | the tests of the top-level modules and of the browser gate |
 
 The top level holds what the dev tools read the same way (`task.py`: a task's parsed flags, the pages a tool is asked for, a throwaway checkout of a ref), the built demo's check (`demo_check.py`, `browser:demo`), the credential minting (`credentials.py`) and the
@@ -25,8 +25,7 @@ permission lists it and its tests read, `audit:image`'s reader of a built
 image (`audit_image.py`), `audit:supports`'s asker of the gates' engines
 (`audit_supports.py`), `audit:fact-values`'s reader of every fact value a
 template writes (`audit_fact_values.py`), `lint:sdk-breaking`, which holds `hq_sdk` to
-its base's extensions (`sdk_breaking.py`), `lint:file-lines`, which holds each
-source file to the line ceiling (`file_lines.py`), `lint:lazy-imports`, which
+its base's extensions (`sdk_breaking.py`), `lint:lazy-imports`, which
 holds each `lazy from` import to a name its module defines (`lazy_imports.py`), `lint:source-scans`, which
 refuses a command form that breaks something in any tracked text file
 (`source_scans.py`), `lint:drift-secret-words`, which writes the automation

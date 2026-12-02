@@ -93,6 +93,7 @@ root_packages = ["hq", "hq_sdk", "hq_runner", "tools", "tests", "demo"]
 # A TYPE_CHECKING import is a name for the type checker and loads nothing, so it
 # is no edge; a lazy import still is one.
 exclude_type_checking_imports = true
+contract_types = ["modules_in_cycles: tools.lint.import_cycles.ModulesInCycles"]
 
 [[tool.importlinter.contracts]]
 name = "Nothing outside tools/ imports it: it is development and CI code the image does not ship"
@@ -325,6 +326,15 @@ name = "The modules of each package under the application import one another wit
 type = "acyclic_siblings"
 ancestors = ["hq.platform.application.*"]
 broken_contract_guidance = "Move what both modules need into the one beneath them, or pass it in, so the import runs one way."
+
+# A module in a cycle loads with every other one in it, so the count of them
+# only falls (tools/lint/import_cycles.py).
+[[tool.importlinter.contracts]]
+name = "No more modules of the image import one another in a cycle than the count declared here"
+type = "modules_in_cycles"
+packages = ["hq", "hq_sdk"]
+modules = 372
+broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
 # test-support module (testing.py, *_testing.py) defines it. A function a
