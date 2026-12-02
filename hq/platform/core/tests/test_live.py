@@ -7,7 +7,6 @@ from asgiref.sync import async_to_sync
 from django.urls import reverse
 
 from hq.domains.jobs.models import Job
-from hq.platform.application.cadence import note_activity
 from hq.platform.application.derived_inputs import reads
 from hq.platform.core import ahead, live
 from hq.platform.core.models import UpstreamReading
@@ -30,8 +29,6 @@ class StreamTests(SignedInTestCase):
 
     def setUp(self):
         super().setUp()
-        # Use already noted, so the stream's own requests write no heartbeat.
-        note_activity()
         self.keeper = ahead.Keeper()
         self.keeper.turn()
 

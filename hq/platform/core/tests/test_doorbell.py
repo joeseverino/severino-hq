@@ -37,12 +37,13 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
             asked_here.extend(queries.captured_queries)
             return answer
 
-        # A keeper that runs, whose thread would read this test's rows on a
-        # connection that cannot see them; that it is asked is the promise here.
+        # A keeper that settles the ask, whose thread would read this test's
+        # rows on a connection that cannot see them; that it is asked is the
+        # promise here.
+        woken = mock.Mock()
         with (
             mock.patch.object(cadence, "pass_due", pass_due),
-            mock.patch.object(ahead.Keeper, "running", True),
-            mock.patch.object(ahead.KEEPER, "wake") as woken,
+            mock.patch.object(cadence.RINGS, "wakes", woken),
             self.captureOnCommitCallbacks(execute=True),
         ):
             result = execute_capability(
@@ -50,12 +51,12 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
                 {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
                 principal=cli_principal(),
             )
-        self.addCleanup(ahead.RINGS._asked.clear)
+        self.addCleanup(cadence.RINGS._asked.clear)
 
         self.assertTrue(result["ok"], result)
         self.assertEqual(asked_here, [])
         self.assertTrue(woken.called)
-        self.assertTrue(ahead.RINGS.asked)
+        self.assertTrue(cadence.RINGS.asked)
 
 
 class AnyWriterRingsTests(TransactionTestCase):
@@ -69,7 +70,7 @@ class AnyWriterRingsTests(TransactionTestCase):
     def test_work_queued_by_a_writer_that_is_no_capability_rings_at_once(self):
         spec = {"domain": "app.example.com", "answer": "192.0.2.1"}
         resource = declare("example-rewrite", "adguard.rewrite", spec, observed_generation=1)
-        with ahead.keeping((ahead.RINGS,)):
+        with ahead.keeping((cadence.RINGS,)):
             self.assertFalse(self.rung.is_set())
             # As a bridge report queues a follow-on: written, with no capability around it.
             OperationRequest.objects.create(
@@ -83,6 +84,6 @@ class AnyWriterRingsTests(TransactionTestCase):
         with (
             mock.patch.object(cadence, "pass_due", side_effect=lambda: next(asks, "")),
             mock.patch.object(cadence, "next_due", side_effect=lambda: timezone.now() + timedelta(seconds=0.1)),
-            ahead.keeping((ahead.RINGS,)),
+            ahead.keeping((cadence.RINGS,)),
         ):
             self.assertTrue(self.rung.wait(ARRIVES_WITHIN), "A pass that came due with time alone did not ring.")

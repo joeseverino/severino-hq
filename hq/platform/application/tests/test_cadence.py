@@ -608,7 +608,7 @@ class ControllerTimerTests(SimpleTestCase):
 
 
 class DefaultCadenceTests(TestCase):
-    """With the shipped cadence settings, on HQ's clock: a quarter hour of use, noted once a minute at most."""
+    """With the shipped cadence settings, on HQ's clock: a quarter hour of use."""
 
     def test_use_counts_for_a_quarter_hour_from_when_it_was_last_noted(self):
         with clock_still() as clock, mock.patch.object(cadence, "wake") as wake:
@@ -621,7 +621,6 @@ class DefaultCadenceTests(TestCase):
             note_activity()
             self.assertFalse(wake.called)
 
-            # Noted again at the minute, and never at 59 seconds.
             clock.shift(timedelta(minutes=15))
             self.assertTrue(recently_used())
             clock.shift(timedelta(seconds=1))

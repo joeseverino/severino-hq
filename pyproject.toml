@@ -333,7 +333,7 @@ broken_contract_guidance = "Move what both modules need into the one beneath the
 name = "No more modules of the image import one another in a cycle than the count declared here"
 type = "modules_in_cycles"
 packages = ["hq", "hq_sdk"]
-modules = 372
+modules = 371
 broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a

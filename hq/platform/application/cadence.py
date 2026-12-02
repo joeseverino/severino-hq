@@ -20,7 +20,7 @@ from typing import Annotated, Any, Final, Literal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, transaction
+from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.text import get_text_list
@@ -36,13 +36,13 @@ from hq.domains.control_plane.models import (
     ProviderInventory,
     ReadRequest,
 )
+from hq.platform.core.duties import Duty
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, registry_label
-lazy from hq.platform.core.ahead import ask_soon, wake
 lazy from hq.platform.core.attribution import queued_in
 
 from . import readings, unit_timers
@@ -136,10 +136,13 @@ def _path(name: str, filename: str) -> Path:
     return Path(settings.DATABASES["default"]["NAME"]).parent / filename
 
 
-# What a person's use of HQ and the controller's arrival are noted as
-# (``readings.note``): rows, so every process on the database sees them, a
-# command line's and a second web process's during a handoff alike.
-_IN_USE = "activity"
+# When this process last served a person, on HQ's clock. Held in memory,
+# since a GET has no effect and the process that serves is the one that asks
+# (``derived_inputs``, the bridge's ``pass-due``): a restart forgets use until
+# the next request.
+_used: datetime | None = None
+# What the controller's arrival is noted as (``readings.note``): a row, so
+# every process on the database sees it.
 _CONTROLLER = "controller"
 # A worker claims until nothing waits, so one pass claims several times, and
 # a write a minute says all an age is worded in.
@@ -151,23 +154,11 @@ def _active_window() -> timedelta:
 
 
 def note_activity() -> None:
-    """Record that somebody is using HQ, cheaply enough to do on every request.
+    """Record that somebody is using HQ, on every request."""
 
-    Rewritten at most once per interval, so the common case is one read. Best
-    effort: nothing an operator asked for may fail because a hint about
-    scheduling could not be written.
-    """
-
-    last = readings.heard(_IN_USE)
-    throttle = timedelta(seconds=_seconds("SEVERINO_ACTIVITY_THROTTLE_SECONDS"))
-    if last is not None and timezone.now() - last < throttle:
-        return
-    try:
-        with transaction.atomic():
-            noted = readings.note(_IN_USE, every=throttle)
-    except DatabaseError:
-        return
-    if noted and (last is None or passed(last + _active_window())):
+    global _used
+    last, _used = _used, timezone.now()
+    if last is None or passed(last + _active_window()):
         # Somebody arrived after a quiet spell: the sweep's interval shortens.
         wake()
 
@@ -178,7 +169,7 @@ def recently_used() -> bool:
     if asked_ahead():
         # Asked on behalf of the next request, which is itself use.
         return True
-    last = readings.heard(_IN_USE)
+    last = _used
     # On the derivations' clock, which holds the answer until the window closes.
     return last is not None and not passed(last + _active_window())
 
@@ -857,3 +848,22 @@ def _touch(path: Path) -> None:
     handle, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".marker-")
     os.close(handle)
     Path(temporary).replace(path)
+
+
+# Rings the controller when a pass is due, settled on the keeper's turn.
+RINGS = Duty(makes_due, ring_when_due)
+
+
+def ask_soon() -> None:
+    """Have the keeper ask whether a pass is due, off the caller's thread;
+    where none runs the caller asks itself, so a write made there still starts
+    its pass at once."""
+
+    if not RINGS.ask():
+        ring_when_due()
+
+
+def wake() -> None:
+    """Have the keeper ask whether a pass is due, if it runs."""
+
+    RINGS.ask()

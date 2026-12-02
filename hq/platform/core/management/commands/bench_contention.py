@@ -27,8 +27,9 @@ from django.db import OperationalError, connection, transaction
 from django.test import Client
 from django.test.utils import setup_databases, teardown_databases
 
+from hq.platform.application.cadence import RINGS
 from hq.platform.application.derivations import counting
-from hq.platform.core.ahead import RINGS, keeping
+from hq.platform.core.ahead import keeping
 from hq.platform.core.bench import Seeded, seed, unchanged_sweep
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.sqlite import base as sqlite

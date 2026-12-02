@@ -18,6 +18,7 @@ lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
+from hq.platform.core.duties import Duty
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, InboundSource, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -169,6 +170,11 @@ def scheduled_reads() -> frozenset[str]:
     work: a job queued, beating or ended, an approval asked for or answered."""
 
     return frozenset(model._meta.db_table for model in (Job, ApprovalRequest))
+
+
+# Starts the work whose cadence has come round, and settles what ran out
+# unanswered, on the keeper's turn.
+SCHEDULED = Duty(scheduled_reads, start_scheduled)
 
 
 DAILY = timedelta(days=1)

@@ -16,27 +16,28 @@ SQLite's ``PRAGMA data_version`` on a connection of its own
 from their revisions (``core.revisions``), which the database moves in the
 writing transaction. A rolled-back write moves neither.
 
-A duty is work the same wake settles that is no derived answer: whether a pass
-is due (``RINGS``), and the work whose cadence has come round (``SCHEDULED``).
-A turn settles each when a table it reads was written, when the moment it last
-named comes, or when it is asked to (``ask_soon``), so no request pays for it
-and an idle HQ asks nothing.
+A duty is work the same wake settles that is no derived answer, declared by
+the module that owns it: whether a pass is due (``cadence.RINGS``), and the
+work whose cadence has come round (``host_work.SCHEDULED``). A turn settles
+each when a table it reads was written, when the moment it last named comes,
+or when it is asked to (``Duty.ask``), so no request pays for it and an idle
+HQ asks nothing.
 """
 
 import logging
 import math
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
 from django.db import connection
 from django.utils import timezone
 
-from hq.platform.application import cadence, derivations, host_work
+from hq.platform.application import derivations
 from hq.platform.core import live, revisions
+from hq.platform.core.duties import Duty
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
 
@@ -54,55 +55,6 @@ SETTLES_WITHIN = 0.5
 SETTLES_LONGEST = 5.0
 # How long stopping waits for a pass in flight, in seconds.
 STOPS_WITHIN = 5.0
-# How long a duty that failed, or whose moment has come and settled nothing
-# (a pass rung for that the controller has yet to answer), waits to be settled
-# again when nothing it reads is written, in seconds.
-AGAIN = 60.0
-# How long past a duty's moment the thread wakes, in seconds, so the moment has come.
-LATE_BY = 1.0
-
-
-class Duty:
-    """Work a turn settles beside the derived answers: ``settle`` does what is
-    due now and names the next moment it may come due with time alone (None
-    for none), when a table ``reads`` names was written, that moment came, or
-    it was asked for."""
-
-    def __init__(self, reads: Callable[[], frozenset[str]], settle: Callable[[], datetime | None]) -> None:
-        self._reads = reads
-        self._settle = settle
-        self._asked = threading.Event()
-        # When, on the monotonic clock, it is next settled with nothing written.
-        self.at = -math.inf
-
-    def ask(self) -> None:
-        self._asked.set()
-
-    @property
-    def asked(self) -> bool:
-        return self._asked.is_set()
-
-    def settle(self, changed: set[str]) -> None:
-        if not (self.asked or monotonic() >= self.at or not self._reads().isdisjoint(changed)):
-            return
-        self._asked.clear()
-        self.at = monotonic() + AGAIN
-        try:
-            moment = self._settle()
-        except Exception:  # settled again after AGAIN, and the answers are kept meanwhile
-            logger.exception("ahead.duty_failed")
-            return
-        if moment is None:
-            self.at = math.inf
-        elif (left := (moment - timezone.now()).total_seconds()) > 0:
-            self.at = monotonic() + left + LATE_BY
-
-
-# Rings the controller when a pass is due.
-RINGS = Duty(cadence.makes_due, cadence.ring_when_due)
-# Starts the work whose cadence has come round, and settles what ran out unanswered.
-SCHEDULED = Duty(host_work.scheduled_reads, host_work.start_scheduled)
-DUTIES = (RINGS, SCHEDULED)
 
 
 def _version() -> int:
@@ -148,6 +100,8 @@ class Keeper:
         self._stopping.clear()
         self._started.clear()
         self._writes = Watch(Path(connection.settings_dict["NAME"]))
+        for duty in duties:
+            duty.wakes = self._writes.ring
         self._thread = threading.Thread(target=self._run, args=(self._writes,), name="hq-derive-ahead", daemon=True)
         self._thread.start()
         self._started.wait(STOPS_WITHIN)
@@ -155,6 +109,8 @@ class Keeper:
     def stop(self) -> None:
         self._stopping.set()
         writes, self._writes = self._writes, None
+        for duty in self.duties:
+            duty.wakes = None
         if writes is not None:
             writes.ring()
         if self._thread is not None:
@@ -260,29 +216,8 @@ class Keeper:
 KEEPER = Keeper()
 
 
-def ask_soon() -> None:
-    """Have the keeper ask whether a pass is due, off the caller's thread.
-
-    Where no keeper runs (a management command, a test) the caller asks
-    itself, so a write made there still starts its pass at once.
-    """
-
-    if KEEPER.running:
-        wake()
-    else:
-        cadence.ring_when_due()
-
-
-def wake() -> None:
-    """Have the keeper ask whether a pass is due, if it runs."""
-
-    if KEEPER.running:
-        RINGS.ask()
-        KEEPER.wake()
-
-
 @contextmanager
-def keeping(duties: tuple[Duty, ...] = DUTIES) -> Iterator[None]:
+def keeping(duties: tuple[Duty, ...] = ()) -> Iterator[None]:
     """Keep derived answers current, tell the pages open on HQ what changed,
     and settle ``duties``, until the block ends."""
 

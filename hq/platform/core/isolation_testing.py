@@ -1,5 +1,6 @@
 """What each test of a run starts from beyond its database: the process caches,
-the agent limits, the controller's markers and the clock, isolated as the rows are."""
+the agent limits, the controller's markers, when HQ was last used and the
+clock, isolated as the rows are."""
 
 import contextlib
 import functools
@@ -18,7 +19,14 @@ from django.conf import settings
 lazy import jwt
 
 from hq.config.sandbox import DOORBELL
-lazy from hq.platform.application import agent_limits, automation_adoption, derivations, plugins, process_caches
+lazy from hq.platform.application import (
+    agent_limits,
+    automation_adoption,
+    cadence,
+    derivations,
+    plugins,
+    process_caches,
+)
 
 if TYPE_CHECKING:
     from hq.platform.application.agent_limits import Limits
@@ -250,6 +258,7 @@ def fresh() -> None:
     automation_adoption.forget()
     derivations.forget()
     agent_limits._LIMITS = agent_limits.Limits()
+    cadence._used = None
     _hold_markers({})
     _hold_clock()
     _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), TICK
@@ -271,6 +280,7 @@ class CompositionIsolation:
     _class_limits: Limits | None = None
     _class_markers: dict[str, tuple[bytes, int]] | None = None
     _class_moment: datetime = _CLOCK.at
+    _class_used: datetime | None = None
 
     def startTest(self, test):
         automation_adoption.forget()
@@ -281,9 +291,10 @@ class CompositionIsolation:
             # The first of its class: what the set holds is what its setup left.
             self._class, self._class_limits = type(test), agent_limits.limits()
             self._class_markers = _markers_held()
-            self._class_moment = _CLOCK.at
+            self._class_moment, self._class_used = _CLOCK.at, cadence._used
         else:
             _hold_markers(self._class_markers or {})
+            cadence._used = self._class_used
             _CLOCK.at, _CLOCK.step = self._class_moment, TICK
         agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)

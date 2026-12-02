@@ -768,9 +768,6 @@ SEVERINO_ACTIVE_WINDOW_SECONDS = 900
 # Days routine machine audit events (core.audit.ROUTINE_EVENTS) are kept.
 # Everything else in the audit log is kept indefinitely.
 SEVERINO_AUDIT_ROUTINE_DAYS = 30
-# How often the in-use heartbeat is rewritten. Every request reads it; only the
-# first in each interval writes.
-SEVERINO_ACTIVITY_THROTTLE_SECONDS = 60
 # How often each source's SSH reachability is probed.
 SEVERINO_SSH_PROBE_INTERVAL_SECONDS = 60 * 60
 # How long a requested read stands before HQ stops forcing it.

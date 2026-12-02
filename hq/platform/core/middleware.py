@@ -90,12 +90,7 @@ def request_operation(path: str, *, operation_id: str) -> AbstractContextManager
     )
 
 
-# One stored heartbeat (``cadence.note_activity``), written at most once every
-# SEVERINO_ACTIVITY_THROTTLE_SECONDS.
-ACTIVITY = Bound("activity", "one stored heartbeat, written at most once an interval")
-
-
-@writes(ACTIVITY, ARRIVALS)
+@writes(ARRIVALS)
 class RequestContextMiddleware:
     """Attach a server-generated correlation ID, the operation every audit row
     of the request belongs to, the time taken, and one bounded access log."""
@@ -111,9 +106,8 @@ class RequestContextMiddleware:
             return self._answer(request, request_id)
 
     def _answer(self, request, request_id):
-        # How often the controller sweeps depends on whether anybody is here.
-        # A read on most requests and a small write on the first of each
-        # interval; see `application.cadence`. A probe is not anybody: counting
+        # How often the controller sweeps depends on whether anybody is here
+        # (`application.cadence`). A probe is not anybody: counting
         # it would hold the active cadence open for as long as the container is
         # healthy.
         if not _is_health_probe(request):
