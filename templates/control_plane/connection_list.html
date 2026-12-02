@@ -10,7 +10,7 @@
 
 {% if connections.unlabeled %}
   {% notice tone="warning" title="Unknown connections" %}
-    <p>HQ cannot tell which service these are for: {% listed connections.unlabeled kind="words" mark="." %} Add a <code>provider</code> field to the item in 1Password, then press {% words "infrastructure.controller.refresh" "all" %}.</p>
+    <p>HQ cannot tell which service these are for: {% listed connections.unlabeled kind="words" mark="." counted="item" %} Add a <code>provider</code> field to the item in 1Password, then press {% words "infrastructure.controller.refresh" "all" %}.</p>
   {% endnotice %}
 {% endif %}
 
