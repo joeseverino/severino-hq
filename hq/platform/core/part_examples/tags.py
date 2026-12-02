@@ -541,7 +541,7 @@ COMMAND_STATES = {
         "<code>docker compose up -d {{ service }}</code> in that directory."
         "{% notes %}<li><strong>Remove</strong> <code>pid: host</code></li>"
         '<li><code>user</code> <span class="muted">Its files must be readable by 1000:1000.</span></li>'
-        '<li class="prose"><strong>Not included</strong> <span class="muted">An example reason it leaves out,'
+        '<li><strong>Not included</strong> <span class="muted">An example reason it leaves out,'
         ' with <a href="/example/">an example link</a>.</span></li>'
         "{% endcommand %}{% endsection %}",
         {

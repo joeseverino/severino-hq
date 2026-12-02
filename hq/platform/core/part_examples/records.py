@@ -810,23 +810,28 @@ def _reads(*reads):
 CONNECTION_READ = Example(context=lambda: {"read": _read("Example host", records=3)})
 
 CONNECTION_READ_STATES = {
-    # A connection's Reads in its row, opened: a count, a refusal, a reading
-    # no subject joins with its newest record and when it happened, and one
-    # whose one record names itself and says what it holds.
+    # A connection's Reads in its row, opened: a reading no subject joins
+    # with its newest record, a link among its words, and when it happened,
+    # first on the open line; a count, a refusal, and one whose one record
+    # names itself and says what it holds.
     "newest": Example(
         "{% data_table table %}",
         lambda: {
             "table": _reads(
-                _read("Example host", records=3),
-                _read("Example zone", state="refused"),
                 _read(
                     "Example backup",
                     records=1,
                     newest=EntityLink(
-                        "example-backup-01.tar.gz.age", kind="example.backup", detail="46 MB · 90 copies kept"
+                        "example-backup-01.tar.gz.age",
+                        "https://example.com/backups/example-backup-01/",
+                        external=True,
+                        kind="example.backup",
+                        detail="46 MB · 90 copies kept",
                     ),
                     newest_at=DRAWN_AT - timedelta(hours=7),
                 ),
+                _read("Example host", records=3),
+                _read("Example zone", state="refused"),
                 _read("Example settings", records=1, newest=EntityLink("example-tailnet", kind="example.settings")),
             )
         },

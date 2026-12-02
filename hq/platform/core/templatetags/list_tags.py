@@ -17,6 +17,7 @@ from hq.platform.application.entity_links import EntityLink, entity_link
 from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
+from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
 from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
@@ -84,12 +85,13 @@ def list_frame(_name: str, given: dict) -> dict:
 
 @register.filter
 def list_items(content: str) -> str:
-    """The items as the page wrote them, each an ``<li>``: words between them
-    would join a run with no dot, or stand outside every line."""
+    """The items as the page wrote them, each an ``<li>``, one that sets a
+    link among its words drawn as words: words between them would join a run
+    with no dot, or stand outside every line."""
 
     if not (content.startswith("<li") and content.endswith("</li>")):
         raise template.TemplateSyntaxError("a list's items are <li> elements")
-    return content
+    return items_as_words(content)
 
 
 def _title_line() -> dict:
@@ -151,9 +153,10 @@ LIST = Part(
     writes each `<li>` under its own test.
 
     A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-    Its `<li>`s each run their parts inline a small gap apart, and an item that reads as a sentence is
-    marked `.prose`. In a table's cell its items are the cell's own lines: a status and the line under
-    it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
+    Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
+    among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+    page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+    are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
     holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
     under that label.
 
@@ -171,7 +174,8 @@ LIST = Part(
     """,
     example=Example(
         "{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}"
-        '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}'
+        '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>'
+        '<li>on <a href="/example/">example-host-01</a></li>{% endlist %}'
         '{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}'
         '{% list kind="chips" %}<li><a href="/example/">Example page</a></li>'
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
@@ -181,10 +185,10 @@ LIST = Part(
         context=lambda: {"high": Severity.HIGH},
     ),
     states={
-        # Read down: a status with its words, one whose link stands alone, and a note.
+        # Read down: a link among words beside a status, one alone beside a status, and a note.
         "down": Example(
             '{% section "Example advisories" %}{% list data_example="example" %}'
-            '<li class="prose">{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
+            '<li>{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
             "An example advisory long enough to wrap onto a second line on a phone.</li>"
             '<li>{% status low %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
             '<li class="muted">and 2 more on its page</li>'
@@ -419,6 +423,7 @@ def line_run(drawn: list[str], kind: str = "") -> str:
     tail = mark_safe("".join(drawn[LINE_LEAD:]))  # noqa: S308 - escaped by what drew each
     rest = len(drawn) > LINE_LEAD
     if kind:
+        parts, tail = items_as_words(parts), items_as_words(tail)
         css = KINDS[kind].css
         more = format_html('<li class="line-rest"><ul class="{} line-run">{}</ul></li>', css, tail) if rest else ""
         return format_html('<ul class="{} line-list">{}{}</ul>', css, parts, more)
@@ -463,6 +468,13 @@ LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a fun
         {"reads": ("example.read", "example.write", "example.admin", "example.audit")},
     ),
     states={
+        # A body that sets a link among each part's words, as a connection's reads name their
+        # newest record, on the row's line and on its open line.
+        "words": Example(
+            '{% section "Example reads" %}{% line_list reads as read kind="dots" %}'
+            '<li>{{ read }} 2 <a href="/example/">example-record</a></li>{% endline_list %}{% endsection %}',
+            {"reads": ("Example read", "Example write", "Example admin", "Example audit")},
+        ),
         # In a table's cells (``Cell(fit=True)``): four parts that all show, two, and nine.
         "stacks": Example(
             '{% section "Example stacks" %}{% data_table table %}{% endsection %}',

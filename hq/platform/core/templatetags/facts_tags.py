@@ -3,8 +3,7 @@
 
 import re
 from collections.abc import Iterable
-from html.parser import HTMLParser
-from typing import NamedTuple, override
+from typing import NamedTuple
 
 from django import template
 from django.template.base import token_kwargs
@@ -17,6 +16,7 @@ from hq.platform.application.labels import DOT
 from hq.platform.application.line_breaks import code_breaks, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.application.tone import words_and_tone
+from hq.platform.core.link_words import among_words
 from hq.platform.core.part_examples import facts
 from hq.platform.core.template_parts import Option, Part, SlotsNode
 from hq.platform.core.templatetags.icon_tags import drawn
@@ -26,45 +26,6 @@ register = template.Library()
 # A detail's `<small>` line around nothing but one link: the link alone,
 # which a reader sees as the line, never as a link among words.
 _LONE_LINK = re.compile(r"<small>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</small>", re.DOTALL)
-
-
-class _LinkAmongWords(HTMLParser):
-    """Whether markup is one run of words holding a link: letters and a link
-    in line, outside every link and drawing. A line of small print already
-    reads as words, and markup holding a block (a list, a paragraph) is
-    never one run."""
-
-    _BLOCKS = frozenset({"ul", "ol", "li", "div", "p", "table", "details", "figure"})
-    _APART = frozenset({"a", "svg", "small", "button"})
-    _VOID = frozenset({"br", "hr", "img", "input", "wbr", "source"})
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.open: list[str] = []
-        self.link = self.words = self.block = False
-
-    @property
-    def among(self) -> bool:
-        return self.link and self.words and not self.block
-
-    @override
-    def handle_starttag(self, tag, attrs):
-        self.block = self.block or tag in self._BLOCKS
-        self.link = self.link or (tag == "a" and not self._APART.intersection(self.open))
-        if tag not in self._VOID:
-            self.open.append(tag)
-
-    @override
-    def handle_endtag(self, tag):
-        if tag in self.open:
-            del self.open[len(self.open) - 1 - self.open[::-1].index(tag) :]
-
-    @override
-    def handle_data(self, data):
-        self.words = self.words or (bool(_LETTER.search(data)) and not self._APART.intersection(self.open))
-
-
-_LETTER = re.compile(r"[^\W\d_]")
 
 
 @register.filter(is_safe=True)
@@ -78,9 +39,7 @@ def fact_markup(value):
     if not hasattr(drawn, "__html__"):
         return drawn
     markup = _LONE_LINK.sub(r"\1", str(drawn))
-    run = _LinkAmongWords()
-    run.feed(markup)
-    if run.among:
+    if among_words(markup):
         markup = f'<span class="prose">{markup}</span>'
     return mark_safe(markup)  # noqa: S308 - a part of markup already drawn
 

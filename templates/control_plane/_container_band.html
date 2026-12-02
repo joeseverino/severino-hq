@@ -9,7 +9,7 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% status running.state pill=False %}
   {% detail %}
     <small>{{ container.item.uptime|default:running.uptime|default:running.status|default:"No status" }}</small>
-    {% list kind="dots" %}{% if running.check %}<li>{{ running.check.said|capfirst }}</li>{% endif %}{% if machine %}<li class="prose">on {% entity machine.link %}</li>{% endif %}{% endlist %}
+    {% list kind="dots" %}{% if running.check %}<li>{{ running.check.said|capfirst }}</li>{% endif %}{% if machine %}<li>on {% entity machine.link %}</li>{% endif %}{% endlist %}
   {% endfact %}
   {% fact "Version" icon="layers" cut=standing.image.short cut_whole=standing.image.exact %}
     {% if standing.tag %}<code>{{ standing.tag }}</code>{% else %}No version tag{% endif %}
