@@ -25,8 +25,7 @@ permission lists it and its tests read, `audit:image`'s reader of a built
 image (`audit_image.py`), `audit:supports`'s asker of the gates' engines
 (`audit_supports.py`), `audit:fact-values`'s reader of every fact value a
 template writes (`audit_fact_values.py`), `lint:sdk-breaking`, which holds `hq_sdk` to
-its base's extensions (`sdk_breaking.py`), `lint:lazy-imports`, which
-holds each `lazy from` import to a name its module defines (`lazy_imports.py`), `lint:source-scans`, which
+its base's extensions (`sdk_breaking.py`), `lint:source-scans`, which
 refuses a command form that breaks something in any tracked text file
 (`source_scans.py`), `lint:drift-secret-words`, which writes the automation
 worker's copy of HQ's secret words (`secret_words.py`), and the check-or-write every
