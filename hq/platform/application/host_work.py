@@ -174,8 +174,16 @@ def scheduled_reads() -> frozenset[str]:
 DAILY = timedelta(days=1)
 
 
-def _own(name: str, label: str, run: Any, every: timedelta | None = None, **reading: Any) -> OutboundWork:
-    return OutboundWork(name, label, "", "", run, every=every, offered=False, **reading)
+def _own(name: str, label: str, run: Any, every: timedelta | None = None, **rest: Any) -> OutboundWork:
+    return OutboundWork(name, label, "", "", run, every=every, offered=False, **rest)
+
+
+def _reading(name: str, label: str, run: Any, reads: tuple[str, ...]) -> OutboundWork:
+    """Work that takes readings, done as often as the most often read of them
+    is (each kind's ``every``), so its clock is the readings' own."""
+
+    every = min((spec.every for kind in reads if (spec := OBSERVATIONS[kind]).every is not None), default=None)
+    return _own(name, label, run, every=every, reads=reads)
 
 
 def _read_here() -> tuple[str, ...]:
@@ -194,15 +202,9 @@ def outbound() -> tuple[OutboundWork, ...]:
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
         _own("content.sync", "Content sync", _content_index, every=DAILY),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
-        _own(
-            automation_logins.TRY,
-            # The act it asks of each profile's worker, by that act's name.
-            OperationRequest.Action.TRY_LOGINS.label,
-            _logins,
-            every=OBSERVATIONS[LOGIN_KIND].every,
-            reads=(LOGIN_KIND,),
-        ),
-        _own(public_registry.REFRESH, "Registry refresh", _public_registry, every=DAILY, reads=_read_here()),
+        # The act it asks of each profile's worker, by that act's name.
+        _reading(automation_logins.TRY, OperationRequest.Action.TRY_LOGINS.label, _logins, (LOGIN_KIND,)),
+        _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own("sessions.clear", "Session cleanup", _clear_sessions, every=DAILY),
         _own("units.read", "Service check", _unit_state),

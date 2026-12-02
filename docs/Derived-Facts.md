@@ -658,7 +658,9 @@ RDAP needs no credential, so HQ reads it rather than a controller:
 domain's registrar and expiry), in
 `hq/domains/control_plane/observations/public_registry.py`.
 `hq.platform.application.public_registry.refresh` runs as the scheduled
-`registry.refresh` job, never from a page. HQ starts it daily, and at once when a sweep found an image or digest HQ has not read.
+`registry.refresh` job, never from a page. HQ starts it as often as the most
+often read of its readings comes due (the `every` below), and at once when a
+sweep found an image or digest HQ has not read.
 
 It reads only subjects that are due, a bounded number at a time, through the
 same ingest as a sweep, so a run with nothing due makes no request. Each
