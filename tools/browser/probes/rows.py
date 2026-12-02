@@ -10,7 +10,7 @@ from hq.platform.application.pages import PageAction
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
 from hq.platform.application.tone import Urgency
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import CUTS, DESCRIBE
 from tools.browser.probes.shifts import PROBE_MOVES
 from tools.browser.widths import PHONE_SCREEN, WIDE
@@ -424,12 +424,17 @@ _EXPANDED = """(open) => {
 }"""
 
 
+# The check of what opening a row moves, which the sweep of every width
+# (`BrowserGate.table_defects_at_every_width`) finds as well, of every row.
+MOVED_BY_OPENING = "whole parts moved by opening"
+
 # The survey checks these probes answer (`probes/__init__.py`), each a table
 # check (`table=True`) the sweep of every width reads again, as `tables` says.
 CHECKS = {
     "cut and closed": Check(
         (CUT_AND_CLOSED, SELECTORS["unseen"]),
         table=True,
+        role=Role.GATE,
         reader_sees="a cut value with no way to read it whole",
         # Touch has no hover, so in a narrow box only an opening row shows a
         # cut value whole, where a wide box also shows a titled one on hover;
@@ -461,11 +466,15 @@ CHECKS = {
         ),
     ),
     "cut when open": Check(
-        (CUT_WHEN_OPEN, SELECTORS["unseen"]), table=True, reader_sees="a value still cut in its opened row"
+        (CUT_WHEN_OPEN, SELECTORS["unseen"]),
+        table=True,
+        role=Role.GATE,
+        reader_sees="a value still cut in its opened row",
     ),
     "opens nothing": Check(
         OPENS_NOTHING,
         table=True,
+        role=Role.GATE,
         reader_sees="a row's toggle that opens nothing",
         # In a narrow box an open row that holds a clamp shows its value whole
         # in place, so its toggle opens something though its line draws
@@ -493,17 +502,23 @@ CHECKS = {
             ),
         ),
     ),
-    "whole parts moved by opening": Check(
+    MOVED_BY_OPENING: Check(
         (WHOLE_PARTS_MOVED_BY_OPENING, SELECTORS["table_scroll"]),
         scripted=True,
-        reader_sees="a row's words moving when the row is opened",
+        role=Role.REPORT,
+        reader_sees="a row's words, its table's columns or the rows left closed moving when a row is opened",
     ),
     "folded rows stay folded": Check(
-        FOLDED_ROWS_SHOWN, table=True, scripted=True, reader_sees="a folded row drawn while its group is closed"
+        FOLDED_ROWS_SHOWN,
+        table=True,
+        scripted=True,
+        role=Role.GATE,
+        reader_sees="a folded row drawn while its group is closed",
     ),
     "open lines outdented": Check(
         OPEN_LINES_OUTDENTED,
         table=True,
+        role=Role.REPORT,
         reader_sees="what an opened row holds starting left of the row's own words",
         plants=(
             Plant(
@@ -521,6 +536,7 @@ CHECKS = {
     "toggles off their line": Check(
         TOGGLES_OFF_THEIR_LINE,
         table=True,
+        role=Role.REPORT,
         reader_sees="a row's toggle above or below the line it opens",
         plants=(
             Plant(

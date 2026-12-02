@@ -42,6 +42,7 @@ from tools.browser.probes.palette import (
     losses,
     lost_fills,
 )
+from tools.browser.probes.rows import MOVED_BY_OPENING
 from tools.browser.probes.settle import (
     DEAF_WHILE_PROBED,
     FONTS_READY,
@@ -57,7 +58,7 @@ from tools.browser.reading import _in_one_trip, taken
 from tools.browser.shots import shoot_page
 from tools.browser.survey import (
     CHECKS,
-    drawn_by,
+    finding,
     findings_of,
     geometry_probes,
     palette_probes,
@@ -636,11 +637,11 @@ class BrowserGate(SimpleTestCase):
         place = f"{browser_engine()} on {MACHINE} {type(self).__name__}: {self.where_found(params)}"
         again = self.rerun(params, found)
         findings = [
-            verdicts.Finding(check, said, place, *drawn_by(check, said), self.id(), again)
+            finding(check, said, place, self.id(), again)
             for check, lines in found.items()
             for said in (line if isinstance(line, str) else json.dumps(line, sort_keys=True) for line in lines)
         ]
-        new = {verdicts.signature(finding.check, finding.said) for finding in findings} - self.shot
+        new = {verdicts.signature(each.check, each.said) for each in findings} - self.shot
         self.shot |= new
         return findings, bool(new)
 
@@ -822,7 +823,7 @@ class BrowserGate(SimpleTestCase):
                     for check, (returned, value, ms) in zip(probes, outcomes, strict=False):
                         self.spent(CHECK_COSTS, check, ms / 1000, f"{self.where()} {where}")
                         take(check, findings_of(check, returned, value), where)
-                take("opening rows moves", moved, f"at {width}px")
+                take(MOVED_BY_OPENING, moved, f"at {width}px")
 
         folds = self.page.evaluate_handle(PRESS, self.css(SELECTORS["row_fold"]))
         if self.page.evaluate("(pressed) => pressed.length", folds):

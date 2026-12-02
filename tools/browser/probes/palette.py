@@ -1,7 +1,7 @@
 """Probes of color: field and button edges, the fills a theme paints, and the tokens that paint them."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Plant
+from tools.browser.probes import Check, Plant, Role
 from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.settle import FINISH_TRANSITIONS, settled
 
@@ -335,11 +335,13 @@ CHECKS = {
     "fields": Check(
         (FIELD_EDGES, [SELECTORS["fillable"], FIELD_CONTRAST, SELECTORS["pressed"]]),
         palette=True,
+        role=Role.GATE,
         reader_sees="a field whose edge is too faint to find",
     ),
     "button edges": Check(
         (BUTTON_EDGES, SELECTORS["pressed"]),
         palette=True,
+        role=Role.GATE,
         reader_sees="a button whose edge is too faint to find",
         # A pressed control is never edged as a field is.
         plants=(

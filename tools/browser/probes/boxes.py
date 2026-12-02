@@ -3,7 +3,7 @@
 from hq.platform.core.included_parts import TOPOLOGY_MAP
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import DESCRIBE, PAINTED_PART
 from tools.browser.widths import TARGET_MIN
 
@@ -11,9 +11,10 @@ from tools.browser.widths import TARGET_MIN
 # page's edge it is cut off, and a box that clips or scrolls what it holds
 # without being allowed to hides it. A chip row, a lane or a code block
 # scrolled past the edge of a phone is content nobody finds; a name cut off
-# with an ellipsis is a deliberate truncation. What is hidden (`visibility`),
-# such as a filter bar's sizer, is seen nowhere. ``ANY_SCROLLER`` allows every
-# box that scrolls, whatever it is.
+# with an ellipsis is a deliberate truncation, and a field's own value scrolls
+# under its caret by design, so a reader reaches all of it there. What is
+# hidden (`visibility`), such as a filter bar's sizer, is seen nowhere.
+# ``ANY_SCROLLER`` allows every box that scrolls, whatever it is.
 SIDEWAYS = (
     "(allowed) => {"
     + DESCRIBE
@@ -48,7 +49,7 @@ SIDEWAYS = (
     const r = box(el);
     if (r.width < 2 || r.height < 2 || !el.checkVisibility({ visibilityProperty: true }) || held(el)) continue;
     const style = getComputedStyle(el);
-    const boxed = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX);
+    const boxed = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) && !el.matches('input, textarea, select');
     if (boxed && !allows(el) && el.scrollWidth > el.clientWidth + 1 && style.textOverflow !== 'ellipsis') {
       found.push(`${describe(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px (overflow-x: ${style.overflowX})`);
     } else if (seen(el, r).right > width + 1 || seen(el, r).left < -1) {
@@ -536,10 +537,20 @@ _GRID_ITEM = (
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "sideways": Check(
-        (SIDEWAYS, SELECTORS["sideways"]), reader_sees="content past the page's edge or clipped out of its box"
+        (SIDEWAYS, SELECTORS["sideways"]),
+        role=Role.GATE,
+        reader_sees="content past the page's edge or clipped out of its box",
+        # A field whose value is longer than its box, the field itself in view.
+        clear=(
+            Example(
+                '<p style="inline-size: 12rem"><input type="url" style="inline-size: 100%; text-overflow: clip" '
+                'value="https://example.com/a/path/long/enough/to/run/past/the/end/of/its/field/"></p>'
+            ),
+        ),
     ),
     "overlaps": Check(
         (OVERLAPS, SELECTORS["floating"]),
+        role=Role.GATE,
         reader_sees="one box drawn over another",
         # A grid item laid across the track of the item beside it (a phone
         # row's name cell under its buttons) is judged by what it draws: a
@@ -556,9 +567,12 @@ CHECKS = {
             ),
         ),
     ),
-    "into a neighbor": Check(INTO_A_NEIGHBOR, reader_sees="what a box holds drawn over the box beside it"),
+    "into a neighbor": Check(
+        INTO_A_NEIGHBOR, role=Role.GATE, reader_sees="what a box holds drawn over the box beside it"
+    ),
     "small targets": Check(
         (SMALL_TARGETS, [SELECTORS["target"], TARGET_MIN, SELECTORS["floating"], SELECTORS["table_scroll"]]),
+        role=Role.GATE,
         reader_sees="a control too small to hit, or under another that takes its press",
         # Each pair of small targets side by side, so neither is spaced clear
         # of the other.
@@ -634,14 +648,18 @@ CHECKS = {
         ),
         clear=(Example(_UNDER_AN_INPUT.format(link="position: relative; z-index: 1")),),
     ),
-    "cut rings": Check((CUT_RINGS, SELECTORS["target"]), reader_sees="a focus ring cut off by what holds its control"),
+    "cut rings": Check(
+        (CUT_RINGS, SELECTORS["target"]), role=Role.GATE, reader_sees="a focus ring cut off by what holds its control"
+    ),
     "frames short of their box": Check(
         (NARROW_FRAMES, SELECTORS["table_scroll"]),
+        role=Role.REPORT,
         reader_sees="a table's frame ending short of the box it heads",
         part=DATA_TABLE,
     ),
     "map": Check(
         (MAP, [SELECTORS["map"], SELECTORS["map_lane"], SELECTORS["map_node"]]),
+        role=Role.REPORT,
         reader_sees="a map scrolling inside the page, or a lane with nothing in it",
         part=TOPOLOGY_MAP,
         # The stylesheet hides a lane with no node in it, so the plant is a
@@ -654,5 +672,7 @@ CHECKS = {
             ),
         ),
     ),
-    "chrome insets": Check(CHROME_INSETS, reader_sees="a sticky part drawn under the header or the page's nav"),
+    "chrome insets": Check(
+        CHROME_INSETS, role=Role.GATE, reader_sees="a sticky part drawn under the header or the page's nav"
+    ),
 }

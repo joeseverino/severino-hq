@@ -4,7 +4,7 @@ from hq.platform.application.pieces import Partial
 from hq.platform.application.tables import Cell, DataTable, Piece, Row, TableColumn
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import CUTS, DESCRIBE, PAINTED_PART
 
 CELLS = (
@@ -902,6 +902,7 @@ CHECKS = {
     "cells": Check(
         CELLS,
         table=True,
+        role=Role.GATE,
         reader_sees="a cell's content running out of its cell",
         # A shown popover is drawn in the top layer, over the page, wherever
         # its markup sits; a box drawn in the cell still runs past it.
@@ -919,26 +920,33 @@ CHECKS = {
         TABLES,
         table=True,
         findings=lambda report: report["found"],
-        reader_sees="a table wider than its box, a cell away from its heading or a heading drawn in a row",
+        role=Role.GATE,
+        reader_sees="a table running out of a box that cannot scroll it, a cell away from its heading or a heading drawn in a row",
     ),
     "tables fit": Check(
         (TABLES_THAT_DO_NOT_FIT, SELECTORS["table_scroll"]),
         table=True,
-        reader_sees="a table running past its box",
+        role=Role.REPORT,
+        reader_sees="a table wider than its box, read by scrolling it",
         part=DATA_TABLE,
     ),
     "unseen columns": Check(
         (UNSEEN_COLUMNS, SELECTORS["table_scroll"]),
         table=True,
+        role=Role.GATE,
         reader_sees="a column cut off where nothing scrolls to it",
         part=DATA_TABLE,
     ),
     "cut beside room": Check(
-        (CUT_BESIDE_ROOM, SELECTORS["unseen"]), table=True, reader_sees="a value cut while its row has room to show it"
+        (CUT_BESIDE_ROOM, SELECTORS["unseen"]),
+        table=True,
+        role=Role.REPORT,
+        reader_sees="a value cut while its row has room to show it",
     ),
     "room unshared": Check(
         ROOM_UNSHARED,
         table=True,
+        role=Role.REPORT,
         reader_sees="words a few to a line beside a column holding room it does not need, or a band's cells one to a row",
         plants=(
             Plant(_HEADED, values=_headed_values(), setup=_SQUEEZE_THE_HEADING, finds=("wraps its heading",)),
@@ -946,16 +954,22 @@ CHECKS = {
         ),
         clear=(Example(_HEADED, values=_headed_values()), Example(_FIVE_IN_A_DIALOG)),
     ),
-    "empty panels": Check(EMPTY_PANELS, table=True, reader_sees="a panel in a table with nothing in it"),
-    "rows unruled": Check(ROWS_UNRULED, table=True, reader_sees="two rows with no rule between them"),
+    "empty panels": Check(
+        EMPTY_PANELS, table=True, role=Role.REPORT, reader_sees="a panel in a table with nothing in it"
+    ),
+    "rows unruled": Check(ROWS_UNRULED, table=True, role=Role.REPORT, reader_sees="two rows with no rule between them"),
     "row state kept": Check(
-        STATE_LEFT, table=True, reader_sees="a row's state, key or field gone with a column a narrow box let go"
+        STATE_LEFT,
+        table=True,
+        role=Role.GATE,
+        reader_sees="a row's state, key or field gone with a column a narrow box let go",
     ),
     "table promises": Check(
         (TABLE_PROMISES, SELECTORS["table_scroll"]),
+        role=Role.REPORT,
         reader_sees="a table's heading row scrolling away, or a cell across its row stopping short",
         part=DATA_TABLE,
     ),
     # Every box and every line of text, not only a card's or code's.
-    "gutter": Check((PAST_THE_GUTTER, ["*", True]), reader_sees="content past the page's gutter"),
+    "gutter": Check((PAST_THE_GUTTER, ["*", True]), role=Role.REPORT, reader_sees="content past the page's gutter"),
 }

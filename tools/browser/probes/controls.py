@@ -3,7 +3,7 @@
 from hq.platform.application.pages import Page, PageAction
 from hq.platform.core.templatetags.table_tags import ROW_ACTIONS
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import DESCRIBE, TEXT_SHOWN
 from tools.browser.widths import PHONE_SCREEN
 
@@ -45,13 +45,14 @@ const oneLine = (el, text) => {
 };
 """
 
-# A control's own words keep one line: a pressed control drawn as one whose
-# words lay out on more than one line in any box of it, or a select or an
-# input button whose chosen value (which the engine draws, so no range reads
-# it) is wider in its face than the box it is drawn in. Words of a control
-# inside it are that control's, and words kept from sight are no label.
+# A control's own words keep one line: with ``cut``, a select or an input
+# button whose chosen value (which the engine draws, so no range reads it) is
+# wider in its face than the box it is drawn in, a value cut from sight;
+# without, a pressed control drawn as one whose words lay out on more than one
+# line in any box of it, a wrap that loses nothing. Words of a control inside
+# it are that control's, and words kept from sight are no label.
 WRAPPED_CONTROLS = (
-    "([pressed, choice, unseen, vendored]) => {"
+    "([pressed, choice, unseen, vendored, cut]) => {"
     + DESCRIBE
     + TEXT_SHOWN
     + _DRAWN
@@ -94,7 +95,7 @@ WRAPPED_CONTROLS = (
     if (!el.checkVisibility() || el.closest(vendored) || !drawn(el)) continue;
     const width = Math.round(box(el).width);
     if (el.matches('select, input')) {
-      if (el.multiple || el.size > 1) continue;
+      if (!cut || el.multiple || el.size > 1) continue;
       const value = el.matches('select') ? (el.selectedOptions[0]?.label ?? '') : el.value;
       if (!value.trim()) continue;
       const style = getComputedStyle(el);
@@ -105,6 +106,7 @@ WRAPPED_CONTROLS = (
       }
       continue;
     }
+    if (cut) continue;
     const count = lines(el, controls);
     if (count > 1) found.push(`${describe(el)} "${ownWords(el, controls)}" takes ${count} lines at ${width}px`);
   }
@@ -305,6 +307,9 @@ _HEADS = tuple(
     for trail in ((("Examples", "/example/"),), ())
 )
 
+# What WRAPPED_CONTROLS reads, beside whether it reads cut values.
+_CONTROLS = (SELECTORS["pressed"], SELECTORS["choice"], SELECTORS["unseen"], SELECTORS["vendored"])
+
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "row actions beside squeezed words": Check(
@@ -312,6 +317,7 @@ CHECKS = {
             ACTIONS_BESIDE_SQUEEZED_WORDS,
             [SELECTORS["row_actions_cell"], ROW_WORDS, SELECTORS["head_actions"], SELECTORS["head_said"]],
         ),
+        role=Role.REPORT,
         reader_sees="a row's or a head's words squeezed a few to a line beside its buttons",
         part=ROW_ACTIONS,
         plants=(Plant(_SQUEEZED_HEAD, width=PHONE_SCREEN[0], finds=("stands beside",)),),
@@ -319,10 +325,12 @@ CHECKS = {
     ),
     "words swapped for a glyph": Check(
         (WORDS_SWAPPED_FOR_A_GLYPH, SELECTORS["pressed"]),
+        role=Role.GATE,
         reader_sees="a control showing a glyph where its words belong",
     ),
     "names short of their words": Check(
         (NAMES_SHORT_OF_THEIR_WORDS, ["a[href], button", SELECTORS["unseen"]]),
+        role=Role.GATE,
         reader_sees="a link or a button whose name leaves out a word or mark it shows",
         plants=(
             Plant(
@@ -341,18 +349,17 @@ CHECKS = {
     ),
     "control words in one box": Check(
         (CONTROL_WORDS_IN_ONE_BOX, SELECTORS["pressed"]),
+        role=Role.REPORT,
         reader_sees="a control's words drawn apart, as pieces with gaps between them",
     ),
     "control words on one line": Check(
-        (
-            WRAPPED_CONTROLS,
-            [
-                SELECTORS["pressed"],
-                SELECTORS["choice"],
-                SELECTORS["unseen"],
-                SELECTORS["vendored"],
-            ],
-        ),
-        reader_sees="a control's words broken across lines, or a select's choice cut short",
+        (WRAPPED_CONTROLS, [*_CONTROLS, False]),
+        role=Role.REPORT,
+        reader_sees="a control's words broken across lines",
+    ),
+    "choices cut short": Check(
+        (WRAPPED_CONTROLS, [*_CONTROLS, True]),
+        role=Role.GATE,
+        reader_sees="a select's choice or an input button's words cut short",
     ),
 }

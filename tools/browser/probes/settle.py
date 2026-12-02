@@ -1,6 +1,6 @@
 """Probes that bring a page to a known state: loaded, drawn, still, and put back as it was."""
 
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Role
 
 STYLESHEETS = """() => {
   const links = [...document.querySelectorAll('link[rel="stylesheet"]')];
@@ -125,4 +125,6 @@ def _unloaded(sheets):
 
 
 # The survey checks these probes answer (`probes/__init__.py`).
-CHECKS = {"stylesheets": Check(STYLESHEETS, findings=_unloaded, reader_sees="a page drawn without its styles")}
+CHECKS = {
+    "stylesheets": Check(STYLESHEETS, findings=_unloaded, role=Role.GATE, reader_sees="a page drawn without its styles")
+}

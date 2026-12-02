@@ -2,7 +2,7 @@
 and the rows they share."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Role
 from tools.browser.probes.describe import DESCRIBE
 
 # A flow paints its members in the order the markup holds them, row by row
@@ -37,6 +37,7 @@ FLOWS_IN_READING_ORDER = (
 CHECKS = {
     "flows in reading order": Check(
         (FLOWS_IN_READING_ORDER, SELECTORS["flow"]),
+        role=Role.GATE,
         reader_sees="the keyboard and a screen reader going through a flow out of the order it is drawn in",
     ),
 }

@@ -17,8 +17,9 @@ lazy from playwright.sync_api import Error as BrowserError
 
 from hq.platform.core.template_contract import parts
 from hq.platform.core.template_parts import Part
+from hq.platform.core.verdicts import Finding
 from tools.browser import probes
-from tools.browser.probes import Check, Example
+from tools.browser.probes import Check, Example, Role
 from tools.browser.reading import _probe
 
 
@@ -111,6 +112,29 @@ def survey_checks(path, width, scripted=True):
     return [*geometry_probes(scripted), *palette_probes(), "fills"]
 
 
+def declared(check: str) -> Check | None:
+    """The check a finding was recorded under, read in some state of its
+    page (``<check>, with <what> shown``), else None for a rule of its own."""
+
+    return CHECKS.get(check.partition(", with ")[0])
+
+
+def reports(check: str) -> bool:
+    """Whether a finding of ``check`` is listed as a report, failing nothing
+    (`Check.role`); anything no check declares (a rule of its own, the
+    fills, a catalog entry's premise) is a gate's."""
+
+    return (found := declared(check)) is not None and found.role is Role.REPORT
+
+
+def finding(check: str, said: str, place: str, test: str = "", again: str = "") -> Finding:
+    """What one check found once, as the browser verdict and dev:look record
+    it: the Part that draws it (``drawn_by``) and whether it is a report."""
+
+    part, fix = drawn_by(check, said)
+    return Finding(check, said, place, part, fix, test, again, report=reports(check))
+
+
 def findings_of(check, returned, value, drawn=None, on=""):
     """What ``check``'s probe returned or threw as its findings on the page
     ``on``, which draws the part ``drawn`` (its catalog entry's): a probe that
@@ -161,9 +185,8 @@ def drawn_by(check: str, said: str) -> tuple[str, str]:
     the owner of the first class the finding names that one Part owns; empty
     for markup no Part owns."""
 
-    declared = CHECKS.get(check.partition(", with ")[0])
-    part = declared.part if declared is not None and declared.part is not None else None
-    part = part or _owner(_NAMED_CLASS.findall(said))
+    found = declared(check)
+    part = (found.part if found is not None else None) or _owner(_NAMED_CLASS.findall(said))
     if part is None:
         return "", ""
     if part.partial:

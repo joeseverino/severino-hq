@@ -2,7 +2,7 @@
 that touch, and a chip whose words run past its paint."""
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Plant
+from tools.browser.probes import Check, Plant, Role
 from tools.browser.probes.describe import DESCRIBE, PAINTED_PART, TEXT_SHOWN
 
 # Two lines of text drawn over each other, each as much of it as is painted.
@@ -218,6 +218,7 @@ _LINES_OVER_ONE_ANOTHER = (
 CHECKS = {
     "overlapping text": Check(
         (OVERLAPPING_TEXT, SELECTORS["floating"]),
+        role=Role.GATE,
         reader_sees="lines of text drawn over each other",
         # An open menu's panel covers the page's text on purpose; two lines
         # drawn over each other in the page, or in the one panel, still
@@ -232,6 +233,7 @@ CHECKS = {
     ),
     "touching text": Check(
         (TOUCHING_TEXT, [SELECTORS["floating"], SELECTORS["identifier"]]),
+        role=Role.REPORT,
         reader_sees="two runs of text touching, read as one word",
         # A heading and its status as items of a flex row lose the space
         # between them in the markup and read as one word; the same pair with
@@ -257,6 +259,7 @@ CHECKS = {
     ),
     "chips off their paint": Check(
         (CHIPS_PAST_THEIR_PAINT, [SELECTORS["chip"], SELECTORS["unseen"]]),
+        role=Role.REPORT,
         reader_sees="a chip's words spilling off the box it paints",
         plants=(
             Plant(

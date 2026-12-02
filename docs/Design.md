@@ -37,17 +37,19 @@ answer.
 Each rule names its gate where one enforces it. A lower-case gate without
 `test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
 every page at every width it applies to, each a subtest named for the rule,
-the page and the width. The browser gate holds only what a reader would see
-break: content past its box or the page's edge, content cut or out of reach,
-one thing drawn over another, text touching text, an accessibility or focus
-failure, a color too faint to read, a control too small or unlabeled,
-something moving once it is drawn. Alignment, evenness, placement and
-proportion are taste, held by review and by looking (`mise run dev:look`),
-never by a number; [Held by eye](#held-by-eye) collects the ones a gate is
-most tempted to measure. So each check of the layout survey (`CHECKS` in
-`tools/browser/probes/`) says in its `reader_sees` what a
-reader sees when it fails, and one whose failure is only uneven does not
-belong there (`CheckRegistryTests`).
+the page and the width. The browser gate fails only on what a reader would
+see break: content past the page's edge, cut or out of reach, one thing drawn
+over another, an accessibility or focus failure, a color too faint to read, a
+control too small or unlabeled, the page jumping under a press, a page error.
+What looks imperfect and loses nothing (where a line wraps, a stray word, a
+frame short of its box) is a report: listed with its page's picture beside
+the verdict, failing nothing. Alignment, evenness, placement and proportion
+are taste, held by review and by looking (`mise run dev:look`), never by a
+number; [Held by eye](#held-by-eye) collects the ones a gate is most tempted
+to measure. So each check of the layout survey (`CHECKS` in
+`tools/browser/probes/`) says in its `reader_sees` what a reader sees when it
+fails, and in its `role` whether that is a gate or a report, the one
+declaration the browser verdict and `dev:look` read.
 
 ## Rules
 

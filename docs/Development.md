@@ -1149,8 +1149,10 @@ one Part draws (or, where no Part does, findings alike but for their
 numbers): its rule, its Part, that Part's file (the one place to fix), each
 finding with every place, and the `dev:look` that finds it again, run as
 printed. CI's shares write their findings to `HQ_BROWSER_FINDINGS` instead, and its
-Browser verdict job fails once per defect over every leg's. A `dev:look`
-that fails says its findings the same way. After the slowest classes, the
+Browser verdict job fails once per defect over every leg's. A finding of a
+report check (`Check.role`) fails nothing: it is listed after the defects,
+its page shot as any finding's is. A `dev:look` says its findings the same
+way, each report with its page's shot. After the slowest classes, the
 run prints two ledgers: each check's time in the page, and each rule's time
 per subtest, each row with where it was slowest. They fail nothing.
 

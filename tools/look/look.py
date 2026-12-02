@@ -34,12 +34,11 @@ from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
-from tools.browser.gate import BrowserGate, add_css
+from tools.browser.gate import BrowserGate, add_css, findings_in
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
 from tools.browser.survey import (
-    drawn_by,
     survey_checks,
 )
 from tools.browser.widths import (
@@ -93,8 +92,10 @@ from tools.look.report import (
     defects,
     drawn_only_here,
     failed_pages,
+    failing,
     found_lines,
     looked,
+    reported,
 )
 from tools.look.states import VIEWER, States, _address, _shot
 from tools.look.tables import TABLES
@@ -543,13 +544,13 @@ class Look(States):
             head += f"\n{self.base_unfit}" if self.base_unfit else ""
             kept = this_run() / REPORT
             kept.write_text(f"{head}\n{judged}\n{report}\n", encoding="utf-8")
-            printed = [f"Page by page: {_shown(kept)}", *said, *printed]
+            printed = [f"Page by page: {_shown(kept)}", *self.reports(rule, found), *said, *printed]
             if self.base is not None and (alone := drawn_only_here(self.base, found)):
                 printed.append(f"{', '.join(alone)}: {DRAWN_ONLY_HERE.format(ref)}")
             # A line for each new finding, or each defect with every page and
             # width it was found at, then the verdict: what the look's failure
             # says, which a gate shows.
-            pages = said[:-1] or defects(found, rule, drawn_by)
+            pages = said[:-1] or defects(found, rule)
             failed = [*pages, said[-1]] * rule_failed + failed
             if not self.judged_at and not self.undrawn:
                 failed.append(nothing := JUDGED_NOTHING.format(rule))
@@ -575,9 +576,20 @@ class Look(States):
         changed = [tree_changed(self.tree, moved)] if moved else []
         print(*printed, *unanswered, *self.unlooked, *unfit, processes, shots, *changed, sep="\n", flush=True)
         if rule:
-            again = [*failed_pages(found), *(name for (name, _), heard in self.errors.items() if heard)]
+            again = [*failed_pages(failing(rule, found)), *(name for (name, _), heard in self.errors.items() if heard)]
             self.tell_the_gate(rule, said[-1], [*again, *self.unanswered_pages, *self.unlooked_pages])
         return [*failed, *unanswered, *self.unlooked]
+
+    def reports(self, rule, found) -> list[str]:
+        """Each report the look found, which fails nothing (`Check.role`),
+        with the shot of the page it was found on."""
+
+        lines = []
+        for name, width, line in reported(rule, found):
+            lines.append(f"report: {name} at {width}: {line}")
+            if self.shooting:
+                lines.append(f"  shot {_shown(_shot(name, width))}")
+        return lines
 
     def tell_the_gate(self, rule, verdict, blamed):
         """What the rule judged, under its verdict, and the look that runs it
@@ -726,7 +738,12 @@ class Look(States):
             return []
         self.tables_swept = self.tables_swept | {name}
         stall_watch.mark(f"dev:look {name} at every width from {width}")
-        return [f"at every width: {line}" for line in self.judged(name, width, "a_table_fits_its_box_at_every_width")]
+        rule = "a_table_fits_its_box_at_every_width"
+        said = self.judged(name, width, rule)
+        # Said under each finding's check, as the survey says its own.
+        found = findings_in("\n".join(said), rule)
+        lines = [f"{check}: {line}" for check, lines in found.items() for line in lines] if found else said
+        return [f"at every width: {line}" for line in lines]
 
     def tables(self, name):
         """What each table shows here, printed and kept beside the screenshot

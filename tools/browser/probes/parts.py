@@ -3,10 +3,10 @@
 from hq.platform.core.included_parts import CHART, MODAL, MONTH_GRID
 from hq.platform.core.templatetags.ladder_tags import CHECK_RUNG
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import DESCRIBE
 
-# Press a heading's sort control and read its column back, top to bottom.
+# A label kept inside the box that draws it.
 SPILLED_LABELS = (
     "(selector) => {"
     + DESCRIBE
@@ -442,6 +442,7 @@ def _columns(long: str) -> str:
 CHECKS = {
     "control labels": Check(
         (SPILLED_LABELS, SELECTORS["control"]),
+        role=Role.GATE,
         reader_sees="a control's label spilling out of its box",
         # The hit area a glyph smaller than a target hangs beside itself
         # widens what it scrolls, never what it says; a word wider than its
@@ -458,10 +459,14 @@ CHECKS = {
         ),
     ),
     "cell labels": Check(
-        (SPILLED_LABELS, SELECTORS["cell_content"]), table=True, reader_sees="a cell's words spilling out of their box"
+        (SPILLED_LABELS, SELECTORS["cell_content"]),
+        table=True,
+        role=Role.GATE,
+        reader_sees="a cell's words spilling out of their box",
     ),
     "dialogs": Check(
         (DIALOGS_WITHOUT_OPENERS, [SELECTORS["dialog"], SELECTORS["dialog_opener"]]),
+        role=Role.GATE,
         reader_sees="a dialog nothing on the page opens",
         part=MODAL,
         # Each opener the modal contract allows: a link the page's wiring
@@ -480,15 +485,18 @@ CHECKS = {
     ),
     "links at rest": Check(
         (LINKS_AT_REST, [SELECTORS["link"], SELECTORS["vendored"]]),
+        role=Role.GATE,
         reader_sees="a link among words told apart from them by color alone",
     ),
     "undrawn drawings": Check(
         (UNDRAWN, SELECTORS["drawing"]),
+        role=Role.GATE,
         reader_sees="a chart or a calendar given room and drawing nothing",
         part=CHART,
     ),
     "split identifiers": Check(
         (SPLIT_IDENTIFIERS, SELECTORS["band_code"]),
+        role=Role.REPORT,
         reader_sees="a short version broken across two lines in a band of facts",
         plants=(
             Plant(
@@ -500,21 +508,26 @@ CHECKS = {
     ),
     "readings apart": Check(
         (READINGS_APART, SELECTORS["head_band"]),
+        role=Role.REPORT,
         reader_sees="two readings beside a page's title at the far ends of the head, nothing between",
         plants=(Plant(_READINGS_SPREAD, finds=("apart",)),),
     ),
     "months short of their frame": Check(
         (MONTHS_SHORT, SELECTORS["month"]),
+        role=Role.REPORT,
         reader_sees="a month ending short of its card, empty space under its last week",
         part=MONTH_GRID,
         plants=(Plant(_SHORT_MONTH, finds=("ends short",)),),
     ),
     "pills in pieces": Check(
-        PILLS_IN_PIECES, table=True, reader_sees="one pill's words drawn as two pills, a line each"
+        PILLS_IN_PIECES, table=True, role=Role.REPORT, reader_sees="one pill's words drawn as two pills, a line each"
     ),
-    "headings parted": Check(HEADINGS_PARTED, reader_sees="a heading at a column's foot, what it heads in the next"),
+    "headings parted": Check(
+        HEADINGS_PARTED, role=Role.REPORT, reader_sees="a heading at a column's foot, what it heads in the next"
+    ),
     "columns left empty": Check(
         COLUMNS_LEFT_EMPTY,
+        role=Role.REPORT,
         reader_sees="columns standing empty beside one that runs on",
         # Two short parts and a long one kept whole fill two of four columns;
         # the long one free to break fills all four.
@@ -522,14 +535,19 @@ CHECKS = {
         clear=(Example(_columns("")),),
     ),
     "asks outside their rows": Check(
-        ASKS_OUTSIDE_THEIR_ROWS, reader_sees="a row's button drawn again beside its table, owned by no row"
+        ASKS_OUTSIDE_THEIR_ROWS,
+        role=Role.REPORT,
+        reader_sees="a row's button drawn again beside its table, owned by no row",
     ),
     "evidence apart": Check(
         (STRANDED_EVIDENCE, [SELECTORS["check_statement"], SELECTORS["check_evidence"]]),
+        role=Role.REPORT,
         reader_sees="a check's evidence drawn away from its statement",
         part=CHECK_RUNG,
     ),
     "summaries hiding": Check(
-        (HIDDEN_IN_SUMMARIES, SELECTORS["summary_value"]), reader_sees="what a fold's handle names, hidden"
+        (HIDDEN_IN_SUMMARIES, SELECTORS["summary_value"]),
+        role=Role.GATE,
+        reader_sees="what a fold's handle names, hidden",
     ),
 }

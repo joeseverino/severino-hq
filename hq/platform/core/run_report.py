@@ -161,8 +161,9 @@ class Defect(unittest.TestCase):
 
 class Findings:
     """Each finding the run's browser tests recorded, failed once per defect
-    as the run stops (``verdicts``), before its failures are printed; a share
-    of a split run writes them to the folder its verdict reads instead."""
+    as the run stops (``verdicts``), before its failures are printed, and
+    each report listed, failing nothing; a share of a split run writes them
+    to the folder its verdict reads instead."""
 
     def addFindings(self, test, findings):
         vars(self).setdefault("findings", []).extend(findings)
@@ -173,10 +174,13 @@ class Findings:
             return
         if folder := os.environ.get(verdicts.FOLDER):
             path = verdicts.write(folder, found)
-            print(f"{len(verdicts.verdicts(found))} layout defects, for the verdict over every share: {path}")
+            print(f"{verdicts.tally(verdicts.verdicts(found))}, for the verdict over every share: {path}")
             return
         for verdict in verdicts.verdicts(found):
-            self.addFailure(Defect(verdict), (AssertionError, AssertionError(str(verdict)), None))
+            if verdict.report:
+                self.stream.write(f"{verdict}\n\n")
+            else:
+                self.addFailure(Defect(verdict), (AssertionError, AssertionError(str(verdict)), None))
 
 
 class CompositionTextResult(

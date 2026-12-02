@@ -4,7 +4,7 @@ from functools import cache
 from pathlib import Path
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Example, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import DESCRIBE
 from tools.browser.probes.palette import _COLOR, _PAINTED_BY
 from tools.browser.probes.settle import settled
@@ -160,6 +160,7 @@ def _inactive(disabled=True):
 CHECKS = {
     "axe": Check(
         rules_read,
+        role=Role.GATE,
         reader_sees="a part a screen reader or the keyboard cannot use",
         plants=tuple(
             Plant(
@@ -173,6 +174,7 @@ CHECKS = {
     "contrast": Check(
         contrast_read,
         palette=True,
+        role=Role.GATE,
         reader_sees="text too faint to read",
         plants=(
             *(Plant(_PLANTED, scripted=scripted, finds=("p.example-faint",)) for scripted in (False, True)),
