@@ -363,6 +363,15 @@ class ConnectionTotal:
         return self.total - self.built_in
 
 
+def connection_added(*, principal: Principal) -> bool:
+    """Whether ``principal`` may see a connection someone added. Families are
+    asked in the Connections page's order, the controller's first, and the
+    first holding one answers, so a later family's provider runs only while
+    every earlier one holds none."""
+
+    return any(_connection_instances(spec) for spec in _permitted(principal) if spec.secret_store.strip())
+
+
 def connection_total(*, principal: Principal) -> ConnectionTotal:
     """How many connections ``principal`` may see, and how many are built in.
 
@@ -388,17 +397,19 @@ def connection_catalog(*, principal: Principal) -> tuple[ConnectionGroup, ...]:
                 ),
             )
         )
-    # Composition order is domain order, which puts the Connections domain
-    # last. The inventory keeps the controller-observed family first and the
-    # rest in the order they were composed.
-    groups.sort(key=lambda group: group.spec.name != CONTROLLER_CONNECTIONS)
     return tuple(groups)
 
 
 def _permitted(principal: Principal) -> tuple[ConnectionSpec, ...]:
-    """The families ``principal`` may read, whose providers alone may run for it."""
+    """The families ``principal`` may read, whose providers alone may run for it.
 
-    return tuple(spec for spec in held_graph().connections.values() if spec.permitted_to(principal))
+    Composition order is domain order, which puts the Connections domain
+    last. The inventory keeps the controller-observed family first and the
+    rest in the order they were composed.
+    """
+
+    permitted = (spec for spec in held_graph().connections.values() if spec.permitted_to(principal))
+    return tuple(sorted(permitted, key=lambda spec: spec.name != CONTROLLER_CONNECTIONS))
 
 
 def _connection_instances(spec: ConnectionSpec) -> tuple[ConnectionInstance, ...]:
