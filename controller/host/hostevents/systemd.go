@@ -94,6 +94,12 @@ func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, b
 	if !idOK || !unitOK || !resultOK || unit == "" || !runtime.HostJobResult(result).Valid() {
 		return runtime.InboundArrival{}, false
 	}
+	// A unit no reading of the machine's units holds (a scope of a login, a
+	// container or a snap) asks for a read that finds nothing of it, and a
+	// pass's own container scope would ask for the next pass.
+	if !host.IsUnit(unit) {
+		return runtime.InboundArrival{}, false
+	}
 	// HQ's own passes and runs are its work, never a change to read: each
 	// one's end would ask for the next.
 	if unit == host.ControllerUnit || unit == host.GlanceUnit || unit == host.AutomationUnit {
