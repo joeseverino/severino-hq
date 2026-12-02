@@ -14,6 +14,7 @@ range (192.0.2.0/24, 198.51.100.0/24, 100.64.0.0/10).
 """
 
 import json
+from dataclasses import replace
 from datetime import time, timedelta
 
 from django.utils import timezone
@@ -155,7 +156,7 @@ def build(owner):
     crowd(owner)
 
 
-seeds.register("crowded", seeds.Seed(build, seeds.get("showcase").settings))
+seeds.register("crowded", replace(seeds.get("showcase"), plant=build))
 
 
 def _machines():

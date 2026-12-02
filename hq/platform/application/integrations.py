@@ -43,6 +43,10 @@ class IntegrationGraph:
     resources: Mapping[str, ResourceSpec]
     connections: Mapping[str, ConnectionSpec]
     search: Mapping[str, SearchDefinition]
+    # Each domain's resources by name, by the domain's id: what a reader of the
+    # domain's records reads. Built from the same declarations as ``resources``,
+    # so asking which a domain declares builds no spec.
+    sections: Mapping[str, tuple[str, ...]] = frozendict()
     # ``search`` by the model each indexes. Every save asks it, so it is built
     # with the graph and cleared with it.
     search_models: Mapping[type, SearchDefinition] = field(init=False, repr=False, compare=False)
@@ -52,6 +56,7 @@ class IntegrationGraph:
         object.__setattr__(self, "resources", frozendict(dict(self.resources)))
         object.__setattr__(self, "connections", frozendict(dict(self.connections)))
         object.__setattr__(self, "search", frozendict(dict(self.search)))
+        object.__setattr__(self, "sections", frozendict({key: tuple(names) for key, names in self.sections.items()}))
         object.__setattr__(
             self, "search_models", frozendict({definition.model: definition for definition in self.search.values()})
         )
@@ -273,6 +278,7 @@ def compile_integration_graph(
     resources: Iterable[ResourceSpec],
     connections: Iterable[ConnectionSpec],
     search: Iterable[SearchDefinition] = (),
+    sections: Mapping[str, Iterable[str]] = frozendict(),
 ) -> IntegrationGraph:
     violations: list[IntegrationViolation] = []
     capability_index = _validated_index(
@@ -296,7 +302,7 @@ def compile_integration_graph(
     _validate_connection_words(connection_index, capability_index, violations)
     if violations:
         raise IntegrationGraphError(violations)
-    return IntegrationGraph(capability_index, resource_index, connection_index, search_index)
+    return IntegrationGraph(capability_index, resource_index, connection_index, search_index, sections)
 
 
 def held_graph() -> IntegrationGraph:

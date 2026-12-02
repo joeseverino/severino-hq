@@ -1,24 +1,44 @@
-"""Whether the controller should sweep now, and which kinds the pass reads.
+"""Whether the controller should sweep now, and what the pass does.
 
 The cadence (``cadence``) says how often each kind is read; this is the one
 answer the controller asks for before each pass, built from what HQ holds and
-the reads somebody asked for (``read_requests``).
+the reads somebody asked for (``read_requests``). A step of the pass that is
+not a kind (``SweepStep``) is held on the sweep's clock as an every-sweep kind
+is, so a pass that reads only some kinds still runs each step that is due, and
+no step waits on a pass that reads everything.
 """
 
+from collections.abc import Iterable
 from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import cast
 
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import read_together
+lazy from hq.domains.control_plane.providers import STORED_KINDS
 
-from . import cadence
+from . import cadence, readings
 from .derivations import passed
 from .moments import Span
 from .read_requests import ForcedRead, forced_reads
-from .ui import ended
+from .ui import counted, ended
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
+lazy from .inventory import begin_pass
+
+
+class SweepStep(StrEnum):
+    """What a pass does beside reading kinds: probe the connections, and read
+    the analytics their plan asks for."""
+
+    CONNECTIONS = "connections"
+    ANALYTICS = "analytics"
+
+
+# Each step's key among HQ's own readings, held when a pass is told to run it.
+_TRIED = "sweep-step."
 
 
 def sweep_due(controller_id: str = "") -> dict[str, object]:
@@ -32,8 +52,8 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
 
     forced = forced_reads()
     interval = cadence.sweep_interval()
-    held = list(ProviderInventory.objects.values_list("kind", "read_at"))
-    oldest = cadence.oldest_sweep(held)
+    held = _held()
+    oldest = oldest_sweep(held)
     verdict: dict[str, object] = {
         "ok": True,
         "interval_seconds": int(interval.total_seconds()),
@@ -45,48 +65,110 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         # kinds are due, as one an operation acted on mid-sweep is.
         "only_kinds": [],
         "carry_kinds": _carry_kinds(held, forced),
+        "steps": list(SweepStep),
     }
     if oldest is None:
         return {**verdict, "due": True, "reason": ended(unswept().words)}
+    steps = set(SweepStep)
     age = timezone.now() - oldest
-    due = age >= interval
+    unread = _unread(held)
+    due = age >= interval or bool(unread)
     reason = (
         f"The oldest reading is {Span(age)} old and everything is read "
         f"every {Span(interval)}: {'due' if due else 'not due'}."
     )
+    if unread:
+        reason += f" {counted(len(unread), 'kind has', 'kinds have')} never been read."
     if not due and forced:
         reason += ended(f" A refresh was asked for {', '.join(read.label for read in forced)}")
         # Due only because somebody asked: SSH is left as it was last found,
         # working or not, unless it is what they asked for.
         verdict["carry"] = _carry(controller_id, forced, failing=True)
         verdict["only_kinds"] = _asked_kinds(forced)
-    elif due and (lagging := _lagging(held, forced, interval)):
-        verdict["only_kinds"] = sorted(read_together(lagging) | set(_asked_kinds(forced)))
+        if verdict["only_kinds"]:
+            steps = set()
+    elif due and (lagging := _lagging(held, forced, interval)) is not None:
+        verdict["only_kinds"] = sorted(read_together((lagging - steps) | set(unread)) | set(_asked_kinds(forced)))
+        steps &= lagging
+    if any(read.connection_ref for read in forced):
+        # A connection asked for is probed whatever else the pass does.
+        steps.add(SweepStep.CONNECTIONS)
     return {
         **verdict,
+        "steps": [step for step in SweepStep if step in steps],
         "due": due or bool(forced),
         "reason": reason,
         "age_seconds": int(age.total_seconds()),
     }
 
 
-def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], interval: timedelta) -> set[str]:
-    """The kinds a pass due on the cadence reads when only some of the sweep
-    is due, as a kind a sweep carried while an operation acted on it is, so
-    no provider is read again for what it was just read for; none, for the
-    whole sweep.
+def begin(controller_id: str) -> dict[str, object]:
+    """A controller's pass begins: the verdict it follows, each step it is
+    told to run held as tried now, as a kind's read is, so a step that fails
+    is tried again at the next interval rather than on every pass."""
 
-    A kind due within half an interval joins the pass, so the sweep never
-    splits into passes that each miss what only a whole sweep reads (the
-    connections, analytics); one due on its own clock joins it too.
+    begin_pass(controller_id)
+    verdict = sweep_due(controller_id)
+    if verdict["due"]:
+        for step in cast(list[SweepStep], verdict["steps"]):
+            readings.record(_TRIED + step, {})
+    return verdict
+
+
+def _held() -> list[tuple[str, datetime]]:
+    """When each kind HQ holds and each step was last tried; a step never
+    tried counts from the oldest part, so it joins the next pass due."""
+
+    tried = [*ProviderInventory.objects.values_list("kind", "read_at")]
+    tried += [(step, found.observed_at) for step in SweepStep if (found := readings.stored(_TRIED + step))]
+    first = oldest_sweep(tried)
+    return [*tried, *((step, first) for step in SweepStep if first and step not in dict(tried))]
+
+
+def _unread(held: list[tuple[str, datetime]]) -> list[str]:
+    """Every kind every sweep reads that HQ holds no reading of, each due
+    now: a controller reports each kind it reads, unconnected or not, so a
+    kind stays unread only until a pass reads it."""
+
+    stored = {name for name, _at in held}
+    return sorted(kind for kind in STORED_KINDS if kind not in stored and cadence.every_sweep(kind))
+
+
+def _on_sweep(name: str) -> bool:
+    """Whether every sweep runs ``name``: a step, or a kind on no slower clock of its own."""
+
+    return isinstance(name, SweepStep) or cadence.every_sweep(name)
+
+
+def oldest_sweep(held: Iterable[tuple[str, datetime]] | None = None) -> datetime | None:
+    """Of what every sweep does, when the part it tried longest ago was tried,
+    from ``held`` (each kind and step, and when it was tried) or what HQ holds.
+
+    A kind HQ reads itself (a public registry) is stored beside these and is
+    not the sweep's to refresh: counted here, its age would make every run a
+    sweep. Tried, not read: a provider that is down has been tried, and is
+    tried again at the next interval rather than on every run.
+    """
+
+    return min((at for name, at in (_held() if held is None else held) if _on_sweep(name)), default=None)
+
+
+def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], interval: timedelta) -> set[str] | None:
+    """The kinds and steps a pass due on the cadence runs when only some of
+    the sweep is due, as a kind a sweep carried while an operation acted on it
+    is, so no provider is read again for what it was just read for; None, for
+    the whole sweep.
+
+    One due within half an interval joins the pass, so passes stay few; a
+    kind due on its own clock joins it too.
     """
 
     if any(read.kinds is None for read in forced):
-        return set()
-    every = [(kind, read_at) for kind, read_at in held if cadence.every_sweep(kind)]
-    near = {kind for kind, read_at in every if passed(read_at + interval / 2)}
+        return None
+    every = [(name, read_at) for name, read_at in held if _on_sweep(name)]
+    near = {name for name, read_at in every if passed(read_at + interval / 2)}
     if len(near) == len(every):
-        return set()
+        return None
     return near | {
         kind
         for kind, read_at in held

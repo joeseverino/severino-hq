@@ -52,6 +52,8 @@ class Subject:
 
 
 _SUBJECTS: dict[type, Subject] = {}
+# What a person calls an instance of a registered model, where its str() is a key.
+_NAMES: dict[type, Callable[[Any], str]] = {}
 # The connection a registered model's rows went through, where it names one.
 _CONNECTIONS: dict[type, Callable[[Any], str]] = {}
 _connection_context: ContextVar[str] = ContextVar("hq_audit_connection", default="")
@@ -300,6 +302,7 @@ def register_audit(
     connection: Callable[[Any], str] | None = None,
     redact_for: Callable[[Any], Iterable[str]] | None = None,
     subject: Subject | None = None,
+    named: Callable[[Any], str] | None = None,
     required: bool = False,
 ) -> None:
     """Register a model so create/update/delete events land in the audit log.
@@ -307,8 +310,9 @@ def register_audit(
     `redact` names fields whose values never reach the log, `redact_for` more
     for one instance. `connection` gives an instance's connection_ref,
     `observation` the fields that only record HQ looking, `subject` the record
-    a row is about. `required` fails the save with its row, for a change that
-    must not commit unrecorded.
+    a row is about, `named` what a person calls an instance whose own name is
+    a key they do not know it by. `required` fails the save with its row, for
+    a change that must not commit unrecorded.
     """
 
     if model in _AUDITED_MODELS:
@@ -319,6 +323,8 @@ def register_audit(
     _AUDITED_MODELS[model] = type_label
     if subject is not None:
         _SUBJECTS[model] = subject
+    if named is not None:
+        _NAMES[model] = named
     if connection is not None:
         _CONNECTIONS[model] = connection
     secret = frozenset(redact)
@@ -445,6 +451,7 @@ def record_event(
     user: AbstractBaseUser | None = None,
     required: Literal[True],
     connection: str = "",
+    name: str = "",
 ) -> AuditLog:
     pass
 
@@ -461,6 +468,7 @@ def record_event(
     user: AbstractBaseUser | None = None,
     required: bool = False,
     connection: str = "",
+    name: str = "",
 ) -> AuditLog | None:
     pass
 
@@ -476,13 +484,16 @@ def record_event(
     user: AbstractBaseUser | None = None,
     required: bool = False,
     connection: str = "",
+    name: str = "",
 ) -> AuditLog | None:
     """Write an audit row, optionally failing the surrounding transaction.
 
     Signals and informational events remain best-effort so an unavailable
     audit sink cannot make unrelated reads or housekeeping fail. Mutating
     application services can pass ``required=True`` when committed state
-    without its audit record would violate their contract.
+    without its audit record would violate their contract. ``name`` is what a
+    person calls the object when the row is written, where its own name is a
+    key they do not know it by and its model registered no ``named``.
     """
 
     # A page fetched on a guess does nothing worth recording, so it does not
@@ -501,14 +512,21 @@ def record_event(
 
     object_type = type_label or (obj.__class__.__name__ if obj is not None else "")
     object_id = str(obj.pk) if obj is not None else ""
-    # The object as its owner calls it, its model's own name, as Django's admin
-    # log keeps one.
-    object_repr = ""
-    if obj is not None:
+    # What a person called it then, kept with the row as its one record, so no
+    # reader names it again from records that have moved since: a record
+    # stored by its key by the name it stands for (``named``, ``name``).
+    if not name and (named := _NAMES.get(type(obj))) is not None:
         try:
-            object_repr = str(obj)[:200]
+            name = named(obj)
+        except Exception:  # attribution never blocks the event
+            logger.exception("Could not name an audited %s", type(obj))
+    object_repr = name
+    if obj is not None and not object_repr:
+        try:
+            object_repr = str(obj)
         except Exception:  # noqa: BLE001 - an object's own __str__ may raise
             object_repr = ""
+    object_repr = object_repr[:200]
 
     stamp = _stamp_context.get()
     stamps = (stamp(obj, action, object_type) if stamp is not None else None) or {}

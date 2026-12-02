@@ -65,10 +65,11 @@ from .tone import Tone, Toned
 lazy from . import outbound_work
 lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
+lazy from .controller import claimable
 lazy from .facts import stored_snapshots
 lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
-lazy from .sweep_verdict import sweep_due
+lazy from .sweep_verdict import oldest_sweep, sweep_due
 
 # A kind HQ stores readings of. Read as a schema is first built, so declaring
 # the command loads no registry.
@@ -514,20 +515,6 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-def oldest_sweep(held: Iterable[tuple[str, datetime]] | None = None) -> datetime | None:
-    """Of what the sweep reads, when the kind it tried longest ago was tried,
-    from ``held`` (each kind HQ holds and when it was read) or what HQ holds.
-
-    A kind HQ reads itself (a public registry) is stored beside these and is
-    not the sweep's to refresh: counted here, its age would make every run a
-    sweep. Tried, not read: a provider that is down has been tried, and is
-    tried again at the next interval rather than on every run.
-    """
-
-    rows = ProviderInventory.objects.values_list("kind", "read_at") if held is None else held
-    return min((read_at for kind, read_at in rows if every_sweep(kind)), default=None)
-
-
 type Subjects = tuple[tuple[str, ...], tuple[str, ...]]
 
 
@@ -559,7 +546,9 @@ def pass_due() -> str:
     """
 
     now = timezone.now()
-    if OperationRequest.objects.filter(state=OperationRequest.State.QUEUED).exists():
+    # What a controller's claim would take: a playbook's run, or work an agent
+    # held back, is no controller's to start.
+    if claimable(enabled_controller_actions()).exists():
         return "Work is queued."
     if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():
         return "Work a controller took did not finish in time."

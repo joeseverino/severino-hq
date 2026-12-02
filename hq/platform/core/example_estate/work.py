@@ -715,7 +715,7 @@ def _deployment(release: rehearsals.Release) -> dict:
 def releases() -> None:
     """What HQ read of itself once each release went live: the running one's
     as a sweep takes it from the readings just stored, every one before it
-    forty minutes after it went live, and the Mac's reports of the releases
+    once its container had run ``SETTLE``, and the Mac's reports of the releases
     before those, imported."""
 
     hq = internal_principal(doors.CONTROLLER)
@@ -732,7 +732,7 @@ def releases() -> None:
 
 
 def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
-    """What HQ read of itself forty minutes after ``release`` went live, and
+    """What HQ read of itself once ``release``'s container had run ``SETTLE``, and
     what its rehearsal measured."""
 
     def production(measure: Measure, value: float, subject: str = "") -> Measurement:

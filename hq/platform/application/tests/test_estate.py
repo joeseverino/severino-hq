@@ -121,14 +121,19 @@ class CertificateListTests(TestCase):
             {"certificate_name": "example-cert", "domains": ["app.example.com"]},
             status={"not_after": in_days(50)},
         )
-        declared("unnamed-cert", "tls.certificate", {"domains": ["api.example.com"]}, status={"not_after": in_days(20)})
+        declared(
+            "api-cert",
+            "tls.certificate",
+            {"certificate_name": "api-cert", "domains": ["api.example.com"]},
+            status={"not_after": in_days(20)},
+        )
         declared("pending-cert", "tls.certificate", {"certificate_name": "pending", "domains": ["new.example.com"]})
         declare_record("app-record", "app.example.com", "100.64.0.5")
 
         found = self.certificates()
 
-        # Each named by the names it covers; an edge one its issuer has time to renew is not listed.
-        self.assertEqual([item.subject for item in found], ["example.com", "api.example.com", "app.example.com"])
+        # Each HQ issues by its declared name; an edge one its issuer has time to renew is not listed.
+        self.assertEqual([item.subject for item in found], ["example.com", "api-cert", "example-cert"])
 
 
 class ActionItemTests(TestCase):

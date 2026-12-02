@@ -11,10 +11,15 @@ import (
 	"strings"
 )
 
-// unitSuffixes are the unit types systemd reads from a unit directory.
+// unitSuffixes are the unit types systemd reads from a unit directory: every
+// type of unit HQ ships, and of a service it reads beside them (Foreign). A
+// scope, which systemd makes for a login, a container or a snap and forgets
+// when it ends, is none of them.
 var unitSuffixes = []string{".service", ".socket", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice"}
 
-func isUnit(name string) bool {
+// IsUnit is whether name is of a type systemd reads from a unit directory,
+// so of a unit the machine's reading of its units can hold.
+func IsUnit(name string) bool {
 	return slices.ContainsFunc(unitSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
 }
 
@@ -31,7 +36,7 @@ func Shipped(dir string) ([]string, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
-		case entry.Type().IsRegular() && isUnit(name):
+		case entry.Type().IsRegular() && IsUnit(name):
 			shipped = append(shipped, name)
 		case entry.IsDir() && strings.HasSuffix(name, ".d"):
 			dropins, err := os.ReadDir(filepath.Join(dir, name))

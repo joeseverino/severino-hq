@@ -226,7 +226,8 @@ def _custody(inputs: Inputs) -> Reading:
 
 
 def _freshness(inputs: Inputs) -> Reading:
-    """Whether every connection has a reading, and how old the oldest is.
+    """Whether every connection has a current reading, as its state says it
+    (``lifecycle.connection_standing``), and how old the oldest is.
 
     A keyless public service unread is left out: it has no connection of its
     own to read, only the lookups made through it, which carry their own
@@ -241,6 +242,8 @@ def _freshness(inputs: Inputs) -> Reading:
     evidence = f"Oldest reading {when(oldest.instance.observed_at)}" if oldest is not None else "Nothing read yet"
     if unread := sum(not connection.instance.observed_at for connection in owed):
         return Reading.unmet(evidence, detail=f"{counted(unread, 'connection has', 'connections have')} no reading.")
+    if stale := sum(connection.lifecycle == Lifecycle.STALE for connection in read):
+        return Reading.unmet(evidence, detail=f"{counted(stale, 'connection is', 'connections are')} out of date.")
     return Reading.met(evidence, detail="This page shows the last reading of each connection.")
 
 
@@ -265,9 +268,9 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         _freshness,
         "a page showing a connection HQ never read",
         "Start the controller, or press Refresh on the connection.",
-        unmet="A connection has no reading",
-        holds="Every connection has a reading.",
-        breaks=({"observed_at": None},),
+        unmet="A connection has no current reading",
+        holds="Every connection has a current reading.",
+        breaks=({"observed_at": None}, {"lifecycle": Lifecycle.STALE}),
     ),
 )
 
@@ -286,6 +289,7 @@ def _example(record: Mapping[str, Any]) -> Inputs:
             observed_at=record.get("observed_at"),
         ),
         tuple(Row(evidence=found) for found in evidence),
+        lifecycle=record.get("lifecycle", Lifecycle.REACHABLE),
         authority=connection_authority(evidence),
     )
     spec = Row(secret_store="a vault", required_capabilities=("read",))  # noqa: S106 - where a secret is kept, never one

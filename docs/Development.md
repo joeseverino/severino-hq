@@ -583,6 +583,10 @@ A test run prints its failures, each with what the test printed, and nothing
 of a passing test or of its own progress: the runner sets Django's `--buffer`
 and verbosity 0 by default. `mise run test <label> --no-buffer -v 1` prints
 it all.
+`mise run test <label> --profile` is for a slow test, before anything is
+changed to speed it up: each class it runs is profiled by cProfile in
+whichever worker ran it, the profile kept in `var/profile/<class>.prof`, and
+the run ends on each class's costliest frames by cumulative time.
 A debugger prompts as usual in a serial run (`--parallel 1`), from
 `breakpoint()` or `--pdb`: the runner points `breakpoint()` at the process's
 own output, past the buffer.

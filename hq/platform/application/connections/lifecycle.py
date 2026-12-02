@@ -6,6 +6,7 @@ Every surface that says how a connection stands reads it from
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
@@ -16,7 +17,7 @@ from ..references import Kind
 from ..tone import Tone, TonedChoices
 lazy from ..automation_logins import refusing_machines
 lazy from ..locate import host_of, machines_index
-lazy from .credential_sight import credential_refusals
+lazy from .credential_sight import credential_refusals, sight_by_connection
 lazy from .rows import connection_rows
 
 
@@ -100,7 +101,7 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
         return {
             (row.controller_id, row.connection_ref): standing(
                 probed(reachable=row.reachable, was_probed=row.probed),
-                stale=freshness(row.provider, row.reported_at or row.observed_at).stale,
+                stale=freshness(row.provider, last_seen(row)).stale,
                 unreported=row.unreported_at is not None,
                 refused=row.provider in refused or row.connection_ref in logins,
             )
@@ -108,6 +109,15 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
         }
 
     return read_once("connections.standings", build)
+
+
+def last_seen(row: Any) -> datetime:
+    """When a reported connection was last heard from: its last report, or a
+    later reading that answered through it, which proves its credential worked."""
+
+    found = sight_by_connection()[0].get(row.connection_ref)
+    reported: datetime = row.reported_at or row.observed_at
+    return max(filter(None, (reported, found.answered_at if found else None)))
 
 
 def _refusing_logins() -> frozenset[str]:

@@ -48,10 +48,11 @@ from .tone import Phrase
 from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
-lazy from .entity_links import record_name
+lazy from .entity_links import entity_link, record_name
 lazy from .facts import inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso
+lazy from .references import Kind
 
 
 def record_token(kind: str, identity: tuple[str, ...]) -> str:
@@ -801,6 +802,7 @@ def _record_probe(row: ProviderConnection) -> None:
         message=f"Probed, {outcome}",
         metadata={"controller_id": row.controller_id, "provider": row.provider},
         connection=row.connection_ref,
+        name=entity_link(Kind.CONNECTION, row.connection_ref).label,
     )
 
 
@@ -816,6 +818,7 @@ def _record_manages(row: ProviderConnection) -> None:
         message="Allowed to manage its records" if row.manages else "Set to observe only",
         metadata={"controller_id": row.controller_id, "provider": row.provider},
         connection=row.connection_ref,
+        name=entity_link(Kind.CONNECTION, row.connection_ref).label,
     )
 
 

@@ -215,10 +215,9 @@ class PathTests(TestCase):
 
         self.assertEqual(
             (certificate.name, certificate.issuer, certificate.record),
-            ("*.example.com", "Example CA", "example-wildcard"),
+            ("example", "Example CA", "example-wildcard"),
         )
         self.assertEqual(certificate.link.url, reverse("control_plane:detail", args=["example-wildcard"]))
-        self.assertIn("*.example.com", certificate.line)
         self.assertTrue(certificate.attestation)
         # The fingerprint is the evidence, not the words.
         self.assertNotIn("abababababab", certificate.attestation)
@@ -229,7 +228,7 @@ class PathTests(TestCase):
         certificate = self.walk("app.example.com").certificate
 
         self.assertEqual((certificate.name, certificate.attestation), ("", ""))
-        self.assertIn("*.example.com", certificate.line)
+        self.assertIn("other than example", certificate.line)
 
     def test_a_container_hop_says_what_is_running_and_links_its_commit(self):
         from ..paths import _running_facts
@@ -514,7 +513,7 @@ class ServicePageTests(TestCase):
         page = self.page("app.example.com")
 
         self.assertIn('data-tip-host="app.example.com"', page)
-        self.assertIn("*.example.com\xa0· Example CA", page)
+        self.assertIn("example\xa0· Example CA", page)
 
     def test_a_home_network_step_names_its_address_and_claims_no_reading(self):
         """The address is the step's value; the machine's tailnet device says

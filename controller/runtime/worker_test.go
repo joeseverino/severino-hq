@@ -48,7 +48,7 @@ func (b *fakeBridge) call(action string, payload, into any) error {
 		b.Plans = b.Plans[1:]
 	}
 	if result == nil && action == "sweep-due" {
-		result = SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []ForcedRead{}, OnlyKinds: []ResourceKind{}, Reason: "Nothing has been swept yet."}
+		result = SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []ForcedRead{}, OnlyKinds: []ResourceKind{}, Steps: []SweepStep{SweepStepConnections, SweepStepAnalytics}, Reason: "Nothing has been swept yet."}
 	}
 	if result == nil {
 		result = Object{}
@@ -312,30 +312,36 @@ func TestIdleApplyOrder(t *testing.T) {
 	}
 }
 
-// A sweep of named kinds reads those kinds alone: no analytics, and no
-// connection probed unless a forced read names one.
-func TestTargetedSweepReadsOnlyWhatItNames(t *testing.T) {
+// A pass runs the steps HQ names and reads the kinds it names, each apart.
+func TestASweepRunsTheStepsItIsTold(t *testing.T) {
 	for _, c := range []struct {
-		name   string
-		forced []Object
-		probed bool
+		name      string
+		steps     []string
+		probed    bool
+		analytics bool
 	}{
-		{"kinds alone", []Object{{"kind": "example.kind", "kinds": []string{"example.kind"}, "connection_ref": "", "requested_at": "2026-01-02T03:04:05Z"}}, false},
-		{"a connection named", []Object{{"kind": "", "kinds": []string{"example.kind"}, "connection_ref": "example-ssh", "requested_at": "2026-01-02T03:04:05Z"}}, true},
+		{"kinds alone", []string{}, false, false},
+		{"connections", []string{"connections"}, true, false},
+		{"analytics", []string{"analytics"}, false, true},
+		{"both", []string{"connections", "analytics"}, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, b, p := newWorker()
-			b.Responses["sweep-due"] = Object{"due": true, "carry": []string{"example-ssh"}, "only_kinds": []string{"example.kind"}, "forced": c.forced}
+			b.Responses["sweep-due"] = Object{"due": true, "carry": []string{"example-ssh"}, "only_kinds": []string{"example.kind"}, "forced": []Object{}, "steps": c.steps}
 			_, err := w.Run(t.Context(), true)
-			if err != nil || p.AnalyticsCalls != 0 || !reflect.DeepEqual(p.Only, []ResourceKind{"example.kind"}) {
+			if err != nil || !reflect.DeepEqual(p.Only, []ResourceKind{"example.kind"}) {
 				t.Fatalf("%v %#v", err, p)
 			}
 			if probed := slices.Contains(b.actions(), "connections"); probed != c.probed {
 				t.Errorf("connections probed: %t", probed)
 			}
+			if read := slices.Contains(b.actions(), "analytics"); read != c.analytics {
+				t.Errorf("analytics read: %t", read)
+			}
 		})
 	}
 }
+
 func TestProviderFailureReportsGenerationAndStillSweeps(t *testing.T) {
 	w, b, p := newWorker()
 	b.Pending = []Pending{pending("first"), pending("second")}

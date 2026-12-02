@@ -40,7 +40,8 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 
 // Each job's end the contract names is told at once, by its unit's name and
 // the job's result, the dependency run's as its own event; a job that ended
-// any other way, or one of HQ's own passes or runs, is not.
+// any other way, one of HQ's own passes or runs, or a unit no reading of the
+// machine's units holds (a scope systemd makes and forgets), is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	source, opened := bus(t)
 	told, _ := watch(t, source)
@@ -53,6 +54,8 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4021, "example-pull@4567def.service", "failed")
 	signals <- jobRemovedSignal(4022, "example-check.service", "skipped")
 	signals <- jobRemovedSignal(4023, host.RenovateUnit, "done")
+	signals <- jobRemovedSignal(4025, "docker-0123456789ab.scope", "done")
+	signals <- jobRemovedSignal(4026, "session-1.scope", "done")
 
 	events := arrivals(t, arrived(t, told))
 	want := []struct {

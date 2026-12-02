@@ -145,6 +145,19 @@ class ConnectionExecutionTests(SentinelMixin, TestCase):
 
         self.assertEqual(provider.call_count, 1)
 
+    def test_the_first_steps_ask_no_extension_for_its_connections_once_one_was_added(self):
+        from .. import getting_started
+        from ..projection import projection_scope
+
+        connection("cloudflare")
+        spec = _finance_spec()
+        provider = mock.Mock(side_effect=spec.instance_provider)
+        with offering(replace(spec, instance_provider=provider)), projection_scope():
+            steps = {step.id: step.done for step in getting_started.steps(FINANCE_READER)}
+
+        self.assertTrue(steps["connection"])
+        provider.assert_not_called()
+
     def test_an_ability_without_provider_scopes_is_capability_authorized(self):
         spec = _finance_spec()
         ability = replace(spec.abilities[0], required_scopes=())

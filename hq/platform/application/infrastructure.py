@@ -268,7 +268,7 @@ def serialize_resource(resource: ManagedResource) -> ManagedResourceItem:
     return row(
         resource,
         ManagedResourceItem,
-        in_sync=resource.generation == resource.observed_generation,
+        in_sync=not waiting_to_apply(resource),
         health=resource_health(resource),
         public_effect=provider.public_effect if provider else False,
         spec=shown_spec(resource.kind, resource.spec),
@@ -330,6 +330,13 @@ class RecordState(Toned):
 DRIFT_LABEL = "Changed outside HQ"
 
 
+def waiting_to_apply(resource: ManagedResource) -> bool:
+    """Whether HQ's latest copy waits for the controller to apply it: never for
+    a kind it applies nothing of, whose generations nothing confirms."""
+
+    return kind_converges(resource.kind) is not None and resource.observed_generation != resource.generation
+
+
 def resource_health(resource: ManagedResource) -> HealthPart:
     """What HQ last found of a record, judged by how old that reading is: a
     record switched off is checked by nothing, and one found as declared is
@@ -352,11 +359,8 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         explained = way.explains if way is not None else frozenset()
         fault = next((each for each in faults if each.get("reason") not in explained), faults[0])
         return _health(ResourceState.DEGRADED, "Has a problem", fault.get("reason", ""), fault.get("message", ""))
-    # HQ has asked for something the controller has not confirmed yet. That is
-    # the normal state of a resource between being declared and being applied,
-    # not a fault: the model already says so by carrying two generations.
-    converges = kind_converges(resource.kind)
-    if converges and resource.observed_generation != resource.generation:
+    # The normal state of a resource between being declared and being applied, not a fault.
+    if waiting_to_apply(resource):
         return _health(ResourceState.PENDING, "Change waiting to apply")
     read_at = resource.last_observed_at
     if behind(read_at, kinds_read().get(resource.kind)):
@@ -368,7 +372,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         return _health(ResourceState.HEALTHY, "Working", ready.get("reason", ""), ready.get("message", ""))
     # Nothing converges this kind, or nothing reads it back past the apply
     # that reported no state, so "not read yet" would never change.
-    if not converges or unswept(resource.kind):
+    if kind_converges(resource.kind) is None or unswept(resource.kind):
         return _health(ResourceState.DECLARED, NOT_CHECKED.head)
     # The finding that says HQ could not check it keys on this head.
     absent = never_read(resource.kind)

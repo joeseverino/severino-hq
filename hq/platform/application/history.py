@@ -354,7 +354,7 @@ class HistoryLine:
             return f"{counted(self.total, noun)} {happened}", ""
         head = self.head
         if head is not None and head.object_repr:
-            return head.object_name, ""
+            return head.object_repr, ""
         newest = head or self.events[0]
         named = words_of(newest).title
         if named:
@@ -362,7 +362,7 @@ class HistoryLine:
         if head is not None:
             return head.type_label, ""
         # Nothing declared its words, so the event is named by what it changed.
-        return newest.object_name or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
+        return newest.object_repr or newest.type_label, f" and {counted(self.total - 1, 'more', 'more')}"
 
     @property
     def type_label(self) -> str:

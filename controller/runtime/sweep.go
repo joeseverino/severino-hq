@@ -11,15 +11,16 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	if err != nil {
 		w.logger().Warn("sweep policy unavailable", slog.Any("error", err))
 		verdict.Carry, verdict.OnlyKinds = nil, nil
+		verdict.Steps = []SweepStep{SweepStepConnections, SweepStepAnalytics}
 	} else if !verdict.Due {
 		return nil
 	}
 	ctx, closeSnapshot := w.Providers.BeginSnapshot(ctx)
 	defer closeSnapshot()
 	q.reads()
-	// A sweep of named kinds, as an event asks, probes no connection unless a
-	// forced read names one.
-	if len(verdict.OnlyKinds) == 0 || slices.ContainsFunc(verdict.Forced, func(read ForcedRead) bool { return read.ConnectionRef != "" }) {
+	// Each step runs when HQ names it, on its own clock, whatever kinds the
+	// pass reads.
+	if slices.Contains(verdict.Steps, SweepStepConnections) {
 		w.connections(ctx, verdict.Carry)
 	}
 	var told []ForcedRead
@@ -31,7 +32,7 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 		return err
 	}
 	q.settle(inventory, func(inventory Inventory) { w.post("inventory", w.Bridge.Inventory(ctx, w.ID, inventory)) })
-	if len(verdict.OnlyKinds) != 0 {
+	if !slices.Contains(verdict.Steps, SweepStepAnalytics) {
 		return nil
 	}
 	sites, err := w.Providers.AnalyticsSites(ctx)

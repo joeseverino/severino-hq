@@ -34,6 +34,7 @@ from .records.declaration import Records
 from .routes import reverse, routed
 lazy from . import attention
 lazy from .github_public import repository_key
+lazy from .integrations import held_graph
 lazy from .projection import read_once
 lazy from .security import Capability, Principal, could_hold
 
@@ -314,14 +315,9 @@ def attention_urls() -> dict[str, str]:
 
 
 def resources_of(domain: str) -> tuple[str, ...]:
-    """The resources a host section declares, by name: what a reader of its records reads."""
+    """The resources a domain declares, by name: what a reader of its records reads."""
 
-    return tuple(
-        spec.name
-        for found in host_domains()
-        if found.id == domain and found.integration.resources is not None
-        for spec in found.integration.resources()
-    )
+    return held_graph().sections.get(domain, ())
 
 
 def queue_sources() -> tuple[str, ...]:

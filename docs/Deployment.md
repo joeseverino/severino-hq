@@ -246,6 +246,14 @@ connections on the host. The artifact is read with the repository's read
 token, opened in memory, and only each log's last lines are kept, which may
 name extensions: this is the operator's own HQ, so its pages show them.
 
+To make or rotate the controller's pair in one step, the identity goes
+straight into the connection item as its key line alone, since a connection
+field holds one line, and its public half becomes the variable:
+
+```sh
+key=$(age-keygen -pq 2>/dev/null | grep '^AGE-SECRET-KEY') && op item edit '<GitHub App connection item>' --vault '<its vault>' "failure_log_identity[concealed]=$key" >/dev/null && printf '%s\n' "$key" | age-keygen -y | gh variable set FAILURE_LOG_CONTROLLER_RECIPIENT && unset key
+```
+
 Extension values never pass through a step's `env:` block, which the log
 prints: they move between steps as files.
 
@@ -663,6 +671,11 @@ figure was taken, and two testbeds never meet on one axis or in one verdict:
 | `production` | its container's memory and CPU since it started, from the runtime reading; its peak, from HQ's own cgroup's `memory.peak`; each timed unit's last run, from the `host.unit` reading; for a release before HQ measured its own that went live, what the Mac's report read of production |
 | `mac-showcase` | the Mac's report of a release before HQ measured its own, on the showcase seed |
 
+A release's snapshot is taken by the first sweep after its container has run
+an hour (`release_measures.SETTLE`): a peak and CPU since start grow with
+uptime, so every release's production figures are taken at the same one.
+Until then its page says when they are read.
+
 The cgroup files are the kernel's (Documentation/admin-guide/cgroup-v2.rst):
 the daemon runs each container in its own cgroup namespace
 (`default-cgroupns-mode` is `private`), so `/sys/fs/cgroup` inside it is
@@ -811,6 +824,7 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_BROWSER_FINDINGS` | development | the folder a share of CI's browser run writes its findings to, which the Browser verdict job reads; unset, the run fails on its own findings; set by CI |
 | `HYPOTHESIS_PROFILE` | development | the Hypothesis profile every property runs under: `dev` by default, `ci` where Hypothesis detects CI |
 | `HQ_TEST_REPORTS` | development | the folder a gate names for a test run to write each failed test into, with its exception and traceback; set by `tools/gate/verdict.py` |
+| `HQ_TEST_PROFILES` | development | the folder each test process writes one profile per test class into, for the report `mise run test --profile` prints; set by the test runner |
 
 ## Network exposure
 

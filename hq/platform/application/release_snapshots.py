@@ -8,12 +8,13 @@ records, and the ``host.rehearsal`` record of the image it runs, beside the
 memory peak its own cgroup holds. A repository
 read that shows production's newest release live with no snapshot asks for
 them, once, and the first sweep after which the container's and the units'
-are newer than the release's end, and the rehearsal is the release's or was
-read since the ask without it, writes the snapshot.
+are newer than the release's end, the container has run ``SETTLE``, and the
+rehearsal is the release's or was read since the ask without it, writes the
+snapshot.
 """
 
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,7 @@ from .release_measures import (
     REPEATED,
     ROW_HTML,
     ROWS,
+    SETTLE,
     STATUS,
     UNIT_RUN,
     WORKING_SET,
@@ -125,9 +127,10 @@ def keep(commit: str, taken: KeptRelease) -> ReleaseSnapshot:
 
 def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     """Keep production's newest release's readings once HQ holds ones newer
-    than the release, when it is live, runs here and has none kept; the
-    snapshot kept, or None. ``repository_read`` is whether the sweep that
-    calls this stored the repository's reading: only one asks for the readings."""
+    than the release, taken once its container ran ``SETTLE``, when it is
+    live, runs here and has none kept; the snapshot kept, or None.
+    ``repository_read`` is whether the sweep that calls this stored the
+    repository's reading: only one asks for the readings."""
 
     container = hq_self.own_container()
     running = release(container)
@@ -140,11 +143,14 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     since = moment(production.get("ended_at")) or moment(production.get("created_at"))
     units = next(iter(stored_snapshots().get(UNIT_KIND, ())), None)
     runtime = (container.runtime or {}) if container is not None else {}
-    read_after = [moment(runtime.get("usage_read_at")), units.observed_at if units is not None else None]
+    started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
+    read_after = [read, units.observed_at if units is not None else None]
     fresh = since is not None and all(at is not None and at > since for at in read_after)
+    # Every release's figures at one uptime, so two compare like with like.
+    up = read - started if started is not None and read is not None else None
     asked = readings.stored(ASKED)
     asked_at = asked.observed_at if asked is not None and asked.value == commit else None
-    if fresh and running.runs_deployed:
+    if fresh and up is not None and up >= SETTLE and running.runs_deployed:
         rehearsal = _rehearsal(running.revision, asked_at)
         if rehearsal is not None:
             states = [row for row in UnitState.rows(units) if row.unit]
@@ -157,7 +163,7 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
                     failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
                     extensions=record.extensions if record else (),
                     pages_unread=record.reason if record else str(rehearsal),
-                    measurements=(*(rehearsed(record) if record else ()), *_production(runtime, states)),
+                    measurements=(*(rehearsed(record) if record else ()), *_production(runtime, up, states)),
                 ),
             )
     # Asked once a release: a container read older than the release still
@@ -224,23 +230,22 @@ def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
     )
 
 
-def _production(runtime: Mapping[str, Any], states: list[Any]) -> tuple[Measurement, ...]:
-    """What HQ read of its own container and timed units once the release
-    went live: its memory, counted as its basis says, its peak, its CPU since
-    it started, and how long each timed unit's last run took."""
+def _production(runtime: Mapping[str, Any], up: timedelta, states: list[Any]) -> tuple[Measurement, ...]:
+    """What HQ read of its own container, up for ``up``, and of its timed
+    units once the release went live: its memory, counted as its basis says,
+    its peak, its CPU since it started, and how long each timed unit's last
+    run took."""
 
     def taken(measure: Measure, value: float | None, subject: str = "") -> tuple[Measurement, ...]:
         if value is None:
             return ()
         return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.PRODUCTION),)
 
-    started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
-    up = (read - started).total_seconds() if started is not None and read is not None else 0
     cpu = runtime.get("cpu_time")
     return (
         *taken(BASES.get(str(runtime.get("memory_usage_basis") or ""), MEMORY), runtime.get("memory_usage") or None),
         *taken(PEAK, own_peak()),
-        *taken(CPU, round(cpu / (up * 1e9), 4) if cpu and up > 0 else None),
+        *taken(CPU, round(cpu / (up.total_seconds() * 1e9), 4) if cpu else None),
         *(
             figure
             for state in states

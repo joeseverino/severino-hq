@@ -1905,6 +1905,13 @@
             },
             "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider."
           },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SweepStep"
+            },
+            "description": "What the pass does beside reading kinds."
+          },
           "due": {
             "type": "boolean"
           },
@@ -1924,6 +1931,7 @@
           "forced",
           "only_kinds",
           "carry_kinds",
+          "steps",
           "due",
           "reason"
         ]
@@ -8183,6 +8191,18 @@
         "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
         "type": "string",
         "description": "Every string a secret renderer's status document carries besides its times."
+      },
+      "SweepStep": {
+        "type": "string",
+        "description": "A step of a pass beside reading kinds, each on the sweep's clock.",
+        "enum": [
+          "connections",
+          "analytics"
+        ],
+        "x-enum-varnames": [
+          "SweepStepConnections",
+          "SweepStepAnalytics"
+        ]
       },
       "SweptKind": {
         "type": "string",

@@ -12,9 +12,9 @@ from .projection import read_once
 from .routes import reverse
 from .security import Principal
 lazy from . import cadence
-lazy from .connections.catalog import connection_total
-lazy from .estate import estate_reading
+lazy from .connections.catalog import connection_added
 lazy from .glance import dashboard_machines
+lazy from .machines import machines_once
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,7 +41,7 @@ def remaining(principal: Principal) -> tuple[SetupStep, ...]:
 
 
 def _steps(principal: Principal) -> tuple[SetupStep, ...]:
-    machines = bool(estate_reading().machines)
+    machines = bool(machines_once())
     found = (
         SetupStep(
             "controller",
@@ -56,7 +56,7 @@ def _steps(principal: Principal) -> tuple[SetupStep, ...]:
             "Add a connection",
             "Cloudflare, Tailscale, Portainer or your proxy: whatever HQ should read.",
             reverse("control_plane:connections"),
-            bool(connection_total(principal=principal).added),
+            connection_added(principal=principal),
             icon="link",
         ),
         SetupStep(

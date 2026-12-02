@@ -20,11 +20,11 @@ from jsonschema import Draft202012Validator
 from hq.domains.calendars.models import Entry
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.automation_adoption import catch_up
+from hq.platform.application.domains import extension_domains, resources_of
 from hq.platform.application.field_masks import WHOLE_RECORD
 from hq.platform.application.integration_specs import ListRead, ResourceSpec
 from hq.platform.application.integration_validation import validate_resource_spec
 from hq.platform.application.json_schemas import json_schema
-from hq.platform.application.plugins import plugin_resource_specs
 from hq.platform.application.projection import page_of
 from hq.platform.application.resources import BoundedQuery, get_resource, list_resource, resource_registry
 from hq.platform.application.security import Capability, Principal
@@ -59,7 +59,7 @@ def _sent(value: Any) -> Any:
 def _host_resources() -> dict[str, ResourceSpec]:
     """The registry's resources less those an installed extension provides."""
 
-    provided = {spec.name for spec in plugin_resource_specs()}
+    provided = {name for domain in extension_domains() for name in resources_of(domain.id)}
     return {name: spec for name, spec in resource_registry().items() if name not in provided}
 
 
