@@ -3,7 +3,11 @@ Description=Severino HQ
 Documentation=https://github.com/joeseverino/severino-hq/blob/main/docs/Deployment.md
 # The unit is the only thing that runs HQ: the container has no restart
 # policy, so a boot, a crash and a deploy all start it the same way.
-Requires=docker.service
+# Wanted rather than required: Requires= would stop this unit whenever Docker
+# is restarted (systemd.unit(5)), as an upgrade of Docker does, while
+# live-restore keeps the container running through it. hq-host attaches to
+# that container again, and a container the restart did end fails the unit.
+Wants=docker.service
 After=docker.service network-online.target
 # Not ordered after the renderer, which restarts this unit when the
 # environment changes: an ordering would have that restart wait for the

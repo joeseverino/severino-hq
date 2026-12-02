@@ -28,6 +28,14 @@ type harness struct {
 	// inspects counts the health reads, so a scenario can change HQ's
 	// health after the first.
 	inspects int
+	// down is a daemon that does not answer, which comes back after
+	// downReads reads; alive is HQ's container as Docker holds it, apart
+	// from its client.
+	down      bool
+	downReads int
+	alive     bool
+	// detach ends the client attached again to the running container.
+	detach context.CancelFunc
 }
 
 // docker is the CLI as the runner tests see it: each call recorded, and the
@@ -37,7 +45,22 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		h.log = append(h.log, strings.Join(args, " "))
+		if h.down {
+			h.downReads++
+			h.down = h.downReads < 3
+			return exec.CommandContext(ctx, "/bin/sh", "-c", "exit 1")
+		}
 		switch args[0] {
+		case "container":
+			if h.alive {
+				return exec.CommandContext(ctx, "/bin/sh", "-c", "echo "+hostcore.Container+" running")
+			}
+		case "attach":
+			// Ended by the stop through its context, since its process is
+			// still being started while the stop runs.
+			attached, detach := context.WithCancel(ctx)
+			h.detach = detach
+			return exec.CommandContext(attached, "/bin/sh", "-c", "exec sleep 10")
 		case "inspect":
 			h.inspects++
 			later := h.inspects > 1
@@ -45,7 +68,7 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 			switch {
 			case scenario == "healthy", scenario == "unhealthy":
 				health = scenario
-			case scenario == "stubborn":
+			case scenario == "stubborn", scenario == "restarted":
 				health = "healthy"
 			case scenario == "sickens":
 				health = "healthy"
@@ -72,6 +95,10 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 			}
 			script := `trap 'kill $!; exit 0' TERM; sleep 10 & wait`
 			switch scenario {
+			case "restarted":
+				// Its client ends as docker run's does on losing the daemon.
+				script = `trap 'kill $!; exit 0' TERM; trap 'kill $!; exit 125' HUP; sleep 10 & wait`
+				h.alive = true
 			case "crash":
 				script = "exit 3"
 			case "stubborn":
@@ -85,7 +112,11 @@ func (h *harness) docker(scenario string) func(context.Context, ...string) *exec
 				_ = h.migrating.Process.Kill()
 			}
 		case "stop":
-			if h.run != nil && h.run.Process != nil {
+			if h.detach != nil {
+				h.alive = false
+				h.detach()
+			} else if h.run != nil && h.run.Process != nil {
+				h.alive = false
 				_ = h.run.Process.Signal(syscall.SIGTERM)
 			}
 		}
@@ -224,6 +255,52 @@ func TestAContainerThatOutlivesItsStopFailsTheRunWithinTheBound(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the stop waited on a container that would not exit")
+	}
+}
+
+// A dockerd restart under live-restore ends the container's client and leaves
+// the container running: HQ keeps that container, stays up through the
+// restart, and pings again once Docker answers.
+func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
+	h := newHarness(t, "restarted")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- h.runner.Run(ctx) }()
+	for deadline := time.Now().Add(5 * time.Second); !h.ready() && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !h.ready() {
+		t.Fatal("never ready on a healthy container")
+	}
+
+	h.mu.Lock()
+	h.down = true
+	_ = h.run.Process.Signal(syscall.SIGHUP)
+	h.mu.Unlock()
+	before, _ := h.pings()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		if all, _ := h.pings(); all >= before+3 {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("a Docker restart ended HQ: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if all, _ := h.pings(); all < before+3 {
+		t.Fatal("the watchdog was not pinged again once Docker answered")
+	}
+	if strings.Count(h.calls(), strings.Join(stopping, " ")) != 1 {
+		t.Errorf("HQ was stopped across a Docker restart:\n%s", h.calls())
+	}
+	if !strings.Contains(h.calls(), "attach --no-stdin --sig-proxy=false "+hostcore.Container+"\n") {
+		t.Errorf("the running container's output was not attached again:\n%s", h.calls())
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("a requested stop of the kept container is not a failure: %v", err)
 	}
 }
 
@@ -424,7 +501,9 @@ func TestHQTurningUnhealthyStopsItAndFailsTheUnit(t *testing.T) {
 	if !h.ready() {
 		t.Fatal("HQ was never ready, so this is the start path, not a later failure")
 	}
-	calls := strings.Split(strings.TrimSpace(h.calls()), "\n")
+	calls := slices.DeleteFunc(strings.Split(strings.TrimSpace(h.calls()), "\n"), func(call string) bool {
+		return strings.HasPrefix(call, "container ls ")
+	})
 	if last := calls[len(calls)-1]; last != strings.Join(stopping, " ") {
 		t.Errorf("the unhealthy container was not stopped before the unit failed:\n%s", h.calls())
 	}
