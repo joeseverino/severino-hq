@@ -6,14 +6,14 @@ before the controller runs it.
 """
 
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
@@ -258,6 +258,32 @@ REFUSED = "refused"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
+# An ask to queue: its record (None before it is known), its action, and the
+# key it is queued once for.
+type Ask = tuple[ManagedResource | None, str, str]
+# The states of an operation that waits on its record.
+_WAITS = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
+
+
+def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
+    """The operation each ask to queue is answered with instead of a new one,
+    by its key: the one queued for its key, else one of its action that waits
+    on its record. One query for any number, so a caller asking what it would
+    queue (``controller.schedules``) asks what ``enqueue`` does."""
+
+    asked = list(asks)
+    match = Q(idempotency_key__in=[key for _resource, _action, key in asked])
+    for resource, action, _key in asked:
+        if resource is not None:
+            match |= Q(resource=resource, action=action, state__in=_WAITS)
+    found = list(OperationRequest.objects.filter(match)) if asked else []
+    once = {operation.idempotency_key: operation for operation in found}
+    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in _WAITS}
+    return {
+        key: answer
+        for resource, action, key in asked
+        if (answer := once.get(key) or (waits.get((resource.pk, action)) if resource is not None else None))
+    }
 
 
 def enqueue(
@@ -277,16 +303,10 @@ def enqueue(
     """
 
     key = once or f"{action}:{secrets.token_urlsafe(18)}"
-    found = OperationRequest.objects.filter(idempotency_key=key).first()
-    if found is not None:
+    if found := answering([(None, action, key)]).get(key):
         return found, False
     resource, fields = prepare()
-    active = OperationRequest.objects.filter(
-        resource=resource,
-        action=action,
-        state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
-    ).first()
-    if active is not None:
+    if active := answering([(resource, action, key)]).get(key):
         return active, False
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}

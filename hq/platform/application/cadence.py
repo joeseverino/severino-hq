@@ -23,7 +23,7 @@ from typing import Annotated, Any, Final, Literal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, F, Max, OuterRef, Q
+from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.text import get_text_list
 from pydantic import Field, GetJsonSchemaHandler
@@ -63,9 +63,8 @@ from .refusal_codes import Code
 from .security import Capability, Principal
 from .tone import Tone, Toned
 lazy from . import outbound_work
-lazy from .adoption import manages_through, observes_only
 lazy from .automation_runs import READ_PROFILE, claimant
-lazy from .controller import claimable
+lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
 lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
@@ -552,8 +551,8 @@ def pass_due() -> str:
         return "Work is queued."
     if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():
         return "Work a controller took did not finish in time."
-    if unapplied():
-        return "A record's settings changed and nothing has applied them yet."
+    if schedules():
+        return "The controller has work of its own to queue."
     verdict = sweep_due()
     return str(verdict["reason"]) if verdict["due"] else ""
 
@@ -561,7 +560,9 @@ def pass_due() -> str:
 def next_due() -> datetime | None:
     """The earliest moment a pass comes due with time alone, None when none
     can: the next sweep, a controller's lease running out, or a channel going
-    silent, which returns what it kept current to every sweep."""
+    silent, which returns what it kept current to every sweep. What the
+    schedule comes due for with time (a renewal window opening, a recheck)
+    is queued by the pass the next sweep starts."""
 
     oldest = oldest_sweep()
     moments = (
@@ -575,47 +576,12 @@ def next_due() -> datetime | None:
 @cache
 def makes_due() -> frozenset[str]:
     """The tables a write to which can make a pass due before ``next_due``:
-    work queued or taken, a record's generation moved, a reading asked for.
-    Every other write ``pass_due`` reads (a sweep's readings, a channel
-    heard) makes the next pass later."""
+    work queued or taken, a record the schedule would act on, a reading
+    asked for. A sweep's readings, which make held work claimable, are
+    stored by the pass that then takes it; every other write ``pass_due``
+    reads (a channel heard) makes the next pass later."""
 
     return frozenset(model._meta.db_table for model in (OperationRequest, ManagedResource, ReadRequest))
-
-
-RECONCILE = OperationRequest.Action.RECONCILE
-
-
-def unapplied() -> list[str]:
-    """Keys of records the controller applies on its own whose generation moved
-    with nothing queued or run for it that applies the new generation.
-
-    Whoever moved a generation (an edit, an upload, a target that changed what
-    others resolve to), this is what notices, so no writer queues the apply.
-    """
-
-    automatic = enabled_controller_actions(automatic_only=True)
-    kinds = {kind for kind, action in automatic if action == RECONCILE}
-    # The schedule queues one of a record's automatic actions at a time (a
-    # certificate in its renewal window gets a renewal, not a reconcile), and
-    # whichever it is applies the generation it records. So one that failed is
-    # not asked for again each minute: the controller's schedule retries it.
-    applies = {RECONCILE} | {action for kind, action in automatic if kind in kinds}
-    handled = OperationRequest.objects.filter(
-        resource=OuterRef("pk"), action__in=applies, input__generation=OuterRef("generation")
-    )
-    # One query whatever the estate holds; only the rows it returns, normally
-    # none, are read further.
-    moved = list(
-        ManagedResource.objects.filter(enabled=True, kind__in=kinds, generation__gt=F("observed_generation"))
-        .exclude(Exists(handled))
-        .values_list("key", "kind", "spec")
-    )
-    if not moved:
-        return []
-    # The controller's schedule skips a record it may only read, so a pass
-    # would find nothing to do for it.
-    manages = manages_through()
-    return [key for key, kind, spec in moved if not observes_only(kind, spec, manages)]
 
 
 def ring_when_due() -> bool:

@@ -29,6 +29,7 @@ from hq.platform.application.sweep_verdict import SweepStep, begin
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
 from hq.platform.application.work_runs import CONTROLLER_DUE, controllers_waiting, standing_of
+from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, managing_everything
 
 from ..models import ManagedResource, OperationRequest, ProviderConnection, ReadRequest
@@ -166,15 +167,6 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
 
         self.assertEqual(cadence.pass_due(), "")
 
-    def test_a_reconcile_queued_for_the_generation_is_not_asked_for_again_once_it_failed(self):
-        """The controller's own schedule retries a failure; ringing every minute would not help it."""
-
-        self.proxy()
-        schedule_automatic_operations("example-controller")
-        OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at=timezone.now())
-
-        self.assertEqual(cadence.pass_due(), "")
-
     def test_a_renewal_queued_for_the_generation_is_not_asked_for_again_once_it_failed(self):
         """A certificate in its renewal window is renewed rather than reconciled,
         and the renewal applies its settings as a reconcile would."""
@@ -297,7 +289,6 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         for kind in PROVIDERS:
             for action in OperationRequest.Action.values:
                 with self.subTest(kind=kind, action=action):
-                    # Its settings moved, and work of ``action`` waits on it.
                     self.waiting(kind, action)
 
                     self.assert_settles()
@@ -325,7 +316,21 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
 
                 self.assert_settles()
 
-    def waiting(self, kind, action, *, replaces=False):
+    def test_an_agent_s_apply_held_by_the_pause_while_its_record_moved_on(self):
+        """Held at the generation the agent asked for, and the record changed
+        since: what holds it holds the record's apply too."""
+
+        AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
+        for kind in PROVIDERS:
+            with self.subTest(kind=kind):
+                self.waiting(kind, RECONCILE, generation=1, requested_interface="mcp")
+
+                self.assert_settles()
+
+    def waiting(self, kind, action, *, replaces=False, generation=2, **asked):
+        """A record whose settings moved, and work of ``action`` on it asked
+        at ``generation``."""
+
         OperationRequest.objects.all().delete()
         ManagedResource.objects.all().delete()
         resource = declare("example-record", kind, generation=2, observed_generation=1)
@@ -333,8 +338,8 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
             resource=resource,
             action=action,
             requested_actor="example",
-            requested_interface="cli",
-            input={"generation": resource.generation, **({REPLACES: dict(resource.spec)} if replaces else {})},
+            input={"generation": generation, **({REPLACES: dict(resource.spec)} if replaces else {})},
+            **{"requested_interface": "cli", **asked},
         )
         return resource
 

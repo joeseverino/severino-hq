@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -38,7 +38,7 @@ from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, seri
 from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
+from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
 lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
@@ -312,37 +312,50 @@ def _repairs(controller_id: str, now) -> list[str]:
     return queued
 
 
+# One record's automatic work: the record, its action, why, and the key it is queued once for.
+type Scheduled = tuple[ManagedResource, str, str, str]
+
+
+def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[Scheduled]:
+    """What the controller asks for of its own accord on ``resources`` now:
+    each record's first due automatic action, a renewal before a reconcile."""
+
+    by_kind: dict[str, list[str]] = {}
+    for kind, action in enabled_controller_actions(automatic_only=True):
+        by_kind.setdefault(kind, []).append(action)
+    for actions in by_kind.values():
+        actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
+    manages = manages_through()
+    due: list[Scheduled] = []
+    for resource in resources.filter(enabled=True, kind__in=by_kind):
+        if observes_only(resource.kind, resource.spec, manages):
+            continue
+        for action in by_kind[resource.kind]:
+            asked, reason, identity = _automatic_action(resource, action, now)
+            if asked:
+                key = f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{now.date().isoformat()}"
+                due.append((resource, action, reason, key[:200]))
+                break
+    return due
+
+
+def schedules() -> list[Scheduled]:
+    """What the controller's schedule would queue now: its automatic work
+    that no operation already answers (``resource_operations.answering``).
+    A pass is due for it (``cadence.pass_due``) exactly when the schedule
+    would queue it, so work held or ended at its key rings nothing."""
+
+    due = _automatic_due(ManagedResource.objects.all(), clock())
+    answered = answering((resource, action, key) for resource, action, _reason, key in due)
+    return [each for each in due if each[3] not in answered]
+
+
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
     now = clock()
-    automatic = enabled_controller_actions(automatic_only=True)
-    by_kind: dict[str, list[str]] = {}
-    for kind, action in automatic:
-        by_kind.setdefault(kind, []).append(action)
-    for actions in by_kind.values():
-        actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
-    resources = ManagedResource.objects.select_for_update().filter(enabled=True, kind__in=by_kind)
-    manages = manages_through()
-    for resource in resources:
-        if observes_only(resource.kind, resource.spec, manages):
-            continue
-        selected = next(
-            (
-                (action, reason, identity)
-                for action in by_kind[resource.kind]
-                for due, reason, identity in [_automatic_action(resource, action, now)]
-                if due
-            ),
-            None,
-        )
-        if selected is None:
-            continue
-        action, reason, identity = selected
-        idempotency_key = (
-            f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{now.date().isoformat()}"
-        )[:200]
-        operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=idempotency_key)
+    for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
+        operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
         if created:
             scheduled.append(str(operation.id))
     # The second source, after the contract-driven pass so anything already
