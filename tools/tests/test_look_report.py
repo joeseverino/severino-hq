@@ -16,6 +16,8 @@ REPORTS = {
 
 class LookReportTests(SimpleTestCase):
     def test_a_report_fails_nothing_and_is_listed(self):
+        # Alone, and new against a base that found nothing there.
+        self.assertFalse(report.closing("survey", REPORTS, {("example/one", 402): []}, "base")[2])
         _, said, failed = report.closing("survey", REPORTS, None, "")
         self.assertFalse(failed)
         self.assertEqual([line for _, _, line in report.reported("survey", REPORTS)], REPORTS["example/one", 402])
@@ -27,7 +29,3 @@ class LookReportTests(SimpleTestCase):
         self.assertTrue(failed)
         self.assertIn("example/two", said[-1])
         self.assertNotIn("example/one:", said[-1])
-
-    def test_a_report_new_against_a_base_fails_nothing(self):
-        _, _, failed = report.closing("survey", REPORTS, {("example/one", 402): []}, "base")
-        self.assertFalse(failed)
