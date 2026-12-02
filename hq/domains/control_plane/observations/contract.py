@@ -355,6 +355,12 @@ def registry(specs: tuple[ObservationSpec, ...]) -> Mapping[str, ObservationSpec
     return frozendict(found)
 
 
+def snapshot_records(snapshot: Any) -> tuple[ObservationRecord, ...]:
+    """A stored snapshot's ``records``, as ``stored_records`` reads them."""
+
+    return stored_records(snapshot.kind, snapshot.records)
+
+
 def stored_records(kind: str, records: Iterable[Any]) -> tuple[ObservationRecord, ...]:
     """A snapshot's records as its kind's schema reads them, refusing one it
     does not admit; none for a kind no reading declares."""

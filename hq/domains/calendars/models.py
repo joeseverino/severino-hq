@@ -15,8 +15,8 @@ from hq.platform.application.lists import split_list
 from hq.platform.application.references import ReferenceField
 from hq.platform.application.routes import reverse
 from hq.platform.application.url_query import with_query
-from hq.platform.core.models import TimestampedModel
 from hq.platform.core.rules import Rule, has_text
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.calendars.services import repeat_label
 lazy from hq.platform.application.moments import when_day
 

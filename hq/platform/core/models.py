@@ -18,7 +18,6 @@ from hq.platform.application.roles import Role
 from hq.platform.application.tone import Tone, TonedChoices
 lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.labels import dotted, plural
-lazy from hq.platform.application.release_snapshots import loaded as loaded_snapshot
 lazy from hq.platform.application.routes import reverse
 
 from .rules import Rule, one_of, singleton
@@ -82,16 +81,6 @@ def object_type_plural(stored: str) -> str:
     if not stored:
         return ""
     return _model_plurals().get(stored) or plural(object_type_label(stored))
-
-
-class TimestampedModel(models.Model):
-    """Shared timestamps for create/update tracking."""
-
-    created_at = models.DateTimeField(default=timezone.now, editable=False)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        abstract = True
 
 
 def free_slug(record: models.Model, text: str, fallback: str) -> str:
@@ -702,10 +691,7 @@ class ReleaseSnapshot(models.Model):
 
     commit = models.CharField(max_length=40, primary_key=True)
     taken_at = models.DateTimeField(default=timezone.now)
-    readings = StoredJSONField(
-        default=dict,
-        load=lambda snapshot: loaded_snapshot(snapshot),  # noqa: PLW0108 - the shape's module imports this one, so it is looked up at the first load
-    )
+    readings = StoredJSONField(default=dict, load="hq.platform.application.release_snapshots.loaded")
 
     class Meta:
         ordering = ("-taken_at",)

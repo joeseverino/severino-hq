@@ -7,7 +7,7 @@ from django.db import models
 
 from hq.platform.application.labels import dotted
 from hq.platform.application.references import Kind
-from hq.platform.core.models import TimestampedModel
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 
 from .storage import PrivateReceiptStorage, receipt_upload_path

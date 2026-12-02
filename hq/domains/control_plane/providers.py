@@ -378,6 +378,12 @@ def describe_providers() -> dict[str, Any]:
     }
 
 
+def stored_spec(resource: Any) -> dict[str, Any]:
+    """A resource's ``spec`` as its kind's provider reads it."""
+
+    return validate_spec(resource.kind, resource.spec)
+
+
 def validate_spec(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         provider = PROVIDERS[kind]

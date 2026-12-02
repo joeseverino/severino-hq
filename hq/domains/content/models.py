@@ -8,7 +8,8 @@ from hq.platform.application.display_words import QuotedCharField
 from hq.platform.application.lists import split_list
 from hq.platform.application.references import Kind
 from hq.platform.application.tone import Tone, TonedChoices
-from hq.platform.core.models import TimestampedModel, free_slug
+from hq.platform.core.models import free_slug
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 
 

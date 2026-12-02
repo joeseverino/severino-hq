@@ -17,22 +17,20 @@ from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
 from hq.platform.core.attribution import queued_chain
 from hq.platform.core.lapses import Lapse
-from hq.platform.core.models import TimestampedModel
 from hq.platform.core.rules import Rule, has_text, one_of, singleton
 from hq.platform.core.stored_json import StoredJSONField
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 lazy from hq.domains.control_plane.provider_adapters.contracts import FAILURES, REFUSALS
 lazy from hq.platform.application import automation_adoption
 lazy from hq.platform.application.approval_review import title as approval_title
-lazy from hq.platform.application.automation_adoption import adopted_procedures
 lazy from hq.platform.application.automation_runs import CHECK, run_title
 lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 
-lazy from .observations.contract import stored_records
-lazy from .providers import observed_spec, registry_label, resource_home, validate_spec
+lazy from .providers import registry_label, resource_home
 
 
 # Choices as callables, which Django reads on first use: the contracts live in
@@ -85,7 +83,7 @@ class ManagedResource(TimestampedModel):
     key = models.SlugField(max_length=180, unique=True)
     kind = models.CharField(max_length=64)
     # Read through its kind's provider, as every write holds it.
-    spec = StoredJSONField(default=dict, load=lambda resource: validate_spec(resource.kind, resource.spec))
+    spec = StoredJSONField(default=dict, load="hq.domains.control_plane.providers.stored_spec")
     enabled = models.BooleanField(default=True)
     desired_fingerprint = models.CharField(max_length=64, blank=True, default="")
     generation = models.PositiveIntegerField(default=1)
@@ -93,11 +91,7 @@ class ManagedResource(TimestampedModel):
     # What its kind's one observer last saw (``observed_by_sweep``): for a
     # swept kind, what its sweep keeps of the live record
     # (``providers.observation``); for any other, its reconcile's report.
-    status = StoredJSONField(
-        default=dict,
-        blank=True,
-        load=lambda resource: observed_spec(resource),  # noqa: PLW0108 - reads the lazy import as a row loads
-    )
+    status = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.providers.observed_spec")
     conditions = models.JSONField(default=list, blank=True)
     last_observed_at = models.DateTimeField(null=True, blank=True)
     # What this declaration points at, derived by the database from ``spec``
@@ -186,7 +180,7 @@ class ProviderInventory(TimestampedModel):
     kind = models.CharField(primary_key=True, max_length=64)
     # Read through its kind's schema, as every write holds it.
     records = StoredJSONField(
-        default=list, blank=True, load=lambda snapshot: stored_records(snapshot.kind, snapshot.records)
+        default=list, blank=True, load="hq.domains.control_plane.observations.contract.snapshot_records"
     )
     reachable = models.BooleanField(default=True)
     # False when the controller holds no connection that could read the kind.
@@ -440,7 +434,7 @@ class InboundEvent(TimestampedModel):
     # each value, read through its declaration's shape (``told_fact``).
     about = models.CharField(max_length=255, blank=True)
     said_at = models.DateTimeField(null=True, blank=True)
-    fact = StoredJSONField(default=dict, blank=True, load=told_fact)
+    fact = StoredJSONField(default=dict, blank=True, load="hq.domains.control_plane.models.told_fact")
     # The chain it arrived in, which the reads it asked join, as a W3C ``traceparent``.
     traceparent = queued_chain()
 
@@ -822,10 +816,7 @@ class AdoptedCatalog(TimestampedModel):
     # Each procedure as adopted: its manifest's fields, its inputs, the
     # commit it runs at, the files it runs and the files of that commit no
     # playbook runs, which it may read.
-    procedures = StoredJSONField(
-        default=list,
-        load=lambda catalog: adopted_procedures(catalog),  # noqa: PLW0108 - reads the lazy import as a row loads
-    )
+    procedures = StoredJSONField(default=list, load="hq.platform.application.automation_adoption.adopted_procedures")
     # Over the procedures: what every process builds its commands from, and
     # so how it knows its own are current.
     digest = models.CharField(max_length=64)

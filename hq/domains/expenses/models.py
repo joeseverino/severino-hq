@@ -9,7 +9,7 @@ from hq.domains.assets.models import PAYMENT_METHOD_CHOICES
 from hq.platform.application import business_use
 from hq.platform.application.labels import dotted
 from hq.platform.application.references import Kind, Referable, ReferenceField
-from hq.platform.core.models import TimestampedModel
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.moments import when_day
 lazy from hq.platform.application.money import money
