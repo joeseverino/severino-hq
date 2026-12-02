@@ -205,14 +205,15 @@ HIDDEN_IN_SUMMARIES = (
 
 # A link among words differs from them by more than its color (WCAG 1.4.1):
 # it is underlined at rest, or set in a weight, size, style or face of its
-# own, the cues axe's link-in-text-block accepts. A link that is the whole of
-# its line, row, item or chip is never underlined at rest. The words around a
-# link are the text its nearest box lays out in line with it, outside every
-# link and up to a forced break; a version or a count alone is no words, nor
-# is a box inside that line (a chip, a badge), and a link laid out as a block
-# stands alone unless it is an item in a row of words. Read from the rendered
-# page, so every link on every page is judged at every width, whatever markup
-# or class drew it.
+# own, the cues axe's link-in-text-block accepts, apart from every run of
+# words on its line, since a line of mixed faces can set it apart from some
+# runs and not the rest. A link that is the whole of its line, row, item or
+# chip is never underlined at rest. The words around a link are the text its
+# nearest box lays out in line with it, outside every link and up to a forced
+# break; a version or a count alone is no words, nor is a box inside that
+# line (a chip, a badge), and a link laid out as a block stands alone unless
+# it is an item in a row of words. Read from the rendered page, so every link
+# on every page is judged at every width, whatever markup or class drew it.
 LINKS_AT_REST = """([links, vendored]) => {
   const style = (el) => getComputedStyle(el);
   const atomic = (el) => !['inline', 'contents'].includes(style(el).display);
@@ -237,7 +238,7 @@ LINKS_AT_REST = """([links, vendored]) => {
       if (node === link) own = line;
       else if (node.nodeType === Node.ELEMENT_NODE && node.localName === 'br' && inBox(node.parentElement)) line += 1;
       else if (node.nodeType === Node.TEXT_NODE && !node.parentElement.closest(links) && inBox(node.parentElement) && lettered(node)) {
-        worded.set(line, worded.get(line) || node.parentElement);
+        worded.set(line, (worded.get(line) || new Set()).add(node.parentElement));
       }
     }
     return worded.get(own);
@@ -258,7 +259,8 @@ LINKS_AT_REST = """([links, vendored]) => {
     const underlined = style(link).textDecorationLine.includes('underline');
     const name = link.textContent.trim().replace(/\\s+/g, ' ').slice(0, 60);
     const where = box ? [box.localName, ...box.classList].join('.') : 'the page';
-    if (words && !underlined && face(ownText(link)) === face(words)) {
+    const own = words && face(ownText(link));
+    if (words && !underlined && [...words].some((run) => face(run) === own)) {
       found.push(`link ${name} sits among words in ${where} and differs from them only by its color`);
     }
     if (!words && underlined) found.push(`link ${name} stands alone in ${where} and is underlined at rest`);
@@ -487,6 +489,23 @@ CHECKS = {
         (LINKS_AT_REST, [SELECTORS["link"], SELECTORS["vendored"]]),
         role=Role.GATE,
         reader_sees="a link among words told apart from them by color alone",
+        # Bold words, then the link, then words of its own face: apart from
+        # the first run by weight, from the last by color alone.
+        plants=(
+            Plant(
+                '<div><strong>Example task</strong> <a href="/">example.test</a> said it was done</div>',
+                finds=("differs from them only by its color",),
+            ),
+        ),
+        # A link among words underlined at rest, one apart from every run by
+        # its weight, and one that is the whole of its line.
+        clear=(
+            Example(
+                '<p>Read <a href="/">the example</a> first.</p>'
+                '<div><strong>Example task</strong> <a href="/">example.test</a></div>'
+                '<div><a href="/">Example</a></div>'
+            ),
+        ),
     ),
     "undrawn drawings": Check(
         (UNDRAWN, SELECTORS["drawing"]),
