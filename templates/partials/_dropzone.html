@@ -8,10 +8,11 @@ The real <input type="file"> covers the zone, so clicking anywhere opens the
 picker and a browser drop lands on the input natively. JavaScript only adds the
 drag highlight and the list of chosen files: with it unavailable the field
 still selects, validates, and submits. The hint and the errors carry the ids
-the input's aria-describedby names.
+the input's aria-describedby names. A file it already holds is named in a
+line of words ("Currently: <file>"), so the zone reads as words (`.prose`).
 {% endcomment %}
 <div class="field{% if field.errors %} has-errors tone-serious{% endif %}">
-  <label class="dropzone" data-dropzone>
+  <label class="dropzone prose" data-dropzone>
     {{ field }}
     <span class="dropzone-title">{{ title|default:field.label }}</span>
     <span class="dropzone-hint"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ hint|default:field.help_text }}</span>
