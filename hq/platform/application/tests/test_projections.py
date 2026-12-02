@@ -3,10 +3,8 @@ import math
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.db import connection
 from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase, override_settings
-from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest
@@ -15,7 +13,6 @@ from hq.domains.projects.models import Project
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.markup_testing import all_elements, elements, links, select, text, with_class
 from hq.platform.application.security import cli_principal
-from hq.platform.application.tests.host_only import host_only
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.testing import declare
 
@@ -536,76 +533,7 @@ class ChartDensityTests(SimpleTestCase):
         self.assertFalse(self._bars(("Aug 3", "Aug 10", "Aug 17", "Aug 24")).dense)
 
 
-# What the host's own dashboard is allowed to cost, and what each installed
-# extension may add on top. Two numbers because the dashboard composes every
-# domain: a single fixed budget is wrong the moment an extension is installed.
-# Raised only deliberately: a budget nudged up whenever something exceeds it
-# measures nothing.
-HOST_QUERY_BUDGET = 34
-PER_EXTENSION_QUERY_BUDGET = 10
-
-
 class DashboardProjectionTests(TestCase):
-    @staticmethod
-    def _snapshot_queries():
-        with (
-            CaptureQueriesContext(connection) as queries,
-            # What the snapshot costs to derive; a stored answer costs less.
-            uncached(),
-        ):
-            operating_snapshot(principal=cli_principal())
-        return queries
-
-    def test_snapshot_stays_within_its_query_budget(self):
-        """HQ's own cost, measured without whatever happens to be installed.
-
-        Extensions are patched out rather than tolerated. The number this
-        guards is what the host spends assembling its own page, and letting an
-        installed extension move it means the guard reports on the environment
-        instead of on the code.
-        """
-        Project.objects.create(
-            name="Query budget",
-            slug="query-budget",
-            status=Project.Status.ACTIVE,
-        )
-
-        # The snapshot assembles the whole page (KPIs, the composed queue, the
-        # card row and the recent lists) in one call, so this covers all of it.
-        with host_only():
-            queries = self._snapshot_queries()
-
-        # Counts only. This assertion runs in the composed image too, where the
-        # captured SQL names the private extensions' tables and columns, and
-        # a failing public CI job prints its message into a world-readable log.
-        self.assertLessEqual(
-            len(queries),
-            HOST_QUERY_BUDGET,
-            f"Host dashboard used {len(queries)} queries against a budget of "
-            f"{HOST_QUERY_BUDGET}. Run this locally to see them.",
-        )
-
-    def test_each_installed_extension_costs_a_bounded_amount(self):
-        """The composed page has to stay affordable as domains are added.
-
-        Trivially true with none installed, which is the point: the same
-        assertion is meaningful in the composed image and silent in host-only
-        CI, instead of a fixed number that is simply wrong in one of them.
-        """
-        from hq.platform.application.domains import extension_domains
-
-        installed = len(extension_domains())
-        allowed = HOST_QUERY_BUDGET + installed * PER_EXTENSION_QUERY_BUDGET
-
-        used = len(self._snapshot_queries())
-
-        self.assertLessEqual(
-            used,
-            allowed,
-            f"Composed dashboard used {used} queries; {installed} extension(s) "
-            f"allow {allowed}. Run this locally to see them.",
-        )
-
     def test_snapshot_is_json_safe_and_owns_priority_counts(self):
         Project.objects.create(
             name="Needs output",

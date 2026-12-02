@@ -86,7 +86,11 @@ every adapter:
 | How HQ reaches a connection: network, machine, tailnet peering | `connections/reach.py` | inside `connections` |
 | Days left on anything | `expiry.py` | every page that says it |
 
-Each view renders its projection object and nothing beside it. Infrastructure
+A view renders its projection and composes beside it the parts no other
+adapter serves: the dashboard adds the domains' highlights, the setup steps
+left, the glance, the controller's standing, the inbox, its reader's calendar
+and how this browser reaches HQ. So what a page costs is held on its whole
+response ([A page while HQ writes](#a-page-while-hq-writes)). Infrastructure
 reads return public desired state, health and operation evidence, never
 provider credentials.
 
@@ -371,9 +375,10 @@ A running HQ reports the same per request. Every response carries
 `duration_ms`) is written from the same measurement. A request at or over
 `SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning.
 
-`hq/platform/core/tests/test_page_budgets.py` pins each page's queries against
-the same seed, at two sizes where a per-row read would show, and a stored
-page sends no statement twice. A repeat is a statement sent again by its text
+`hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
+response costs against the same seed, at two sizes where a per-row read would
+show: on the visit that derives, and on the next, which derives nothing and
+sends no statement twice. A repeat is a statement sent again by its text
 before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
@@ -384,8 +389,8 @@ costs seven derivations in all, whichever pages ask first:
 - the topology and findings, once for the queue's reader and once for the
   operator's.
 
-`test_page_budgets.py` pins both: each stored page's queries at two sizes with
-no derivation run, and the derivations a change costs.
+`test_page_budgets.py` pins both: each page's queries at two sizes, and the
+derivations a change costs.
 
 What a stored page still costs is its own reads and its template: the findings
 page renders 700 KB, and the forms that offer every expense as an option (new
