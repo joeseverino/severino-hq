@@ -8,6 +8,10 @@
    comes after it. */
 @layer base {
 .search-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A one-line field's value longer than its field (an address in a form's
+   column) is cut at its end while the field is not being typed in, and
+   scrolls whole there once focused. */
+input:where([type=text], [type=url], [type=email], [type=search], :not([type])) { overflow: clip; text-overflow: ellipsis; }
 }
 
 @layer components {
