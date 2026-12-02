@@ -18,7 +18,9 @@ state until it; a delivery repeated under its own ID is the stored event
 and asks nothing, but GitHub signs the body alone, so its delivery ID is
 outside the signature and a captured body sent again under a new one is a new
 event, bounded by that same coalesced read; an event no declaration names is
-recorded as ignored and asks nothing; one whose reads would each find nothing
+recorded as ignored and asks nothing; one whose subject, as HQ last read it,
+holds all it can change (``InboundSpec.settled``) is stored and asks
+nothing; one whose reads would each find nothing
 of its subject (``OutboundWork.reads_due``) is not stored at all; a
 reconnect asks every reading its source carries, bounded by the reconnect's
 own backoff and ``ask``'s one request per kind; a provider no declaration
@@ -100,20 +102,22 @@ def apply_events(batch: Mapping[str, Any]) -> dict[str, Any]:
         if delivery in stored or delivery in new:
             continue
         told = _told(arrived)
-        declared = INBOUND[arrived["provider"]].reads(arrived["event"], told.get("fact"))
-        kinds = outbound_work.wanted(declared, arrived.get("subject", ""))
+        spec, subject = INBOUND[arrived["provider"]], arrived.get("subject", "")
+        declared = spec.reads(arrived["event"], told.get("fact"))
+        settled = spec.settles(arrived["event"], subject)
+        kinds = () if settled else outbound_work.wanted(declared, subject)
         # One whose every read would find nothing, and that tells nothing, has no reader.
-        if declared and not kinds and not told:
+        if declared and not kinds and not told and not settled:
             unwanted += 1
             continue
         new[delivery] = InboundEvent(
             provider=arrived["provider"],
             event=arrived["event"],
-            subject=arrived.get("subject", ""),
+            subject=subject,
             delivery_id=arrived["delivery_id"],
             source=source,
             received_at=moment(arrived["received_at"]),
-            outcome=InboundOutcome.APPLIED if kinds or told else InboundOutcome.IGNORED,
+            outcome=InboundOutcome.APPLIED if kinds or told or settled else InboundOutcome.IGNORED,
             reads=list(kinds),
             **told,
         )

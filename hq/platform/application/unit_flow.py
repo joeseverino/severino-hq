@@ -6,10 +6,12 @@ the finding about a timer that is not starting its job (``findings.unit``)
 read one judgment of when a schedule is overdue and a run has gone on too
 long."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -20,8 +22,6 @@ lazy from .findings import unit as units
 lazy from .projection import read_once
 
 if TYPE_CHECKING:
-    from hq.domains.control_plane.models import ManagedResource
-
     from .findings.unit import UnitState
 
 # The rule that raises a timer whose step failed or stalled, which groups
@@ -88,9 +88,21 @@ SCHEDULE = StepSpec("Schedule", _schedule, HOST, stalls_after=OVERDUE_AFTER)
 RUN = StepSpec("Run", _run, HOST, waiting="Once it is due", stalls_after=STARTING_TOO_LONG)
 
 
-def _rows() -> dict[str, UnitState]:
-    rows = (row for snapshot in stored_snapshots().get(UNIT_KIND, ()) for row in units.UnitState.rows(snapshot))
+def _held(snapshots: Iterable[Any]) -> dict[str, UnitState]:
+    rows = (row for snapshot in snapshots for row in units.UnitState.rows(snapshot))
     return {row.unit: row for row in rows if row.unit}
+
+
+def _rows() -> dict[str, UnitState]:
+    return _held(stored_snapshots().get(UNIT_KIND, ()))
+
+
+def held_failed(unit: str) -> bool:
+    """Whether the stored ``host.unit`` reading holds ``unit`` failed: the one
+    state a job of it that ended done changes, since a read then clears it."""
+
+    row = _held(ProviderInventory.objects.filter(kind=UNIT_KIND)).get(unit)
+    return row is not None and row.failed
 
 
 def _way(record: ManagedResource) -> UnitWay:

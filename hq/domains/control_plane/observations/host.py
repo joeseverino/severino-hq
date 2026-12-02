@@ -11,6 +11,7 @@ from pydantic.json_schema import SkipJsonSchema
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application.labels import human_bytes
 lazy from hq.platform.application.ui import counted
+lazy from hq.platform.application.unit_flow import held_failed
 
 from ..provider_spec import InboundSpec, SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
@@ -687,7 +688,8 @@ DOCKER_CONTAINER = "docker.container"
 # its end reads the run's outcome at once (``controller/host/renovate.go``).
 DEPENDENCY_RUN = "dependency_run"
 # Each end of a job HQ is told of, as said after what ended. Each reads the
-# units again, so a unit HQ holds failed clears once a job of it ends done.
+# units again, but one that ended done only where HQ holds its unit failed,
+# which the read clears; the next sweep reads any other run's times.
 _ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
 JOB_ENDS = tuple(_ENDED)
 INBOUND = {
@@ -707,6 +709,7 @@ INBOUND = {
         # A unit's event names it as systemd does; a container's name holds
         # no escape, so it reads the same.
         worded=lambda subject: SystemdName(subject).said,
+        settled={f"{UNIT_JOB}.done": lambda unit: not held_failed(unit)},
     )
 }
 # The events severino-hq-events.service tells, and the ends of a job it tells,

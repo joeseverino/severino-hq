@@ -343,6 +343,10 @@ class InboundSpec:
     # Each event in words, by the provider's name for it: what a page heads
     # it by, the name beneath.
     named: Mapping[str, str] = field(default_factory=dict)
+    # Whether an event's subject, as HQ last read it, already holds all the
+    # event can change, by the event as ``events`` names it: one that does is
+    # stored and makes nothing due.
+    settled: Mapping[str, Callable[[str], bool]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.events or not all(self.events.values()):
@@ -382,6 +386,12 @@ class InboundSpec:
 
         told = self.facts.get(entry := self.declared(event))
         return self.events[entry] if entry and (told is None or told.asks(fact or {})) else ()
+
+    def settles(self, event: str, subject: str) -> bool:
+        """Whether what HQ last read of ``subject`` already holds all ``event`` can change."""
+
+        held = self.settled.get(self.declared(event))
+        return held is not None and held(subject)
 
 
 class ProviderModel(Closed):
