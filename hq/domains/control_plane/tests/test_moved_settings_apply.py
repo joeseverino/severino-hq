@@ -43,6 +43,7 @@ PROXY = {
     "forward_host": "192.0.2.10",
     "forward_port": 8000,
 }
+RESOLVED = {"server": {}, "records": []}
 RECONCILE = OperationRequest.Action.RECONCILE
 CONTROLLER = "example-controller"
 
@@ -160,12 +161,6 @@ class EveryWriterIsAppliedTests(_Estate):
 
 
 class OnlyWhatNeedsApplyingIsDueTests(_Estate):
-    def test_an_applied_record_is_no_pass(self):
-        self.proxy()
-        self.settle()
-
-        self.assertEqual(cadence.pass_due(), "")
-
     def test_a_renewal_queued_for_the_generation_is_not_asked_for_again_once_it_failed(self):
         """A certificate in its renewal window is renewed rather than reconciled,
         and the renewal applies its settings as a reconcile would."""
@@ -187,24 +182,6 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
         renewal.state = OperationRequest.State.FAILED
         renewal.completed_at = timezone.now()
         renewal.save(update_fields=("state", "completed_at"))
-
-        self.assertEqual(cadence.pass_due(), "")
-
-    def test_a_record_switched_off_is_no_pass(self):
-        save_managed_resource(
-            ManagedResourceCommand(key="example-proxy", kind="npm.proxy_host", spec=dict(PROXY), enabled=False),
-            consented=consented(cli_principal()),
-        )
-
-        self.assertEqual(cadence.pass_due(), "")
-
-    def test_a_kind_applied_only_when_asked_is_no_pass(self):
-        save_managed_resource(
-            ManagedResourceCommand(
-                key="a-domain", kind="cloudflare.zone", spec={"zone": "example.com", "connection_ref": "cf-example"}
-            ),
-            consented=consented(cli_principal()),
-        )
 
         self.assertEqual(cadence.pass_due(), "")
 
@@ -262,54 +239,41 @@ class APressAppliesTheRecordAsItStandsTests(_Estate):
 class AWriteStartsAPassAtOnceTests(_Estate):
     """A write through a capability rings as it commits, rather than at the next minute's ask."""
 
-    def test_a_write_that_moves_another_records_generation_rings(self):
-        declare_targets()
-        save_managed_resource(
-            ManagedResourceCommand(key="example-wildcard", kind="tls.certificate", spec=certificate_spec()),
-            consented=consented(cli_principal()),
-        )
-        self.settle()
-        target = ManagedResource.objects.get(key="edge-certificate-target")
-
-        with self.captureOnCommitCallbacks(execute=True):
-            result = execute_capability(
-                "infrastructure.resource.update",
-                {"key": target.key, "kind": target.kind, "spec": {**target.spec, "certificate_directory": "/srv/c"}},
-                principal=cli_principal(),
-                target=target.key,
-            )
-
-        self.assertTrue(result["ok"], result)
-        self.assertTrue(self.doorbell.exists())
-
-    def test_a_read_rings_nothing_even_when_a_pass_is_due(self):
+    def test_a_call_rings_exactly_when_it_leaves_something_to_apply(self):
         self.proxy()
-        self.unqueue()
-        self.assertTrue(cadence.pass_due())
+        keeps = {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)}
+        update = "infrastructure.resource.update"
 
-        with (
-            self.captureOnCommitCallbacks(execute=True),
-            mock.patch("hq.platform.application.lookup.resolve", return_value={"server": {}, "records": []}),
+        # Each row: what is asked, whether a pass is already due when it is, and whether it rings. The row
+        # that moves a certificate target comes last, since a certificate is due on its own schedule.
+        for name, capability, payload, on, due, rings in (
+            ("leaves nothing to apply", update, keeps, "example-proxy", False, False),
+            ("a read, with a pass due", "lookup.name.read", {"name": "example.test"}, None, True, False),
+            ("moves another record's generation", update, None, "edge-certificate-target", False, True),
         ):
-            result = execute_capability("lookup.name.read", {"name": "example.test"}, principal=cli_principal())
+            with self.subTest(name), mock.patch("hq.platform.application.lookup.resolve", return_value=RESOLVED):
+                if payload is None:
+                    declare_targets()
+                    save_managed_resource(
+                        ManagedResourceCommand(key="example-wildcard", kind="tls.certificate", spec=certificate_spec()),
+                        consented=consented(cli_principal()),
+                    )
+                    self.settle()
+                    target = ManagedResource.objects.get(key=on)
+                    spec = {**target.spec, "certificate_directory": "/srv/c"}
+                    payload = {"key": on, "kind": target.kind, "spec": spec}
+                self.settle()
+                if due:
+                    self.proxy("example-late")
+                    self.unqueue()
+                    self.assertTrue(cadence.pass_due())
+                self.doorbell.unlink(missing_ok=True)
 
-        self.assertTrue(result["ok"], result)
-        self.assertFalse(self.doorbell.exists())
+                with self.captureOnCommitCallbacks(execute=True):
+                    result = execute_capability(capability, payload, principal=cli_principal(), target=on)
 
-    def test_a_write_with_nothing_to_apply_rings_nothing(self):
-        self.proxy()
-        self.settle()
-
-        with self.captureOnCommitCallbacks(execute=True):
-            result = execute_capability(
-                "infrastructure.resource.update",
-                {"key": "example-proxy", "kind": "npm.proxy_host", "spec": dict(PROXY)},
-                principal=cli_principal(),
-                target="example-proxy",
-            )
-
-        self.assertTrue(result["ok"], result)
-        self.assertFalse(self.doorbell.exists())
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(self.doorbell.exists(), rings)
 
 
 class APassThatFindsNothingLeavesNothingDueTests(_Estate):
@@ -317,7 +281,21 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
     with nothing to do cannot loop."""
 
     def test_every_kind_and_action(self):
+        # A kind that rechecks itself is due on its own schedule, applied or not.
+        rechecked = {kind for kind, provider in PROVIDERS.items() if provider.rechecked_every}
+        asked_only = set(PROVIDERS) - {kind for kind, _ in enabled_controller_actions(automatic_only=True)}
         for kind in PROVIDERS:
+            # A record no pass has work for, and what it leaves due before any pass.
+            for state, fields, due in (
+                ("applied", {"observed_generation": 2}, None if kind in rechecked else False),
+                ("switched off", {"enabled": False}, False),
+                ("applied only when asked", {}, False if kind in asked_only else None),
+            ):
+                with self.subTest(kind=kind, state=state):
+                    self.record(kind, **fields)
+
+                    if due is not None:
+                        self.assertEqual(bool(cadence.pass_due()), due)
             for action in OperationRequest.Action.values:
                 with self.subTest(kind=kind, action=action):
                     self.waiting(kind, action)
@@ -358,13 +336,18 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
 
                 self.assert_settles()
 
-    def waiting(self, kind, action, *, replaces=False, generation=2, **asked):
-        """A record whose settings moved, and work of ``action`` on it asked
-        at ``generation``."""
+    @staticmethod
+    def record(kind, **fields):
+        """A record whose settings moved (generation 2, read at 1) unless ``fields`` say otherwise."""
 
         OperationRequest.objects.all().delete()
         ManagedResource.objects.all().delete()
-        resource = declare("example-record", kind, generation=2, observed_generation=1)
+        return declare("example-record", kind, **{"generation": 2, "observed_generation": 1, **fields})
+
+    def waiting(self, kind, action, *, replaces=False, generation=2, **asked):
+        """A moved record, and work of ``action`` on it asked at ``generation``."""
+
+        resource = self.record(kind)
         OperationRequest.objects.create(
             resource=resource,
             action=action,
