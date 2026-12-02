@@ -1,13 +1,14 @@
 """The host's own background work, declared as any outbound work is.
 
-Nobody is offered it as a capability: the hourly ``due`` timer does each piece
-whose cadence has come round, a unit asks for the rest by name over the bridge
-socket (``outbound_work.run_for_host``), and HQ starts one itself when it
-learns something is due sooner or, for work a boot leaves, once it serves
-(``due_at_start``). A test holds the shipped units to this list.
+Nobody is offered it as a capability: HQ starts each piece whose cadence has
+come round as it comes round (``start_scheduled``), a unit asks for the rest
+by name over the bridge socket (``outbound_work.run_for_host``), and HQ starts
+one itself when it learns something is due sooner or, for work a boot leaves,
+once it serves (``due_at_start``). A test holds the shipped units to this list.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from functools import cache
 from typing import Any
 
 from django.conf import settings
@@ -18,12 +19,12 @@ lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
-lazy from hq.domains.control_plane.models import InboundSource, OperationRequest
+lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, InboundSource, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_FAILED
 lazy from hq.domains.jobs import runner
-lazy from hq.domains.jobs.models import JobState
+lazy from hq.domains.jobs.models import LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import Failed
 lazy from hq.platform.core.audit import prune_routine, record_operation
 lazy from hq.platform.core.database import optimize
@@ -33,7 +34,6 @@ lazy from hq.platform.search_index.services import reproject
 
 from .moments import Span
 from .outbound_work import OutboundWork
-from .record_errors import RecordConflict
 from .ui import counted
 lazy from . import approvals, automation_logins, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
@@ -141,28 +141,34 @@ def _reproject_due() -> bool:
     )
 
 
-def _due(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    """Settle what ran out unanswered, then do the host's and the extensions'
-    work whose cadence has come round, each as its own job, so each says how
-    it ended.
+def start_scheduled() -> datetime | None:
+    """Settle what ran out unanswered, start the host's and the extensions'
+    work whose cadence has come round, each as its own job so each says how
+    it ended, and say when the next of them comes due with time alone. A duty
+    of the web application's keeper (``core.ahead``).
 
     Settling is here rather than on a page, since a GET has no effect: a job
     whose process stopped is marked lost, and an approval nobody answered in
     time is marked lapsed. A page already shows each as it stands.
     """
 
-    del subject
-    lost = runner.reap()
-    lapsed = approvals.lapse_expired()
-    ended: dict[str, str] = {}
-    for work in outbound_work.due(timezone.now()):
-        try:
-            ended[work.name] = outbound_work.run_now(work.name, principal=principal).state
-        except RecordConflict:
-            ended[work.name] = "running"
-        except ValueError as refused:
-            ended[work.name] = f"refused: {refused}"
-    return {"due": len(ended), "ended": ended, "lost": lost, "lapsed": lapsed}
+    runner.reap()
+    approvals.lapse_expired()
+    now = timezone.now()
+    moments = (
+        outbound_work.start_due(),
+        LAPSE.next(Job.objects.all(), now),
+        APPROVAL_LAPSE.next(ApprovalRequest.objects.all(), now),
+    )
+    return min((moment for moment in moments if moment is not None), default=None)
+
+
+@cache
+def scheduled_reads() -> frozenset[str]:
+    """The tables a write to which can move when ``start_scheduled`` next has
+    work: a job queued, beating or ended, an approval asked for or answered."""
+
+    return frozenset(model._meta.db_table for model in (Job, ApprovalRequest))
 
 
 DAILY = timedelta(days=1)
@@ -179,16 +185,14 @@ def _read_here() -> tuple[str, ...]:
 
 
 def outbound() -> tuple[OutboundWork, ...]:
-    """Work with ``every`` is done on that cadence by ``due``, which the one
-    hourly timer asks for. Work without one is asked for by a unit of its own
-    (``units.read``, through ``OnFailure=``), by HQ when it learns something
-    is due sooner than the timer would find it, or by HQ's start
-    (``due_at_start``)."""
+    """Work with ``every`` is done on that cadence (``start_scheduled``).
+    Work without one is asked for by a unit of its own (``units.read``,
+    through ``OnFailure=``), by HQ when it learns something is due sooner, or
+    by HQ's start (``due_at_start``)."""
 
     return (
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
         _own("content.sync", "Content sync", _content_index, every=DAILY),
-        _own("due", "Scheduled work", _due),
         _own("events.prune", "Event cleanup", prune_events, every=DAILY),
         _own(
             automation_logins.TRY,

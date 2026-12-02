@@ -1,5 +1,6 @@
 """Derived answers kept current for as long as the web application runs, the
-pages open on HQ told once they are, and the controller rung when a pass is due.
+pages open on HQ told once they are, the controller rung when a pass is due,
+and scheduled work started as it comes due.
 
 An answer stops standing when a table it reads is written or its moment comes,
 and with a controller reporting every few minutes the next request would pay to
@@ -16,9 +17,10 @@ from their revisions (``core.revisions``), which the database moves in the
 writing transaction. A rolled-back write moves neither.
 
 A duty is work the same wake settles that is no derived answer: whether a pass
-is due (``RINGS``). A turn settles it when a table it reads was written, when
-the moment it last named comes, or when it is asked to (``ask_soon``), so no
-request pays for it and an idle HQ asks nothing.
+is due (``RINGS``), and the work whose cadence has come round (``SCHEDULED``).
+A turn settles each when a table it reads was written, when the moment it last
+named comes, or when it is asked to (``ask_soon``), so no request pays for it
+and an idle HQ asks nothing.
 """
 
 import logging
@@ -33,7 +35,7 @@ from time import monotonic
 from django.db import connection
 from django.utils import timezone
 
-from hq.platform.application import cadence, derivations
+from hq.platform.application import cadence, derivations, host_work
 from hq.platform.core import live, revisions
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.wal_watch import Watch
@@ -98,6 +100,9 @@ class Duty:
 
 # Rings the controller when a pass is due.
 RINGS = Duty(cadence.makes_due, cadence.ring_when_due)
+# Starts the work whose cadence has come round, and settles what ran out unanswered.
+SCHEDULED = Duty(host_work.scheduled_reads, host_work.start_scheduled)
+DUTIES = (RINGS, SCHEDULED)
 
 
 def _version() -> int:
@@ -124,8 +129,8 @@ def _version() -> int:
 class Keeper:
     """The one thread that asks again and settles its duties, and what it last saw."""
 
-    def __init__(self, duties: tuple[Duty, ...] = ()) -> None:
-        self.duties = duties
+    def __init__(self) -> None:
+        self.duties: tuple[Duty, ...] = ()
         self._stopping = threading.Event()
         self._started = threading.Event()
         self._thread: threading.Thread | None = None
@@ -135,9 +140,11 @@ class Keeper:
         # How long the next pass may wait for writes to settle.
         self.within = SETTLES_WITHIN
 
-    def start(self) -> None:
-        """Start the thread, once it has read what it measures later writes from."""
+    def start(self, duties: tuple[Duty, ...] = ()) -> None:
+        """Start the thread, settling ``duties``, once it has read what it
+        measures later writes from."""
 
+        self.duties = duties
         self._stopping.clear()
         self._started.clear()
         self._writes = Watch(Path(connection.settings_dict["NAME"]))
@@ -250,7 +257,7 @@ class Keeper:
         return max(RESTS, (due - timezone.now()).total_seconds())
 
 
-KEEPER = Keeper((RINGS,))
+KEEPER = Keeper()
 
 
 def ask_soon() -> None:
@@ -275,11 +282,11 @@ def wake() -> None:
 
 
 @contextmanager
-def keeping() -> Iterator[None]:
+def keeping(duties: tuple[Duty, ...] = DUTIES) -> Iterator[None]:
     """Keep derived answers current, tell the pages open on HQ what changed,
-    and ring the controller when a pass is due, until the block ends."""
+    and settle ``duties``, until the block ends."""
 
-    KEEPER.start()
+    KEEPER.start(duties)
     try:
         yield
     finally:

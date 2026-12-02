@@ -28,7 +28,7 @@ from django.test import Client
 from django.test.utils import setup_databases, teardown_databases
 
 from hq.platform.application.derivations import counting
-from hq.platform.core.ahead import keeping
+from hq.platform.core.ahead import RINGS, keeping
 from hq.platform.core.bench import Seeded, seed, unchanged_sweep
 from hq.platform.core.outside_requests import connections_of_its_own
 from hq.platform.core.sqlite import base as sqlite
@@ -239,8 +239,9 @@ class Command(BaseCommand):
             for thread in threads:
                 thread.start()
             # The web application's pass, started before anything is held for
-            # the same reason, and before any thread has a connection to watch.
-            ahead = nullcontext() if options["no_ahead"] else keeping()
+            # the same reason, and before any thread has a connection to watch;
+            # without its scheduled work, which would start jobs nothing holds.
+            ahead = nullcontext() if options["no_ahead"] else keeping((RINGS,))
             with ahead, _held_outside(), counting() as (ran, served):
                 go.set()
                 time.sleep(options["seconds"])

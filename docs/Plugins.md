@@ -1361,11 +1361,11 @@ the work ends; without one the page loads again.
 
 Work that is not about one record can run on a cadence. Declared with
 `every=timedelta(days=1)`, it is done by the host once that long has passed
-since it last succeeded. The hourly `due` timer asks for each piece whose
-cadence has come round, as its own job, recorded against the timer. A failed
-attempt is not a success, so it is asked again on the next hour.
+since it last succeeded: HQ starts each piece as its cadence comes round, as
+its own job, recorded against HQ's scheduler. A failed attempt is not a
+success, so it is started again an hour after it ended.
 
-Work only the timer does is declared with `offered=False`: no capability,
+Work only HQ starts is declared with `offered=False`: no capability,
 control or route offers it, so its `effect` and `required_capability` go
 unread. The host declares its own background work this way, and only that
 work is what a host unit may ask for by name.

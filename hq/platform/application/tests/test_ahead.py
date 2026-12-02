@@ -430,7 +430,7 @@ class KeeperThreadTests(TransactionTestCase):
             read = register(readings)
             with projection_scope():
                 read()
-            with ahead.keeping():
+            with ahead.keeping(()):
                 committed_elsewhere(
                     connection.settings_dict["NAME"],
                     "INSERT INTO core_upstreamreading (key, value, observed_at)"

@@ -11,7 +11,7 @@ from hq.domains.jobs.models import Job
 
 # progress may be called as often as the work likes: it limits its own writes and
 # is the heartbeat that says the process lives. start marks a stopped job of its
-# kind lost before it records the next, and the hourly sweep marks the rest, so
+# kind lost before it records the next, and HQ marks the rest as they lapse, so
 # an extension has nothing to settle: a page reads Job.seen_state, since a GET
 # writes nothing.
 from hq.domains.jobs.runner import Progress, start

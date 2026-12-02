@@ -58,7 +58,8 @@ answer carry it, the audit log keeps it for a write with no row of its own,
 and `execute_posted` puts it on the next page's messages.
 
 A job whose process stopped and an approval nobody answered in time are
-computed by the read that shows them, and marked by the hourly `due` work.
+computed by the read that shows them, and marked by the keeper as their moment
+comes (`host_work.start_scheduled`).
 
 Reads cross the same boundary. `hq.platform.application.resources.ResourceSpec`
 is the registry of readable domains. Query projections live in their
@@ -524,7 +525,14 @@ answer (`ahead.Duty`). Whether a controller pass is due is one
 or a read request commits, when the moment the last ask named comes
 (`cadence.next_due`), and when a capability's write asks for it
 (`ahead.ask_soon`), so the request that wrote pays for none of it. Where no
-keeper runs (a management command, a test) the caller asks itself.
+keeper runs (a management command, a test) the caller asks itself. The work
+whose cadence (`every=`) has come round, the host's and the extensions', is
+the other (`host_work.start_scheduled`): each piece starts on a job of its own
+once that long has passed since it last succeeded, or an hour after an attempt
+that failed since (`runner.due_at`), and a job whose process stopped or an
+approval nobody answered in time is marked as its moment comes. It is settled
+when a job or an approval is written and at the earliest of those moments, so
+no timer asks for it.
 
 | Of the pass | Rule |
 |---|---|

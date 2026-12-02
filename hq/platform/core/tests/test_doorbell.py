@@ -69,7 +69,7 @@ class AnyWriterRingsTests(TransactionTestCase):
     def test_work_queued_by_a_writer_that_is_no_capability_rings_at_once(self):
         spec = {"domain": "app.example.com", "answer": "192.0.2.1"}
         resource = declare("example-rewrite", "adguard.rewrite", spec, observed_generation=1)
-        with ahead.keeping():
+        with ahead.keeping((ahead.RINGS,)):
             self.assertFalse(self.rung.is_set())
             # As a bridge report queues a follow-on: written, with no capability around it.
             OperationRequest.objects.create(
@@ -83,6 +83,6 @@ class AnyWriterRingsTests(TransactionTestCase):
         with (
             mock.patch.object(cadence, "pass_due", side_effect=lambda: next(asks, "")),
             mock.patch.object(cadence, "next_due", side_effect=lambda: timezone.now() + timedelta(seconds=0.1)),
-            ahead.keeping(),
+            ahead.keeping((ahead.RINGS,)),
         ):
             self.assertTrue(self.rung.wait(ARRIVES_WITHIN), "A pass that came due with time alone did not ring.")
