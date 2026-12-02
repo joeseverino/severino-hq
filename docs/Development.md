@@ -601,10 +601,10 @@ worktree shares and which a re-signed commit keeps. It records one only when
 the run proves the tree: its base's tree has a record, so what the change left
 unselected had passed, or the run selected every test and quick gate. A base
 with no record here is asked of GitHub once, through `gh`: when CI's last
-completed run on that commit (`ci.yml`, a run of this repository's own
-commit, never a fork's) passed, its tree is recorded first, so a run from
-`origin/main` or any pushed commit starts the chain, and each run after reads
-from it. With no network, no `gh` or no passed run, the run says so in its one
+completed run of a push of that commit (`ci.yml` on main) passed, its tree is
+recorded first, so a run from `origin/main` starts the chain, and each run
+after reads from it. A pull request's run never counts: it built the merge
+with its base, not the commit, and ran only the gates its change reached. With no network, no `gh` or no passed run, the run says so in its one
 line on the record and goes on unrecorded (`passed_in_ci` in
 `tools/gate/chain.py`).
 
