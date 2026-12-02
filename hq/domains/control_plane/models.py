@@ -500,31 +500,13 @@ class SealedSecret(models.Model):
 
 
 class OperationState(models.TextChoices):
-    """An operation's state, in the words a job's is said in."""
+    """An operation's state: a job's, where a controller's claim is what running is."""
 
-    QUEUED = "queued", JobState.QUEUED.label
+    QUEUED = JobState.QUEUED.value, JobState.QUEUED.label
     CLAIMED = "claimed", JobState.RUNNING.label
-    SUCCEEDED = "succeeded", JobState.SUCCEEDED.label
-    FAILED = "failed", JobState.FAILED.label
-    CANCELLED = "cancelled", JobState.CANCELLED.label
-
-    @property
-    def as_job(self) -> JobState:
-        """The job state this one reads as on Runs."""
-
-        return READS_AS_JOB[self]
-
-
-# Each operation state and the job state it reads as on Runs, declared as data
-# so that rewording a label changes words alone; each label above is the words
-# of the state it maps to here.
-READS_AS_JOB: dict[OperationState, JobState] = {
-    OperationState.QUEUED: JobState.QUEUED,
-    OperationState.CLAIMED: JobState.RUNNING,
-    OperationState.SUCCEEDED: JobState.SUCCEEDED,
-    OperationState.FAILED: JobState.FAILED,
-    OperationState.CANCELLED: JobState.CANCELLED,
-}
+    SUCCEEDED = JobState.SUCCEEDED.value, JobState.SUCCEEDED.label
+    FAILED = JobState.FAILED.value, JobState.FAILED.label
+    CANCELLED = JobState.CANCELLED.value, JobState.CANCELLED.label
 
 
 # A claimed operation whose lease has run out is nobody's: the next claim

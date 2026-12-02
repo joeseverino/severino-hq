@@ -354,10 +354,11 @@ def job_seen_state(now: datetime) -> Case:
 
 
 def run_seen_state(now: datetime) -> Case:
-    """A run's state as a job's is said (``OperationState.as_job``), where a
-    run whose worker stopped reporting has stopped early: claimed with its
-    lease run out, whether or not the next claim has ended it yet, as a job
-    nothing has heard from has, and once HQ ends it (``Ending.UNKNOWN``)."""
+    """A run's state as a job's is said, which ``OperationState`` shares but
+    for a claim, where a run whose worker stopped reporting has stopped
+    early: claimed with its lease run out, whether or not the next claim has
+    ended it yet, as a job nothing has heard from has, and once HQ ends it
+    (``Ending.UNKNOWN``)."""
 
     return Case(
         When(
@@ -365,7 +366,8 @@ def run_seen_state(now: datetime) -> Case:
             | Q(state=OperationState.CANCELLED, **{f"result__{OUTCOME}__ending": Ending.UNKNOWN}),
             then=Value(JobState.LOST),
         ),
-        *(When(state=state, then=Value(state.as_job.value)) for state in OperationState),
+        When(state=OperationState.CLAIMED, then=Value(JobState.RUNNING)),
+        default=F("state"),
         output_field=CharField(),
     )
 
