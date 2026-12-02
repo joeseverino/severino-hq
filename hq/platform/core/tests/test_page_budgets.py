@@ -2,13 +2,12 @@
 
 from collections import Counter
 
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting
 from hq.platform.application.tests.host_only import host_only
+from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded
 from hq.platform.core.management.commands.bench_pages import _pages
 
@@ -49,6 +48,9 @@ class StoredPageBudgetTests(TestCase):
     procedure's command list.
     """
 
+    # A failure names every statement sent twice.
+    maxDiff = None
+
     def _costs(self, seeded: Seeded) -> tuple[dict[str, tuple[int, int]], Counter, Counter, dict[str, list[str]]]:
         self.client.force_login(seeded.user)
         urls = dict(_pages(seeded)[0])
@@ -58,13 +60,12 @@ class StoredPageBudgetTests(TestCase):
                     self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
             found, again, repeated = {}, Counter(), {}
             for name in STORED_PAGES:
-                with counting() as (ran, served), CaptureQueriesContext(connection) as captured:
+                with counting() as (ran, served), page_costs.sending() as sent:
                     self.client.get(urls[name])
                 again.update(ran)
-                found[name] = (len(captured), sum(served.values()))
-                asked = Counter(query["sql"] for query in captured.captured_queries)
-                if twice := [sql for sql, times in asked.items() if times > 1]:
-                    repeated[name] = twice
+                found[name] = (page_costs.queries(sent), sum(served.values()))
+                if twice := page_costs.repeats(sent):
+                    repeated[name] = sorted(twice)
         return found, Counter(first), again, repeated
 
     def test_a_page_costs_the_same_at_any_size_asks_each_query_once_and_a_second_visit_derives_nothing(self):

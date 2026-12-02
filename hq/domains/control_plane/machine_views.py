@@ -412,7 +412,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
         record = self.record
         if record["declaration"]:
             # The machine's declaration is edited from its own page.
-            actions: list[PageAction | None] = [*declaration_actions(record["declaration"])]
+            actions: list[PageAction | None] = [*declaration_actions(self.declarations.get(record["declaration"]))]
         else:
             # Seeded with the name and addresses HQ knows, and back here after
             # saving. A machine the tailnet device declaration already names
@@ -426,6 +426,13 @@ class MachineDetailView(RecordPageMixin, TemplateView):
                 ),
             ]
         return (*self._run_here(), *actions)
+
+    @cached_property
+    def declarations(self) -> dict[str, ManagedResource]:
+        """The machine's own declaration and its tailnet device's, read together, by key."""
+
+        keys = [key for key in (self.record["declaration"], self.record["tailnet_device"]) if key]
+        return ManagedResource.objects.in_bulk(keys, field_name="key") if keys else {}
 
     @cached_property
     def playbooks_here(self) -> tuple[PlaybookHere, ...]:
@@ -449,10 +456,7 @@ class MachineDetailView(RecordPageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         record, found = self.record, self.found
-        device = (
-            ManagedResource.objects.filter(key=record["tailnet_device"]).first() if record["tailnet_device"] else None
-        )
-        context["approve_routes"] = _route_approval(device)
+        context["approve_routes"] = _route_approval(self.declarations.get(record["tailnet_device"]))
         # What else HQ can say about this machine, from a registry rather than
         # from this view. A band appears because a resolver produced one, so
         # what HQ learns next reaches the page without either being edited.

@@ -372,7 +372,9 @@ A running HQ reports the same per request. Every response carries
 `SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning.
 
 `hq/platform/core/tests/test_page_budgets.py` pins each page's queries against
-the same seed, at two sizes where a per-row read would show.
+the same seed, at two sizes where a per-row read would show, and a stored
+page sends no statement twice. A repeat is a statement sent again by its text
+before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
@@ -424,7 +426,9 @@ has it:
 
 The cache is Django's database cache in the same SQLite file. So every process
 reads one copy, and a value stored inside a transaction commits or rolls back
-with the rows it came from.
+with the rows it came from. A page's own questions are remembered by its
+address, so its next visit reads all their stored answers in one statement
+before the first is needed (`page_seed`).
 
 The key is the derivation's name, what `vary` returns for the arguments, and
 the revision of every table in `reads`. It sits behind the cache's

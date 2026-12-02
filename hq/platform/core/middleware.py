@@ -23,7 +23,7 @@ from hq.platform.application.request import context as request_context
 from hq.platform.core import bindings, live, speculation, tracing
 from hq.platform.core.outbound import serving
 from hq.platform.core.write_bounds import NOTHING, Bound, writes
-lazy from hq.platform.application import automation_adoption, hq_self
+lazy from hq.platform.application import automation_adoption, derivations, fragments, hq_self
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
@@ -227,7 +227,8 @@ class ProjectionMiddleware:
     def _served(self, request):
         if request.method not in ("GET", "HEAD"):
             return self.get_response(request)
-        with projection_scope(seed=hq_self.serving(request)):
+        page = derivations.page_seed(f"{request.get_full_path()}#{fragments.requested(request)}")
+        with projection_scope(seed={**hq_self.serving(request), **page}):
             response = self.get_response(request)
             # A template response renders after the view returns; inside the scope.
             if isinstance(response, SimpleTemplateResponse) and not response.is_rendered:

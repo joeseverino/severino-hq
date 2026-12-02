@@ -48,9 +48,9 @@ from hq.platform.application.resource_context import (
 )
 from hq.platform.application.resource_operations import (
     ACTION_CAPABILITY,
-    HISTORY_ROWS,
     READS_AGAIN,
     changes,
+    history_runs,
     supervision,
 )
 from hq.platform.application.resource_refusals import INFRASTRUCTURE
@@ -577,7 +577,7 @@ class InfrastructureDetailView(RecordPageMixin, TemplateView):
         context["relationships"] = replace(self.relationships.without(installs), readouts=())
         context["readouts"] = self.relationships.readouts
         context["spec_rows"] = _spec_rows(kind, record["key"], record["spec"], _readout(record), beside_readout=True)
-        history = operation_history(run_rows(changes(self.row.operations.all(), HISTORY_ROWS)))
+        history = operation_history([run for run, _operation in history_runs(self.row)])
         context["history"] = (history,) if history else ()
         context["spec_json"] = _json(record["spec"])
         context["diagnostic_status"] = _json(record["status"])

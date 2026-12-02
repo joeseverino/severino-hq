@@ -18,7 +18,7 @@ from ..infrastructure import ResourceState, resource_health
 from ..inventory import confirm_observed
 from ..projection import projection_scope
 from ..resource_context import record_status
-from ..resource_operations import changes, resource_history, serialize_operation, summaries
+from ..resource_operations import resource_history, serialize_operation
 from .inventory_records import kind_read
 
 READY = [{"type": "Ready", "status": True, "reason": "Observed", "message": "Matches HQ's config."}]
@@ -286,8 +286,8 @@ class HistoryShowsChangesTests(TestCase):
         OperationRequest.objects.filter(pk=operation.pk).update(created_at=self.at + timedelta(minutes=self.count))
         return operation
 
-    def listed(self, limit: int = 20) -> list[str]:
-        return [summary["headline"] for summary in summaries(changes(self.resource.operations.all(), limit))]
+    def listed(self) -> list[str]:
+        return [summary["headline"] for summary in resource_history(self.resource)]
 
     def test_a_check_that_keeps_finding_the_same_thing_is_one_row(self):
         for _minute in range(30):

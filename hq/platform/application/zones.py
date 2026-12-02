@@ -611,7 +611,7 @@ def public_answers_for(hostname: str) -> tuple[str, ...]:
     if not wanted:
         return ()
     found: list[str] = []
-    for snapshot in ProviderInventory.objects.filter(kind=RECORD_KIND):
+    for snapshot in stored_snapshots().get(RECORD_KIND, ()):
         for record in snapshot.records:
             if normalized_hostname(str(record.get("name", ""))) != wanted:
                 continue

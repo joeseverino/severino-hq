@@ -29,6 +29,7 @@ lazy from .capabilities import capability_words
 lazy from .facts import inventory_records
 lazy from .machines import connections_inside, container_context
 lazy from .pages import PageAction
+lazy from .projection import read_once
 
 # Actions a person starts from a resource's page, in the order they lead.
 PAGE_VERBS = ("start", "stop", "restart", "reset-failed", "enable", "reconcile", "renew")
@@ -118,7 +119,7 @@ def offered_changes(resources: Iterable[ManagedResource]) -> dict[str, Offered]:
     resources = list(resources)
     if not resources:
         return {}
-    pending = removals_pending([resource.pk for resource in resources])
+    pending = removals_pending()
     manages = manages_through()
     registry = controller_capability_registry().capabilities
     offered = {}
@@ -162,7 +163,7 @@ def resource_capabilities(
     asking about many resources; left as None it is built here."""
     provider = PROVIDERS.get(resource.kind)
     if removal_pending is None:
-        removal_pending = resource.key in removals_pending((resource.pk,))
+        removal_pending = resource.key in removals_pending()
     capability = controller_capability_registry().capabilities.get(resource.kind)
     policies = dict(capability.actions) if capability else {}
     if running is None:
@@ -192,13 +193,13 @@ def resource_capabilities(
     )
 
 
-def declaration_actions(key: str) -> tuple[PageAction, ...]:
-    """Edit and removal of the declaration ``key``, as the page of what it
+def declaration_actions(resource: ManagedResource | None) -> tuple[PageAction, ...]:
+    """Edit and removal of the declaration ``resource``, as the page of what it
     declares (a machine, a domain) offers them; none when HQ keeps none."""
 
-    resource = ManagedResource.objects.filter(key=key).first() if key else None
     if resource is None:
         return ()
+    key = resource.key
     capabilities = resource_capabilities(resource)
     offered = capabilities.offered
     shown = (
@@ -253,16 +254,19 @@ def _removal(provider, policies, removal_pending, observes_only) -> tuple[str, s
     )
 
 
-def removals_pending(resource_ids=None) -> frozenset[str]:
-    """Keys of resources with a deletion queued or claimed, in one query."""
+def removals_pending() -> frozenset[str]:
+    """Keys of resources with a deletion queued or claimed, read once for the
+    request that asks, so a page asking of several records reads them together."""
 
-    pending = OperationRequest.objects.filter(
-        action=OperationRequest.Action.DELETE,
-        state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+    return read_once(
+        "resource_capabilities.removals_pending",
+        lambda: frozenset(
+            OperationRequest.objects.filter(
+                action=OperationRequest.Action.DELETE,
+                state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+            ).values_list("resource__key", flat=True)
+        ),
     )
-    if resource_ids is not None:
-        pending = pending.filter(resource_id__in=resource_ids)
-    return frozenset(pending.values_list("resource__key", flat=True))
 
 
 def _running_verbs(resource: ManagedResource) -> tuple[str, ...]:

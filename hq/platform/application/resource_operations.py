@@ -6,7 +6,7 @@ before the controller runs it.
 """
 
 import secrets
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -54,9 +54,11 @@ lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .containers.running import Running
 lazy from .entity_links import record_name
+lazy from .history import Acts, asking, who_did_each
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
 lazy from .moments import when_day
+lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
 lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
@@ -167,13 +169,6 @@ HISTORY_WINDOW = 200
 HISTORY_ROWS = 20
 
 
-def summaries(operations: Iterable[OperationRequest]) -> list[OperationItem]:
-    """``operations``, read through ``work_runs.seen_as_runs``, each as every answer says it."""
-
-    found = list(operations)
-    return [serialize_operation(operation, run) for run, operation in zip(run_rows(found), found, strict=True)]
-
-
 def changes(operations: QuerySet[OperationRequest], limit: int) -> list[OperationRequest]:
     """The operations worth a row of history, from the latest ``HISTORY_WINDOW``
     of ``operations`` newest first, as ``work_runs.run_rows`` reads them.
@@ -213,10 +208,23 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
     return kept[:limit]
 
 
-def resource_history(resource: ManagedResource) -> list[OperationItem]:
-    """One record's history: each operation that changed something, newest first."""
+def history_runs(resource: ManagedResource, *beside: Acts) -> list[tuple[WorkRun, OperationRequest]]:
+    """One record's history, each operation that changed something newest
+    first with its run, read once for the request that asks: who asked for
+    each is read in the one query with who did ``beside``'s acts."""
 
-    return summaries(changes(resource.operations.all(), HISTORY_ROWS))
+    def load() -> list[tuple[WorkRun, OperationRequest]]:
+        found = changes(resource.operations.all(), HISTORY_ROWS)
+        who_did_each(asking(OperationRequest, found), *beside)
+        return list(zip(run_rows(found), found, strict=True))
+
+    return read_once(f"resource_operations.history:{resource.pk}", load)
+
+
+def resource_history(resource: ManagedResource, *beside: Acts) -> list[OperationItem]:
+    """One record's history as every answer says it (``history_runs``)."""
+
+    return [serialize_operation(operation, run) for run, operation in history_runs(resource, *beside)]
 
 
 def refuse_while_drifted(resource: ManagedResource) -> None:

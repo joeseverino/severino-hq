@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from pydantic import Field, computed_field
 
 from hq.config.networks import is_loopback
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application.labels import dotted
 
@@ -15,6 +15,7 @@ from .entity_links import EntityLink, entity_link
 from .infrastructure import declared_machines
 from .locate import Machines, host_of, machines_index, split_endpoint
 from .projection import read_once
+lazy from .facts import stored_snapshots
 lazy from .known_hosts import operator
 lazy from .reach import is_documentation, network_of
 
@@ -335,7 +336,7 @@ def _load_container_reads() -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     it holds in no state is gone, and what it answered moves with it.
     """
 
-    reads = tuple(ProviderInventory.objects.filter(kind=CONTAINER_KIND))
+    reads = stored_snapshots().get(CONTAINER_KIND, ())
     listed = {
         (str(record.get("host", "")), str(record.get("name", ""))) for read in reads for record in read.records or ()
     }

@@ -13,7 +13,7 @@ from typing import Any
 
 from django.utils.text import Truncator
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, readout_rows
@@ -40,6 +40,7 @@ lazy from .answers.managed import ManagedResourceListed, ManagedResourceRecord
 lazy from .approvals import pending
 lazy from .conditions import DEGRADED, DRIFTED, held_since
 lazy from .connections.reachable import connection_readings
+lazy from .history import asking
 lazy from .projection import iso, page_of, read_once
 lazy from .security import internal_principal
 lazy from .services import certificate_use
@@ -332,7 +333,7 @@ class ResourceContext:
             "resolution_error": self.resolution_error,
             "used_by": list(self.certificate_use.used_by) if self.certificate_use else [],
             "unused_names": list(self.certificate_use.unused) if self.certificate_use else [],
-            "operations": resource_history(resource),
+            "operations": resource_history(resource, asking(ApprovalRequest, self.awaiting_approval)),
         }
 
 
