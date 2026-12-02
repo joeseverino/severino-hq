@@ -30,7 +30,6 @@ lazy from hq.platform.application.glance_refresh import _panel_names
 lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 
-lazy from .provider_inventory import refusal_choices  # noqa: F401 - migration 0036 names the choices here
 lazy from .providers import registry_label, resource_home
 
 

@@ -3,6 +3,7 @@
 from django.db import migrations, models
 
 import hq.domains.control_plane.models
+import hq.domains.control_plane.provider_inventory
 
 
 class Migration(migrations.Migration):
@@ -19,6 +20,8 @@ class Migration(migrations.Migration):
         migrations.AlterField(
             model_name="providerinventory",
             name="refusal",
-            field=models.CharField(blank=True, choices=hq.domains.control_plane.models.refusal_choices, max_length=16),
+            field=models.CharField(
+                blank=True, choices=hq.domains.control_plane.provider_inventory.refusal_choices, max_length=16
+            ),
         ),
     ]

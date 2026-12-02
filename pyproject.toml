@@ -295,14 +295,14 @@ broken_contract_guidance = "Leave the binding to the capability runner or the jo
 name = "Only the store queries the stored readings, so a page reaches them through the one read a request shares and never asks for the same rows twice"
 type = "protected"
 protected_modules = ["hq.domains.control_plane.provider_inventory"]
-# The app registers it, and its models module names its choices for a
-# migration; the store writes it and facts reads it once per request; the
-# example estate, the demo, the bench and test support seed it.
+# The app registers it, and a migration names its choices; the store writes
+# it and facts reads it once per request; the example estate, the demo, the
+# bench and test support seed it.
 allowed_importers = [
   "demo.first_glance",
   "hq.**.tests",
   "hq.domains.control_plane.apps",
-  "hq.domains.control_plane.models",
+  "hq.domains.control_plane.migrations.**",
   "hq.platform.application.facts",
   "hq.platform.application.inventory",
   "hq.platform.application.inventory_testing",
