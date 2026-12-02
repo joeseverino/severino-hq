@@ -8,7 +8,7 @@ before the controller runs it.
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
@@ -778,7 +778,7 @@ def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Senten
     certificate = Certificate(resource)
     if certificate.expires is None or certificate.opens is None:
         return True, worded("The expiry HQ read is not a date.")
-    if datetime.now(UTC) >= certificate.opens:
+    if timezone.now() >= certificate.opens:
         return True, worded(f"{Span(timedelta(days=max(0, days_until(certificate.expires))))} remaining.")
     return (
         False,
