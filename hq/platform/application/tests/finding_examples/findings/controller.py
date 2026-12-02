@@ -91,8 +91,9 @@ def offering(line: str | tuple[str, str], press: str = RECONCILE) -> tuple[Raise
 
 HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
+WILDCARD = {"certificate_name": "example-wildcard", "domains": ["*.example.com"]}
 # A certificate found as declared, on a reading older than its kind's cadence allows.
-OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}))
+OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec=WILDCARD))
 # What the controller's write to a 1Password item said when it failed.
 NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON provided"
 
@@ -100,8 +101,7 @@ NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON pro
 def published(*facts: dict):
     """The certificate HQ installs, with where its last pass wrote its facts."""
 
-    spec = {"domains": ["*.example.com"]}
-    return held("wildcard", "tls.certificate", spec=spec, status={"published_facts": list(facts)})
+    return held("wildcard", "tls.certificate", spec=WILDCARD, status={"published_facts": list(facts)})
 
 
 SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
@@ -269,7 +269,7 @@ EXAMPLES = (
                 published({"target": "example-vault", "written": False, "detail": NOT_SAVED}),
                 raises=(
                     Raised(
-                        on("*.example.com", "Not saved to example-vault"),
+                        on("example-wildcard", "Not saved to example-vault"),
                         explanation=f"{NOT_SAVED}.",
                         presses=(RECONCILE,),
                     ),
@@ -306,7 +306,7 @@ EXAMPLES = (
                 held("silent", conditions=[]),
                 raises=offering(on("silent.example.com at 10.0.0.10", "Could not be checked")),
             ),
-            replace(OUT_OF_DATE, raises=offering(on("*.example.com", "Could not be checked"))),
+            replace(OUT_OF_DATE, raises=offering(on("example-wildcard", "Could not be checked"))),
         ),
         quiet=(HEALTHY,),
     ),

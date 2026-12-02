@@ -54,11 +54,11 @@ class RecordNameTests(TestCase):
             ),
             ("cloudflare.zone", {"zone": "example.com"}, "example.com"),
             ("portainer.container", {"host": "lab-1", "name": "web"}, "web"),
-            # A certificate is known by the names it covers.
+            # A certificate is known by its declared name, never the names it covers.
             (
                 "tls.certificate",
                 {"certificate_name": "example", "domains": ["*.example.com", "example.com"]},
-                "*.example.com and example.com",
+                "example",
             ),
             # A unit named for a path is said with its escapes read back.
             ("host.unit", {"unit": "run-example\\x2dsecrets.mount"}, "run-example-secrets.mount"),

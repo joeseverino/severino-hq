@@ -7,8 +7,8 @@ from ...tone import Tone
 from . import AT, Example, Examples, Raised, on
 
 CERTIFICATE = "wildcard-example-com"
-# What the map names it by: the names it is issued for.
-NAMED = "*.example.com"
+# What the map names it by: the name declared for it, apart from its key.
+NAMED = "example-wildcard"
 
 
 def expiring(days: float, *faults: tuple[str, str]) -> Example:
@@ -17,7 +17,7 @@ def expiring(days: float, *faults: tuple[str, str]) -> Example:
     its reason and message."""
 
     expires = (AT + timedelta(days=days, hours=12)).isoformat()
-    spec = {"certificate_name": CERTIFICATE, "domains": [NAMED], "renewal_window_days": 30}
+    spec = {"certificate_name": NAMED, "domains": ["*.example.com"], "renewal_window_days": 30}
     conditions = [{"type": "Degraded", "status": True, "reason": reason, "message": said} for reason, said in faults]
     return Example(
         given=lambda: declare(CERTIFICATE, CERTIFICATE_KIND, spec, status={"not_after": expires}, conditions=conditions)

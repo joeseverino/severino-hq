@@ -42,6 +42,10 @@ class Certificate:
     def name(self) -> str:
         return record_name(self.record.kind, self.record.spec or {}, self.record.key)
 
+    @property
+    def covers(self) -> tuple[str, ...]:
+        return tuple((self.record.spec or {}).get("domains", ()))
+
     @cached_property
     def expires(self) -> datetime | None:
         return certificate_expiry(self.record.status)

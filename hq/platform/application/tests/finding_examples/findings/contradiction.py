@@ -74,7 +74,7 @@ EXAMPLES = (
                 given=lambda: declare_certificate(matches=False),
                 raises=(
                     Raised(
-                        on("*.example.com", "app.example.com serves another certificate"),
+                        on("example", "app.example.com serves another certificate"),
                         presses=("infrastructure.resource.reconcile",),
                     ),
                 ),

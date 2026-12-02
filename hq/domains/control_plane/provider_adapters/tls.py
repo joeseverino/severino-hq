@@ -349,7 +349,15 @@ def _resolve_uploaded(authored: dict[str, Any], context: ProviderResolutionConte
 # covers; what resolution adds is where it installs.
 
 
+def _certificate_name(spec: dict[str, Any]) -> str:
+    # The name its form asks for, which is what a person knows it by; the
+    # names it covers are its detail.
+    return str(spec["certificate_name"])
+
+
 def _certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
+    # An uploaded certificate's come from the certificate itself, read when it
+    # is uploaded, so before HQ has the file it covers nothing, which is true.
     return tuple(spec.get("domains", ()))
 
 
@@ -365,18 +373,8 @@ def _certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple
     )
 
 
-def _uploaded_certificate_hostnames(spec: dict[str, Any]) -> tuple[str, ...]:
-    # The names come from the certificate itself, which HQ reads when it is
-    # uploaded. Nothing is declared here, so before HQ has the artifact this
-    # covers nothing, which is true.
-    return tuple(spec.get("domains", ()))
-
-
-def _uploaded_certificate_readout(spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
-    return (
-        ("Name", spec.get("certificate_name", ""), ""),
-        ("Expires", "", expiry_phrase(status.get("not_after", ""))),
-    )
+def _uploaded_certificate_readout(_spec: dict[str, Any], status: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+    return (("Expires", "", expiry_phrase(status.get("not_after", ""))),)
 
 
 def _certificate_seed(context: NameContext) -> dict[str, Any]:
@@ -454,6 +452,7 @@ CERTIFICATE = ProviderSpec(
     ),
     facet="certificate",
     readout=_certificate_readout,
+    name=_certificate_name,
     hostnames=_certificate_hostnames,
     seed=_certificate_seed,
     covers=True,
@@ -480,7 +479,8 @@ UPLOADED_CERTIFICATE = ProviderSpec(
     material_form="hq.platform.application.provider_forms:CertificateUploadForm",
     material_capability="certificate.upload",
     facet="certificate",
-    hostnames=_uploaded_certificate_hostnames,
+    name=_certificate_name,
+    hostnames=_certificate_hostnames,
     covers=True,
     readout=_uploaded_certificate_readout,
     unobserved_reason=("HQ stores the file and reads every install when it installs or checks the certificate."),

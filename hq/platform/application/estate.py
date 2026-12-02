@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+lazy from django.utils.text import get_text_list
+
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.platform.application.labels import dotted
 from hq.platform.application.routes import reverse
@@ -67,6 +69,8 @@ class Expiry:
     link: ActionLink | None = None
     # A registration's auto-renew, when the registrar was read.
     auto_renew: bool | None = None
+    # The names a certificate covers, where it is known by a name of its own.
+    covers: tuple[str, ...] = ()
 
     @property
     def days(self) -> int:
@@ -117,7 +121,9 @@ class Estate:
         """Each certificate HQ renews and each its issuer missed, soonest to expire first."""
 
         renewed = (
-            Expiry(each.name, "Certificate", each.expires, subject_link("resource", each.record.key))
+            Expiry(
+                each.name, "Certificate", each.expires, subject_link("resource", each.record.key), covers=each.covers
+            )
             for each in self.renewals
             if each.expires is not None
         )
@@ -348,13 +354,15 @@ def overview(*, principal: Principal):
     # One word each, so a label and its mark fit a narrow column; the note
     # carries the rest. For a date that runs out, the note is what and when.
     labels = {"hq.estate.registration": "Renewal", "hq.estate.certificate": "Certificate"}
-    notes = {}
+    notes, tips = {}, {}
     for card_id, expiries in (
         ("hq.estate.registration", estate.registrations),
         ("hq.estate.certificate", estate.operator_certificates),
     ):
         if expiries and expiries[0] not in estate.missed:
             notes[card_id] = dotted(expiries[0].subject, when_day(expiries[0].expires))
+        if expiries and expiries[0].covers:
+            tips[card_id] = f"Covers {get_text_list(list(expiries[0].covers), 'and')}"
     icons = {
         "hq.estate.machines": "server",
         "hq.estate.services": "layers",
@@ -374,6 +382,7 @@ def overview(*, principal: Principal):
                 url=card["url"],
                 icon=icons.get(card["id"], ""),
                 drawing=drawings.get(card["id"]),
+                tip=tips.get(card["id"], ""),
             )
             for card in shown
         ),

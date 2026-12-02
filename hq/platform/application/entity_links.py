@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
-lazy from django.utils.text import capfirst, get_text_list, slugify
+lazy from django.utils.text import capfirst, slugify
 
 from hq.domains.control_plane.names import LEADS_TO, names_a_host, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
@@ -179,7 +179,7 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
 
     A key is HQ's filing; a person knows a record by the name it answers for:
     its provider's declared ``name``, else its first hostname and where that
-    leads, else every name it covers, else its own ``name``. ``leads=False``
+    leads, else its own ``name``. ``leads=False``
     leaves out where the name leads.
     """
 
@@ -191,8 +191,6 @@ def record_name(kind: str, spec: Mapping[str, Any], key: str = "", *, leads: boo
         if provider.name is not None:
             return str(provider.name(spec) or key)
         names = [str(name) for name in provider.hostnames(spec)] if provider.hostnames else []
-        if names and provider.covers:
-            return get_text_list(names, "and")
         if names:
             leads_to = provider.origin(spec) if provider.origin and leads else ""
             return f"{names[0]}{LEADS_TO}{leads_to}" if leads_to else names[0]

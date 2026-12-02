@@ -29,7 +29,7 @@ def _estate() -> SimpleNamespace:
                 ManagedResource(
                     key="example-cert",
                     kind="tls.certificate",
-                    spec={"domains": [SUBJECT]},
+                    spec={"certificate_name": SUBJECT, "domains": [SUBJECT]},
                     status={"not_after": expires.isoformat()},
                 )
             ),
