@@ -105,7 +105,7 @@ func (m *Machine) Foreign(ctx context.Context, reported []string) ([]byte, error
 
 // Troubled is each unit `systemctl show --property=Id,NRestarts,ActiveState`
 // printed, outside the reported set, that systemd restarted on its own or
-// holds as failed. NRestarts counts systemd's own restarts since the unit was
+// holds as failed, of those IsUnit admits. NRestarts counts systemd's own restarts since the unit was
 // last started deliberately, which a start or `systemctl reset-failed` sets
 // back to zero; a oneshot that failed was never restarted, so only its state
 // says so.
@@ -126,7 +126,7 @@ func Troubled(shown []byte, reported []string) []string {
 				failed = value == "failed"
 			}
 		}
-		if id != "" && (count > 0 || failed) && !slices.Contains(reported, id) && !slices.Contains(troubled, id) {
+		if IsUnit(id) && (count > 0 || failed) && !slices.Contains(reported, id) && !slices.Contains(troubled, id) {
 			troubled = append(troubled, id)
 		}
 	}

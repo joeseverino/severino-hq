@@ -38,13 +38,15 @@ func TestReportedPassesOverAnInstanceWithNoUnitType(t *testing.T) {
 
 // A service outside the reported set is asked about again when systemd
 // restarted it on its own or holds it as failed, as a oneshot instance whose
-// run failed is: it was never restarted, so only its state says so.
+// run failed is: it was never restarted, so only its state says so. A
+// socket's instance for one connection is that connection's, never read.
 func TestTroubledIsEachServiceSystemdRestartedOrFailedBeyondTheReportedSet(t *testing.T) {
 	shown := []byte("Id=example-upload.service\nNRestarts=4127\nActiveState=active\n\n" +
 		"Id=example-steady.service\nNRestarts=0\nActiveState=active\n\n" +
 		"Id=severino-hq-web.service\nNRestarts=2\nActiveState=failed\n\n" +
 		"Id=example-pull@7ad6909.service\nNRestarts=0\nActiveState=failed\n\n" +
 		"Id=example-oneshot.service\nNRestarts=\nActiveState=inactive\n\n" +
+		"Id=example-ssh@7-4410-192.0.2.10:22-198.51.100.7:40122.service\nNRestarts=0\nActiveState=failed\n\n" +
 		"Id=example-a\\x2db.service\nNRestarts=1\nActiveState=active\n")
 
 	troubled := Troubled(shown, []string{"severino-hq-web.service"})

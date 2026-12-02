@@ -41,7 +41,8 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 // Each job's end the contract names is told at once, by its unit's name and
 // the job's result, the dependency run's as its own event; a job that ended
 // any other way, one of HQ's own passes or runs, or a unit no reading of the
-// machine's units holds (a scope systemd makes and forgets), is not.
+// machine's units holds (a scope systemd makes and forgets, a socket's
+// instance for one connection), is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	source, opened := bus(t)
 	told, _ := watch(t, source)
@@ -56,6 +57,13 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4023, host.RenovateUnit, "done")
 	signals <- jobRemovedSignal(4025, "docker-0123456789ab.scope", "done")
 	signals <- jobRemovedSignal(4026, "session-1.scope", "done")
+	// Each shape systemd names a connection's instance in, before 258 and since.
+	signals <- jobRemovedSignal(4027, "systemd-creds@3895-24569-2173777_10558981-0.service", "done")
+	signals <- jobRemovedSignal(4028, "example-syslog@2602-24634-192.0.2.10:6514-198.51.100.7:52333.service", "done")
+	signals <- jobRemovedSignal(4029, "example-ssh@7-192.0.2.10:22-198.51.100.7:40122.service", "failed")
+	signals <- jobRemovedSignal(4030, "example-ssh@8-2001:db8::1:22-2001:db8::7:40123.service", "done")
+	signals <- jobRemovedSignal(4031, "example-ssh@9-1201-0.service", "done")
+	signals <- jobRemovedSignal(4032, "example-ssh@10-4410-unknown.service", "done")
 
 	events := arrivals(t, arrived(t, told))
 	want := []struct {

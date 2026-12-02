@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -17,10 +18,20 @@ import (
 // when it ends, is none of them.
 var unitSuffixes = []string{".service", ".socket", ".mount", ".automount", ".swap", ".target", ".path", ".timer", ".slice"}
 
-// IsUnit is whether name is of a type systemd reads from a unit directory,
-// so of a unit the machine's reading of its units can hold.
+// connection is the instance systemd starts for one connection an Accept=yes
+// socket accepted: the socket's accept count, from systemd 258 its cookie,
+// then the peer in its address family's shape (socket.c's
+// instance_from_socket): AF_UNIX's pid, pidfd id and uid, or unknown, and an
+// address and port on each side for AF_INET, AF_INET6 and AF_VSOCK.
+var connection = regexp.MustCompile(`@[0-9]+-([0-9]+-)?(unknown|[0-9]+(_[0-9]+)?-[0-9]+|[0-9a-f:.]+:[0-9]+-[0-9a-f:.]+:[0-9]+)\.service$`)
+
+// IsUnit is whether name is of a unit the machine's reading of its units can
+// hold: of a type systemd reads from a unit directory, and never a
+// connection's instance, which systemd unloads when its connection ends and
+// whose failure is that one connection's.
 func IsUnit(name string) bool {
-	return slices.ContainsFunc(unitSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
+	return slices.ContainsFunc(unitSuffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) }) &&
+		!connection.MatchString(name)
 }
 
 // Shipped is every file under dir that systemd would read, relative to dir and

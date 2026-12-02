@@ -95,8 +95,9 @@ func jobArrival(signal *dbus.Signal, heard time.Time) (runtime.InboundArrival, b
 		return runtime.InboundArrival{}, false
 	}
 	// A unit no reading of the machine's units holds (a scope of a login, a
-	// container or a snap) asks for a read that finds nothing of it, and a
-	// pass's own container scope would ask for the next pass.
+	// container or a snap, a socket's instance for one connection) asks for
+	// a read that finds nothing of it, and a pass's own container scope
+	// would ask for the next pass.
 	if !host.IsUnit(unit) {
 		return runtime.InboundArrival{}, false
 	}
