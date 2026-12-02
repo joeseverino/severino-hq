@@ -14,7 +14,6 @@ from typing import Any
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
 from hq.domains.control_plane.providers import PROVIDERS, read_record
@@ -515,15 +514,24 @@ def inventory_records(kind: str) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
     )
 
 
+def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ...]:
+    """A stored snapshot's records as its column's load reads them, its kind's
+    record shape; ``shape`` is the type the reader takes, refused where the
+    kind's is another. None for no snapshot."""
+
+    if snapshot is None:
+        return ()
+    declared = OBSERVATIONS[snapshot.kind].record
+    if not issubclass(declared, shape):
+        raise TypeError(f"{snapshot.kind!r} is read as {declared.__name__}, not {shape.__name__}.")
+    return snapshot.loaded
+
+
 def kept_by[R](kind: str, key: str, shape: type[R]) -> dict[str, R]:
     """Each record of a reading kept per subject (one machine, one address),
     by its ``key`` field (``inventory.keep``), as its kind's schema reads it."""
 
-    return {
-        str(record.get(key, "")): stored_record(kind, record, shape)
-        for row in _stored().get(kind, ())
-        for record in row.records
-    }
+    return {str(getattr(record, key)): record for row in _stored().get(kind, ()) for record in loaded(row, shape)}
 
 
 def inventory_about(kind: str, subject: Subject) -> tuple[tuple[Any, Mapping[str, Any]], ...]:

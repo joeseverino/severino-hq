@@ -8,7 +8,7 @@ from datetime import datetime
 from django.utils.text import get_text_list
 
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerDeploymentRecord, WorkerRecord
-lazy from hq.domains.control_plane.observations.contract import stored_record, stored_records
+lazy from hq.domains.control_plane.observations.contract import stored_record
 
 from .absence import Absent, NoneHeld, Unreadable
 from .card_items import Answer, Kpi
@@ -18,7 +18,7 @@ from .projection import read_once
 from .tables import Cell
 from .tone import Phrase, Tone
 from .ui import counted, measured
-lazy from .facts import Subject, readings, stored_snapshots
+lazy from .facts import Subject, loaded, readings, stored_snapshots
 
 # A count the reading's invocations part did not read.
 REFUSED = Unreadable("refused")
@@ -33,10 +33,7 @@ def workers() -> tuple[WorkerRecord, ...]:
 
 
 def _workers() -> tuple[WorkerRecord, ...]:
-    found: list[WorkerRecord] = []
-    for row in stored_snapshots().get(WORKER_KIND, ()):
-        found += [record for record in stored_records(WORKER_KIND, row.records) if isinstance(record, WorkerRecord)]
-    return tuple(found)
+    return tuple(record for row in stored_snapshots().get(WORKER_KIND, ()) for record in loaded(row, WorkerRecord))
 
 
 def named(name: str) -> WorkerRecord | None:

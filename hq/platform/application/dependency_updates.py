@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
@@ -31,8 +30,7 @@ from .security import Principal
 from .tone import Tone
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
-lazy from .facts import stored_snapshot
-lazy from .moments import moment
+lazy from .facts import loaded, stored_snapshot
 lazy from .read_requests import forced_reads
 
 if TYPE_CHECKING:
@@ -72,8 +70,7 @@ def _snapshot() -> ProviderInventory | None:
 def last_started(snapshot: ProviderInventory | None) -> datetime | None:
     """When the latest run the reading holds started, or was handed off."""
 
-    records = snapshot.records if snapshot is not None else ()
-    return max(filter(None, (moment(record.get("started_at")) for record in records)), default=None)
+    return max(filter(None, (record.started_at for record in loaded(snapshot, DependencyRunRecord))), default=None)
 
 
 # What Renovate waits for before it opens a branch, by the result its report
@@ -151,9 +148,7 @@ def last_run(repository: str) -> Run | None:
 
 def _last_runs() -> dict[str, Run]:
     found: dict[str, Run] = {}
-    snapshot = _snapshot()
-    records = snapshot.records if snapshot is not None else ()
-    for record in (stored_record(KIND, each, DependencyRunRecord) for each in records or ()):
+    for record in loaded(_snapshot(), DependencyRunRecord):
         started = record.started_at
         if started is None:
             continue

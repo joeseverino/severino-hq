@@ -5,8 +5,11 @@ every other reader reads through ``application.facts``, which reads the table
 once per request.
 """
 
+from typing import Any
+
 from django.db import models
 from django.utils import timezone
+from django.utils.functional import cached_property
 
 from hq.platform.core.stored_json import StoredJSONField
 from hq.platform.core.timestamped import TimestampedModel
@@ -56,6 +59,13 @@ class ProviderInventory(TimestampedModel):
     # moment of the last read that answered.
     read_at = models.DateTimeField(default=timezone.now)
     controller_id = models.CharField("controller ID", max_length=160, blank=True)
+
+    @cached_property
+    def loaded(self) -> Any:
+        """``records`` as the column's load reads them, once per row: the
+        one form a reader holds them in."""
+
+        return self._meta.get_field("records").load(self)
 
     class Meta:
         ordering = ("kind",)
