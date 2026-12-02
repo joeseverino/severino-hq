@@ -165,6 +165,7 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `data_*` | | | Each a `data-` attribute. |
 | `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name. |
 | `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
+| `listed` | `counted` |  |  | What the items are, as `counted` words them: past the first few, a sentence says the rest as their count, which opens them. |
 | `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
 | `listed` | `last` | `"and"` | `and`, `or` | The word before a sentence's last name. |
 | `listed` | `mark` |  |  | The sentence's mark after its last name, held to it. |
@@ -1006,6 +1007,11 @@ them: `dots` runs them on one line, `codes` sets names in code, `words` says the
 name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
 own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
 `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
+A sentence of names that grows with what HQ reads (connections it could not read, records left
+unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
+are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
+panel opens over the page, so nothing on the line moves.
 
 ### live_region (host only)
 

@@ -2,6 +2,7 @@
 way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
@@ -13,10 +14,11 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.line_breaks import breakable
+from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
 from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
+from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
 from hq.platform.core.templatetags.value_tags import entity
 lazy from hq.domains.jobs.models import JobState
@@ -24,6 +26,7 @@ lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.tone import Severity
+lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
 
@@ -235,6 +238,11 @@ slotted(LIST, library=register)
 # What a run of items reads as, each drawn by ``listed`` as its kind says.
 type Run = Literal["dots", "codes", "words"]
 
+# How many of a run's items show where it stands: a line list's on its row,
+# wrapping with its column as any value's words do, the whole run on the row's
+# open line; a counted sentence's before the count that opens the rest.
+LINE_LEAD = 3
+
 
 def listed(
     context,
@@ -251,33 +259,77 @@ def listed(
     muted: Annotated[bool, Describe("A `dots` run said quietly.")] = False,
     last: Annotated[Literal["and", "or"], Describe("The word before a sentence's last name.")] = "and",
     mark: Annotated[str, Describe("The sentence's mark after its last name, held to it.")] = "",
+    counted: Annotated[
+        str,
+        Describe(
+            "What the items are, as `counted` words them: past the first few, a sentence says the rest "
+            "as their count, which opens them."
+        ),
+    ] = "",
 ):
     """A run of items, each a thing's link or a name, drawn as ``kind``
     says, the part owning what stands between them."""
 
-    _own(kind=kind, muted=muted, last=last, mark=mark)
+    _own(kind=kind, muted=muted, last=last, mark=mark, counted=counted)
     links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
     if not links:
         return ""
     code = code or kind == "codes"
     if kind == "words":
-        # Each comma held to its name, the last word said as get_text_list says it.
-        marks = [","] * (len(links) - 2) + ["", mark] if len(links) > 1 else [mark]
-        drawn = [_item(context, link, code=code, mark=held) for link, held in zip(links, marks, strict=True)]
-        said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
-        sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
-        # Links among words read as words of a sentence, underlined wherever the run stands.
-        linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
-        return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
+        rest = links[LINE_LEAD:] if counted and len(links) > LINE_LEAD else []
+        shown = links[: len(links) - len(rest)]
+        more = _rest(context, rest, counted, code=code) if rest else ""
+        return _sentence(context, shown, code=code, last=last, mark=mark, more=more)
     run = "".join(format_html("<li>{}</li>", _item(context, link, code=code)) for link in links)
     return enclosed(LIST, run, kind=kind, muted=muted)
 
 
-def _own(*, kind: str, muted: bool, last: str, mark: str) -> None:
+def _own(*, kind: str, muted: bool, last: str, mark: str, counted: str) -> None:
     """Refuse an option of another kind, which that kind draws nothing of."""
 
-    if (muted and kind != "dots") or ((mark or last != "and") and kind != "words"):
-        raise ValueError('listed muted= is for kind="dots", and last= and mark= for kind="words".')
+    if (muted and kind != "dots") or ((mark or last != "and" or counted) and kind != "words"):
+        raise ValueError('listed muted= is for kind="dots", and last=, mark= and counted= for kind="words".')
+    if counted:
+        counted_forms(counted)
+
+
+def _sentence(context, links: list[Any], *, code: bool, last: str, mark: str, more: str = "") -> str:
+    """Items said as get_text_list says them, each comma held to its name,
+    with ``more``, drawn already, said as the last."""
+
+    count = len(links) + bool(more)
+    marks = [","] * (count - 2) + ["", mark] if count > 1 else [mark]
+    drawn = [_item(context, link, code=code, mark=stop) for link, stop in zip(links, marks, strict=False)]
+    if more:
+        drawn.append(format_html('<span class="whole">{}{}</span>', more, mark))
+    said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
+    sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
+    # Links among words read as words of a sentence, underlined wherever the run stands.
+    linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
+    return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
+
+
+def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
+    """The items past a sentence's first few, said as their count: a menu's
+    button whose panel says them, so a long run keeps its place on the line."""
+
+    one, many = counted_forms(counted)
+    # One panel per run of names: the same names on one page open the same words.
+    panel = "names-" + hashlib.sha1("\x1f".join(map(str, rest)).encode(), usedforsecurity=False).hexdigest()[:10]
+    opens = button(
+        context,
+        held(ui_counted(len(rest), f"more {one}", f"more {many}")),
+        css="names-more",
+        hit=True,
+        popovertarget=panel,
+    )
+    names = _sentence(context, rest, code=code, last="and", mark="")
+    return format_html(
+        '<span class="names-rest" data-menu>{}<span class="names-panel" id="{}" popover>{}</span></span>',
+        opens,
+        panel,
+        names,
+    )
 
 
 def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
@@ -304,6 +356,11 @@ LISTED = Part(
     name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
     own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
     `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
+    A sentence of names that grows with what HQ reads (connections it could not read, records left
+    unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
+    are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
+    panel opens over the page, so nothing on the line moves.
     """,
     # Links on one line by what each name is, one long enough to wrap on a
     # phone; names in code; and names in code in a sentence.
@@ -315,13 +372,21 @@ LISTED = Part(
             "tags": ("debian:12-slim", "python:3.15", "example/base:1"),
         },
     ),
+    states={
+        # A counted sentence: three names, which say themselves, and seven, the rest of
+        # which a count opens, in a muted line as a page's note says it.
+        "counted": Example(
+            '{% section "Example reads" %}<p>Read with {% listed few kind="words" counted="connection" %}</p>'
+            '{% muted element="p" %}Could not be read: {% listed many kind="words" counted="connection" mark="." %}'
+            "{% endmuted %}{% endsection %}",
+            {
+                "few": ("example-github", "example-cloudflare", "example-tailscale"),
+                "many": tuple(f"example-connection-{at}" for at in range(1, 8)),
+            },
+        ),
+    },
 )
 slotted(LISTED, library=register)
-
-
-# How many of a line list's parts show on its row, wrapping with its column
-# as any value's words do; the whole run shows on the row's open line.
-LINE_LEAD = 3
 
 
 class LineListNode(template.Node):

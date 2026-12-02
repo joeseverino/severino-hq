@@ -366,7 +366,9 @@ def button(
             label, offer, classes=classes, title=title, disabled=disabled, pressed=pressed, hit=hit, context=context
         )
     words = _button_words(label, icon, count, arrow, unseen="glyph" in look.split())
-    named = {"class": classes, "title": title} | {key.replace("_", "-"): val for key, val in attributes.items()}
+    named = {"class": classes, "title": title, "data-hit": hit} | {
+        key.replace("_", "-"): val for key, val in attributes.items()
+    }
     if (disabled and not submit) or current:
         state = {"role": "button", "aria-disabled": "true", "tabindex": "0"} if disabled else {"aria-current": "page"}
         return format_html("<span{}>{}</span>", html_attributes(named | state), words)

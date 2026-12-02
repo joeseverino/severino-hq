@@ -346,6 +346,11 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 }
 /* Each panel says how it is laid out open; closed, it is not drawn. */
 [data-menu] > [popover]:not(:popover-open) { display: none; }
+/* A sentence's names past its first few (`listed counted=`): their count is
+   set as the words around it, underlined as a link is, and opens the menu's
+   panel that says them. */
+.names-more { padding: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+.names-panel:popover-open { display: block; inline-size: min(340px, calc(100vw - 32px)); padding: var(--space-4) var(--space-5); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; }
 
 /* ── Site header ──────────────────────────────────────────────────
    The bar every page opens with (partials/_site_header.html): its grid, the
