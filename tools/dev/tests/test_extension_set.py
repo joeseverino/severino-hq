@@ -236,3 +236,25 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.git(self.extensions, "worktree", "add", "-q", "-b", "sibling", str(sibling), "pass/x")
         self.declare(sibling, 2, "sibling")
         self.assertEqual(self.picked().sources, (str(self.coordinated / "packages/alpha/src"),))
+
+    def test_a_checkout_behind_its_upstream_is_said_with_the_command_that_brings_it_up(self):
+        from tools.dev.extension_set import behind
+
+        remote = self.work / "extensions.git"
+        self.git(self.work, "init", "-q", "--bare", str(remote))
+        self.git(self.extensions, "remote", "add", "origin", str(remote))
+        self.git(self.extensions, "push", "-q", "-u", "origin", "main")
+        self.assertIsNone(behind(self.extensions))
+        # Merged upstream after this checkout last fetched, as a pull request merged on GitHub is.
+        self.declare(self.extensions, 2, "merged")
+        self.git(self.extensions, "push", "-q", "origin", "main")
+        self.git(self.extensions, "reset", "-q", "--hard", "HEAD~1")
+        self.git(self.extensions, "update-ref", "refs/remotes/origin/main", "HEAD")
+        head = self.git(self.extensions, "rev-parse", "HEAD")
+        said = behind(self.extensions)
+        self.assertIn("1 behind origin/main", said)
+        self.assertNotIn("last fetched", said)
+        self.assertIn(f"git -C '{self.extensions}' pull --ff-only", said)
+        self.assertEqual(self.git(self.extensions, "rev-parse", "HEAD"), head)
+        self.git(self.extensions, "remote", "set-url", "origin", str(self.work / "unreachable.git"))
+        self.assertIn("1 behind origin/main, as last fetched", behind(self.extensions))

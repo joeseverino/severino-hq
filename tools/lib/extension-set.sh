@@ -14,7 +14,8 @@
 # newest commit of its repository that does, else no extension. Its line
 # names what it composed and why. A heavy task runs its body again
 # once it has the turn, with this run's environment, so the line is said once
-# per run, on stderr, where a task whose output a program reads keeps it out.
+# per run, on stderr, where a task whose output a program reads keeps it out,
+# after a line for each checkout named that stands behind its upstream.
 # `extensions_at` then names each repository composed and its commit.
 # HQ_LOCAL_* stay as named, so a step this one starts picks for its own tree.
 compose_extensions() {

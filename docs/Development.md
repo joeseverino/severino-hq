@@ -755,7 +755,10 @@ other package is asked the plugin API its manifest requires, beside the
 
 The step's first line says which: the `src` each package is imported from, the
 commit of each repository composed (HEAD, and whether its files hold
-uncommitted changes) and why, or why none is composed.
+uncommitted changes) and why, or why none is composed. Before it, a checkout
+named whose HEAD stands behind its upstream, fetched first and bounded to a
+few seconds, says by how many commits and the `git pull --ff-only` that brings
+it up; the step never moves the checkout itself.
 
 `mise run test --composed` runs the suite as the image does: in a copy of only
 the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
