@@ -224,7 +224,6 @@
     "read": {
       "every_kind": false,
       "kinds": [
-        "automation.login",
         "caddy.route",
         "host.edge_reboot",
         "host.perimeter"

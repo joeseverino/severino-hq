@@ -22,14 +22,17 @@ from hq.platform.application.certificates import UploadCertificateCommand, store
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
+from hq.platform.application.report_testing import bridged, report_connections
 from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
+from hq.platform.application.sweep_verdict import SweepStep, begin
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
 from hq.platform.core.testing import declare, managing_everything
 
-from ..models import ManagedResource, OperationRequest
-from ..providers import PROVIDERS, enabled_controller_actions
+from ..models import ManagedResource, OperationRequest, ProviderConnection, ReadRequest
+from ..observations import OBSERVATIONS
+from ..providers import PROVIDERS, STORED_KINDS, enabled_controller_actions
 from .certificate_cases import certificate_spec, declare_targets
 
 PROXY = {
@@ -39,6 +42,7 @@ PROXY = {
     "forward_port": 8000,
 }
 RECONCILE = OperationRequest.Action.RECONCILE
+CONTROLLER = "example-controller"
 
 
 class _Estate(TestCase):
@@ -308,6 +312,18 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
                 self.assert_settles()
                 self.assertEqual(resource.operations.get().state, OperationRequest.State.QUEUED)
 
+    def test_an_ask_for_a_read_is_answered_by_the_next_pass_whatever_it_finds(self):
+        """A subject gone, a connection no longer reported, or a kind no pass
+        reads: none of them is a read the pass can miss, so none rings again."""
+
+        asks = [{"reads": (kind,), "subject": "example-gone"} for kind in sorted({*PROVIDERS, *OBSERVATIONS})]
+        for asked in (*asks, {"connection": "example-gone"}, {"every": True}):
+            with self.subTest(**asked):
+                ReadRequest.objects.all().delete()
+                cadence.ask(**asked)
+
+                self.assert_settles()
+
     def waiting(self, kind, action, *, replaces=False):
         OperationRequest.objects.all().delete()
         ManagedResource.objects.all().delete()
@@ -329,15 +345,36 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
             self.fail("Every pass found work.")
         self.assertEqual(cadence.pass_due(), "")
 
-    @staticmethod
-    def controller_pass():
-        """What the controller's pass asks of HQ, its schedule then its claim,
-        the work it takes failing; whether it took any."""
+    def controller_pass(self):
+        """A pass as the controller asks HQ for it (``runtime.Worker.Run``):
+        take queued work, read what the verdict names, schedule, and take
+        again. It reads each kind the sweep reads (``cadence.swept``) and finds
+        nothing, reaches every connection HQ holds, and fails what it takes.
+        Whether it took any."""
 
-        schedule_automatic_operations("example-controller")
-        taken = claim_next_operation("example-controller", capabilities=enabled_controller_actions())["operation"]
-        if taken is not None:
-            OperationRequest.objects.filter(pk=taken["id"]).update(
+        taken = self.drain()
+        verdict = begin(CONTROLLER)
+        if verdict["due"]:
+            if SweepStep.CONNECTIONS in verdict["steps"]:
+                held = ProviderConnection.objects.values("connection_ref", "provider", "manages")
+                report_connections(list(held), controller_id=CONTROLLER)
+            told = verdict["read"]
+            read = [kind for kind in sorted(STORED_KINDS) if told["every_kind"] or kind in told["kinds"]]
+            nothing = {"ok": True, "records": []}
+            carried = {**nothing, "carried": True}
+            report = {kind: carried if kind in told["carry_kinds"] else nothing for kind in read if cadence.swept(kind)}
+            bridged("inventory", report, controller_id=CONTROLLER)
+        schedule_automatic_operations(CONTROLLER)
+        return self.drain() or taken
+
+    @staticmethod
+    def drain():
+        """Take and fail queued work until a claim finds none; whether it took any."""
+
+        taken = False
+        while operation := claim_next_operation(CONTROLLER, capabilities=enabled_controller_actions())["operation"]:
+            OperationRequest.objects.filter(pk=operation["id"]).update(
                 state=OperationRequest.State.FAILED, completed_at=timezone.now()
             )
-        return taken is not None
+            taken = True
+        return taken

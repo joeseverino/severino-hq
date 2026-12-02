@@ -20,9 +20,10 @@ from hq.domains.control_plane.models import ProviderConnection, ProviderInventor
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
 
-lazy from .cadence import every_sweep
+lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
 lazy from .projection import iso, read_once
+lazy from .sweep_verdict import SweepStep, step_tried
 
 
 def read_request_lifetime() -> timedelta:
@@ -74,24 +75,30 @@ def connection_providers(connection_ref: str) -> tuple[str, ...]:
 
 def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:
     """The kinds a read of one connection or one kind forces, with every kind
-    read in the same pass as one (``read_together``); None is every kind."""
+    read in the same pass as one (``read_together``); None is every kind.
+    Only a kind the sweep reads (``swept``): one no pass reads forces none,
+    so its ask is answered at once rather than by a pass that never comes."""
 
     if kind:
-        return tuple(sorted(read_together((kind,))))
-    if connection_ref:
-        return tuple(
-            dict.fromkeys(found for provider in connection_providers(connection_ref) for found in fed_kinds(provider))
-        )
-    return None
+        found: Iterable[str] = sorted(read_together((kind,)))
+    elif connection_ref:
+        found = (each for provider in connection_providers(connection_ref) for each in fed_kinds(provider))
+    else:
+        return None
+    return tuple(dict.fromkeys(each for each in found if swept(each)))
 
 
 @dataclass(frozen=True, slots=True)
 class ReadMoments:
-    """When each kind was last read, answered or not, and each connection last
-    probed: the moments every answer to a read is judged by."""
+    """When each kind was last read, answered or not, each connection last
+    probed, and a pass last probed them all: the moments every answer to a
+    read is judged by."""
 
     read: Mapping[str, datetime]
     probed: Mapping[str, datetime]
+    # When a pass was last told to probe the connections, which answers an
+    # ask of one whether the probe reached it, failed, or no longer finds it.
+    probing: datetime | None = None
 
     @classmethod
     def now(cls) -> ReadMoments:
@@ -99,14 +106,14 @@ class ReadMoments:
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))
-        return cls(dict(found), probed)
+        return cls(dict(found), probed, step_tried(SweepStep.CONNECTIONS))
 
     def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
         """Whether a read of ``kinds`` (None: every kind a sweep reads), and
         of ``connection_ref`` where one is named, asked at ``asked`` was
         answered: each read after it, never only stored after it."""
 
-        if connection_ref and self.probed.get(connection_ref, asked) <= asked:
+        if connection_ref and max(self.probed.get(connection_ref, asked), self.probing or asked) <= asked:
             return False
         if kinds is None:
             swept_at = [at for kind, at in self.read.items() if every_sweep(kind)]

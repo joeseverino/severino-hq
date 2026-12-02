@@ -113,12 +113,19 @@ def begin(controller_id: str) -> dict[str, object]:
     return verdict
 
 
+def step_tried(step: SweepStep) -> datetime | None:
+    """When a pass was last told to run ``step``, or None for never."""
+
+    found = readings.stored(_TRIED + step)
+    return found.observed_at if found is not None else None
+
+
 def _held() -> list[tuple[str, datetime]]:
     """When each kind HQ holds and each step was last tried; a step never
     tried counts from the oldest part, so it joins the next pass due."""
 
     tried = [*ProviderInventory.objects.values_list("kind", "read_at")]
-    tried += [(step, found.observed_at) for step in SweepStep if (found := readings.stored(_TRIED + step))]
+    tried += [(step, at) for step in SweepStep if (at := step_tried(step))]
     first = oldest_sweep(tried)
     return [*tried, *((step, first) for step in SweepStep if first and step not in dict(tried))]
 
