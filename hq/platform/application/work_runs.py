@@ -43,6 +43,7 @@ lazy from .labels import dotted
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
+lazy from .resource_operations import FOLLOWED
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
@@ -320,8 +321,8 @@ class WorkRun:
     effect: str = ""
     # What its reader may do to it where it is listed (``automation_runs.listed_with_actions``).
     actions: tuple[Any, ...] = ()
-    # The record an operation is queued against, or what a read asked for reads; None for a job.
-    record: EntityLink | None = None
+    # The key of the record an operation is queued against; empty for a job.
+    resource: str = ""
 
     @property
     def tone(self) -> Tone:
@@ -343,6 +344,13 @@ class WorkRun:
         if failed is None:
             return "", self.note
         return str(failed.get("task") or ""), Quoted(str(failed.get("message") or ""))
+
+    @property
+    def record(self) -> EntityLink | None:
+        """The record an operation is queued against, linked where it is shown,
+        so a reader that only judges how the run stands reads no names."""
+
+        return entity_link(Kind.RESOURCE, self.resource) if self.resource else None
 
     @property
     def url(self) -> str:
@@ -732,13 +740,21 @@ _ASKED = "work_runs.asked_operations"
 
 
 def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest]]:
-    """The newest operation of each record and verb asked for while a read it
-    asks for stands, read once for every control a page draws."""
+    """The newest operation of each record and followed verb asked for while
+    a read it asks for stands, read once for every control a page draws.
 
-    since = timezone.now() - read_request_lifetime()
-    found = OperationRequest.objects.filter(created_at__gte=since).select_related("resource").order_by("created_at")
-    newest = {(operation.resource.key, operation.action): operation for operation in seen_as_runs(found)}
-    return dict(zip(newest, zip(run_rows(newest.values()), newest.values(), strict=True), strict=True))
+    A control reads only how each stands (``standing_of``), so the run is
+    built without what a list of work names: its title and who asked.
+    """
+
+    now = timezone.now()
+    found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
+    seen = found.select_related("resource").annotate(seen=run_seen_state(now)).order_by("created_at")
+    newest = {(operation.resource.key, operation.action): operation for operation in seen}
+    return {
+        key: (_run_row(operation, JobState(operation.seen), "", now, NOBODY), operation)
+        for key, operation in newest.items()
+    }
 
 
 def asked_operation(key: str, action: str) -> Followed:
@@ -826,7 +842,7 @@ def _run_row(
         duration=_seconds(started, finished or (operation.lease_expires_at if lapsed else now)),
         evidence=evidence,
         effect=str((operation.resource.spec or {}).get("effect", "")),
-        record=entity_link(Kind.RESOURCE, operation.resource.key),
+        resource=operation.resource.key,
     )
 
 

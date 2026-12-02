@@ -1,9 +1,12 @@
 """Starting, stopping or restarting a container reads it back, and a stop that
 cuts HQ's own way to a machine says so before it is pressed."""
 
+import re
 from datetime import timedelta
 
+from django.db import connection as db_connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import strip_tags
@@ -11,12 +14,15 @@ from django.utils.html import strip_tags
 from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory, ReadRequest
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.platform.application import cadence
+from hq.platform.application.asks import QUEUED
 from hq.platform.application.capabilities import execute_capability
 from hq.platform.application.controller import ControllerReport, report_operation
 from hq.platform.application.markup_testing import followed
 from hq.platform.application.plugin_testing import form_keyed
+from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
 from hq.platform.application.security import Capability, Principal
+from hq.platform.application.work_runs import asked_operation
 from hq.platform.core.testing import connection, declare, managing_everything, operator
 
 LIFECYCLE = (OperationRequest.Action.RESTART, OperationRequest.Action.START, OperationRequest.Action.STOP)
@@ -77,6 +83,16 @@ class ReadBackTests(Estate):
 
                 self.assertTrue(OperationRequest.objects.filter(action=action).exists())
                 self.assertEqual(asked(), {CONTAINER_KIND})
+
+    def test_how_a_press_stands_is_read_from_its_operations_alone(self):
+        self.press(OperationRequest.Action.STOP)
+
+        with projection_scope(), CaptureQueriesContext(db_connection) as read:
+            stop = asked_operation("example-web", OperationRequest.Action.STOP)
+
+        self.assertEqual(stop.standing.state, QUEUED)
+        tables = {table for query in read.captured_queries for table in re.findall(r'FROM "(\w+)"', query["sql"])}
+        self.assertEqual(tables, {OperationRequest._meta.db_table})
 
     def test_a_refused_request_asks_for_nothing(self):
         self.web.enabled = False
