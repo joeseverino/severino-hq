@@ -621,11 +621,6 @@ suites share the machine's memory:
 | `build` | the image build and what an image must pass |
 | `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
 
-CI runs `test` in shares side by side (`HQ_SHARD`, as the browser gates
-are split): each runs the suite's test classes its share picks and each
-other `test:*` gate whose name it picks, and the Test coverage job judges
-the floor over every share's data (`test:coverage`).
-
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
 target for a bounded time, as the weekly Fuzz workflow does. A parser of
@@ -1268,7 +1263,7 @@ What the browser gates read from the environment:
 | `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, `chromium` or `firefox` |
 | `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
 | `HQ_BROWSER_FACE` | development | `fallback` draws the browser gates with Inter withheld, in the stack's next face (`--fallback-face`) |
-| `HQ_SHARD` | CI's Test and browser matrices | `i/n` runs one share of a browser gate or of `mise run test`; unset, the whole of it |
+| `HQ_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole of it |
 
 #### Policy, fonts and stalls
 

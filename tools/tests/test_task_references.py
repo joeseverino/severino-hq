@@ -106,7 +106,6 @@ SECOND_JOBS = {
     "build-cache": "build",
     "browser-macos": "browser",
     "browser-verdict": "browser",
-    "test-coverage": "test",
 }
 # The tasks CI's gate jobs are named for: the gates `mise run check` runs.
 GATE_JOBS = set(tasks_named(GATES[2:]))
