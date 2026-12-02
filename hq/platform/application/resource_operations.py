@@ -37,6 +37,7 @@ from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
+from .derivations import reached
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
@@ -778,7 +779,7 @@ def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Senten
     certificate = Certificate(resource)
     if certificate.expires is None or certificate.opens is None:
         return True, worded("The expiry HQ read is not a date.")
-    if timezone.now() >= certificate.opens:
+    if reached(certificate.opens):
         return True, worded(f"{Span(timedelta(days=max(0, days_until(certificate.expires))))} remaining.")
     return (
         False,
