@@ -22,19 +22,24 @@ from hq.platform.core.templatetags.icon_tags import drawn
 
 register = template.Library()
 
-# A value of words around nothing but one link: the link alone, which a
-# reader sees as the value, never as a link among words.
-_LONE_LINK = re.compile(r'<span class="prose">(<a\b(?:(?!<a\b).)*</a>)</span>', re.DOTALL)
+# Words around nothing but one link (a value's `prose` span, a detail's
+# `<small>` line): the link alone, which a reader sees as the value or the
+# line, never as a link among words.
+_LONE_LINK = re.compile(
+    r'<(?:(small)|span class="prose")>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</(?(1)small|span)>', re.DOTALL
+)
 
 
 @register.filter(is_safe=True)
 def fact_markup(value):
     """A fact's value or detail as the part draws it: a link that is the whole
-    value stands alone, and code a page wrote bare wraps at its separators."""
+    value or a whole line of its detail stands alone, and code a page wrote
+    bare wraps at its separators."""
 
     drawn = code_breaks(value)
-    lone = _LONE_LINK.fullmatch(str(drawn)) if hasattr(drawn, "__html__") else None
-    return mark_safe(lone[1]) if lone else drawn  # noqa: S308 - a part of markup already drawn
+    if not hasattr(drawn, "__html__"):
+        return drawn
+    return mark_safe(_LONE_LINK.sub(r"\2", str(drawn)))  # noqa: S308 - a part of markup already drawn
 
 
 # A value in markup that opens with words in a tone (``{% status %}``, an
@@ -286,7 +291,8 @@ FACT = FactTakes(
     ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
     is colored. A fact whose one target is its value's link is that link whole, its label and detail
     pressed as its value is; one holding another target keeps each its own. A value whose words hold
-    nothing but a link (a `prose` span around it) is that link alone. Given `{% heading %}`,
+    nothing but a link (a `prose` span around it) is that link alone, and so is a detail's line that
+    holds nothing but a link (a `<small>` around it). Given `{% heading %}`,
     `{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
     in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
     band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).

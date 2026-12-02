@@ -338,13 +338,14 @@ FACTS_STATES = {
         {"range": "10.5–12.5 mi", "phrase": "up to 2 a week"},
         premise=(_ONE_LINE, ".fact-value"),
     ),
-    # A detail given as lines, one of them holding a link among its words.
+    # A detail given as lines, one holding a link among its words and one a link alone.
     "band-lines": Example(
         '{% card element="div" %}{% facts layout="band" %}'
         '{% fact "Example certificate" value="example-com" url="/example/" detail=lines icon="lock" %}'
         '{% fact "Example health" icon="activity" %}{% status passing %}{% detail %}'
         '<small>Forwards to example-app on <a href="/example/host/">example-host-01</a>.</small>'
-        "<small>Read an example minute ago</small>{% endfact %}"
+        "<small>Read an example minute ago</small>"
+        '<small><a href="/example/before/"><code>0123abc</code></a></small>{% endfact %}'
         "{% endfacts %}{% endcard %}",
         lambda: {"lines": ("Example issuer", "24 example days left"), "passing": Phrase("Passing", Tone.GOOD)},
     ),
