@@ -20,10 +20,12 @@ from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
 
+lazy from . import entity_links
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
 lazy from .facts import kinds_tried
 lazy from .projection import read_once
+lazy from .references import Kind
 lazy from .sweep_verdict import SweepStep, step_tried
 
 
@@ -49,6 +51,16 @@ class ForcedRead:
     @property
     def label(self) -> str:
         return " ".join(filter(None, (self.connection_ref or self.kind or "every connection", self.subject)))
+
+    @property
+    def reads(self) -> entity_links.EntityLink:
+        """What it reads: its connection's page, its kind, or every connection."""
+
+        if self.connection_ref:
+            return entity_links.entity_link(Kind.CONNECTION, self.connection_ref)
+        if self.kind:
+            return entity_links.EntityLink(label=entity_links.kind_label(self.kind), kind=self.kind, title=self.kind)
+        return entity_links.EntityLink(label="Every connection")
 
 
 def connection_providers(connection_ref: str) -> tuple[str, ...]:

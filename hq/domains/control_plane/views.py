@@ -1,9 +1,8 @@
 import json
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import datetime
 from functools import cached_property
-from typing import Any, Protocol, override
+from typing import Any, override
 
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -11,7 +10,6 @@ from django.utils.text import Truncator
 from django.views import View
 from django.views.generic import TemplateView
 
-from hq.domains.jobs.models import JobState
 from hq.platform.application import fragments
 from hq.platform.application.asks import asked_answer
 from hq.platform.application.capabilities import capability_words, command_spec
@@ -19,8 +17,8 @@ from hq.platform.application.certificates import UPLOAD as CERTIFICATE_UPLOAD
 from hq.platform.application.command_forms import command_form_class
 from hq.platform.application.conditions import DRIFTED, holding
 from hq.platform.application.contracts import Effect
-from hq.platform.application.doors import NOBODY, Attribution
-from hq.platform.application.entity_links import EntityLink, entity_link, kind_label, page_url, record_name, web_url
+from hq.platform.application.doors import NOBODY
+from hq.platform.application.entity_links import entity_link, kind_label, page_url, record_name, web_url
 from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
@@ -62,7 +60,7 @@ from hq.platform.application.tables import Cell, DataTable, Group, Row, TableCol
 from hq.platform.application.topology_model import RELATIONS
 from hq.platform.application.visit_refresh import page_visit
 from hq.platform.application.web_writes import execute_posted
-from hq.platform.application.work_runs import Problem, run_rows
+from hq.platform.application.work_runs import WorkRun, run_rows
 from hq.platform.core.templatetags.action_tags import POST_FORM_ID
 from hq.platform.core.web_refusals import refused
 lazy from hq.platform.application.derivations import every_revision
@@ -337,36 +335,7 @@ def _record_cells(row: dict) -> tuple[Cell, ...]:
     )
 
 
-class Change(Protocol):
-    """What a list of changes draws of each: a ``WorkRun``, or a read asked
-    of the controller (``controller_page.AskedRead``), which is no run."""
-
-    @property
-    def record(self) -> EntityLink | None:
-        """The record the change is about, when it has one."""
-
-    @property
-    def title(self) -> str:
-        """What was asked."""
-
-    @property
-    def word(self) -> JobState | Problem:
-        """How it ended or stands."""
-
-    @property
-    def note(self) -> str:
-        """What it said of itself."""
-
-    @property
-    def by(self) -> Attribution:
-        """Who asked."""
-
-    @property
-    def created_at(self) -> datetime:
-        """When it was asked."""
-
-
-def change_cells(asked: Change) -> tuple[Cell, ...]:
+def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
     """A change's row: its record, what was asked, how it ended or stands, who asked and when."""
 
     note = Truncator(asked.note).chars(_NOTE_SHOWN)

@@ -10,24 +10,21 @@ the work queued for it. Nothing here asks the controller anything.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, ClassVar
+from typing import Any
 
 from hq.domains.control_plane.models import InboundSource
-from hq.domains.jobs.models import JobState
 
-from .cadence import CONTROLLER_REFRESH, WorkerStanding, controller_standing, every_sweep
+from .cadence import WorkerStanding, controller_standing, every_sweep
 from .connections.credential_sight import Standing
 from .derivations import clock
-from .doors import NOBODY, Attribution
-from .entity_links import EntityLink, entity_link, kind_label
 from .freshness import freshness
 from .moments import Span
-from .read_requests import ForcedRead, forced_reads
+from .read_requests import forced_reads
 from .references import Kind
 from .sweep_verdict import sweep_due
 from .tone import Phrase, Tone
 from .ui import counted
-from .work_runs import WorkRun, controllers_waiting
+from .work_runs import WorkRun, controllers_waiting, read_run
 lazy from . import inbound_findings
 lazy from .findings.derived import estate_findings, finding_key
 lazy from .hq_context.sight_part import sight
@@ -53,7 +50,7 @@ class ControllerPage:
     # sweeps are not landing.
     overdue: bool
     # The operations it has to take or is taking, then the reads asked of it.
-    waiting: tuple[WorkRun | AskedRead, ...]
+    waiting: tuple[WorkRun, ...]
 
     @property
     def cadence(self) -> str:
@@ -91,36 +88,8 @@ def controller_page() -> ControllerPage:
         readings=readings,
         oldest=oldest[0] if oldest else None,
         overdue=oldest is not None and freshness(oldest[0].sight.kind, oldest[1]).stale,
-        waiting=(*controllers_waiting(), *map(_refresh, forced_reads())),
+        waiting=(*controllers_waiting(), *map(read_run, forced_reads())),
     )
-
-
-@dataclass(frozen=True, slots=True)
-class AskedRead:
-    """A read asked of the controller, as a list of changes draws one
-    (``work_runs.Change``): what it reads, queued since it was asked."""
-
-    record: EntityLink
-    created_at: datetime
-    word: ClassVar[JobState] = JobState.QUEUED
-    note: ClassVar[str] = ""
-    by: ClassVar[Attribution] = NOBODY
-
-    @property
-    def title(self) -> str:
-        return CONTROLLER_REFRESH.words()
-
-
-def _refresh(read: ForcedRead) -> AskedRead:
-    """An asked refresh, by what it reads."""
-
-    if read.connection_ref:
-        record = entity_link("connection", read.connection_ref)
-    elif read.kind:
-        record = EntityLink(label=kind_label(read.kind), kind=read.kind, title=read.kind)
-    else:
-        record = EntityLink(label="Every connection")
-    return AskedRead(record, read.requested_at)
 
 
 def controller_keys(found: Iterable[Any]) -> list[str]:

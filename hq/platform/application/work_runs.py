@@ -37,7 +37,7 @@ from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import AUTOMATION_WORK, automation_standing, swept
+lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
 lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
@@ -49,10 +49,13 @@ lazy from .resource_operations import FOLLOWED
 
 if TYPE_CHECKING:
     from .entity_links import EntityLink
+    from .read_requests import ForcedRead
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
 RUN: Source = "run"
+# A read asked of the controller, which no list of work unions.
+READ: Literal["read"] = "read"
 
 
 class TaskOutcome(Toned):
@@ -264,7 +267,7 @@ class RunEvidence:
 class WorkRun:
     """One piece of work in the row every list of work draws."""
 
-    source: Source
+    source: Source | Literal["read"]
     id: str
     # What it is in words, and the name the list filters it by: a job's kind,
     # or the command a run's procedure is run through.
@@ -292,6 +295,8 @@ class WorkRun:
     actions: tuple[Any, ...] = ()
     # The key of the record an operation is queued against; empty for a job.
     resource: str = ""
+    # What a read asked of the controller reads, which is no record's key.
+    reads: EntityLink | None = None
 
     @property
     def tone(self) -> Tone:
@@ -319,7 +324,7 @@ class WorkRun:
         """The record an operation is queued against, linked where it is shown,
         so a reader that only judges how the run stands reads no names."""
 
-        return entity_link(Kind.RESOURCE, self.resource) if self.resource else None
+        return self.reads or (entity_link(Kind.RESOURCE, self.resource) if self.resource else None)
 
     @property
     def url(self) -> str:
@@ -694,6 +699,26 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         finished=job.finished_at,
         duration=job.duration_seconds,
         percent=100 if seen == JobState.SUCCEEDED else job.percent,
+    )
+
+
+def read_run(read: ForcedRead) -> WorkRun:
+    """A read asked of the controller, waiting its turn since it was asked, by what it reads."""
+
+    return WorkRun(
+        source=READ,
+        id="",
+        title=CONTROLLER_REFRESH.words(),
+        kind=CONTROLLER_REFRESH.name,
+        state=JobState.QUEUED.value,
+        word=JobState.QUEUED,
+        note="",
+        by=NOBODY,
+        created_at=read.requested_at,
+        started=None,
+        finished=None,
+        duration=None,
+        reads=read.reads,
     )
 
 
