@@ -17,7 +17,6 @@ from uuid import uuid7
 from django.apps import apps
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
 lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
@@ -31,7 +30,6 @@ lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import update_steps
-lazy from hq.platform.core.example_estate.testing import clock_at
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -585,41 +583,39 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
     Sets written on the estate under the same settings share one build of it,
     inside a savepoint, and each writes onto it inside a savepoint of its own:
     what a set holds is the estate and its own writes, as ``built`` gives it.
-    The clock ticks only as the walk reads it (``clock_at``), so a set
-    planted long after the estate it shares was built stands as it would the
-    moment after.
+    A test's clock ticks only as the walk reads it (``isolation_testing``),
+    so a set planted long after the estate it shares was built stands as it
+    would the moment after.
     """
 
     groups: dict[tuple[bool, frozendict[str, str]], list[str]] = {}
     for name in names:
         seed = get(name)
         groups.setdefault((seed.on_estate, frozendict(seed.settings)), []).append(name)
-    with clock_at(timezone.now(), ticking=True):
-        for (on_estate, held), members in groups.items():
-            with override_settings(**held), transaction.atomic():
-                owner = example_estate.example_owner()
-                if on_estate:
-                    _refuse_held()
-                    _estate(owner)
-                for name in members:
-                    with transaction.atomic():
-                        if on_estate:
-                            get(name).plant(owner)
-                        else:
-                            plant(name, owner)
-                        yield name, owner
-                        transaction.set_rollback(True)
-                transaction.set_rollback(True)
+    for (on_estate, held), members in groups.items():
+        with override_settings(**held), transaction.atomic():
+            owner = example_estate.example_owner()
+            if on_estate:
+                _refuse_held()
+                _estate(owner)
+            for name in members:
+                with transaction.atomic():
+                    if on_estate:
+                        get(name).plant(owner)
+                    else:
+                        plant(name, owner)
+                    yield name, owner
+                    transaction.set_rollback(True)
+            transaction.set_rollback(True)
 
 
 @contextmanager
 def built(name: str) -> Iterator[Any]:
     """The named set in this database, owned by the example owner it yields,
     with its settings in force: a page rendered in the block is the one a
-    server on that set answers. The clock ticks only as the build and the
-    block read it, as in ``each_built``."""
+    server on that set answers."""
 
-    with clock_at(timezone.now(), ticking=True), override_settings(**get(name).settings):
+    with override_settings(**get(name).settings):
         owner = example_estate.example_owner()
         plant(name, owner)
         yield owner

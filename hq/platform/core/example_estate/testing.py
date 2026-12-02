@@ -3,8 +3,6 @@ production request is answered on, and where receipt files are written."""
 
 import tempfile
 from contextlib import ExitStack, contextmanager
-from datetime import timedelta
-from itertools import count
 from pathlib import Path
 from unittest import mock
 
@@ -12,7 +10,6 @@ from django.test import override_settings
 from django.utils import timezone
 
 from hq.domains.receipts.models import Receipt
-from hq.platform.application.derivation_testing import following
 
 from . import doors
 from .names import HQ, HQ_REVISION, HQ_SOURCE, LAN, SSO, container_id
@@ -80,19 +77,9 @@ def sign_in(client, owner):
 
 
 @contextmanager
-def clock_at(at, *, ticking=False):
+def clock_at(at):
     """Django's clock held at ``at``, so a decision the estate dates in the
-    past is written as it was then: its own time and its row's words alike.
+    past is written as it was then: its own time and its row's words alike."""
 
-    ``ticking`` starts it there and moves it a microsecond on at each read,
-    every derivation's clock with it, so a walk's acts keep their order and
-    how long the walk takes never shows in what it writes or reads.
-    """
-
-    if not ticking:
-        with mock.patch.object(timezone, "now", return_value=at):
-            yield
-        return
-    moments = (at + timedelta(microseconds=step) for step in count())
-    with mock.patch.object(timezone, "now", side_effect=lambda: next(moments)), following(timezone.now):
+    with mock.patch.object(timezone, "now", return_value=at):
         yield

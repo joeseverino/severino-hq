@@ -7,7 +7,7 @@ into "that writeup was read 412 times", the reason this exists beside
 Cloudflare's own dashboard.
 """
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
@@ -26,6 +26,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
 from hq.platform.application.cadence import sweep_interval
 from hq.platform.application.card_items import Answer
+from hq.platform.application.derivations import clock, holds_until
 from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import Span, stamp_day
@@ -216,10 +217,13 @@ def _window(days: int) -> tuple[date, date]:
     """The requested number of completed days, ending yesterday.
 
     The provider deliberately excludes today because a partial day reads as a
-    collapse every morning. Readers use the same boundary.
+    collapse every morning. Readers use the same boundary, which holds a
+    derivation's answer until the next UTC day begins.
     """
 
-    return completed_window(days)
+    day = clock().astimezone(UTC).date()
+    holds_until(datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC))
+    return completed_window(days, today=day)
 
 
 def analytics_plan(sites: list[dict[str, Any]]) -> dict[str, Any]:

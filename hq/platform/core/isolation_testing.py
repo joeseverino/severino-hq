@@ -1,5 +1,5 @@
 """What each test of a run starts from beyond its database: the process caches,
-the agent limits and the controller's markers, isolated as the rows are."""
+the agent limits, the controller's markers and the clock, isolated as the rows are."""
 
 import contextlib
 import functools
@@ -7,12 +7,15 @@ import os
 import sys
 import tempfile
 import threading
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import LazyImportType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from django.conf import settings
+lazy import jwt
 
 from hq.config.sandbox import MARKERS
 lazy from hq.platform.application import agent_limits, automation_adoption, derivations, plugins, process_caches
@@ -170,10 +173,72 @@ def _hold_markers(held: dict[str, tuple[bytes, int]]) -> None:
         os.utime(path, ns=(mtime, mtime))
 
 
+# How far HQ's clock moves at each read in a test, unless one holds it still.
+TICK = timedelta(microseconds=1)
+
+# One of PyJWT's checks of a token's times: the decoder, the claims, now and the leeway.
+type _TimeCheck = Callable[[Any, dict[str, Any], float, float], None]
+
+
+class _Clock:
+    """HQ's clock in a test: held at a moment and a ``TICK`` on at each read,
+    so how long a run takes never shows in what a test writes or reads, while
+    its acts keep their order."""
+
+    at = datetime.min.replace(tzinfo=UTC)
+    step = TICK
+
+    def __call__(self) -> datetime:
+        self.at += self.step
+        return self.at
+
+    def shift(self, by: timedelta) -> None:
+        """Move the clock on ``by``, as that much time passing would."""
+
+        self.at += by
+
+    def holding(self, check: _TimeCheck) -> _TimeCheck:
+        """``check``, one of PyJWT's checks of a token's times, made at this clock's moment."""
+
+        return lambda pyjwt, claims, now, leeway: check(pyjwt, claims, self().timestamp(), leeway)
+
+
+_CLOCK = _Clock()
+
+
+def _hold_clock() -> None:
+    """Every reader of HQ's clock reads ``_CLOCK``: Django's (``timezone.now``
+    and every field's default, through ``derivations._django_now``), every
+    derivation's (``derivations._wall``), and PyJWT's checks of a token's
+    ``iat``, ``nbf`` and ``exp``, whose ``now`` it reads from the wall
+    (``jwt/api_jwt.py``, ``_validate_claims``) and takes no other way."""
+
+    if derivations._django_now is _CLOCK:
+        return
+    derivations._django_now = derivations._wall = _CLOCK
+    for name in ("_validate_iat", "_validate_nbf", "_validate_exp"):
+        setattr(jwt.PyJWT, name, _CLOCK.holding(getattr(jwt.PyJWT, name)))
+
+
+@contextlib.contextmanager
+def clock_still(at: datetime | None = None) -> Iterator[_Clock]:
+    """HQ's clock held still for the block, at ``at`` or where it stands, and
+    moved only by the ``shift`` of the clock it yields."""
+
+    if at is not None:
+        _CLOCK.at = at
+    _CLOCK.step = timedelta(0)
+    try:
+        yield _CLOCK
+    finally:
+        _CLOCK.step = TICK
+
+
 def fresh() -> None:
     """Leave this process as a new one starts: no catalog adopted, as the
     rolled back database holds none, no question remembered, a new set of agent
-    limits and no controller's markers.
+    limits, no controller's markers and the clock held at the moment the class
+    begins.
 
     The suite calls it before each class sets up (``run_report.ClassTimedSuite``),
     the one point every class passes whatever the class before it did: its
@@ -187,22 +252,26 @@ def fresh() -> None:
     derivations.forget()
     agent_limits._LIMITS = agent_limits.Limits()
     _hold_markers({})
+    _hold_clock()
+    _CLOCK.at, _CLOCK.step = datetime.now(tz=UTC), TICK
 
 
 class CompositionIsolation:
-    """Make the adopted catalog and remembered questions, and the agent limits
-    and the controller's markers every request shares, obey the same per-test isolation as the database.
+    """Make the adopted catalog and remembered questions, and the agent limits,
+    the controller's markers and the clock every request shares, obey the same per-test isolation as the database.
 
-    The limits and markers are isolated as ``setUpTestData`` rows are: each
-    class sets up on a fresh process (``fresh``), and each of its tests gets a
-    copy of what that setup left, so a stream an estate opens or a heartbeat it
-    writes in ``setUpClass`` reaches every test of the class and nothing one
-    test takes or writes reaches the next.
+    The limits, markers and clock are isolated as ``setUpTestData`` rows are:
+    each class sets up on a fresh process (``fresh``), and each of its tests
+    gets a copy of what that setup left, so a stream an estate opens, a
+    heartbeat it writes or a lease it grants in ``setUpClass`` reaches every
+    test of the class as it stood the moment setup ended, and nothing one test
+    takes, writes or waits reaches the next.
     """
 
     _class: type | None = None
     _class_limits: Limits | None = None
     _class_markers: dict[str, tuple[bytes, int]] | None = None
+    _class_moment: datetime = _CLOCK.at
 
     def startTest(self, test):
         automation_adoption.forget()
@@ -213,8 +282,10 @@ class CompositionIsolation:
             # The first of its class: what the set holds is what its setup left.
             self._class, self._class_limits = type(test), agent_limits.limits()
             self._class_markers = _markers_held()
+            self._class_moment = _CLOCK.at
         else:
             _hold_markers(self._class_markers or {})
+            _CLOCK.at, _CLOCK.step = self._class_moment, TICK
         agent_limits._LIMITS = _copied(self._class_limits)
         return super().startTest(test)
 

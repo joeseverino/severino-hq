@@ -6,20 +6,21 @@ from dataclasses import replace
 from importlib import import_module
 from itertools import zip_longest
 from typing import Any
-from unittest import mock, skipUnless
+from unittest import mock
 
 from django.db import transaction
 from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.testing import connection
 
 from .. import hq_self
 from ..action_items import item_key
 from ..attention import finding_why
 from ..dashboard import estate_rows, work_queue
-from ..derivation_testing import frozen, uncached
+from ..derivation_testing import uncached
 from ..findings import rules
 from ..findings.derived import _estate, estate_findings, finding_key, read_gate, rule_of
 from ..findings.model import Finding, FindingRule
@@ -32,13 +33,6 @@ from ..security import Capability, Principal
 from ..tone import Tone
 from ..topology import derive_topology
 from .finding_examples import AT, Ago, Example, Examples, Raised, Stored
-
-try:
-    import time_machine
-except ImportError:  # pragma: no cover - a dev dependency, which the image does not carry
-    TIME_MACHINE = False
-else:
-    TIME_MACHINE = True
 
 EVERYTHING = Principal("test", "operator", frozenset(Capability))
 # Where the queue keeps a finding of a rule about the estate rather than a section's records.
@@ -160,7 +154,6 @@ def stated(rule: FindingRule, raised: Raised) -> tuple[Any, ...]:
     )
 
 
-@skipUnless(TIME_MACHINE, "the clock is held by time_machine, a development tool")
 class EveryRuleTests(TestCase):
     """Each rule raises what its examples say and nothing where they say
     nothing, and each finding it raises keeps every finding's promises: in
@@ -170,8 +163,7 @@ class EveryRuleTests(TestCase):
     that the reading would not raise, as if a failure read as nothing there."""
 
     def setUp(self):
-        self.enterContext(time_machine.travel(AT, tick=False))
-        self.enterContext(frozen(AT))
+        self.enterContext(clock_still(AT))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in RULE_MODULES:

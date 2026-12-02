@@ -6,12 +6,13 @@ and the back-channel logout event, and no `sid`.
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import jwt
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from hq.platform.api.tests.tokens import _KEY, ISSUER, KID, OTHER_KEY, _serving
 from hq.platform.application.linked_accounts import bind_sign_in, sign_in_subject
@@ -24,7 +25,7 @@ EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
 def _logout_token(key=_KEY, typ="logout+jwt", **overrides) -> str:
-    now = datetime.now(tz=UTC)
+    now = timezone.now()
     claims = {
         "iss": ISSUER,
         "aud": [CLIENT],
@@ -91,7 +92,7 @@ class BackchannelLogoutTests(TestCase):
         self.assertFalse(AuditLog.objects.filter(action=AuditLog.Action.LOGOUT).exists())
 
     def test_every_check_refuses_its_token_and_ends_nothing(self):
-        past = datetime.now(tz=UTC) - timedelta(minutes=5)
+        past = timezone.now() - timedelta(minutes=5)
         for case, token in (
             ("an ID token", _logout_token(typ="JWT")),
             ("an access token", _logout_token(typ="at+jwt")),

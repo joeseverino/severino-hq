@@ -1,9 +1,10 @@
 """An access token is held to the algorithm, issuer, audience and claims it is pinned to, with HQ's leeway."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import jwt
 from django.test import SimpleTestCase, override_settings
+from django.utils import timezone
 
 from hq.platform.application import tokens
 
@@ -16,7 +17,7 @@ from .tokens import _KEY, ISSUER, KID, RESOURCE, _serving, _token
 class AccessTokenClaimTests(SimpleTestCase):
     def test_a_token_just_expired_within_the_leeway_verifies(self):
         with _serving():
-            claims = tokens.verify(_token(exp=datetime.now(tz=UTC) - timedelta(seconds=10)))
+            claims = tokens.verify(_token(exp=timezone.now() - timedelta(seconds=10)))
 
         self.assertEqual(claims["client_id"], "example-automation")
 

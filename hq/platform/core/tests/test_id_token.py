@@ -1,10 +1,11 @@
 """A browser's ID token is checked as the machine API checks a token, against the keys HQ holds."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from unittest.mock import patch
 
 import jwt
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from hq.platform.api.tests.tokens import _KEY, ISSUER, KID, OTHER_KEY, _held, _serving
 from hq.platform.application import tokens
@@ -16,7 +17,7 @@ NONCE = "example-nonce"
 
 
 def _id_token(key=_KEY, typ="JWT", **overrides) -> str:
-    now = datetime.now(tz=UTC)
+    now = timezone.now()
     claims = {
         "iss": ISSUER,
         "aud": CLIENT,
@@ -46,7 +47,7 @@ class IdTokenTests(SimpleTestCase):
         self.assertEqual(self._verify(_id_token())["sub"], "example-person")
 
     def test_every_check_refuses_its_token(self):
-        past = datetime.now(tz=UTC) - timedelta(seconds=10)
+        past = timezone.now() - timedelta(seconds=10)
         for case, token in (
             ("another client", _id_token(aud="example-other")),
             ("another issuer", _id_token(iss="https://evil.example.test")),

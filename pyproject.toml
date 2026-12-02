@@ -382,8 +382,6 @@ tools = [
     "import-linter==2.17",
     "mypy==2.4.1",
     "ruff==0.17.6",
-    # Holds a test's clock still (test_record_life.py).
-    "time-machine==3.6.0",
     "types-jsonschema==4.26.0.20261006",
     # Lists the names nothing outside tests reads (audit:dead, [tool.vulture]).
     "vulture==2.16",

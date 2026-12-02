@@ -17,6 +17,7 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponse, HttpResponseNotModified
 from django.template import loader
+from django.utils import timezone
 from django.utils.cache import patch_vary_headers
 
 HEADER = "X-Fragment"
@@ -91,7 +92,7 @@ def presented(request: HttpRequest, derived_from: str | None) -> str | None:
     found = _VALIDATOR.match(request.headers.get("If-None-Match", ""))
     if found is None or derived_from is None or found[1] != derived_from:
         return None
-    if time.time() >= int(found[2]):
+    if timezone.now().timestamp() >= int(found[2]):
         return None
     return found[0]
 
@@ -102,7 +103,7 @@ def standing(derived_from: str | None, until: datetime | None = None, *, longest
 
     if derived_from is None:
         return None
-    limit = int(time.time()) + longest
+    limit = int(timezone.now().timestamp()) + longest
     return f'"{derived_from}-{min(limit, int(until.timestamp())) if until else limit}"'
 
 
