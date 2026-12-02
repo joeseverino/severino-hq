@@ -288,10 +288,10 @@ that unit out and one failure is one finding. `host.render_status` stays a
 reading of its own for what systemd cannot know: why a render failed, when the
 installed files were last confirmed, and whether Connect is syncing.
 
-A unit that fails does not wait for the next sweep: its `OnFailure=` starts the
-`units.read` job ([Deployment](Deployment.md#units)), which stores a read
-request for `host.unit` and rings the doorbell, so the next sweep reads that
-one kind.
+A unit that fails does not wait for the next sweep: `severino-hq-events.service`
+tells HQ its job ended failed ([Deployment](Deployment.md#units)), which stores
+a read request for `host.unit` and rings the doorbell, so the next sweep reads
+that one kind.
 
 `host.filesystem` is the space on each real filesystem of the machine
 (`SEVERINO_HOST_FILESYSTEMS`), one record per filesystem: where it is mounted,

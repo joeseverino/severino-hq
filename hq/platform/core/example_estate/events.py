@@ -9,7 +9,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
-from hq.domains.control_plane.observations.host import UNIT_FAILED, UNIT_KIND
+from hq.domains.control_plane.observations.host import UNIT_JOB, UNIT_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import readings
 from hq.platform.application.inbound_events import channel
@@ -30,8 +30,7 @@ EVENTS = (
     ),
     (InboundSource.WORKER, GITHUB, "pull_request", "example/site", timedelta(hours=3), (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
-    # Only a unit HQ ships tells of its own failure (its OnFailure=).
-    (InboundSource.HOST, "host", UNIT_FAILED, "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
+    (InboundSource.HOST, "host", f"{UNIT_JOB}.failed", "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
 )
 
 
@@ -76,7 +75,7 @@ def unread() -> None:
             len(EVENTS) + 2,
             InboundSource.HOST,
             "host",
-            UNIT_FAILED,
+            f"{UNIT_JOB}.failed",
             "severino-hq-secrets.service",
             lapsed,
             (UNIT_KIND,),

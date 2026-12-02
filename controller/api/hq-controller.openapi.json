@@ -6163,11 +6163,13 @@
         "enum": [
           "unit.job",
           "dependency_run",
+          "own_run",
           "docker.container"
         ],
         "x-enum-varnames": [
           "HostEventUnitJob",
           "HostEventDependencyRun",
+          "HostEventOwnRun",
           "HostEventDockerContainer"
         ]
       },

@@ -312,7 +312,7 @@ allowed_importers = [
 broken_contract_guidance = "Read a stored snapshot through facts (stored_snapshot, stored_snapshots, every_snapshot, kinds_tried); a write goes through inventory.record_inventory. A type annotation imports it under TYPE_CHECKING."
 
 [[tool.importlinter.contracts]]
-name = "Only the bridge's events action and HQ's own host jobs say an event happened, so no other door can force a read by claiming one"
+name = "Only the bridge's events action says an event happened, so no other door can force a read by claiming one; the host's jobs prune what was told"
 type = "protected"
 protected_modules = ["hq.platform.application.inbound"]
 allowed_importers = [

@@ -656,50 +656,6 @@ class ShippedUnitTests(TestCase):
                 self.assertNotIn("manage.py", unit.read_text())
 
 
-class UnitFailureTests(TestCase):
-    """A failed unit is an event of the host's, which asks for the machine's
-    units to be read, and for nothing else."""
-
-    def test_the_read_is_asked_for_and_the_doorbell_rung(self):
-        from hq.domains.control_plane.models import ReadRequest
-        from hq.domains.control_plane.observations.host import UNIT_KIND
-
-        from .. import cadence, sweep_verdict
-
-        with (
-            mock.patch.object(cadence, "_ring", return_value=True) as doorbell,
-            self.captureOnCommitCallbacks(execute=True),
-        ):
-            answer = outbound_work.run_for_host("units.read")
-
-        self.assertEqual(answer["state"], "succeeded")
-        doorbell.assert_called_once_with("controller")
-        self.assertEqual(list(ReadRequest.objects.values_list("connection_ref", "kind")), [("", UNIT_KIND)])
-        # Told as the host's event, once, under the job that told it.
-        from hq.domains.control_plane.models import InboundEvent
-
-        event = InboundEvent.objects.get()
-        self.assertEqual((event.provider, event.source, event.delivery_id), ("host", "host", answer["job"]))
-        # The sweep it causes reads that kind alone, whatever the cadence says.
-        with mock.patch.object(cadence, "sweep_interval", return_value=cadence.slowest_sweep_interval()):
-            from hq.platform.application.inventory_testing import whole_sweep
-
-            whole_sweep(age=timedelta(minutes=1))
-            verdict = sweep_verdict.sweep_due("example-controller")
-        self.assertEqual((verdict["due"], verdict["read"]["kinds"]), (True, [UNIT_KIND]))
-
-    def test_a_doorbell_that_cannot_be_rung_leaves_the_request_for_the_timer(self):
-        from hq.domains.control_plane.models import ReadRequest
-
-        from .. import cadence
-
-        with mock.patch.object(cadence, "_ring", return_value=False), self.captureOnCommitCallbacks(execute=True):
-            answer = outbound_work.run_for_host("units.read")
-
-        self.assertEqual(answer["state"], "succeeded")
-        self.assertEqual(ReadRequest.objects.count(), 1)
-
-
 class HostCadenceTests(TestCase):
     def test_the_hosts_own_work_declares_how_often_it_is_done(self):
         every = {work.name: work.every for work in outbound_work.host_work()}
@@ -708,7 +664,6 @@ class HostCadenceTests(TestCase):
             {every[name] for name in ("audit.prune", "content.sync", "registry.refresh", "sessions.clear")},
             {timedelta(days=1)},
         )
-        self.assertIsNone(every["units.read"])
 
     def test_work_that_takes_readings_is_done_as_often_as_its_most_often_read_reading(self):
         # Each kind read a clock of its own, none of them a day.

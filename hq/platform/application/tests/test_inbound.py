@@ -141,6 +141,24 @@ class ApplyEventsTests(TestCase):
                     self.assertEqual(InboundEvent.objects.get(event=f"unit.job.{result}", subject=subject).reads, reads)
                     self.assertEqual(self.ring.called, bool(reads))
 
+    def test_an_own_run_that_went_wrong_is_stored_and_asks_nothing(self):
+        """A job of HQ's own pass or run that failed, timed out or was
+        canceled: the read it would ask rings the controller, so a pass that
+        failed would ask the next."""
+
+        from hq.domains.control_plane.models import InboundEvent
+
+        for result in ("failed", "timeout", "canceled"):
+            with self.subTest(result=result):
+                answer = self.apply({"source": "host", "events": [{
+                    "provider": "host", "event": f"own_run.{result}", "subject": "severino-hq-controller.service",
+                    "delivery_id": f"job-4033-{result}", "received_at": "2026-11-26T12:00:00Z",
+                }]})  # fmt: skip
+
+                self.assertEqual((asked(), answer["asked"], answer["applied"]), ([], [], 1))
+                self.assertTrue(InboundEvent.objects.filter(event=f"own_run.{result}").exists())
+                self.assertFalse(self.ring.called)
+
     def test_a_cloudflare_alert_makes_its_reading_and_the_alert_history_due(self):
         """As the Worker forwards a Cloudflare notification: its alert_type,
         the account it fired for, and the body's digest as the delivery."""

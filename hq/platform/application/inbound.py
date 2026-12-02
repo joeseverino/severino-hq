@@ -1,7 +1,7 @@
 """The one door by which HQ is told something happened outside it.
 
-Every source reports through ``apply_events``: the listener on the Worker's
-socket over the bridge's ``events`` action, and HQ's own host jobs. Each
+Every source reports through ``apply_events``, over the bridge's ``events``
+action: the listener on the Worker's socket, and HQ's host's own events. Each
 event is stored once per delivery and makes due the readings its provider's
 ``INBOUND`` declaration names, through ``cadence.ask``, so a push is read in
 seconds rather than at the next sweep.
@@ -25,8 +25,8 @@ of its subject (``OutboundWork.reads_due``) is not stored at all; a
 reconnect asks every reading its source carries, bounded by the reconnect's
 own backoff and ``ask``'s one request per kind; a provider no declaration
 names, or a batch outside the contract's ``InboundBatch``, is refused whole. Only the bridge's action, which
-serves the controller's account alone on a 0700 socket, and the host's jobs
-may import this (``lint:imports``). The events table is the record of what
+serves the controller's account alone on a 0700 socket, may import this, and
+the host's jobs to prune what was told (``lint:imports``). The events table is the record of what
 was told, kept for the routine window; the reads an event asks are audited
 as asks.
 """

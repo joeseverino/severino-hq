@@ -39,10 +39,11 @@ func bus(t *testing.T) (source Source, opened chan chan *dbus.Signal) {
 }
 
 // Each job's end the contract names is told at once, by its unit's name and
-// the job's result, the dependency run's as its own event; a job that ended
-// any other way, one of HQ's own passes or runs, or a unit no reading of the
-// machine's units holds (a scope systemd makes and forgets, a socket's
-// instance for one connection), is not.
+// the job's result, the dependency run's and HQ's own passes' and runs' as
+// their own events; a job that ended any other way, one of HQ's own passes or
+// runs that ended done, or a unit no reading of the machine's units holds (a
+// scope systemd makes and forgets, a socket's instance for one connection),
+// is not.
 func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	source, opened := bus(t)
 	told, _ := watch(t, source)
@@ -64,6 +65,9 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 	signals <- jobRemovedSignal(4030, "example-ssh@8-2001:db8::1:22-2001:db8::7:40123.service", "done")
 	signals <- jobRemovedSignal(4031, "example-ssh@9-1201-0.service", "done")
 	signals <- jobRemovedSignal(4032, "example-ssh@10-4410-unknown.service", "done")
+	signals <- jobRemovedSignal(4033, host.ControllerUnit, "failed")
+	signals <- jobRemovedSignal(4034, host.GlanceUnit, "timeout")
+	signals <- jobRemovedSignal(4035, host.AutomationUnit, "canceled")
 
 	events := arrivals(t, arrived(t, told))
 	want := []struct {
@@ -73,9 +77,12 @@ func TestAJobsEndIsToldAsTheUnitsJob(t *testing.T) {
 		{runtime.HostEventUnitJob, "done", "example-pull@0123abc.service"},
 		{runtime.HostEventUnitJob, "failed", "example-pull@4567def.service"},
 		{runtime.HostEventDependencyRun, "done", host.RenovateUnit},
+		{"own_run", "failed", host.ControllerUnit},
+		{"own_run", "timeout", host.GlanceUnit},
+		{"own_run", "canceled", host.AutomationUnit},
 	}
 	if len(events) != len(want) {
-		t.Fatalf("told %+v, want each unit job's end and the dependency run's", events)
+		t.Fatalf("told %+v, want each unit job's end, the dependency run's and each own run's that went wrong", events)
 	}
 	for index, want := range want {
 		got := events[index]

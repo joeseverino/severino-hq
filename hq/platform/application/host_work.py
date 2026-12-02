@@ -20,10 +20,9 @@ lazy from django.db.models import Max
 
 from hq.platform.core.duties import Duty
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
-lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, InboundSource, OperationRequest
+lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.automation import LOGIN_KIND
-lazy from hq.domains.control_plane.observations.host import UNIT_FAILED
 lazy from hq.domains.jobs import runner
 lazy from hq.domains.jobs.models import LAPSE, Job, JobState
 lazy from hq.domains.jobs.runner import Failed
@@ -38,7 +37,7 @@ from .outbound_work import OutboundWork
 from .ui import counted
 lazy from . import approvals, automation_logins, outbound_work, public_registry
 lazy from .automation_adoption import prune_proposals
-lazy from .inbound import apply_events, prune_events
+lazy from .inbound import prune_events
 lazy from .public_registry import refresh
 
 
@@ -99,23 +98,6 @@ def _public_registry(_progress: Any, *, subject: str, principal: Any) -> dict[st
 def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
     del subject
     return automation_logins.ask_logins(principal, asked_in=progress.job_id)
-
-
-def _unit_state(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    """Tell HQ a unit on its machine failed, which has the controller read
-    the machine's units now.
-
-    The failed unit is not named and need not be. The reading says which.
-    """
-
-    del subject, principal
-    event = {
-        "provider": "host",
-        "event": UNIT_FAILED,
-        "delivery_id": progress.job_id,
-        "received_at": timezone.now().isoformat(),
-    }
-    return apply_events({"source": InboundSource.HOST, "events": [event]})
 
 
 # The search index drawn again from its records (``search_index.services.reproject``).
@@ -200,9 +182,8 @@ def _read_here() -> tuple[str, ...]:
 
 def outbound() -> tuple[OutboundWork, ...]:
     """Work with ``every`` is done on that cadence (``start_scheduled``).
-    Work without one is asked for by a unit of its own (``units.read``,
-    through ``OnFailure=``), by HQ when it learns something is due sooner, or
-    by HQ's start (``due_at_start``)."""
+    Work without one is started by HQ when it learns something is due
+    sooner, or by HQ's start (``due_at_start``)."""
 
     return (
         _own("audit.prune", "Log cleanup", prune_audit, every=DAILY),
@@ -213,5 +194,4 @@ def outbound() -> tuple[OutboundWork, ...]:
         _reading(public_registry.REFRESH, "Registry refresh", _public_registry, _read_here()),
         _own(REPROJECT, "Search reindex", _reproject, due_at_start=_reproject_due),
         _own("sessions.clear", "Session cleanup", _clear_sessions, every=DAILY),
-        _own("units.read", "Service check", _unit_state),
     )
