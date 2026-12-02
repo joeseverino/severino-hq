@@ -9,7 +9,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, F, JSONField, Q, Value, When
+from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, Value, When
 from django.utils import timezone
 lazy from django.conf import settings
 
@@ -35,7 +35,7 @@ from . import agent_access
 from .adoption import manages_through, observes_only
 from .conditions import DRIFTED, PROBLEMS, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import keep_stated, read_as, read_since, strike_removed
+from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
@@ -210,14 +210,8 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
 
 
 def peek_next_operation(*, capabilities: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
-    """Read the next compatible queued operation without leasing it."""
-    operations = (
-        OperationRequest.objects.select_related("resource")
-        .filter(state=OperationRequest.State.QUEUED)
-        .order_by("created_at")
-    )
-    operations = _compatible_operations(operations, capabilities)
-    operation = operations.first()
+    """Read the next operation a claim naming ``capabilities`` would take, without leasing it."""
+    operation = claimable(capabilities).first()
     if operation is None:
         return {"ok": True, "operation": None}
     result = _pending(operation)
@@ -379,11 +373,22 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
     )
     # The pause and a block stop what an agent already asked for, not only
     # what it asks next. Left queued, so lifting the brake resumes it.
-    operations = operations.exclude(agent_access.held_askers())
+    operations = operations.exclude(agent_access.held_askers()).exclude(_awaiting_read())
     operations = _compatible_operations(operations, capabilities)
     if profile is not None:
         operations = operations.exclude(other_profiles(profile))
     return operations
+
+
+def _awaiting_read() -> Q:
+    """A reconcile that applies only over a live record read since it was
+    queued (``over_live``), while no read has come. The read asked for as it
+    was queued comes due on its own (``sweep_verdict.sweep_due``), and the pass
+    that stores it takes the work as it ends."""
+
+    return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & ~Exists(
+        reads_since(OuterRef("resource__kind"), OuterRef("created_at"))
+    )
 
 
 @transaction.atomic
@@ -485,10 +490,7 @@ def _next_resolvable(operations):
     """
 
     for operation in operations:
-        standing = over_live(operation)
-        if standing is UNREAD:
-            continue
-        if standing:
+        if standing := over_live(operation):
             with own_operation(operation):
                 _end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
             continue
@@ -509,13 +511,10 @@ def _unstarted(operation: OperationRequest, message: str, reason: str) -> dict[s
     return {"ok": False, "message": message, "reason": reason}
 
 
-# ``over_live``'s answer for a reconcile whose kind has not been read since it was queued.
-UNREAD = "unread"
-
-
 def over_live(operation: OperationRequest) -> str:
     """Why a reconcile that carries the copy it replaces may not be applied,
-    ``UNREAD`` while no read since it was queued can say, or "" when it may.
+    or "" when it may. A claim is offered one only once its kind was read
+    since it was queued (``claimable``).
 
     The apply writes HQ's whole copy over the live record, so it is held to the
     change that queued it: a live record changed in between would be
@@ -528,8 +527,6 @@ def over_live(operation: OperationRequest) -> str:
     resource = operation.resource
     if operation.input.get("generation") != resource.generation:
         return "HQ's copy changed"
-    if not read_since(resource.kind, operation.created_at):
-        return UNREAD
     if not read_as(resource.kind, replaced, resource.spec):
         return "Changed outside HQ"
     return ""

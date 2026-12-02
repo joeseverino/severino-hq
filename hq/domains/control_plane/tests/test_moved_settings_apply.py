@@ -22,6 +22,7 @@ from hq.platform.application.certificates import UploadCertificateCommand, store
 from hq.platform.application.controller import claim_next_operation, schedule_automatic_operations
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
 from hq.platform.application.inventory_testing import whole_sweep
+from hq.platform.application.resource_operations import REPLACES
 from hq.platform.application.security import cli_principal
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
@@ -291,24 +292,42 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         for kind in PROVIDERS:
             for action in OperationRequest.Action.values:
                 with self.subTest(kind=kind, action=action):
-                    OperationRequest.objects.all().delete()
-                    ManagedResource.objects.all().delete()
                     # Its settings moved, and work of ``action`` waits on it.
-                    resource = declare("example-record", kind, generation=2, observed_generation=1)
-                    OperationRequest.objects.create(
-                        resource=resource,
-                        action=action,
-                        requested_actor="example",
-                        requested_interface="cli",
-                        input={"generation": resource.generation},
-                    )
-                    for _ in range(5):
-                        if not self.controller_pass():
-                            break
-                    else:
-                        self.fail("Every pass found work.")
+                    self.waiting(kind, action)
 
-                    self.assertEqual(cadence.pass_due(), "")
+                    self.assert_settles()
+
+    def test_a_reconcile_that_waits_on_a_read_of_its_record(self):
+        """An apply held to the live record as it was read waits for a read,
+        which no pass is due for until it was asked."""
+
+        for kind in PROVIDERS:
+            with self.subTest(kind=kind):
+                resource = self.waiting(kind, RECONCILE, replaces=True)
+
+                self.assert_settles()
+                self.assertEqual(resource.operations.get().state, OperationRequest.State.QUEUED)
+
+    def waiting(self, kind, action, *, replaces=False):
+        OperationRequest.objects.all().delete()
+        ManagedResource.objects.all().delete()
+        resource = declare("example-record", kind, generation=2, observed_generation=1)
+        OperationRequest.objects.create(
+            resource=resource,
+            action=action,
+            requested_actor="example",
+            requested_interface="cli",
+            input={"generation": resource.generation, **({REPLACES: dict(resource.spec)} if replaces else {})},
+        )
+        return resource
+
+    def assert_settles(self):
+        for _ in range(5):
+            if not self.controller_pass():
+                break
+        else:
+            self.fail("Every pass found work.")
+        self.assertEqual(cadence.pass_due(), "")
 
     @staticmethod
     def controller_pass():

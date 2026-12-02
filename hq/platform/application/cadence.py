@@ -546,8 +546,8 @@ def pass_due() -> str:
     """
 
     now = timezone.now()
-    # What a controller's claim would take: a playbook's run, or work an agent
-    # held back, is no controller's to start.
+    # What a controller's claim would take: a playbook's run, work an agent
+    # held back, or an apply waiting on a read is no controller's to start.
     if claimable(enabled_controller_actions()).exists():
         return "Work is queued."
     if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():

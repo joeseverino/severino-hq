@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
 
@@ -501,10 +502,11 @@ def read_as(kind: str, replaced: dict[str, Any], current: dict[str, Any]) -> boo
     return found is not None and not _differences(kind, replaced, found)
 
 
-def read_since(kind: str, moment: datetime) -> bool:
-    """Whether a read of ``kind`` answered at or after ``moment``."""
+def reads_since(kind: Any, moment: Any) -> QuerySet[ProviderInventory]:
+    """The read of ``kind`` that answered at or after ``moment``, if one did;
+    either may be an outer reference, for a query over many."""
 
-    return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment).exists()
+    return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment)
 
 
 def strike_removed(kind: str, spec: dict[str, Any]) -> None:
