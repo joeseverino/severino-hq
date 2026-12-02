@@ -352,7 +352,9 @@ Four rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
-  holds no other writer back. It reads one snapshot, so what it decides
+  holds no other writer back. The controller's report is one such
+  transaction for what it records and one for each step derived from that
+  (`sweep.record_sweep`), so a writer waits for a step, never the report. It reads one snapshot, so what it decides
   without writing is consistent too. Where another writer committed after that
   snapshot, what it decided may be stale: it never commits, and runs again
   holding the lock from the start (`hq/platform/core/sqlite`). A

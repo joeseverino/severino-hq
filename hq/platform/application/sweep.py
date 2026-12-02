@@ -1,17 +1,17 @@
 """Recording what the controller found, and taking on what it may.
 
-Two steps that must happen together and belong to different owners:
+Two steps of one report that belong to different owners:
 `inventory` stores a sweep, `zones` knows which of its records fall inside a
 domain HQ is responsible for. Either reaching into the other makes the two
 import each other, so the composition lives above both.
 """
 
 import logging
+from functools import partial
 from typing import Any
 
-from django.db import transaction
-
 from hq.platform.core import bindings
+from hq.platform.core.database import serialized
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
@@ -37,16 +37,18 @@ logger = logging.getLogger("severino.sweep")
 ADOPT = "infrastructure.resource.adopt"
 
 
-# Held here because the guarantee is about the pair: a failure partway through
-# adopting takes the stored sweep with it rather than leave declarations
-# describing a world nothing recorded.
-@transaction.atomic
+# Each step is a transaction of its own that holds SQLite's write lock only
+# from its first write (``database.serialized``), so a person's write waits at
+# most for one step, never for the whole sweep. The stored sweep commits first:
+# every step after it derives from what is stored, and the next sweep derives
+# it again, so one that fails leaves declarations that describe a recorded
+# world, behind by at most one sweep.
 def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, Any]:
     """Store a controller sweep, then adopt what it revealed."""
 
     report = admission(admitted)
     principal = report.principal
-    result = record_inventory(payload, controller_id=report.controller_id, asked=askers(payload))
+    result = serialized(partial(record_inventory, payload, controller_id=report.controller_id, asked=askers(payload)))
     # After the sweep is stored: adoption reads each spec back out of the
     # records just recorded, so every declaration it writes starts equal to
     # what the controller found and the first reconcile is a no-op.
@@ -59,40 +61,40 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # the records on, as an adoption a person asks for says who did.
     with bindings.audit_operation(operation=ADOPT, principal=principal):
         for kind in _adoptable_kinds():
-            adopted += adopt_discovered(kind, principal=principal)["adopted"]
+            adopted += serialized(partial(adopt_discovered, kind, principal=principal))["adopted"]
         # Records last, and separately, because they are the one kind whose
         # adoption is scoped by something other than the credential: a record
         # belongs to a domain, so `zones` takes the ones inside domains HQ holds.
         # Run after the loop above so a zone adopted moments ago already counts,
         # otherwise its records would wait a whole sweep for no reason.
-        adopted += adopt_discovered_records(principal=principal)["adopted"]
+        adopted += serialized(partial(adopt_discovered_records, principal=principal))["adopted"]
     # The adopted playbooks' records, as the catalog adopted now says.
     with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=principal):
-        automation_adoption.derive_records(principal=principal)
+        serialized(partial(automation_adoption.derive_records, principal=principal))
     # What each host section derives from the readings just stored, and a
     # playbook source whose branch moved is scanned again.
     for descriptor in host_sections.HOST_DOMAINS:
         if descriptor.swept:
-            host_sections.load(descriptor.swept)(payload.keys(), principal=principal)
+            serialized(partial(host_sections.load(descriptor.swept), payload.keys(), principal=principal))
     if REPOSITORY_KIND in payload:
         # HQ's own act too, so the scan's rows say HQ asked for it.
         with bindings.audit_operation(operation=SCAN, principal=principal):
-            scan_when_due(principal=principal)
+            serialized(partial(scan_when_due, principal=principal))
     # And everything already declared that the sweep just found unchanged, so
     # a declaration nothing touched still reads as observed.
-    confirmed = confirm_observed(payload)
+    confirmed = serialized(partial(confirm_observed, payload))
     # And the containers the sweep no longer lists at all, which were deleted.
-    retired = retire_departed(payload)
-    settle_read_requests()
+    retired = serialized(partial(retire_departed, payload))
+    serialized(settle_read_requests)
     # What HQ reads of itself, kept onto the release production just went
     # live with, once the readings are newer than it.
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
         with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
-            release_snapshots.settle()
+            serialized(release_snapshots.settle)
     # An image or a digest the containers just stored name and HQ has not
     # read is read in minutes, not tomorrow.
     if (CONTAINER_KIND in payload or IMAGE_KIND in payload) and registry_due():
-        ask(reads=(REGISTRY_IMAGE_KIND,))
+        serialized(partial(ask, reads=(REGISTRY_IMAGE_KIND,)))
     _note_open_problems()
     return {**result, "adopted": adopted, "confirmed": confirmed, "retired": retired}
 
@@ -103,8 +105,7 @@ def _note_open_problems() -> None:
 
     try:
         if look_due():
-            with transaction.atomic():
-                problems.note_open_problems()
+            serialized(problems.note_open_problems)
     except Exception:  # a look that fails must not lose the report
         logger.exception("The open problems could not be recorded after a report.")
 
