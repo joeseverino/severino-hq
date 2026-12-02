@@ -228,6 +228,38 @@ class OnlyWhatNeedsApplyingIsDueTests(_Estate):
         self.assertEqual(asked(), few)
 
 
+class APressAppliesTheRecordAsItStandsTests(_Estate):
+    def test_over_an_agent_s_apply_held_while_the_record_moved_on(self):
+        """Work waiting at an older generation would apply what the record no
+        longer says, so it answers no ask for the record as it stands."""
+
+        AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
+        self.proxy()
+        self.settle()
+        resource = ManagedResource.objects.get(key="example-proxy")
+        held = OperationRequest.objects.create(
+            resource=resource,
+            action=RECONCILE,
+            requested_actor="example-agent",
+            requested_interface="mcp",
+            input={"generation": resource.generation},
+        )
+        ManagedResource.objects.filter(pk=resource.pk).update(generation=F("generation") + 1)
+
+        result = execute_capability(
+            "infrastructure.resource.reconcile",
+            {"idempotency_key": "example-press", "reason": "Stated reason for the change."},
+            principal=cli_principal(),
+            target="example-proxy",
+        )
+
+        self.assertTrue(result["ok"], result)
+        waiting = OperationRequest.objects.get(resource=resource, action=RECONCILE, state__in=("queued", "claimed"))
+        self.assertNotEqual(waiting.pk, held.pk)
+        self.assertEqual(waiting.input["generation"], resource.generation + 1)
+        self.assertEqual(waiting.requested_actor, cli_principal().actor)
+
+
 class AWriteStartsAPassAtOnceTests(_Estate):
     """A write through a capability rings as it commits, rather than at the next minute's ask."""
 
@@ -318,7 +350,7 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
 
     def test_an_agent_s_apply_held_by_the_pause_while_its_record_moved_on(self):
         """Held at the generation the agent asked for, and the record changed
-        since: what holds it holds the record's apply too."""
+        since: the schedule's apply of the record as it stands takes its place."""
 
         AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
         for kind in PROVIDERS:

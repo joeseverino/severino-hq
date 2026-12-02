@@ -14,10 +14,11 @@ from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
 from django.db import transaction
 from django.db.models import Q, QuerySet
+from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy
 lazy from hq.platform.core.attribution import own_operation
@@ -46,6 +47,7 @@ from .infrastructure import (
 from .moments import Span
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
+from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
@@ -268,8 +270,9 @@ _WAITS = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
     """The operation each ask to queue is answered with instead of a new one,
     by its key: the one queued for its key, else one of its action that waits
-    on its record. One query for any number, so a caller asking what it would
-    queue (``controller.schedules``) asks what ``enqueue`` does."""
+    on its record and still answers an ask for the record as it stands
+    (``_answers``). One query for any number, so a caller asking what it
+    would queue (``controller.schedules``) asks what ``enqueue`` does."""
 
     asked = list(asks)
     match = Q(idempotency_key__in=[key for _resource, _action, key in asked])
@@ -280,10 +283,22 @@ def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
     once = {operation.idempotency_key: operation for operation in found}
     waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in _WAITS}
     return {
-        key: answer
-        for resource, action, key in asked
-        if (answer := once.get(key) or (waits.get((resource.pk, action)) if resource is not None else None))
+        key: answer for resource, action, key in asked if (answer := once.get(key) or _answers(waits, resource, action))
     }
+
+
+def _answers(
+    waits: dict[tuple[Any, str], OperationRequest], resource: ManagedResource | None, action: str
+) -> OperationRequest | None:
+    """The work of ``action`` waiting on ``resource`` where it answers an ask
+    for the record as it stands: work under way does, since nothing runs
+    beside it, and queued work does while what it applies leaves the
+    record's last change applied."""
+
+    waiting = waits.get((resource.pk, action)) if resource is not None else None
+    if waiting is None or waiting.state == OperationRequest.State.CLAIMED:
+        return waiting
+    return None if resource.applied_at(waiting.input.get("generation")) is Applied.BEHIND else waiting
 
 
 def enqueue(
@@ -294,7 +309,7 @@ def enqueue(
     flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits, and once for ``once``, filed as a step of ``flow`` where
+    while one waits that answers it (``answering``), and once for ``once``, filed as a step of ``flow`` where
     one is given. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
@@ -308,12 +323,30 @@ def enqueue(
     resource, fields = prepare()
     if active := answering([(resource, action, key)]).get(key):
         return active, False
+    _supersede(resource, action)
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
     if created and flow is not None:
         flow.file(operation)
     return operation, created
+
+
+# What queued work an ask for its record as it stands replaced says it ended as.
+SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
+
+
+def _supersede(resource: ManagedResource, action: str) -> None:
+    """End the work of ``action`` queued on ``resource`` that answers no ask
+    for it as it stands (``answering``), so the ask is queued in its place,
+    row by row so each end is audited as the ask's."""
+
+    now = timezone.now()
+    for operation in resource.operations.select_for_update().filter(action=action, state=OperationRequest.State.QUEUED):
+        operation.state = OperationRequest.State.CANCELLED
+        operation.completed_at = now
+        operation.result = dict(SUPERSEDED)
+        operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
 
 
 def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str, Any]:
