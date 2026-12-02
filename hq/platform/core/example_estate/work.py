@@ -112,13 +112,16 @@ _PATH_EVERY = timedelta(hours=1)
 
 
 def _declared(name: str) -> dict[str, str]:
-    """Each key the unit file ``name`` under deploy/systemd sets, its first value."""
+    """Each key the unit file ``name`` under deploy/systemd sets, its first
+    value; an instance's from its template, with its instance for ``%i``."""
 
+    base, at, rest = name.partition("@")
+    instance, _, kind = rest.rpartition(".")
     found: dict[str, str] = {}
-    for line in (unit_timers.SYSTEMD / name).read_text().splitlines():
+    for line in (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at else name)).read_text().splitlines():
         key, sep, value = line.partition("=")
         if sep and not key.startswith("#"):
-            found.setdefault(key.strip(), value.strip())
+            found.setdefault(key.strip(), value.strip().replace("%i", instance))
     return found
 
 
@@ -137,9 +140,15 @@ def _shipped() -> list[dict]:
     """systemd's word on each unit deploy/systemd ships, each titled by its
     unit file: a timer or path waiting, the service it starts done when it
     last started it, any other service running, a socket listening and a
-    mount mounted. A template stands only as the instance a starter names."""
+    mount mounted. A template stands only as the instance a starter names or
+    a drop-in wants."""
 
     files = sorted(path.name for path in unit_timers.SYSTEMD.iterdir() if path.is_file() and "@." not in path.name)
+    files += sorted(
+        wanted
+        for drop_in in unit_timers.SYSTEMD.glob("*.d/*.conf")
+        for wanted in _declared(str(drop_in.relative_to(unit_timers.SYSTEMD))).get("Wants", "").split()
+    )
     loaded = {"load": "loaded", "read_at": stamp()}
     up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
     found, started = [], {}
@@ -161,9 +170,7 @@ def _shipped() -> list[dict]:
         elif name.endswith(".mount"):
             found.append({**up, "unit": name, "title": title, "sub": "mounted"})
     for service, last in started.items():
-        base, _, instance = service.partition("@")
-        template = f"{base}@.service" if instance else service
-        title = _declared(template).get("Description", "").replace("%i", instance.removesuffix(".service"))
+        title = _declared(service).get("Description", "")
         found.append(
             {
                 **loaded,

@@ -183,6 +183,15 @@
       loop_control:
         label: "{{ item.item }}"
 
+    # An instance a shipped drop-in wants has no file of its own to enable:
+    # what wants it starts it at boot, and this on an install. What starts a
+    # controller pass is again left to hq-host.
+    - name: Start every instance the release's units want
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+      loop: "{{ wanted | difference(pass_starters) }}"
+
     # A run queued while host.json named no automation entry rang a doorbell
     # that started a worker that took nothing, and nothing rings it again. The
     # worker ends at once when nothing waits.

@@ -597,16 +597,16 @@ func TestHostRootsAndTheOpCLIAreLent(t *testing.T) {
 
 func TestReportedIsEveryUnitWithAStateOfItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "a-.service.d"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "paths.target.d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"a.service":                   "",
-		"job@.service":                "",
-		"a.timer":                     "[Timer]\nUnit=job@one.service\n",
-		"b.timer":                     "[Timer]\nUnit=other@one.service\n",
-		"a.path":                      "[Path]\nUnit=a.service\n",
-		"a-.service.d/10-failed.conf": "[Unit]\nOnFailure=job@two.service  job@.service job@$(id).service a.service\n",
+		"a.service":                    "",
+		"job@.service":                 "",
+		"a.timer":                      "[Timer]\nUnit=job@one.service\n",
+		"b.timer":                      "[Timer]\nUnit=other@one.service\n",
+		"a.path":                       "[Path]\nUnit=a.service\n",
+		"paths.target.d/10-wants.conf": "[Unit]\nWants=job@two.service  job@.service job@$(id).service a.service\n",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {

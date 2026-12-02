@@ -2245,7 +2245,7 @@ source.
 ### The automation worker on the host
 
 On a host the worker runs as the glance does, a oneshot unit a path starts.
-HQ's doorbell, `severino-hq-automation.path`, starts
+HQ's doorbell, `severino-hq-ring@automation.path`, starts
 `severino-hq-automation.service`, and a 15-minute timer is its floor. Root's
 `hq-host automation` (`controller/host/automation.go`) launches it as a
 controller pass is launched, in short-lived containers of its own image

@@ -8,6 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
+from typing import get_args
 from unittest import mock
 
 from django.conf import settings
@@ -573,34 +574,36 @@ class PassDueTests(TestCase):
 class ControllerTimerTests(SimpleTestCase):
     def test_each_doorbell_is_the_one_its_path_unit_waits_on(self):
         """HQ is told only where the controller's doorbell is, and rings the
-        others beside it: each must be the file its path unit on the host
-        waits to exist, and the service that unit starts removes it before it
-        works, so a ring while it runs starts it again when it ends."""
+        others beside it: each must be the file its instance of the ring path
+        waits to exist, an instance paths.target wants, and the service that
+        instance starts removes it before it works, so a ring while it runs
+        starts it again when it ends."""
 
         units = Path(settings.BASE_DIR) / "deploy/systemd"
 
-        def setting(unit: str, key: str) -> str | None:
+        def setting(unit: str, key: str, instance: str = "") -> str | None:
             values = [
-                line.removeprefix(f"{key}=")
+                line.removeprefix(f"{key}=").replace("%i", instance)
                 for line in (units / unit).read_text().splitlines()
                 if line.startswith(f"{key}=")
             ]
             self.assertLessEqual(len(values), 1, (unit, key))
             return values[0] if values else None
 
-        directories = set()
-        for ring in cadence.DOORBELLS:
-            path = f"severino-hq-{ring}.path"
-            with self.subTest(unit=path), tempfile.TemporaryDirectory() as directory:
-                with override_settings(SEVERINO_CONTROLLER_DOORBELL=str(Path(directory) / "controller-doorbell")):
+        wanted = (setting("paths.target.d/severino-hq-ring.conf", "Wants") or "").split()
+        rings = get_args(cadence.Doorbell.__value__)
+        self.assertEqual(sorted(wanted), sorted(f"severino-hq-ring@{ring}.path" for ring in rings))
+        for ring in rings:
+            with self.subTest(ring=ring), tempfile.TemporaryDirectory() as directory:
+                doorbell = Path(directory) / "controller-doorbell"
+                with override_settings(SEVERINO_CONTROLLER_DOORBELL=str(doorbell)):
                     self.assertTrue(cadence._ring(ring))
                 (rung,) = Path(directory).iterdir()
-                watched = Path(setting(path, "PathExists") or "")
+                watched = Path(setting("severino-hq-ring@.path", "PathExists", ring) or "")
                 self.assertEqual(watched.name, rung.name)
-                self.assertIsNone(setting(path, "PathChanged"))
-                self.assertEqual(setting(str(setting(path, "Unit")), "ExecStartPre"), f"/bin/rm -f {watched}")
-                directories.add(watched.parent)
-        self.assertEqual(len(directories), 1, directories)
+                self.assertIsNone(setting("severino-hq-ring@.path", "PathChanged"))
+                service = str(setting("severino-hq-ring@.path", "Unit", ring))
+                self.assertEqual(setting(service, "ExecStartPre"), f"/bin/rm -f {watched}")
 
 
 class DefaultCadenceTests(TestCase):

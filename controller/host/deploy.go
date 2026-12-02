@@ -457,6 +457,9 @@ func (d *Deployer) hold(ctx context.Context) ([]string, func(), error) {
 		return nil, nil, err
 	}
 	shipped, err := Shipped(d.UnitDir())
+	if err == nil {
+		shipped, err = Reported(d.UnitDir(), shipped)
+	}
 	if err != nil {
 		release()
 		return nil, nil, err

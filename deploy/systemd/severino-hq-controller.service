@@ -13,7 +13,9 @@ User=root
 # to write there, and what root runs should not be writable by what deploys.
 WorkingDirectory=/usr/local/lib/severino-hq
 # Removed before the pass asks for its work, so a ring while it runs stands,
-# and its path unit starts the next pass when this ends.
+# and its path unit starts the next pass when this ends. The pass hears that
+# ring too, through the doorbell's directory lent read-only, and claims the
+# work at once beside its sweep; the pass this starts then finds nothing due.
 ExecStartPre=/bin/rm -f /run/severino-hq/controller-doorbell
 ExecStart=/usr/local/lib/severino-hq/deploy/bin/hq-host controller --apply
 # A pass is seconds to a few minutes. A oneshot has no start timeout of its own, and one

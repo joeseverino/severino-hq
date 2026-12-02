@@ -305,7 +305,7 @@ func TestADeployThatFailsKeepsTheStandingReleasesImages(t *testing.T) {
 
 func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
 	f := newFakeHost(t)
-	f.active = []string{"severino-hq-secrets.timer", "severino-hq-controller.path"}
+	f.active = []string{"severino-hq-secrets.timer", "severino-hq-ring@controller.path"}
 	if err := f.machine.Record(running); err != nil {
 		t.Fatal(err)
 	}
@@ -335,14 +335,14 @@ func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
 	f.before(t, "docker create --pull never "+imageID, setups[0])
 	f.before(t, setups[0], "systemctl restart "+hostcore.WebUnit)
 	f.before(t, "systemctl restart "+hostcore.WebUnit, setups[1])
-	f.before(t, setups[1], "systemctl start severino-hq-controller.path")
+	f.before(t, setups[1], "systemctl start severino-hq-ring@controller.path")
 	for _, setup := range setups {
 		if !strings.Contains(setup, " "+runnerImage+" ") {
 			t.Errorf("the setup ran in something other than the verified runner: %s", setup)
 		}
 	}
 	// The release just installed is verified before the deploy ends.
-	f.before(t, "systemctl start severino-hq-controller.path", "systemctl start "+DriftUnit)
+	f.before(t, "systemctl start severino-hq-ring@controller.path", "systemctl start "+DriftUnit)
 }
 
 // A controller pass reads the state of every unit HQ ships, so whatever ends
@@ -351,14 +351,14 @@ func TestAHealthyReleaseIsSyncedInstalledAndReleasesTheHold(t *testing.T) {
 // hold lasts, and its path unit starts a pass the moment it is up. The
 // setup's playbook starts the held units of a release that stands.
 func TestNoControllerPassStartsBeforeTheHeldUnitsItReads(t *testing.T) {
-	starter := "systemctl start severino-hq-controller.path"
+	starter := "systemctl start severino-hq-ring@controller.path"
 	startsHeld := func(call string) bool {
 		return call == "systemctl start severino-hq-secrets.timer" || isSetup(call) && !strings.Contains(call, " --check ") && !strings.Contains(call, " --tags ")
 	}
 	for name, fails := range map[string]bool{"stands": false, "rolled back": true} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeHost(t)
-			f.active = []string{"severino-hq-controller.path", "severino-hq-secrets.timer"}
+			f.active = []string{"severino-hq-ring@controller.path", "severino-hq-secrets.timer"}
 			if err := f.machine.Record(running); err != nil {
 				t.Fatal(err)
 			}

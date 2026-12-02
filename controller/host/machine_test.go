@@ -214,7 +214,8 @@ func newFakeHost(t *testing.T) *fakeHost {
 	f.ship("severino-hq-secrets.service.d/10-root-owned-exec.conf", "[Service]\n")
 	f.ship("severino-hq-secrets.timer", "[Timer]\nOnBootSec=30s\n")
 	f.ship("severino-hq-controller.service", "[Service]\nExecStart=/bin/true\n")
-	f.ship("severino-hq-controller.path", "[Path]\nPathExists=/run/severino-hq/controller-doorbell\nUnit=severino-hq-controller.service\n")
+	f.ship("severino-hq-ring@.path", "[Path]\nPathExists=/run/severino-hq/%i-doorbell\nUnit=severino-hq-%i.service\n")
+	f.ship("paths.target.d/severino-hq-ring.conf", "[Unit]\nWants=severino-hq-ring@controller.path\n")
 	f.ship("severino-hq-connect.conf.example", "[Service]\n")
 	if err := os.MkdirAll(filepath.Join(lib, "deploy", "tmpfiles"), 0o755); err != nil {
 		t.Fatal(err)
@@ -333,8 +334,9 @@ func TestShippedIsWhatSystemdReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"severino-hq-controller.path",
+		"paths.target.d/severino-hq-ring.conf",
 		"severino-hq-controller.service",
+		"severino-hq-ring@.path",
 		"severino-hq-secrets.service",
 		"severino-hq-secrets.service.d/10-root-owned-exec.conf",
 		"severino-hq-secrets.timer",

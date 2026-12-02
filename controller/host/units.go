@@ -68,42 +68,65 @@ func Shipped(dir string) ([]string, error) {
 // Verified is the path of every unit under dir that `systemd-analyze verify`
 // is given, by the setup before it installs a unit and by CI's lint:units
 // alike: the whole set loads together, so an ordering cycle between two of
-// them is found. Each unit's drop-ins load with it.
-func Verified(dir string, shipped []string) []string {
+// them is found. Each unit's drop-ins load with it. A template a shipped unit
+// names an instance of is verified as those instances, which verify finds by
+// their template (systemd-analyze(1)), so each %i is the one systemd runs.
+func Verified(dir string, shipped []string) ([]string, error) {
+	reported, err := Reported(dir, shipped)
+	if err != nil {
+		return nil, err
+	}
 	var units []string
 	for _, name := range shipped {
-		if !strings.Contains(name, "/") {
-			units = append(units, filepath.Join(dir, name))
+		if strings.Contains(name, "/") {
+			continue
+		}
+		instances := slices.DeleteFunc(slices.Clone(reported), func(unit string) bool { return template(unit) != name })
+		if len(instances) == 0 {
+			instances = []string{name}
+		}
+		for _, unit := range instances {
+			units = append(units, filepath.Join(dir, unit))
 		}
 	}
-	return units
+	return units, nil
 }
 
-// passStarters is each shipped timer and path unit under dir that starts a
-// controller pass: the unit its Unit= names, or else the service of its own
-// name, as systemd reads it (systemd.timer(5), systemd.path(5)).
+// passStarters is each shipped timer and path unit under dir, an instance of
+// a template among them, that starts a controller pass: the unit its Unit=
+// names, its instance for %i, or else the service of its own name, as
+// systemd reads it (systemd.timer(5), systemd.path(5)).
 func passStarters(dir string) ([]string, error) {
 	shipped, err := Shipped(dir)
 	if err != nil {
 		return nil, err
 	}
+	reported, err := Reported(dir, shipped)
+	if err != nil {
+		return nil, err
+	}
 	var starters []string
-	for _, name := range shipped {
+	for _, name := range reported {
 		base, found := strings.CutSuffix(name, ".timer")
 		if !found {
 			base, found = strings.CutSuffix(name, ".path")
 		}
-		if !found || strings.Contains(name, "/") {
+		if !found {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		file, argument := name, ""
+		if instance(name) {
+			file = template(name)
+			_, argument, _ = strings.Cut(base, "@")
+		}
+		data, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {
 			return nil, err
 		}
 		started := base + ".service"
 		for line := range strings.Lines(string(data)) {
 			if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Unit="); ok {
-				started = strings.TrimSpace(value)
+				started = strings.ReplaceAll(strings.TrimSpace(value), "%i", argument)
 			}
 		}
 		if started == ControllerUnit {

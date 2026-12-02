@@ -588,51 +588,31 @@ def ring_when_due() -> datetime | None:
 # HQ's playbook worker, which claims a run over the bridge.
 type Doorbell = Literal["controller", "glance", "automation"]
 
-# Each doorbell's file beside the controller's, which is the one HQ is told of
-# (empty: that file itself); the unit on the host that starts each worker
-# waits for its file.
-DOORBELLS: dict[Doorbell, str] = {
-    "controller": "",
-    "glance": "glance-doorbell",
-    "automation": "automation-doorbell",
-}
-
 
 def _ring(doorbell: Doorbell) -> bool:
     """Touch ``doorbell``'s file, telling the host there is work and nothing else.
 
-    The worker it starts pulls the work its usual way, so forged, deleted or
+    HQ is told where the controller's is; each other is ``<doorbell>-doorbell``
+    beside it, as the host's ``severino-hq-ring@.path`` waits for it. The
+    worker it starts pulls the work its usual way, so forged, deleted or
     replayed, the worst a ring causes is a run that finds nothing. Best effort:
     asking never depends on the host filesystem.
     """
 
     path = _path("SEVERINO_CONTROLLER_DOORBELL", "controller-doorbell")
     try:
-        _touch(path.with_name(DOORBELLS[doorbell]) if DOORBELLS[doorbell] else path)
+        _touch(path if doorbell == "controller" else path.with_name(f"{doorbell}-doorbell"))
     except OSError:
         return False
     return True
 
 
-def _ring_controller() -> None:
-    # On the keeper's thread, so whether a pass is due is asked off the
-    # request, and asks that commit together are one ask.
-    ask_soon()
+def _rung(doorbell: Doorbell) -> Callable[[], object]:
+    """What rings ``doorbell`` as asks commit: the controller's on the keeper's
+    thread, so whether a pass is due is asked off the request, and asks that
+    commit together are one ask."""
 
-
-def _ring_glance() -> None:
-    _ring("glance")
-
-
-def _ring_automation() -> None:
-    _ring("automation")
-
-
-_RINGS: dict[Doorbell, Callable[[], None]] = {
-    "controller": _ring_controller,
-    "glance": _ring_glance,
-    "automation": _ring_automation,
-}
+    return ask_soon if doorbell == "controller" else partial(_ring, doorbell)
 
 
 # The doorbells the capability running now has asked for, which the runner
@@ -656,7 +636,7 @@ def ringing() -> Iterator[set[Doorbell]]:
     with _asked.set(asked):
         yield asked
     for doorbell in sorted(asked):
-        transaction.on_commit(_RINGS[doorbell], robust=True)
+        transaction.on_commit(_rung(doorbell), robust=True)
 
 
 def _ring_on_commit(doorbell: Doorbell) -> None:
@@ -665,7 +645,7 @@ def _ring_on_commit(doorbell: Doorbell) -> None:
     else:
         # Outside a capability (the boot, the controller's report): rung as
         # the caller's transaction commits, or at once outside one.
-        transaction.on_commit(_RINGS[doorbell], robust=True)
+        transaction.on_commit(_rung(doorbell), robust=True)
 
 
 # Where HQ's start keeps each reading kind's ``ObservationSpec.fingerprint`` as

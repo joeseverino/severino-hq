@@ -270,7 +270,12 @@ func verified(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	for _, path := range host.Verified(args[0], shipped) {
+	verified, err := host.Verified(args[0], shipped)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	for _, path := range verified {
 		fmt.Fprintln(stdout, path)
 	}
 	return 0

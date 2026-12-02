@@ -128,15 +128,15 @@ func TestTheImageMakesWhatTheLayoutNames(t *testing.T) {
 // started stops.
 func TestARefreshDuringAGlanceStartsTheNext(t *testing.T) {
 	systemd := filepath.Join("..", "..", "deploy", "systemd")
-	path := filepath.Join(systemd, "severino-hq-glance.path")
+	path := filepath.Join(systemd, "severino-hq-ring@.path")
 	doorbell := hostcore.RunDir + "/glance-doorbell"
-	if got := unitValue(t, path, "PathExists"); got != doorbell {
+	if got := strings.ReplaceAll(unitValue(t, path, "PathExists"), "%i", "glance"); got != doorbell {
 		t.Errorf("the glance path waits on %q, not %s", got, doorbell)
 	}
 	if got := unitValue(t, path, "PathChanged"); got != "" {
 		t.Errorf("the glance path waits on a change to %s, which a pass under way swallows", got)
 	}
-	if got := unitValue(t, path, "Unit"); got != GlanceUnit {
+	if got := strings.ReplaceAll(unitValue(t, path, "Unit"), "%i", "glance"); got != GlanceUnit {
 		t.Errorf("the glance path starts %q", got)
 	}
 	service := filepath.Join(systemd, GlanceUnit)

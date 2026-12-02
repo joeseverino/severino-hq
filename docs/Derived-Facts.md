@@ -242,7 +242,7 @@ or holds as failed (`SEVERINO_HOST_FOREIGN_UNITS`): one record per unit. The shi
 derived, never listed: `Reported` in `controller/host/readings.go` walks
 `deploy/systemd` in the root-owned tree. It takes each shipped unit that is not
 a template, and each instance of a shipped template that a shipped file starts
-through `Unit=` or `OnFailure=`, so a unit added to the directory is read once
+through `Unit=` or wants through `Wants=`, so a unit added to the directory is read once
 installed. The launcher asks `systemctl show` for a fixed list of properties
 (`UnitProperties` in `controller/host/layout.go`) and mounts what it printed.
 The controller keeps exactly those properties and refuses a value that is not a
