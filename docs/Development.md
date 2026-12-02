@@ -531,9 +531,11 @@ A change to a stylesheet under `static/css/app/` or a template selects
 component catalog entries the change reaches to every check the catalog's
 sweeps hold, in WebKit at 320 and 1280 pixels, through `mise run dev:look
 --rule survey`, once with script and once with `--no-script`. A template reaches each entry whose page draws it;
-a sheet reaches each entry whose markup holds a class or data attribute named
-by a rule a changed line lies in (`tools/look/reach.py`), and
-every entry when such a rule names neither (an element, `:root`, a token).
+a sheet reaches each entry whose markup holds every class and data attribute
+one way of a rule a changed line lies in requires (`tools/look/reach.py`),
+less those a script writes as it runs, and every entry when such a way
+requires nothing more (an element, `:root`, a token, a state only a script
+sets).
 `tools/gate/look_entries.py` names each file's reach in the look's output,
 and leaves out a file that reaches every entry: that look is the whole
 catalog, CI's Browser job, as is any look of a Python-only change.

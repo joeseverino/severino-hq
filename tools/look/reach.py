@@ -3,17 +3,20 @@ what a look names ``catalog:<path>`` for, and what fast judges in a browser
 after such a change (mise-tasks/fast/look).
 
 An entry is reached by a template its page draws, as Django's test rendering
-announces each, and by a changed rule of a sheet whose classes or data
-attributes its markup holds. A rule with an alternative that names neither (an
-element, ``:root``) reaches every entry, as does an at-rule that holds
-declarations rather than rules (``@font-face``, ``@property``,
-``@keyframes``), and a statement outside every rule (``@layer a, b;``). A rule
-is changed where a line of it, comments aside, differs from the base the
+announces each, and by a changed rule of a sheet it can match: one whose
+markup holds every class and data attribute some way of the rule requires
+(``css_blocks.required``), less those a script writes as it runs
+(``_scripted``). A rule a way of which requires nothing else (an element,
+``:root``, a state only a script sets) reaches every entry, as does an
+at-rule that holds declarations rather than rules (``@font-face``,
+``@property``, ``@keyframes``), and a statement outside every rule
+(``@layer a, b;``). A rule is changed where a line of it, comments aside, differs from the base the
 look's environment names (``FAST_BASE``, which fast sets to its own; else HEAD), on
 either side, so a rule a change deletes reaches the entries it styled. A file
 the base holds as it is is read whole.
 """
 
+import functools
 import os
 import re
 import subprocess
@@ -25,7 +28,7 @@ from django.utils.text import Truncator
 
 from hq.platform.core.stylesheets import SHEETS
 from hq.platform.core.tests.browser.catalog.drawings import drawings
-from hq.platform.core.tests.css_blocks import Block, blocks_of, named
+from hq.platform.core.tests.css_blocks import Block, blocks_of, required, written
 from tools.task import FAST_BASE, ROOT
 
 # The at-rules that group rules, each of which is drawn only as its rules are.
@@ -35,8 +38,18 @@ STATIC = "static/"
 # A hunk of `git diff -U0`: where it starts and how many lines it spans, before and after.
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 _COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
-# What a `:not()` names is what the rule leaves out, never what it reaches.
-_NOT = re.compile(r":not\([^()]*\)")
+# The one way of a rule that requires nothing: it matches on any page.
+_ANY = frozenset({frozenset[str]()})
+# HQ's scripts, and each way one writes a class or a data attribute onto the markup it is handed.
+_SCRIPTS = "static/js"
+_WRITES = re.compile(
+    r"(?:classList\.(?:add|toggle|replace)\(|className\s*\+?=|setAttribute\(\s*[\"'`]class[\"'`])(?P<names>[^;]*)"
+    r"|(?:set|toggle)Attribute\(\s*[\"'`](?P<attribute>data-[\w-]+)"
+    r"|\bdataset(?:\.(?P<key>\w+)|\[\s*[\"'`](?P<quoted>\w+)[\"'`]\s*\])\s*=(?!=)"
+)
+_LITERAL = re.compile(r"[\"'`]([\w-]+)[\"'`]")
+# A name a template literal builds from a variable, by the prefix it is built on (`tone-${tone}`).
+_BUILT = re.compile(r"`([\w-]*-)\$\{")
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,22 +85,21 @@ def _sheet(path: str) -> Reach:
     whole = not hunks and was is not None
     if whole:
         hunks = [((), range(1, tip.count("\n") + 2))]
-    names: set[str] = set()
-    every = False
+    ways: set[frozenset[str]] = set()
     rules: list[str] = []
     for text, lines in [(was or "", [old for old, _ in hunks]), (tip, [new for _, new in hunks])]:
         for prelude, found in _reached(text, [line for each in lines for line in each]):
             rules.append(prelude)
-            every = every or found is None
-            names |= found or set()
+            ways |= found
     rules = list(dict.fromkeys(rules))
     drawn = drawings()
-    entries = tuple(drawn) if every else tuple(entry for entry, held in drawn.items() if held.words & names)
+    every = frozenset() in ways
+    entries = tuple(entry for entry, held in drawn.items() if any(way <= held.words for way in ways))
     if not rules:
         return Reach((), f"{path}: its change is in no rule")
     changed = f"as {base} has it, so whole" if whole else "changed"
     said = f"{len(rules)} rule{'s' * (len(rules) != 1)} {changed} ({_listed(rules)})"
-    reached = "every entry, as one names no class" if every else _count(entries) if entries else "no catalog entry"
+    reached = "every entry, as one matches on any page" if every else _count(entries) if entries else "no catalog entry"
     return Reach(entries, f"{path}: {said} reach{'es' * (len(rules) == 1)} {reached}")
 
 
@@ -122,17 +134,16 @@ def _text(file: Path) -> str:
     return file.read_text(encoding="utf-8") if file.is_file() else ""
 
 
-def _reached(text: str, lines: list[int]) -> list[tuple[str, set[str] | None]]:
+def _reached(text: str, lines: list[int]) -> list[tuple[str, frozenset[frozenset[str]]]]:
     """Each rule of ``text`` a line of ``lines`` lies in, comments aside, by its
-    prelude, with the classes and data attributes it names (``_names``), or None
-    where it reaches every entry."""
+    prelude, with the ways it can match (``_ways``)."""
 
     if not lines:
         return []
     blocks = blocks_of(text)
     starts = [0, *(at + 1 for at, char in enumerate(text) if char == "\n")]
     bare = _COMMENT.sub(lambda comment: re.sub(r"[^\n]", " ", comment.group()), text)
-    found: list[tuple[str, set[str] | None]] = []
+    found: list[tuple[str, frozenset[frozenset[str]]]] = []
     for line in sorted(set(lines)):
         if line > len(starts):
             continue
@@ -142,17 +153,17 @@ def _reached(text: str, lines: list[int]) -> list[tuple[str, set[str] | None]]:
             continue
         around = [block for block in blocks if block.start < end and start < block.end]
         if not around:
-            found.append((bare[start:end].strip(), None))
+            found.append((bare[start:end].strip(), _ANY))
             continue
         inner = min(around, key=lambda block: block.end - block.start)
         index = blocks.index(inner)
         if inner.style:
-            found.append((inner.prelude, _names(blocks, index)))
+            found.append((inner.prelude, _ways(blocks, index)))
         elif inner.prelude.startswith(GROUPS):
             within = [at for at, block in enumerate(blocks) if block.style and _inside(blocks, at, index)]
-            found += [(blocks[at].prelude, _names(blocks, at)) for at in within] or [(inner.prelude, None)]
+            found += [(blocks[at].prelude, _ways(blocks, at)) for at in within] or [(inner.prelude, _ANY)]
         else:
-            found.append((inner.prelude, None))
+            found.append((inner.prelude, _ANY))
     return found
 
 
@@ -163,34 +174,37 @@ def _inside(blocks: list[Block], index: int, group: int) -> bool:
     return parent == group
 
 
-def _names(blocks: list[Block], index: int) -> set[str] | None:
-    """What the style rule ``blocks[index]`` and the rules it is nested in name
-    (``css_usage.named``), or None when an alternative of it names nothing and
-    no rule around it does, so it styles any element."""
+def _ways(blocks: list[Block], index: int) -> frozenset[frozenset[str]]:
+    """The ways the style rule ``blocks[index]``, inside the rules it is nested
+    in, can match (``css_blocks.required``): each of its own ways with each of
+    theirs."""
 
-    chain: list[Block] = []
+    ways = {frozenset[str]()}
     at: int | None = index
     while at is not None:
         if blocks[at].style:
-            chain.append(blocks[at])
+            ways = {way | theirs for way in ways for theirs in required(blocks[at].prelude)}
         at = blocks[at].parent
-    own, *around = ([named(_NOT.sub("", each)) for each in _alternatives(block.prelude)] for block in chain)
-    outer = {word for alternatives in around for each in alternatives for word in each}
-    if not outer and any(not each for each in own):
-        return None
-    return outer | {word for each in own for word in each}
+    scripted = _scripted()
+    return frozenset(frozenset(word for word in way if not written(word, scripted)) for way in ways)
 
 
-def _alternatives(selector: str) -> list[str]:
-    """A selector list's selectors, split on the commas outside parentheses."""
+@functools.cache
+def _scripted() -> frozenset[str]:
+    """What HQ's scripts write onto a page's markup as they run, as ``written``
+    reads it: each class a ``classList`` change or a ``className`` names (a
+    name built from a variable by its prefix), and each data attribute an
+    attribute change or a ``dataset`` key names. Every other word is the
+    server's: lint:js refuses markup a script builds, so a script draws only
+    what a template's ``<template>`` holds, which its page's words include."""
 
-    found, depth, start = [], 0, 0
-    for at, char in enumerate(selector):
-        depth += (char == "(") - (char == ")")
-        if char == "," and not depth:
-            found.append(selector[start:at])
-            start = at + 1
-    return [*found, selector[start:]]
+    words: set[str] = set()
+    for script in (ROOT / _SCRIPTS).rglob("*.js"):
+        for write in _WRITES.finditer(script.read_text(encoding="utf-8")):
+            names = write.group("names") or ""
+            words.update(_LITERAL.findall(names), _BUILT.findall(names))
+            words.update(filter(None, (write.group("attribute"), write.group("key"), write.group("quoted"))))
+    return frozenset(words)
 
 
 def _count(entries: tuple[str, ...]) -> str:
