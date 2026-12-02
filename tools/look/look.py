@@ -720,7 +720,7 @@ class Look(States):
         self.width = width
         said = self.judged(name, width, rule) if rule else []
         if rule and _asked().switch("open"):
-            said += self.with_each_popover(name, width, rule, said)
+            said += self.with_each_popover(name, width, rule)
         said += self.with_every_fold_open(name, width, rule, said)
         said += self.with_each_dialog(name, width, rule, said)
         if self.on_reference and _asked().switch("open"):

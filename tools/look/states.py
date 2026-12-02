@@ -17,6 +17,7 @@ from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.test_browser_fixtures import PAGES
 from tools.browser.estate import ExampleEstateBrowserTests
 from tools.browser.layout import LayoutBrowserTests
+from tools.browser.popovers import SET_ASIDE
 from tools.browser.shots import TALLEST, extent_of, shoot_page
 from tools.browser.survey import (
     BUSY,
@@ -326,10 +327,12 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
     dialogs: list[str]
     script: str
 
-    def with_each_popover(self, name, width, rule, beneath, *, anchored=False) -> list[str]:
+    def with_each_popover(self, name, width, rule, *, anchored=False) -> list[str]:
         """What ``rule`` finds with one popover of each kind shown
         (``each_popover_kind``), only those hung from an anchor when
-        ``anchored``, past what it finds on the page ``beneath``."""
+        ``anchored``, past what it finds with that popover alone set aside,
+        the view where its opener brought it, as the gate judges it
+        (``with_each_anchored_popover``)."""
 
         found = []
         for (label, slug), alike in self.each_popover_kind(anchored=anchored):
@@ -340,6 +343,8 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
                 name, width, functools.partial(self.shoot_popover, name, width, slug, shows), f"popover-{slug}", shows
             )
             said = self.judged(name, width, rule)
+            self.page.evaluate(SET_ASIDE)
+            beneath = self.judged(name, width, rule)
             # A finding names what was shown and leaves the path to the shot
             # line beside it, since a base's shots lie elsewhere and a finding
             # is matched with the base's by its words.
@@ -567,17 +572,15 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         if not (judged.opened or _asked().switch("open_folds")):
             return []
         found: list[str] = []
-        open_said: list[str] = []
         if opened := self.open_everything(name, width):
             stall_watch.mark(f"dev:look {name} at {width} with every fold open")
             shows = "with every fold open"
             part = "folds-open"
             self.take_shot(name, width, functools.partial(self.screenshot, name, width, part, shows), part, shows)
-            open_said = self.judged(name, width, rule)
-            found = [f"{shows}: {line}" for line in unmatched(open_said, beneath)]
+            found = [f"{shows}: {line}" for line in unmatched(self.judged(name, width, rule), beneath)]
         # --open has shown one popover of every kind already.
         if width in judged.popovers_at and not _asked().switch("open"):
-            found += self.with_each_popover(name, width, rule, open_said if opened else beneath, anchored=True)
+            found += self.with_each_popover(name, width, rule, anchored=True)
         if opened:
             self.page.evaluate(CLOSE_OPENED)
             self.settle()
