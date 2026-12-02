@@ -83,6 +83,7 @@ STANDS = {
     JobState.SUCCEEDED: DONE,
     JobState.FAILED: FAILED,
     JobState.LOST: FAILED,
+    JobState.CANCELLED: FAILED,
 }
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
@@ -354,11 +355,16 @@ def job_seen_state(now: datetime) -> Case:
 
 def run_seen_state(now: datetime) -> Case:
     """A run's state as a job's is said (``OperationState.as_job``), where a
-    claimed run whose lease has run out has stopped early whether or not the
-    next claim has ended it yet, as a job nothing has heard from has."""
+    run whose worker stopped reporting has stopped early: claimed with its
+    lease run out, whether or not the next claim has ended it yet, as a job
+    nothing has heard from has, and once HQ ends it (``Ending.UNKNOWN``)."""
 
     return Case(
-        When(OPERATION_LAPSE.q(now), then=Value(JobState.LOST)),
+        When(
+            OPERATION_LAPSE.q(now)
+            | Q(state=OperationState.CANCELLED, **{f"result__{OUTCOME}__ending": Ending.UNKNOWN}),
+            then=Value(JobState.LOST),
+        ),
         *(When(state=state, then=Value(state.as_job.value)) for state in OperationState),
         output_field=CharField(),
     )

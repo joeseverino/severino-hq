@@ -506,7 +506,7 @@ class OperationState(models.TextChoices):
     CLAIMED = "claimed", JobState.RUNNING.label
     SUCCEEDED = "succeeded", JobState.SUCCEEDED.label
     FAILED = "failed", JobState.FAILED.label
-    CANCELLED = "cancelled", JobState.LOST.label
+    CANCELLED = "cancelled", JobState.CANCELLED.label
 
     @property
     def as_job(self) -> JobState:
@@ -523,7 +523,7 @@ READS_AS_JOB: dict[OperationState, JobState] = {
     OperationState.CLAIMED: JobState.RUNNING,
     OperationState.SUCCEEDED: JobState.SUCCEEDED,
     OperationState.FAILED: JobState.FAILED,
-    OperationState.CANCELLED: JobState.LOST,
+    OperationState.CANCELLED: JobState.CANCELLED,
 }
 
 

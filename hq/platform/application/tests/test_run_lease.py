@@ -327,6 +327,14 @@ class LapsedRunTests(LeasedRunTestCase):
         self.assertEqual(self.operation().state, OperationRequest.State.CANCELLED)
         self.assertEqual(self.word(), "Stopped early")
 
+    def test_a_run_called_off_reads_cancelled_never_stopped_early(self):
+        self.claim()
+
+        self.report(ending="cancelled")
+
+        self.assertEqual(self.operation().state, OperationRequest.State.CANCELLED)
+        self.assertEqual(self.word(), "Cancelled")
+
 
 class ObserveFirstLapsedRunTests(LeasedRunTestCase):
     retry = "observe_first"

@@ -302,7 +302,7 @@ class RunOnTheCallingThreadTests(TestCase):
                 "claimed": Job.State.RUNNING,
                 "succeeded": Job.State.SUCCEEDED,
                 "failed": Job.State.FAILED,
-                "cancelled": Job.State.LOST,
+                "cancelled": Job.State.CANCELLED,
             },
         )
         for state in OperationState:

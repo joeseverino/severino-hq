@@ -382,11 +382,10 @@ class LapsedHoldTests(RunTestCase):
     def test_its_playbook_runs_again(self):
         self.assertTrue(self.ask(run_payload(EDGE), key="example-run-2")["queued"])
 
-    def test_it_ends_as_stopped_early_with_its_outcome_unknown(self):
+    def test_it_ends_with_its_outcome_unknown(self):
         self.ask(run_payload(EDGE), key="example-run-2")
 
         lapsed = OperationRequest.objects.get(pk=self.first["id"])
-        self.assertEqual(lapsed.get_state_display(), "Stopped early")
         self.assertEqual(lapsed.result["outcome"]["ending"], "unknown")
 
     def test_a_live_lease_still_holds(self):

@@ -34915,7 +34915,7 @@
             "description": "When a worker took it up; null while it waits."
           },
           "state": {
-            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
+            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed`, `lost` or `cancelled`. `lost` is work whose worker stopped reporting.",
             "type": "string"
           },
           "state_label": {
@@ -47270,7 +47270,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:queued|running|succeeded|failed|lost)(?:,(?:queued|running|succeeded|failed|lost))*$",
+              "pattern": "^(?:queued|running|succeeded|failed|lost|cancelled)(?:,(?:queued|running|succeeded|failed|lost|cancelled))*$",
               "title": "State",
               "type": "string"
             },
