@@ -462,6 +462,7 @@ PARTS = (
         draws=(FIELD,),
         public=True,
         example=forms.DROPZONE,
+        states=forms.DROPZONE_STATES,
     ),
     _part(
         "empty_state",

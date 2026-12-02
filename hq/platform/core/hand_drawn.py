@@ -381,6 +381,7 @@ SHAPES = (
         refuses=('<label><input type="checkbox" name="kind" value="a"> A</label>',),
         keeps=('<input type="hidden" name="kind" value="a">',),
         drawn_by={
+            "django/forms/widgets/clearable_file_input.html": "the field part's box that clears a file it holds",
             "partials/_toggle_set.html": "the toggle set part itself",
             "partials/_row_select.html": "the table's box that selects its row",
             "partials/_table_heading.html": "the table's box that selects every row",
@@ -398,6 +399,7 @@ SHAPES = (
         drawn_by={
             "django/forms/field.html": "the field part itself",
             "django/forms/widgets/choice_cards.html": "the field part's widget",
+            "django/forms/widgets/clearable_file_input.html": "the field part's widget, its box that clears the file",
             "django/forms/widgets/multiple_input.html": "the field part's widget",
             "partials/_control_label.html": "the control label part itself",
             "partials/_toggle_set.html": "the toggle set part itself",

@@ -616,7 +616,9 @@ exceptions:
 
 A target another element is drawn over at its center (an open menu lying on
 the page) is not reachable there, so it is not measured, and neither is a
-disabled one or one an open modal makes inert. A panel shown over the page (a
+disabled one or one an open modal makes inert. One that another target of
+its own layer covers (a full-size file input over the link a dropzone holds)
+fails, since a press on it reaches the other. A panel shown over the page (a
 menu's, a popover, a dialog) is a layer of its own. A target in it is never
 measured against the page's beneath, as the criterion leaves out a target
 "while obscured by content displayed as a result of a user interaction". A
