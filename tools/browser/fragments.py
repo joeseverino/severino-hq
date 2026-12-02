@@ -435,6 +435,21 @@ class FragmentBrowserTests(BrowserGate):
     def stream(self, route):
         self.streams.append(route)
 
+    def opened_stream(self):
+        """The page's one live stream, once the route above has held it.
+        Playwright tells of a request before its route's handler runs, so a
+        wait on the request alone can find no stream yet; each wait here lets
+        the handler run."""
+
+        for _ in range(500):
+            if self.streams:
+                break
+            self.page.wait_for_timeout(20)
+        else:
+            self.fail("The page opened no live stream.")
+        (stream,) = self.streams
+        return stream
+
     @override
     def respond(self, route):
         request = route.request
@@ -630,7 +645,7 @@ class FragmentBrowserTests(BrowserGate):
             " first.kept = true; first.open = true;"
             " document.querySelector('[data-fragment-part=\"second\"] [popovertarget]').click(); }"
         )
-        (stream,) = self.streams
+        stream = self.opened_stream()
         heard = dict(parse_qsl(urlsplit(stream.request.url).query))["after"]
         _stored()
         streamed(stream, live.said(*live.HUB.since(heard)))
@@ -689,12 +704,8 @@ class FragmentBrowserTests(BrowserGate):
         """The readings asked for land, and the page's stream says so."""
 
         self.page.wait_for_function("() => document.querySelector('[data-fragment-live]')")
-        if not self.streams:
-            with self.page.expect_request(lambda request: urlsplit(request.url).path == "/live/"):
-                pass
         self.visit = _VISIT_DONE
-        (stream,) = self.streams
-        streamed(stream, "id: 1\ndata: estate\n\n")
+        streamed(self.opened_stream(), "id: 1\ndata: estate\n\n")
 
     def test_a_dialogs_panel_asks_for_its_readings_once_shown_and_fills_in_place(self):
         visit = (reverse("control_plane:visit"), "")
@@ -739,10 +750,7 @@ class FragmentBrowserTests(BrowserGate):
                 self.page.goto(f"{ORIGIN}{address}", wait_until="load")
                 self.page.evaluate("() => document.querySelector('[data-probe=\"open\"]').click()")
                 self.page.wait_for_function("() => document.querySelector('dialog [data-ask]')")
-                if not self.streams:
-                    with self.page.expect_request(lambda request: urlsplit(request.url).path == "/live/"):
-                        pass
-                (stream,) = self.streams
+                stream = self.opened_stream()
                 # The change it follows asks the page, which draws no such part.
                 with self.page.expect_request(lambda request, address=address: urlsplit(request.url).path == address):
                     streamed(stream, "id: 1\ndata: estate\n\n")
