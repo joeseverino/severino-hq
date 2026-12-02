@@ -24,7 +24,7 @@ lazy from hq.domains.control_plane.bridge_application import (
 )
 lazy from hq.platform.application import agent_admission, outbound_work, tokens
 lazy from hq.platform.application.security import MCP_INTERFACE, MCP_OPERATION
-lazy from hq.platform.core import doorbell, unix_server
+lazy from hq.platform.core import unix_server
 lazy from hq.platform.core.ahead import keeping
 lazy from hq.platform.core.attribution import BoundDoor
 lazy from hq.platform.core.compression import Compressed
@@ -168,9 +168,9 @@ async def lifespan(_app):
         with (
             # Derived answers asked again as their inputs change, so a
             # request finds its answer stored, and then the pages open on HQ
-            # told what changed (``core.live``).
+            # told what changed (``core.live``), and the controller rung
+            # when a pass is due.
             keeping(),
-            doorbell.ringing_when_due(),
             # The identity provider's signing keys, read outside every request.
             tokens.keeping_keys(),
         ):

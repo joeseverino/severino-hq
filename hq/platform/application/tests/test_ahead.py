@@ -400,7 +400,7 @@ class KeptCurrentTests(Remembering):
 def signaling(function: Callable[[], Any], *, calls: int = 1) -> tuple[Callable[[], Any], threading.Event]:
     """``function``, answering as it does, and an event set once it has been
     called ``calls`` times on any thread, which a test waits on for a call
-    another thread makes (a keeper's, a doorbell's)."""
+    another thread makes (a keeper's)."""
 
     called, counted = threading.Event(), itertools.count(1)
 

@@ -526,10 +526,8 @@ class PassDueTests(TestCase):
         )
 
     def test_nothing_due_is_no_pass_and_no_ring(self):
-        from hq.platform.core import doorbell
-
         self.assertEqual(cadence.pass_due(), "")
-        self.assertFalse(doorbell.ask())
+        cadence.ring_when_due()
         self.assertFalse((self.directory / "doorbell").exists())
 
     def test_queued_work_is_a_pass(self):
@@ -570,10 +568,8 @@ class PassDueTests(TestCase):
 
     @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=30)
     def test_a_sweep_coming_due_rings(self):
-        from hq.platform.core import doorbell
-
         self.assertIn("due", cadence.pass_due())
-        self.assertTrue(doorbell.ask())
+        cadence.ring_when_due()
         self.assertTrue((self.directory / "doorbell").exists())
 
 

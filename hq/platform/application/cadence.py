@@ -42,8 +42,8 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, registry_label
+lazy from hq.platform.core.ahead import ask_soon, wake
 lazy from hq.platform.core.attribution import queued_in
-lazy from hq.platform.core.doorbell import ask_soon, wake
 
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
@@ -534,9 +534,10 @@ def _read_subject(command: ControllerSweepCommand) -> Subjects | None:
 def pass_due() -> str:
     """Why the controller should run a pass now, or "" when a pass would find nothing.
 
-    The doorbell (`hq.platform.core.doorbell`) asks this as a write to what
-    it reads commits and when ``next_due`` comes. A dashboard reading is the
-    glance pass's, on its own doorbell, so it starts no pass here.
+    The keeper (`hq.platform.core.ahead`) asks this as a write to what it
+    reads commits and when ``next_due`` comes (``ring_when_due``). A
+    dashboard reading is the glance pass's, on its own doorbell, so it starts
+    no pass here.
     """
 
     now = timezone.now()
@@ -582,11 +583,14 @@ def makes_due() -> frozenset[str]:
     return frozenset(model._meta.db_table for model in (OperationRequest, ManagedResource, ReadRequest))
 
 
-def ring_when_due() -> bool:
-    """Ring the controller if a pass is due; whether it rang. Asked by the
-    doorbell, so `pass_due` alone decides."""
+def ring_when_due() -> datetime | None:
+    """Ring the controller if a pass is due, so `pass_due` alone decides, and
+    when to ask again with nothing written: now once it rang, which the
+    keeper takes as a while, else when one comes due with time alone."""
 
-    return bool(pass_due()) and _ring("controller")
+    if pass_due() and _ring("controller"):
+        return timezone.now()
+    return next_due()
 
 
 # Who is asked: the controller (its pass), the glance pass that reads only the
@@ -621,7 +625,7 @@ def _ring(doorbell: Doorbell) -> bool:
 
 
 def _ring_controller() -> None:
-    # On the doorbell's thread, so whether a pass is due is asked off the
+    # On the keeper's thread, so whether a pass is due is asked off the
     # request, and asks that commit together are one ask.
     ask_soon()
 

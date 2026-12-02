@@ -518,6 +518,14 @@ no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
+The same wake settles each of the keeper's duties, work that is no derived
+answer (`ahead.Duty`). Whether a controller pass is due is one
+(`cadence.ring_when_due`): asked when a write to queued work, a managed record
+or a read request commits, when the moment the last ask named comes
+(`cadence.next_due`), and when a capability's write asks for it
+(`ahead.ask_soon`), so the request that wrote pays for none of it. Where no
+keeper runs (a management command, a test) the caller asks itself.
+
 | Of the pass | Rule |
 |---|---|
 | Where it runs | for the life of the web application (the ASGI lifespan), never inside the writing transaction |
