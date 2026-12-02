@@ -52,7 +52,7 @@ SECOND_OPINION_AT = (PHONE_SCREEN[0], WIDE)
 _REFUSED = "/example-refused/"
 _STYLED = '<!doctype html><html><head><meta charset="utf-8"><style>p { color: red }</style></head><body><p>Example</p></body></html>'
 # The checks a shown popover's own boxes and lines are held to: its rows are
-# laid out by the same primitives as the page's, over whatever lies beneath.
+# laid out by the same primitives as the page's.
 _IN_A_POPOVER = ("overlaps", "overlapping text", "touching text")
 
 
@@ -123,10 +123,7 @@ class ExampleEstateBrowserTests(ExampleEstateGate):
         self.page.evaluate(SETTLE)
         found = {"sideways, opened": self.page.evaluate(SIDEWAYS, self.css(SELECTORS["sideways"]))}
         probes = {check: probe for check, probe in geometry_probes().items() if check in _IN_A_POPOVER}
-        for (label, _slug), _alike in self.each_popover_kind():
-            self.page.evaluate(SETTLE)
-            found |= {f"{check}, with {label} shown": said for check, said in self.checked(probes).items()}
-        return found
+        return found | self.added_by_each_popover(lambda: self.checked(probes))
 
     @sweep
     def test_every_navigation_page_keeps_the_layout_rules(self):

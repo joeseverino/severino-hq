@@ -332,7 +332,7 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         (``each_popover_kind``), only those hung from an anchor when
         ``anchored``, past what it finds with that popover alone set aside,
         the view where its opener brought it, as the gate judges it
-        (``with_each_anchored_popover``)."""
+        (``added_by_each_popover``)."""
 
         found = []
         for (label, slug), alike in self.each_popover_kind(anchored=anchored):
