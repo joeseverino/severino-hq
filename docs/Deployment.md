@@ -246,6 +246,14 @@ connections on the host. The artifact is read with the repository's read
 token, opened in memory, and only each log's last lines are kept, which may
 name extensions: this is the operator's own HQ, so its pages show them.
 
+To make or rotate the controller's pair in one step, the identity goes
+straight into the connection item as its key line alone, since a connection
+field holds one line, and its public half becomes the variable:
+
+```sh
+key=$(age-keygen -pq 2>/dev/null | grep '^AGE-SECRET-KEY') && op item edit '<GitHub App connection item>' --vault '<its vault>' "failure_log_identity[concealed]=$key" >/dev/null && printf '%s\n' "$key" | age-keygen -y | gh variable set FAILURE_LOG_CONTROLLER_RECIPIENT && unset key
+```
+
 Extension values never pass through a step's `env:` block, which the log
 prints: they move between steps as files.
 
