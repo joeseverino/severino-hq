@@ -319,10 +319,10 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	}
 	// A pass an event asked for reads in full the repositories it names, and
 	// any HQ holds no record of, and carries the rest unprobed.
-	told := runtime.Told(r.told, runtime.ResourceKindGitHubRepository)
-	reads := func(name string) bool { _, isHeld := held[name]; return !isHeld || slices.Contains(told, name) }
+	asked, told := r.subjects[string(runtime.ResourceKindGitHubRepository)]
+	reads := func(name string) bool { _, isHeld := held[name]; return !isHeld || slices.Contains(asked, name) }
 	probed := names
-	if told != nil {
+	if told {
 		probed = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !reads(name) })
 	}
 	// A query that failed leaves every repository unknown, so each is read
@@ -351,7 +351,7 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 	group.SetLimit(githubReadConcurrency)
 	due := []int{}
 	for i, name := range names {
-		if told != nil {
+		if told {
 			if reads(name) {
 				group.Go(func() error { read(i, false); return nil })
 			}

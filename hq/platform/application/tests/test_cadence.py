@@ -77,17 +77,6 @@ class SweepPolicyTests(TestCase):
         ProviderInventory.objects.all().delete()
         self.assertTrue(sweep_due()["due"])
 
-    def test_a_kind_never_read_is_due_alone(self):
-        """A kind HQ holds no reading of is read by the next pass, however
-        recently the rest were, and that pass reads nothing else again."""
-
-        ProviderInventory.objects.filter(kind="npm.proxy_host").delete()
-
-        verdict = sweep_due()
-        self.assertTrue(verdict["due"])
-        self.assertIn("npm.proxy_host", verdict["only_kinds"])
-        self.assertNotIn("adguard.rewrite", verdict["only_kinds"])
-
     @override_settings(
         SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
         SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
@@ -170,61 +159,21 @@ class SweepPolicyTests(TestCase):
 
         heard = sweep_due()
         self.assertFalse(heard["due"])
-        self.assertIn("github.repository", heard["carry_kinds"])
+        self.assertIn("github.repository", heard["read"]["carry_kinds"])
 
         swept(age_seconds=50_000, kind="github.repository")
-        self.assertNotIn("github.repository", sweep_due()["carry_kinds"], "past its own clock it is read again")
+        self.assertNotIn("github.repository", sweep_due()["read"]["carry_kinds"], "past its own clock it is read again")
 
         swept(age_seconds=3600, kind="github.repository")
         channel_heard(silent=True)
         silent = sweep_due()
         self.assertTrue(silent["due"])
-        self.assertEqual(silent["carry_kinds"], [])
+        self.assertEqual(silent["read"]["carry_kinds"], [])
 
         channel_heard()
         swept(age_seconds=3600, kind="github.repository")
         swept(age_seconds=3600)
         self.assertTrue(sweep_due()["due"], "a reading no event keeps current makes the sweep due")
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=60)
-    def test_the_oldest_sweep_decides(self):
-        """A provider swept an hour ago is due even if another was swept now,
-        and that pass reads it alone; one nearly due too makes it the whole
-        sweep.
-
-        Taking the newest, one cheap provider refreshing often would report the
-        whole estate as current while an expensive one went stale for a day.
-        Reading everything again, a kind a sweep carried would cost every
-        provider a second sweep.
-        """
-
-        whole_sweep(age=timedelta(seconds=45))
-        swept(age_seconds=3600)
-        swept(age_seconds=0, kind="npm.proxy_host")
-
-        verdict = sweep_due()
-        self.assertTrue(verdict["due"])
-        self.assertIn("adguard.rewrite", verdict["only_kinds"])
-        self.assertNotIn("npm.proxy_host", verdict["only_kinds"])
-
-        swept(age_seconds=45, kind="npm.proxy_host")
-        self.assertEqual(sweep_due()["only_kinds"], [], "a kind due within half an interval joins the whole sweep")
-
-    @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600)
-    def test_a_pass_reading_only_some_kinds_runs_each_step_due(self):
-        """Kinds read at different times keep every pass to the kinds due;
-        the connections and analytics come due on the sweep's clock all the
-        same."""
-
-        whole_sweep(age=timedelta(hours=1))
-        # An operation read one kind again partway through the interval.
-        swept(age_seconds=1440, kind="npm.proxy_host")
-
-        verdict = bridged("sweep-due", None, controller_id="here")
-        self.assertTrue(verdict["due"])
-        self.assertIn("adguard.rewrite", verdict["only_kinds"])
-        self.assertNotIn("npm.proxy_host", verdict["only_kinds"])
-        self.assertEqual(verdict.get("steps"), ["connections", "analytics"])
 
 
 class DoorbellTests(TestCase):
@@ -770,48 +719,11 @@ class AskedReadCarryTests(TestCase):
         ReadRequest.objects.create(kind="adguard.rewrite", requested_at=timezone.now())
         whole_sweep()
 
-    def test_an_ask_alone_carries_every_ssh_connection_and_says_why(self):
-        swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
-
-        verdict = sweep_due("here")
-
-        self.assertTrue(verdict["due"])
-        self.assertEqual(verdict["carry"], ["down", "up"])
-        self.assertEqual(verdict["only_kinds"], ["adguard.rewrite"])
-        self.assertIn("not due", verdict["reason"])
-        self.assertIn("adguard.rewrite", verdict["reason"])
-
-    def test_a_sweep_due_on_its_own_clock_asks_the_failing_one_again(self):
-        whole_sweep(age=timedelta(hours=2))
-
-        verdict = sweep_due("here")
-
-        self.assertTrue(verdict["due"])
-        self.assertEqual(verdict["carry"], ["up"])
-        self.assertEqual(verdict["only_kinds"], [])
-        self.assertNotIn("adguard.rewrite", verdict["reason"])
-
-    def test_a_connection_somebody_asked_for_is_probed_rather_than_carried(self):
-        ReadRequest.objects.create(connection_ref="down", requested_at=timezone.now())
-        swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
-
-        self.assertEqual(sweep_due("here")["carry"], ["up"])
-
     def test_a_connection_asked_for_is_probed_on_the_sweeps_own_clock_too(self):
         ReadRequest.objects.create(connection_ref="up", requested_at=timezone.now())
         whole_sweep(age=timedelta(hours=2))
 
         self.assertEqual(sweep_due("here")["carry"], [])
-
-    def test_an_ask_for_everything_reads_every_kind(self):
-        ReadRequest.objects.create(requested_at=timezone.now())
-        swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
-
-        verdict = sweep_due("here")
-
-        self.assertTrue(verdict["due"])
-        self.assertEqual(verdict["only_kinds"], [])
-        self.assertIn("every connection", verdict["reason"])
 
     def test_an_ask_without_a_controller_carries_nothing(self):
         swept(age_seconds=60, kind="adguard.rewrite", tried_seconds=120)
@@ -820,7 +732,7 @@ class AskedReadCarryTests(TestCase):
 
         self.assertTrue(verdict["due"])
         self.assertEqual(verdict["carry"], [])
-        self.assertEqual(verdict["only_kinds"], ["adguard.rewrite"])
+        self.assertEqual(verdict["read"]["kinds"], ["adguard.rewrite"])
 
 
 class AnsweredReadTests(TestCase):

@@ -28,10 +28,11 @@ func repositorySweep(t *testing.T, h *githubHarness, held ...runtime.GitHubRepos
 	return toldSweep(t, h, nil, held...)
 }
 
-// toldSweep is repositorySweep for a pass told forced (runtime.Told).
-func toldSweep(t *testing.T, h *githubHarness, forced []runtime.ForcedRead, held ...runtime.GitHubRepositoryHeld) (runtime.KindReport, int) {
+// toldSweep is repositorySweep for a pass that reads each kind of subjects
+// only in part (runtime.SweepRead).
+func toldSweep(t *testing.T, h *githubHarness, subjects map[string][]string, held ...runtime.GitHubRepositoryHeld) (runtime.KindReport, int) {
 	t.Helper()
-	h.r.told = forced
+	h.r.subjects = subjects
 	snap, done := h.r.BeginSnapshot(t.Context())
 	defer done()
 	h.mu.Lock()
@@ -133,10 +134,7 @@ func TestAnEventsPassReadsOnlyItsRepository(t *testing.T) {
 	first, _ := repositorySweep(t, h)
 	held := heldAfter(t, first)
 	app, other := repositoryReads(h, "example/app"), repositoryReads(h, "example/other")
-	told := []runtime.ForcedRead{{
-		Kind: runtime.ResourceKindGitHubOpenPullRequest, Subject: "example/other",
-		Kinds: []runtime.ResourceKind{runtime.ResourceKindGitHubOpenPullRequest, runtime.ResourceKindGitHubRepository, runtime.ResourceKindGitHubWorkflowRun},
-	}}
+	told := map[string][]string{string(runtime.ResourceKindGitHubRepository): {"example/other"}}
 	report, spent := toldSweep(t, h, told, held...)
 	if got := carried(report); !report.OK || len(got) != 1 || got[0] != "example/app" {
 		t.Fatalf("the told repository is read and the other carried: %v %+v", got, report)
@@ -343,7 +341,7 @@ func githubBudgetPulls(h *githubHarness, pulls, failing int) {
 // about it asks, under the plan HQ sends, and what GitHub counted for it.
 func githubBudgetRead(t *testing.T, h *githubHarness, plan string) (githubPass, int) {
 	t.Helper()
-	h.r.told = []runtime.ForcedRead{{Kind: runtime.ResourceKindGitHubRepository, Subject: "example/app", Kinds: []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}}}
+	h.r.subjects = map[string][]string{string(runtime.ResourceKindGitHubRepository): {"example/app"}}
 	if err := json.Unmarshal([]byte(plan), &h.r.Repositories); err != nil {
 		t.Fatal(err)
 	}

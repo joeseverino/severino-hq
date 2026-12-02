@@ -25,7 +25,7 @@ func rehearsalInventory(t *testing.T, body string) runtime.KindReport {
 	kind := runtime.ResourceKindHostRehearsal
 	declared := runtime.ControllerRegistry{Observations: map[string]string{string(kind): "host"}}
 	controller := &Controller{Registry: New(runtime.Environment{RehearsalPages: path}, supplied(), &fakeHTTP{}), Declared: declared}
-	inventory, err := controller.Inventory(t.Context(), []runtime.ResourceKind{kind}, nil, nil)
+	inventory, err := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{kind}})
 	if err != nil {
 		t.Fatal(err)
 	}

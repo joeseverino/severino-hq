@@ -1833,43 +1833,47 @@
           "$ref": "#/components/schemas/GlanceObservation"
         }
       },
-      "ForcedRead": {
+      "SweepRead": {
         "type": "object",
         "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ResourceKind"
-          },
-          "subject": {
-            "type": "string",
-            "maxLength": 255,
-            "description": "What of the kind is to be read, as its provider names it, such as a repository; empty is all of it."
-          },
-          "requested_at": {
-            "type": "string",
-            "format": "date-time"
+          "every_kind": {
+            "type": "boolean",
+            "description": "The pass reads every kind it has a reader for; when false, it reads kinds."
           },
           "kinds": {
-            "type": [
-              "array",
-              "null"
-            ],
+            "type": "array",
             "items": {
               "$ref": "#/components/schemas/ResourceKind"
-            }
+            },
+            "description": "The kinds a pass that does not read every kind reads, and none beside them."
+          },
+          "carry_kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider."
+          },
+          "subjects": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 255
+              }
+            },
+            "description": "Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full."
           }
         },
         "additionalProperties": false,
         "required": [
-          "connection_ref",
-          "kind",
-          "subject",
-          "requested_at",
-          "kinds"
+          "every_kind",
+          "kinds",
+          "carry_kinds",
+          "subjects"
         ],
-        "description": "An operator's pending read request."
+        "description": "What a pass reads of the kinds."
       },
       "SweepVerdict": {
         "type": "object",
@@ -1886,24 +1890,8 @@
               "type": "string"
             }
           },
-          "forced": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ForcedRead"
-            }
-          },
-          "only_kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            }
-          },
-          "carry_kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider."
+          "read": {
+            "$ref": "#/components/schemas/SweepRead"
           },
           "steps": {
             "type": "array",
@@ -1928,9 +1916,7 @@
           "ok",
           "interval_seconds",
           "carry",
-          "forced",
-          "only_kinds",
-          "carry_kinds",
+          "read",
           "steps",
           "due",
           "reason"

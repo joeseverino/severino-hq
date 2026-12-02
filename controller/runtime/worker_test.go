@@ -47,9 +47,6 @@ func (b *fakeBridge) call(action string, payload, into any) error {
 		result = b.Plans[0]
 		b.Plans = b.Plans[1:]
 	}
-	if result == nil && action == "sweep-due" {
-		result = SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []ForcedRead{}, OnlyKinds: []ResourceKind{}, Steps: []SweepStep{SweepStepConnections, SweepStepAnalytics}, Reason: "Nothing has been swept yet."}
-	}
 	if result == nil {
 		result = Object{}
 	}
@@ -120,12 +117,13 @@ func (b *fakeBridge) actions() []string {
 }
 
 type fakeProviders struct {
-	Rounds         [][]ConnectionRecord
-	ProbeCalls     int
-	Apply          []bool
-	ExecErr        error
-	Carried        []string
-	Only           []ResourceKind
+	Rounds     [][]ConnectionRecord
+	ProbeCalls int
+	Apply      []bool
+	ExecErr    error
+	Carried    []string
+	// Read is what the sweep was told to read, nil before it reads.
+	Read           *SweepRead
 	Sites          []AnalyticsSiteIdentity
 	AnalyticsCalls int
 	SnapshotOpen   bool
@@ -157,8 +155,8 @@ func (p *fakeProviders) Connections(_ context.Context, carry []string) ([]Connec
 	i := min(p.ProbeCalls-1, len(p.Rounds)-1)
 	return append([]ConnectionRecord{}, p.Rounds[i]...), nil
 }
-func (p *fakeProviders) Inventory(_ context.Context, only, _ []ResourceKind, _ []ForcedRead) (Inventory, error) {
-	p.Only = only
+func (p *fakeProviders) Inventory(_ context.Context, told SweepRead) (Inventory, error) {
+	p.Read = &told
 	if p.Reading != nil {
 		p.Reading()
 	}
@@ -182,7 +180,7 @@ func (p *fakeProviders) BeginSnapshot(ctx context.Context) (context.Context, fun
 }
 
 func newWorker() (*Worker, *fakeBridge, *fakeProviders) {
-	b := &fakeBridge{Responses: map[string]any{}, Fail: map[string]error{}}
+	b := &fakeBridge{Responses: map[string]any{"sweep-due": goldenVerdict("nothing swept yet")}, Fail: map[string]error{}}
 	p := &fakeProviders{}
 	w := &Worker{ID: "example-controller", Bridge: b, Providers: p, Output: io.Discard, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	return w, b, p
@@ -309,36 +307,6 @@ func TestIdleApplyOrder(t *testing.T) {
 	}
 	if p.SnapshotOpen {
 		t.Fatal("snapshot leaked beyond sweep")
-	}
-}
-
-// A pass runs the steps HQ names and reads the kinds it names, each apart.
-func TestASweepRunsTheStepsItIsTold(t *testing.T) {
-	for _, c := range []struct {
-		name      string
-		steps     []string
-		probed    bool
-		analytics bool
-	}{
-		{"kinds alone", []string{}, false, false},
-		{"connections", []string{"connections"}, true, false},
-		{"analytics", []string{"analytics"}, false, true},
-		{"both", []string{"connections", "analytics"}, true, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			w, b, p := newWorker()
-			b.Responses["sweep-due"] = Object{"due": true, "carry": []string{"example-ssh"}, "only_kinds": []string{"example.kind"}, "forced": []Object{}, "steps": c.steps}
-			_, err := w.Run(t.Context(), true)
-			if err != nil || !reflect.DeepEqual(p.Only, []ResourceKind{"example.kind"}) {
-				t.Fatalf("%v %#v", err, p)
-			}
-			if probed := slices.Contains(b.actions(), "connections"); probed != c.probed {
-				t.Errorf("connections probed: %t", probed)
-			}
-			if read := slices.Contains(b.actions(), "analytics"); read != c.analytics {
-				t.Errorf("analytics read: %t", read)
-			}
-		})
 	}
 }
 

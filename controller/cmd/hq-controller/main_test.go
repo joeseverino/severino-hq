@@ -72,6 +72,21 @@ func strict(t *testing.T, data []byte, into any) {
 	}
 }
 
+// goldenVerdict is the verdict HQ derives for arrangement, from the golden
+// file both sides walk (runtime's sweep_golden_test.go).
+func goldenVerdict(arrangement string) json.RawMessage {
+	data, err := os.ReadFile("../../runtime/testdata/golden/verdicts.json")
+	var verdicts map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(data, &verdicts)
+	}
+	verdict, found := verdicts[arrangement]
+	if err != nil || !found {
+		panic(fmt.Sprintf("the golden verdicts hold no %s: %v", arrangement, err))
+	}
+	return verdict
+}
+
 var responses = map[string]any{
 	"registry": runtime.ControllerRegistry{
 		OK: true,
@@ -89,7 +104,7 @@ var responses = map[string]any{
 		Targets: runtime.GlancePlanTargets{Infrastructure: []runtime.GlanceMachineTarget{}}},
 	"claim":       map[string]any{"ok": true, "operation": nil},
 	"peek":        map[string]any{"ok": true, "operation": nil},
-	"sweep-due":   runtime.SweepVerdict{OK: true, Due: true, Carry: []string{}, Forced: []runtime.ForcedRead{}, OnlyKinds: []runtime.ResourceKind{}, Steps: []runtime.SweepStep{runtime.SweepStepConnections, runtime.SweepStepAnalytics}, IntervalSeconds: 60, Reason: "due"},
+	"sweep-due":   goldenVerdict("nothing swept yet"),
 	"schedule":    map[string]any{"ok": true},
 	"connections": map[string]any{"ok": true},
 	"inventory":   map[string]any{"ok": true},

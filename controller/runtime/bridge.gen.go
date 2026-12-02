@@ -2230,19 +2230,6 @@ type DependencyUpdatesPlan struct {
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
 
-// ForcedRead An operator's pending read request.
-type ForcedRead struct {
-	ConnectionRef string `json:"connection_ref"`
-
-	// Kind Every kind of resource or reading HQ's provider registry declares.
-	Kind        ResourceKind   `json:"kind"`
-	Kinds       []ResourceKind `json:"kinds"`
-	RequestedAt time.Time      `json:"requested_at"`
-
-	// Subject What of the kind is to be read, as its provider names it, such as a repository; empty is all of it.
-	Subject string `json:"subject"`
-}
-
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
 	Account       string `json:"account,omitempty"`
@@ -3832,23 +3819,36 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// SweepRead What a pass reads of the kinds.
+type SweepRead struct {
+	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
+	CarryKinds []ResourceKind `json:"carry_kinds"`
+
+	// EveryKind The pass reads every kind it has a reader for; when false, it reads kinds.
+	EveryKind bool `json:"every_kind"`
+
+	// Kinds The kinds a pass that does not read every kind reads, and none beside them.
+	Kinds []ResourceKind `json:"kinds"`
+
+	// Subjects Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full.
+	Subjects map[string][]string `json:"subjects"`
+}
+
 // SweepStep A step of a pass beside reading kinds, each on the sweep's clock.
 type SweepStep string
 
 // SweepVerdict defines model for SweepVerdict.
 type SweepVerdict struct {
 	// AgeSeconds Absent before anything has been swept.
-	AgeSeconds int      `json:"age_seconds,omitempty"`
-	Carry      []string `json:"carry"`
+	AgeSeconds      int      `json:"age_seconds,omitempty"`
+	Carry           []string `json:"carry"`
+	Due             bool     `json:"due"`
+	IntervalSeconds int      `json:"interval_seconds"`
+	OK              bool     `json:"ok"`
 
-	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
-	CarryKinds      []ResourceKind `json:"carry_kinds"`
-	Due             bool           `json:"due"`
-	Forced          []ForcedRead   `json:"forced"`
-	IntervalSeconds int            `json:"interval_seconds"`
-	OK              bool           `json:"ok"`
-	OnlyKinds       []ResourceKind `json:"only_kinds"`
-	Reason          string         `json:"reason"`
+	// Read What a pass reads of the kinds.
+	Read   SweepRead `json:"read"`
+	Reason string    `json:"reason"`
 
 	// Steps What the pass does beside reading kinds.
 	Steps []SweepStep `json:"steps"`

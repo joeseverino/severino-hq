@@ -379,11 +379,13 @@ An unknown ref is `not_found`, an unknown kind `invalid_input`. It needs
 
 The request is stored as a `ReadRequest` and audited against its connection.
 It makes the controller's `sweep-due` answer due, whatever the cadence says.
-When only requests make it due, `only_kinds` names every kind the controller
-reads. `steps` names what the pass does beside reading kinds (probing the
+Its `read` says what the pass reads of the kinds: `every_kind`, or else only
+`kinds`, such as the kinds requests force when only they make it due, and in
+`subjects` each kind read only for what of it was asked (a repository).
+`steps` names what the pass does beside reading kinds (probing the
 connections, reading analytics), each due on the sweep's clock whatever kinds
 the pass reads, and the connections whenever a request names one.
-`carry_kinds` names each kind an inbound declaration keeps current
+Its `carry_kinds` names each kind an inbound declaration keeps current
 (`InboundSpec.complete`) while its channel is heard, until the idle interval
 has passed since it was read: the sweep reports it carried and asks its
 provider nothing, and a page opened asks nothing for it either.

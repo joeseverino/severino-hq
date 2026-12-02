@@ -680,7 +680,7 @@ class UnitFailureTests(TestCase):
 
             whole_sweep(age=timedelta(minutes=1))
             verdict = sweep_verdict.sweep_due("example-controller")
-        self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, [UNIT_KIND]))
+        self.assertEqual((verdict["due"], verdict["read"]["kinds"]), (True, [UNIT_KIND]))
 
     def test_a_doorbell_that_cannot_be_rung_leaves_the_request_for_the_timer(self):
         from hq.domains.control_plane.models import ReadRequest
