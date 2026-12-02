@@ -273,6 +273,25 @@ class DerivationTests(TestCase):
             # Each identity keeps an entry of its own.
             self.assertEqual(len(calls), 2)
 
+    def test_a_page_derives_its_own_question_once_after_another_derivation_asked_it(self):
+        # After a change, the page reads both answers ahead and misses; the outer
+        # one, learning in a projection of its own, stores the inner meanwhile.
+        reads = ("core.UpstreamReading",)
+        with (
+            declared("test.inner", reads=reads) as (inner_of, calls),
+            declared("test.outer", reads=reads, learns=True) as (outer_of, _),
+        ):
+            inner = inner_of(_readings)
+            outer = outer_of(lambda: inner() + 1)
+
+            def visit():
+                with projection_scope(derivations.page_seed("/example/#")):
+                    return outer(), inner()
+
+            self.assertEqual(visit(), (1, 0))
+            UpstreamReading.objects.create(key="one", value={}, observed_at=MOMENT)
+            self.assertEqual((visit(), len(calls)), ((2, 1), 2))
+
     def test_one_projection_asks_the_cache_once(self):
         with declared("test.scope", reads=("core.UpstreamReading",)) as (register, _calls):
             count = register(_readings)

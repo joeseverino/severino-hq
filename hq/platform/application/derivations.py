@@ -572,11 +572,13 @@ def page_seed(page: str) -> dict[str, str]:
 
 @dataclass(frozen=True, slots=True)
 class _PageRead:
-    """The questions a visit to a page asks for itself, and the answers its
-    last visit's questions are stored under, read before the first is needed."""
+    """The questions a visit to a page asks for itself, and the answers to its
+    last visit's questions found stored, read before the first is needed.
+
+    Only what was found is kept: a miss read ahead goes stale as soon as this
+    request stores that answer, whichever derivation asked it."""
 
     asked: set[tuple[str, str]]
-    keys: frozenset[str]
     found: dict[str, Any]
 
 
@@ -596,8 +598,8 @@ def _read_ahead(page: str) -> _PageRead:
         found = _store().get_many(keys) if keys else {}
     except Exception:  # an unreadable cache is a miss, never an error page
         logger.exception("The derived cache could not be read; deriving instead.")
-        return _PageRead(asked, frozenset(), {})
-    return _PageRead(asked, keys, found)
+        return _PageRead(asked, {})
+    return _PageRead(asked, found)
 
 
 def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) -> tuple[Any, datetime | None, bool]:
@@ -610,7 +612,7 @@ def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) ->
     read = read_once("derivation.page_read", partial(_read_ahead, page))
     with _PAGE_ASKS_LOCK:
         read.asked.add((declared.name, variant))
-    return _served(key, read.found.get(key)) if key in read.keys else _stored(key)
+    return _served(key, read.found[key]) if key in read.found else _stored(key)
 
 
 def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool]:
