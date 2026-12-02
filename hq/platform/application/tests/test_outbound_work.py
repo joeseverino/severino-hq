@@ -9,7 +9,6 @@ nobody, is driven through what its units ask for and its cadence.
 """
 
 import os
-import re
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -501,7 +500,6 @@ class JobWordingTests(ComposedExample):
 
 
 UNITS = Path(settings.BASE_DIR) / "deploy" / "systemd"
-INSTANCE = re.compile(r"^(?:Unit|OnFailure)=severino-hq-job@(?P<name>.+)\.service$", re.MULTILINE)
 
 
 @contextmanager
@@ -527,7 +525,7 @@ def own(name="example.work", run=lambda progress, *, subject, principal: {}, eve
 
 
 class HostWorkTests(TestCase):
-    """The host's own work: done as a job for a unit that names it, and
+    """The host's own work: done as a job for a caller that names it, and
     offered to nobody else."""
 
     def test_work_is_done_as_a_job_and_answered_as_it_ended(self):
@@ -622,35 +620,19 @@ class StartingToServeTests(TransactionTestCase):
             self.assertEqual(outbound_work.start_due_at_start(), ("example.work",))
 
 
+class HostWorkStartsTests(TestCase):
+    def test_hq_starts_each_piece_of_the_hosts_own_work_itself(self):
+        """No unit asks for it, so each piece has a cadence, a reading an ask
+        starts it for, or a start it is due at."""
+
+        for work in outbound_work.host_work():
+            with self.subTest(work.name):
+                self.assertTrue(work.every or work.reads or work.due_at_start)
+
+
 @tag("source", "tree")
 class ShippedUnitTests(TestCase):
-    """The shipped units and the declarations name the same work: a failed
-    unit starts it through OnFailure, and HQ starts the rest itself."""
-
-    def asked_for(self) -> set[str]:
-        return {
-            match["name"]
-            for unit in UNITS.rglob("*")
-            if unit.is_file() and not unit.name.endswith(".example")
-            for match in INSTANCE.finditer(unit.read_text())
-        }
-
-    def test_the_units_ask_for_exactly_the_hosts_work_without_a_cadence_or_a_reading(self):
-        self.assertEqual(
-            self.asked_for(),
-            {
-                work.name
-                for work in outbound_work.host_work()
-                if work.every is None and not work.reads and work.due_at_start is None
-            },
-        )
-
-    def test_work_with_a_cadence_is_asked_for_by_no_unit_of_its_own(self):
-        clocked = {work.name for work in outbound_work.host_work() if work.every is not None}
-        self.assertTrue(clocked)
-        self.assertFalse(self.asked_for() & clocked)
-
-    def test_nothing_shipped_starts_a_process_in_the_web_container_for_it(self):
+    def test_nothing_shipped_starts_a_process_in_the_web_container(self):
         for unit in UNITS.glob("*.service"):
             with self.subTest(unit=unit.name):
                 self.assertNotIn("manage.py", unit.read_text())

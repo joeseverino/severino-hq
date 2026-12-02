@@ -108,11 +108,6 @@
         argv: ["{{ host_program }}", "controller"]
       changed_when: false
 
-    - name: Preflight the content index
-      ansible.builtin.command:
-        argv: [docker, exec, "{{ container }}", hq-controller, job, content.sync]
-      changed_when: false
-
     - name: Install the release's other units
       ansible.builtin.copy:
         src: "{{ tree }}/deploy/systemd/{{ item }}"

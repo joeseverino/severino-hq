@@ -395,7 +395,8 @@ def _scheduler() -> Principal:
 
 
 def run_for_host(name: str) -> dict[str, Any]:
-    """Do the host's own work a unit asked for to its end, and say how it ended.
+    """Do the host's own work asked for over the bridge (the release
+    rehearsal's) to its end, and say how it ended.
 
     A live job of the same kind is the answer, not a failure: the work is
     being done.

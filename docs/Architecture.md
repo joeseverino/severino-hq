@@ -1328,14 +1328,12 @@ pass's own output line splits the container's time (`phases`, in milliseconds).
   declared once, as outbound work offered to nobody, in
   `hq/platform/application/host_work.py`. That is pruning routine audit
   events, deleting expired sessions, pulling the content index, reading the
-  public registries, doing the work that is due, and reading unit state after
-  a failure. The bridge does only that work by name, never an extension's or
-  a capability's.
-- **A unit runs it as a job.** A unit runs `hq-controller job NAME` inside the
-  web container. The running process does the work as a job and answers how it
-  ended, so a failed job is a failed unit and every run has a row. No unit
-  starts a Python process, and a test holds the shipped units to the declared
-  names. HQ starts the same job itself when it learns something is due sooner.
+  public registries. HQ starts each piece as a job on its own clock, so every
+  run has a row, and sooner when it learns something is due.
+- **The rehearsal runs it by name.** The release rehearsal runs
+  `hq-controller job NAME` inside the rehearsed web container, which does the
+  work as a job and answers how it ended. The bridge does only the host's own
+  work by name, never an extension's or a capability's.
 
 Plan mode authenticates and peeks without leasing work. Apply mode schedules
 due work, then claims only supported kind and action pairs.

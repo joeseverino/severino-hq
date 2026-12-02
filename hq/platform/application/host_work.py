@@ -1,10 +1,9 @@
 """The host's own background work, declared as any outbound work is.
 
 Nobody is offered it as a capability: HQ starts each piece whose cadence has
-come round as it comes round (``start_scheduled``), a unit asks for the rest
-by name over the bridge socket (``outbound_work.run_for_host``), and HQ starts
-one itself when it learns something is due sooner or, for work a boot leaves,
-once it serves (``due_at_start``). A test holds the shipped units to this list.
+come round as it comes round (``start_scheduled``), and the rest when it
+learns something is due sooner or, for work a boot leaves, once it serves
+(``due_at_start``).
 """
 
 from datetime import datetime, timedelta
