@@ -294,11 +294,10 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
     if common and Path(common).parent.resolve() != top.resolve():
         return None
     known = branches(top)
-    # The default is among them, so a tree nearest it, or pushed under a name the repository lacks,
-    # composes the set as named, as CI composes the default's.
-    default = default_branch(top)
-    lands = landing(host, {*known, default})
-    if lands is None or lands.branch == default or lands.branch not in known:
+    # A tree landing on the default, or on a name the repository lacks, composes the set as named, as CI
+    # composes the default's.
+    lands = landing(host, known)
+    if lands is None or lands.branch == default_branch(top) or lands.branch not in known:
         return None
     branch = lands.branch
     relative = [package.root.relative_to(top).as_posix() for package in mine]
