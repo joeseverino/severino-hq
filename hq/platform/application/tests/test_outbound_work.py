@@ -32,6 +32,8 @@ from django.utils import timezone
 
 from hq.config.urls import urlpatterns as root_urlpatterns
 from hq.domains.control_plane.bridge_actions import ACTIONS
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import host_work, outbound_work
@@ -44,6 +46,8 @@ from hq.platform.application.plugin_testing import form_keyed, installed, siblin
 from hq.platform.application.security import Principal, cli_principal, internal_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
+from hq.platform.core.attribution import outside_every_door
+from hq.platform.core.audit_words import title_of
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
 from hq.platform.core.testing import operator
@@ -618,6 +622,21 @@ class StartingToServeTests(TransactionTestCase):
             self.assertLogs("severino.outbound_work", "ERROR"),
         ):
             self.assertEqual(outbound_work.start_due_at_start(), ("example.work",))
+
+    def test_hqs_start_asks_again_as_hq_with_nothing_bound(self):
+        """A read asked before is asked again, its row HQ's start in words."""
+
+        ProviderInventory.objects.create(kind="github.delivery", records=[], reachable=True, observed_at=timezone.now())
+        before = timezone.now() - timedelta(hours=1)
+        asked = ReadRequest.objects.create(kind="github.delivery", requested_at=before)
+        with host_declares(), outside_every_door(), self.assertNoLogs("severino.outbound_work", "ERROR"):
+            outbound_work.start_due_at_start()
+
+        asked.refresh_from_db()
+        self.assertGreater(asked.requested_at, before)
+        row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
+        self.assertEqual(row.who.interface, internal_principal(runner.SCHEDULER).interface)
+        self.assertIsNotNone(title_of(row.metadata["operation"]))
 
 
 class HostWorkStartsTests(TestCase):

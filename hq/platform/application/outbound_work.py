@@ -20,6 +20,7 @@ lazy from django.utils import timezone
 
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
+lazy from hq.platform.core import bindings
 lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
@@ -32,6 +33,7 @@ from .record_errors import RecordConflict, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
+from .titled import Titled
 from .ui import ended
 lazy from .cadence import request_boot_reads
 lazy from .domains import host_specs
@@ -447,6 +449,10 @@ def _start(work: OutboundWork) -> bool:
     return True
 
 
+# HQ's start, a door of its own: what it writes is HQ's, under this operation.
+START = Titled("hq.start", "Asked for what HQ reads as it starts")
+
+
 def start_due_at_start() -> tuple[str, ...]:
     """Start the host's own work due as HQ starts serving, each on a job of its
     own, and ask for what a new image reads (``request_boot_reads``); the
@@ -454,7 +460,7 @@ def start_due_at_start() -> tuple[str, ...]:
     again."""
 
     started = []
-    with connections_of_its_own():
+    with connections_of_its_own(), bindings.audit_operation(operation=START, principal=_scheduler()):
         for work in host_work():
             try:
                 if work.due_at_start is not None and work.due_at_start() and start_for_host(work.name):
