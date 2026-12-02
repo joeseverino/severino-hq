@@ -13,13 +13,16 @@ class Declared(Protocol):
     ``ObservationSpec`` and a ``StatedKind`` both do."""
 
     @property
-    def label(self) -> str: ...
+    def label(self) -> str:
+        """What the reading is called."""
 
     @property
-    def title(self) -> Callable[[Mapping[str, Any]], str]: ...
+    def title(self) -> Callable[[Mapping[str, Any]], str]:
+        """Each record's name."""
 
     @property
-    def describe(self) -> Callable[[Mapping[str, Any]], str]: ...
+    def describe(self) -> Callable[[Mapping[str, Any]], str]:
+        """What each record says."""
 
 
 @dataclass(frozen=True, slots=True)
