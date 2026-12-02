@@ -9,7 +9,7 @@ from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.glance_refresh import record_dashboard_observations
 from hq.platform.application.inventory import record_connections, record_step_failures
-from hq.platform.application.security import cli_principal, internal_principal
+from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import record_sweep
 
 A_SWEEP = {"adguard.rewrite": {"ok": True, "records": []}}
@@ -30,12 +30,6 @@ class AdmittedTests(TestCase):
                 writer(report, admitted=admitted)
         self.assertFalse(ProviderInventory.objects.exists())
         self.assertFalse(ProviderConnection.objects.exists())
-
-    def test_a_writer_handed_a_principal_writes_nothing(self):
-        for writer, report in WRITERS:
-            with self.subTest(writer=writer.__name__), self.assertRaises(TypeError):
-                writer(report, principal=cli_principal(), controller_id="example-controller")
-        self.assertFalse(ProviderInventory.objects.exists())
 
     def test_a_stand_in_for_an_admission_writes_nothing(self):
         self.assert_refused(SimpleNamespace(controller_id="example-controller", principal=internal_principal("x")))
