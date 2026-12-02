@@ -1,18 +1,20 @@
 """The example estate's pages, asked of HQ as production asks them: every
-page the navigation reaches, a record's page of each kind, and each part and
-picture a page fetches, answered as the browser is handed them."""
+page the navigation reaches, a record's page of each kind, one of each route
+those lead to, and each part and picture a page fetches, answered as the
+browser is handed them."""
 
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cache
 from html import unescape
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 from django.conf import settings
 from django.test import Client
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 lazy from django.db import transaction
 
 from hq.platform.core.tests.browser.answers import answered
@@ -32,6 +34,44 @@ _NOT_HQS_MARKUP = {"api_reference:reference"}
 _HEADER = ("action_items",)
 
 _EMBEDDED = re.compile(r'<img\b[^>]*\ssrc="(/[^"/][^"]*)"')
+_HREF = re.compile(r'\shref="([^"#]+)')
+
+
+def links_in(address: str, bodies: Iterable[str]) -> list[str]:
+    """Every link ``bodies`` hold, drawn at ``address``, as an address."""
+
+    return [urljoin(address, unescape(href)) for body in bodies for href in _HREF.findall(body)]
+
+
+def record_address(link: str) -> str | None:
+    """``link``'s path where it is HQ's page of one record, else None."""
+
+    parts = urlsplit(link)
+    if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith(settings.STATIC_URL):
+        return None
+    try:
+        match = resolve(parts.path)
+    except Resolver404:
+        return None
+    return parts.path if match.args or match.kwargs else None
+
+
+def each_route(start: Sequence[str], links: Callable[[str], Iterable[str]]) -> Iterator[str]:
+    """Breadth first from ``start``, one record's page of each route none of
+    them is of, by address, ``links`` asked of each only once the walk reaches
+    it: a route draws its records alike, and a route has no second page to
+    lead on to, so the walk ends though a calendar's day links the next
+    without end. The one walk of the estate the layout gate reads and dev:look
+    names a page from."""
+
+    routes = {resolve(urlsplit(address).path).view_name for address in start}
+    queue = list(start)
+    for address in queue:
+        for record in dict.fromkeys(filter(None, map(record_address, links(address)))):
+            if (route := resolve(record).view_name) not in routes:
+                routes.add(route)
+                queue.append(record)
+                yield record
 
 
 def embedded_of(pages, ask):
@@ -151,31 +191,52 @@ def opened():
 
 
 def estate_pages():
-    """Every page of the example estate the gate reads and dev:look's ``all``
-    stands for, by address: the navigation's, each with its folded parts open,
-    then a record's page of each kind."""
+    """The pages of the example estate the gate and dev:look's ``all`` walk
+    from (``each_route``), by address: the navigation's, each with its folded
+    parts open, then a record's page of each kind."""
 
     return [*navigation(), *opened(), *records()]
 
 
 def render_estate():
-    """The navigation's pages, and every page and part the browser will ask
-    for, rendered for the estate's owner the way production asks:
+    """The estate's pages (``estate_pages``), one record's page of each route
+    they lead to (``each_route``), and every part the browser will ask for,
+    rendered for the estate's owner the way production asks:
     ``(paths, {(address, part): body})``."""
 
     def ask(client, url, **headers):
         return client.get(url, secure=True, follow=True, **REQUEST, **headers)
 
     answers = {}
+    links: dict[str, list[str]] = {}
     with owner_client() as client:
+
+        def drawn(path):
+            """Whether ``path`` is a page, asked unfollowed: a page in the list
+            is the page itself, never a redirect to one, nor a part another
+            page fetches, whose answer the browser is handed as it is."""
+
+            if (path, "") in answers:
+                return False
+            response = ask_as_production(client, path)
+            if response.status_code != 200 or "html" not in response.get("Content-Type", ""):
+                # A file it streams stays open until read to its end, where the
+                # test client closes it and keeps the database the estate is
+                # built in open.
+                response.getvalue()
+                return False
+            answers[path, ""] = answered(response)
+            held = set(answers)
+            fragments_of(client, path, answers[path, ""], answers, ask)
+            links[path] = links_in(path, [answers[path, ""], *(answers[key] for key in answers.keys() - held)])
+            return True
+
         paths = landings(lambda address: ask_as_production(client, address), estate_pages())
         for path in paths:
-            # Asked as listed, unfollowed: a page in the list is the page itself, never a redirect to one.
-            response = ask_as_production(client, path)
-            if response.status_code != 200:
-                raise AssertionError(f"{path} answered {response.status_code}")
-            answers[path, ""] = answered(response)
-            fragments_of(client, path, answers[path, ""], answers, ask)
+            if not drawn(path):
+                raise AssertionError(f"{path} answered with no page")
+        # Each record the walk names is drawn as it is named, before the walk asks for its links.
+        paths += [path for path in each_route(paths, lambda address: links.get(address, ())) if drawn(path)]
         answers |= embedded_of(list(answers.values()), lambda url: ask(client, url))
     return paths, answers
 

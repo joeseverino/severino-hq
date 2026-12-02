@@ -134,7 +134,7 @@ its own fixture writes into a sheet it serves (`gate.lifted`).
 the template contract, for an extension's template; every browser test,
 which fails on a refusal or a report to `/csp-report/`, and
 `ExampleEstateBrowserTests`, which hears a refused page's report after
-every navigation page.
+every page of the estate it reads.
 
 **No script builds markup.** What a script adds to a page is a `<template>`
 the server drew, in the partial that owns the region (a notice's tone in

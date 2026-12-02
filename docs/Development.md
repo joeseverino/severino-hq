@@ -1189,7 +1189,11 @@ the day it exists (`dev:look derived/<app>/<name>` shows one).
 
 The example estate (`hq/platform/core/example_estate/`, the homelab the demo
 and `manage.py seed showcase` show) is read by
-`tools.browser.estate` on every page the navigation declares.
+`tools.browser.estate` on every page the navigation declares, a record's page
+of each kind it lists, and one record's page of each route those lead to
+(`estate_pages.each_route`), the walk dev:look names an estate page from. Each
+page is judged by the reader `dev:look --rule every_layout_check_holds` uses
+(`BrowserGate.findings`), so the two never disagree on a page both draw.
 It is read with script on and deferred parts loaded, at 402, 820 and 1360
 pixels and, on a page that draws a table, at `WIDE_TABLES`, in the light
 palette at each and the dark at 402 and 1360 (in

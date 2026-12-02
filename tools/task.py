@@ -44,6 +44,7 @@ from urllib.parse import urlsplit
 lazy from django.urls import NoReverseMatch, Resolver404, resolve
 
 lazy from hq.platform.application.routes import reverse, routed
+lazy from hq.platform.core.tests.browser.estate_pages import each_route
 
 ROOT = Path(__file__).resolve().parents[1]
 # How mise names a task's argument in the script's environment.
@@ -143,10 +144,10 @@ class Records(Protocol):
         """Each page the tool draws from a part alone, by the name it is asked by, with what it drew,
         read as it is asked for: the component catalog's entries, which draw what no seeded page does."""
 
-    def followed(self) -> Iterable[str]:
-        """A record's page of each route no page ``linked`` names is of, that those pages and these lead
-        to, by address, read as it is asked for: the pages a record's page alone leads to, such as its
-        delete form."""
+    def links(self, address: str) -> Iterable[str]:
+        """Every link the page ``address`` lands on and the parts it fetches hold, by address, none where
+        the estate answers it with anything but a page: what the estate's walk (``each_route``) follows
+        on to the pages a record's page alone leads to, such as its delete form."""
 
 
 def is_estate(name: str, prefix: str = ESTATE) -> bool:
@@ -242,7 +243,7 @@ def _drawn(records: Records, every: Sequence[str]) -> Iterator[tuple[str, Drawn]
     template on a page linked early waits on no more: the pages the estate links,
     then the catalog's entries, then the rest of ``every`` (the pages ``all``
     stands for) and of the routes a bare route name reaches, which no link leads
-    to, then the records' pages those pages lead to."""
+    to, then the records' pages those pages lead to (``each_route``)."""
 
     for address in records.linked():
         if page := records.at(address):
@@ -252,7 +253,7 @@ def _drawn(records: Records, every: Sequence[str]) -> Iterator[tuple[str, Drawn]
     for address in dict.fromkeys([*every, *_routes().values()]):
         if address not in linked and (page := records.at(address)):
             yield address, page
-    for address in records.followed():
+    for address in each_route(list(records.linked()), records.links):
         if page := records.at(address):
             yield address, page
 
@@ -384,8 +385,9 @@ def pages(
 ) -> list[str]:
     """The pages ``asked`` names, in order and once each: an estate page as its
     address, a page known by name (``named``, dev:look's gate pages) as its
-    name. ``every`` is the estate's pages the browser gate reads, which
-    ``estate/all`` and nothing asked stand for; ``all`` is those and ``named``.
+    name. ``every`` is the estate's pages the browser gate walks from, which
+    ``estate/all`` and nothing asked stand for, with the pages that walk adds
+    (``each_route``) once ``records`` is given; ``all`` is those and ``named``.
     ``records`` is the estate drawn, which a record's page is found in and
     checked against, and a record's page of ``every`` it does not hold is left
     out of both. A bare word is the page of ``every`` whose path it ends unless
@@ -399,7 +401,8 @@ def pages(
     def estate() -> list[str]:
         if records is None:
             return list(every)
-        return [address for address in every if not _takes_a_record(address) or records.at(address) is not None]
+        held = [address for address in every if not _takes_a_record(address) or records.at(address) is not None]
+        return [*held, *each_route(held, records.links)]
 
     for name in asked or ["all"]:
         if name == "all":
