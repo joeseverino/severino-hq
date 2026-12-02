@@ -22,7 +22,7 @@ lazy from hq.platform.core.attribution import continuing
 
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
-lazy from .projection import iso, read_once
+lazy from .projection import read_once
 lazy from .sweep_verdict import SweepStep, step_tried
 
 
@@ -48,15 +48,6 @@ class ForcedRead:
     @property
     def label(self) -> str:
         return " ".join(filter(None, (self.connection_ref or self.kind or "every connection", self.subject)))
-
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "connection_ref": self.connection_ref,
-            "kind": self.kind,
-            "subject": self.subject,
-            "requested_at": iso(self.requested_at),
-            "kinds": list(self.kinds) if self.kinds is not None else None,
-        }
 
 
 def connection_providers(connection_ref: str) -> tuple[str, ...]:
