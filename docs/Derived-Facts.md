@@ -25,21 +25,21 @@ A reading is declared once, in its source's module under
 `provider_adapters.ADMITTED`, which admits that module:
 
 ```python
-class PagesProjectRecord(ObservationRecord):
+class WorkerRecord(ObservationRecord):
     name: str
-    subdomain: str = ""
     domains: tuple[str, ...] = ()
+    subdomain: str = ""
 
 
 ObservationSpec(
-    "cloudflare.pages_project",
+    "cloudflare.worker",
     "cloudflare_api",
-    "Pages project",
-    PagesProjectRecord,
-    requires=(Cloudflare.PAGES_READ,),
-    hostnames=lambda record: (*record.get("domains", ()), record.get("subdomain", "")),
+    "Worker",
+    WorkerRecord,
+    requires=(Cloudflare.WORKERS_SCRIPTS_READ, Cloudflare.ACCOUNT_ANALYTICS_READ),
+    hostnames=worker_addresses,
     title=lambda record: record.get("name", ""),
-    relation="Served by Pages project",
+    relation="Runs on Worker",
 )
 ```
 
@@ -47,7 +47,7 @@ and read by one Go reader in the controller (`controller/providers/`),
 registered in its provider's `admit…` function:
 
 ```go
-r.reader(runtime.ResourceKindCloudflarePagesProject, r.cloudflarePagesProjects)
+r.reader(runtime.ResourceKindCloudflareWorker, r.cloudflareWorkers)
 ```
 
 The contract's `SweptKind` is derived from the registry: every reading a
@@ -122,9 +122,15 @@ Rules:
   An edge certificate, for one, serves a name only through a proxied Cloudflare
   record, which says so through `ProviderSpec.fronts`. A zone subject is not
   narrowed: a domain holds its certificates whatever each record does.
+  `fronted_as` is the other side: a reading whose provider keeps the DNS and
+  certificate of each of its names and serves them at its edge, as a Worker
+  answers at its custom domains and workers.dev. Each name is then a route
+  fronted as that kind's proxied record is, so its path, its reach, the
+  certificate it is served with and what HQ offers to set up for it are
+  derived as for any proxied name.
 - **A reading can say what it supplies.** `facet` is a service facet
   (`runtime`, `dns`, `proxy`, `certificate`) or `registration` or `network`: an
-  edge certificate supplies a name's certificate, a Pages project its runtime,
+  edge certificate supplies a name's certificate, a Worker its runtime,
   an address registration who holds the network. `expires` and `issuer` read
   those facts off a record; an issuer is named through
   `hq.domains.control_plane.certificate_authorities`. `short_label` is the
@@ -392,12 +398,12 @@ this once; the machine list, the machine page and the connections page read it.
 ## Request paths
 
 `paths.path_to(hostname)` walks what a request for a name meets, one route per
-DNS answer that names it. A route starts at the public record (proxied or not)
-or the internal rewrite. It then meets the provider edge, a redirect, a Pages
+DNS answer that names it. A route starts at the public record (proxied or not),
+a name a reading is `fronted_as` a record, or the internal rewrite. It then meets the provider edge, a redirect, a Pages
 project or a tunnel, the proxy host or Caddy route, and the machine and
 container behind it. Which kinds
 answer each hop is read from the registries (a provider's `facet`, `origin`,
-`fronts` and `served_certificate`; a reading's `facet`, `fronted_by`,
+`fronts` and `served_certificate`; a reading's `facet`, `fronted_by`, `fronted_as`,
 `redirects_to` and `upstream`). Each hop names the reading and connection it
 came from; a kind no connection reads falls back to its declarations, marked
 declared. A hop HQ cannot see reads "not read: <kind>, because <reason>".
@@ -900,6 +906,17 @@ moves. The record's status is the merge commit (`merge_sha`), or a refused
 merge's reason (`refused`): `head_moved`, `not_mergeable`, `checks_failing`,
 `checks_pending` or `not_installed`.
 
+A `github.deployment` record is an app update's newest apply on one machine:
+its repository, the environment named for the machine, the commit, the run
+and the state its status is to say. Its `reconcile` finds that commit's
+deployment to the environment whose payload names the run, makes one where
+none does (the default branch never merged in, no status context required),
+and posts the state with the run's page as its log, unless its newest status
+says it already, under a token for that one repository with Deployments
+write. It reports no status: GitHub's `deployment_status` event and the
+repository's reading, whose deployments each name the run their payload
+carries (`run`), say how it stands.
+
 `hq.platform.application.github_estate` joins a project to its repository by
 URL and queues what waits on a person: a deploy held for approval, a failing
 default branch, a deploy that failed its own verification, serious alerts, an
@@ -954,12 +971,12 @@ request reads GitHub.
 
 A project opted in by `project.dependency_updates.set` has its repository
 updated by Renovate once a day and when somebody asks
-(`project.dependency_updates.run`), and Open PR asks a run of one
+(`project.dependency_updates.run`), and Create PR asks a run of one
 repository (`dependency_updates.request_open`), its ask's subject naming the
 repository and the branch Renovate is to open.
 `hq.platform.application.dependency_updates.plan` hands the controller the
 opted-in repositories, grouped by owner, whether a run is due, and
-`last_started_at`, the latest run HQ holds; for Open PR's ask, the one
+`last_started_at`, the latest run HQ holds; for Create PR's ask, the one
 repository and its branches. When one is due the controller
 mints one installation token per owner. Each names exactly that owner's
 repositories and exactly the Renovate grant (`DependencyUpdates` in
@@ -1004,6 +1021,22 @@ the newest failed in a row. Neither call needs a permission. The
 `github-webhook` finding fires when the newest deliveries failed, or when the
 App is not subscribed to an event `INBOUND` takes from it, and opens the App's
 settings page.
+
+The `github.installation` reading is one record per installation of the App:
+its account, the repositories it covers (`GET /installation/repositories`,
+every page, under a token that reads metadata alone) and every permission it
+grants (`GET /app/installations`, as the App itself). These are the calls the
+repository read already makes, once per sweep for both, and nothing new is
+granted. The `github-unreached` finding fires for each repository HQ acts on
+that no installation covers: an extension's source repository in the
+composition set, the repository HQ deploys from, and each project opted in
+to dependency and app updates, which Renovate's run covers. It opens the
+installation's settings, or installing the App where its account has none.
+An installation that grants less than HQ asks of the App
+(`ConnectionKind.grants`) adds what it lacks to the connection's credential
+fix, which `credential-missing-permissions` says, with GitHub's step: accept
+the App's new permissions on that installation, after first adding them to
+the App's registration where no installation grants them.
 
 ## Machine roles
 
@@ -1147,8 +1180,7 @@ what creating both requires.
 A derived value wins over an imported one. `Project.public_url` is the case:
 it is how `hq.platform.application.published_sites.projects_by_hostname` ties a
 project to a service and how `hq.domains.content.content_sync.index_project`
-finds the site that serves the content index, and a Pages project can supply
-it.
+finds the site that serves the content index, and a Worker can supply it.
 
 - The import sets a derivable field only when the stored value is blank or
   already equal.

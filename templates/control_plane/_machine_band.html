@@ -7,7 +7,7 @@ for: one band under the head, as a service's and HQ's own page open.
   {% if reached_links %}
   {% fact "Read through" icon="network" %}
     {% comment %}Every connection that reads it, one run. One named for this machine is named by its kind, a word rather than an identifier.{% endcomment %}
-    {% list kind="dots" %}{% for link, unanswered in reached_links %}<li{% if unanswered %} class="prose"{% endif %}>{% if link.title %}{% entity link %}{% else %}{% entity link code=True %}{% endif %}{% if unanswered %} <small>not answering</small>{% endif %}</li>{% endfor %}{% endlist %}
+    {% list kind="dots" %}{% for link, state in reached_links %}<li{% if state %} class="prose"{% endif %}>{% if link.title %}{% entity link %}{% else %}{% entity link code=True %}{% endif %}{% if state %} <small>{{ state }}</small>{% endif %}</li>{% endfor %}{% endlist %}
   {% endfact %}
   {% endif %}
   {% if machine.containers %}

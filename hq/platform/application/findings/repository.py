@@ -14,6 +14,7 @@ from hq.domains.control_plane.observations.github import JobFailure
 from hq.platform.application.routes import reverse
 
 from ..action_links import read_link
+from ..derivations import reached, whole
 from ..entity_links import web_url
 from ..github_estate import (
     ARTIFACT_ATTENTION_DAYS,
@@ -21,13 +22,15 @@ from ..github_estate import (
     REPOSITORY_KIND,
     SERIOUS_ALERTS,
     VULNERABILITY,
+    WAITING_RULE,
+    WAITING_SERIOUS_AFTER,
     Repository,
     failure_cause,
     repositories,
 )
 from ..github_posture import COMMANDS, REASONS, STANDARD, calls_workflows, left_out, postures
 from ..github_public import repository_key
-from ..moments import Span
+from ..moments import Span, moment
 from ..standards import Check
 from ..tone import Tone
 from ..ui import counted, ended
@@ -87,6 +90,25 @@ def _each(said: Callable[[Repository], Iterator[Said]]) -> Callable[[FindingEsta
         )
 
     return detect
+
+
+def _waiting(repo: Repository) -> Iterator[Said]:
+    for run in repo.waiting or ():
+        started = moment(run.get("created_at", ""))
+        hours = max(0, whole(started, timedelta(hours=1))) if started else 0
+        where = ", ".join(run.get("environments") or ()) or "an environment"
+        name = run.get("name") or "A run"
+        finding = _about(
+            repo,
+            WAITING_RULE,
+            str(run.get("id")),
+            claim=f"{name} waits for your approval to deploy to {where}",
+            severity=Tone.SERIOUS if started and reached(started + WAITING_SERIOUS_AFTER.value) else Tone.ATTENTION,
+            explanation=f"Commit {run.get('sha', '')[:7]} of {repo.short}",
+            evidence=(("Waiting", Span(timedelta(hours=hours))),),
+            primary=opens("Review deployment", web_url(run.get("url")) or repo.url),
+        )
+        yield finding, f"{name} was waiting for your approval to deploy to {where}"
 
 
 def _failing(repo: Repository) -> Iterator[Said]:
@@ -280,6 +302,21 @@ REPOSITORY_STANDARD = Standard(
 
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
+    FindingRule(
+        WAITING_RULE,
+        "Deployments awaiting approval",
+        Tone.ATTENTION,
+        _each(_waiting),
+        operator_action="Approve or reject the run on GitHub, as one of its required reviewers.",
+        no_help_reason="Only a required reviewer can approve a deployment.",
+        bars={
+            Tone.SERIOUS: f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
+            Tone.ATTENTION: "a run waits on a reviewer",
+        },
+        clears="a reviewer approves or rejects the run",
+        domain=PROJECTS,
+        gathered=True,
+    ),
     FindingRule(
         FAILING,
         "Failing workflows",

@@ -440,6 +440,8 @@ class HeldRunPageTests(RunTestCase):
 class InvalidRunTests(RunTestCase):
     def test_nothing_is_queued_for_any_of_them(self):
         self.refused(run_payload(playbook="site.yml"), "invalid_input")
+        # A finding key that names no finding is a missing record, as any other name of one is.
+        self.refused(run_payload(APP, finding="example-no-finding"), "not_found")
 
         self.assertFalse(OperationRequest.objects.exists())
 
@@ -562,9 +564,10 @@ class FindingInvestigationTests(TestCase):
         queued = OperationRequest.objects.get(action=OperationRequest.Action.RUN, input__operation=self.PLAYBOOK)
         self.assertEqual(queued.input["hosts"], [self.MACHINE])
         self.assertEqual(queued.input["parameters"], {"service_unit": self.SERVICE})
-        # The run keeps the finding it was started from, which its way reads again.
-        self.assertEqual(queued.input["correlation"], parse_qs(urlsplit(url).query)["finding"][0])
-        self.assertEqual(self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk})).status_code, 200)
+        # The run is a step of the way of the finding it was started from, which its page draws.
+        self.assertEqual(list(queued.flows.values_list("key", flat=True)), parse_qs(urlsplit(url).query)["finding"])
+        page = self.client.get(reverse("jobs:run", kwargs={"pk": queued.pk}))
+        self.assertIsNotNone(page.context["sequence"])
 
     def test_a_finding_the_reader_cannot_see_supplies_no_inputs(self):
         from urllib.parse import parse_qs, urlsplit
@@ -572,10 +575,12 @@ class FindingInvestigationTests(TestCase):
         from hq.platform.core.testing import NOBODY
 
         from ..findings.runs import finding_run
+        from ..record_errors import HostRefusal
 
         (url,) = self.offered()
         (key,) = parse_qs(urlsplit(url).query)["finding"]
-        self.assertIsNone(finding_run(self.COMMAND, key, NOBODY))
+        with self.assertRaises(HostRefusal):
+            finding_run(self.COMMAND, key, NOBODY)
 
     def test_a_fix_whose_run_needs_an_input_of_its_own_is_never_offered_as_it_stands(self):
         self.supply(manifest(id=self.PLAYBOOK, input_type=self.input, fixes=("unit-restarting",)))

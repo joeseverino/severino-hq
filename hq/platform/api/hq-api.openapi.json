@@ -1278,6 +1278,15 @@
           "type": "integer"
         }
       },
+      "IdLookup": {
+        "description": "The `id` to read it for.",
+        "in": "path",
+        "name": "identifier",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "IdempotencyKey": {
         "in": "header",
         "name": "Idempotency-Key",
@@ -1306,6 +1315,7 @@
               "reads",
               "received_at",
               "applied_at",
+              "audit",
               "*"
             ],
             "type": "string"
@@ -1367,7 +1377,7 @@
               "hq_hostnames",
               "reached_by",
               "opened_by",
-              "unanswered",
+              "troubled",
               "resources",
               "containers",
               "containers.name",
@@ -1561,33 +1571,60 @@
               "used_by",
               "unused_names",
               "operations",
-              "operations.id",
-              "operations.action",
-              "operations.action_label",
+              "operations.url",
+              "operations.resource",
+              "operations.title",
               "operations.state",
               "operations.state_label",
               "operations.tone",
               "operations.headline",
-              "operations.automatic",
-              "operations.requested_actor",
-              "operations.requested_interface",
+              "operations.hosts",
               "operations.by",
               "operations.approved_by",
+              "operations.approval_url",
+              "operations.correlation",
               "operations.created_at",
-              "operations.completed_at",
-              "operations.attempt_count",
+              "operations.started_at",
+              "operations.finished_at",
+              "operations.duration_seconds",
+              "operations.stated",
+              "operations.stated.host",
+              "operations.stated.kind",
+              "operations.stated.records",
+              "operations.effect",
+              "operations.attempts",
+              "operations.profile",
+              "operations.worker",
+              "operations.lease_until",
+              "operations.events",
+              "operations.events.host",
+              "operations.events.task",
+              "operations.events.outcome",
+              "operations.events.message",
+              "operations.events.data",
+              "operations.events.warnings",
+              "operations.events.tone",
+              "operations.expected",
+              "operations.affected",
+              "operations.affected.consumer",
+              "operations.affected.domain",
+              "operations.affected.fingerprint_sha256",
+              "operations.matched",
+              "operations.id",
+              "operations.source",
+              "operations.kind",
+              "operations.action",
+              "operations.playbook",
               "operations.reason",
+              "operations.requested_actor",
+              "operations.requested_interface",
               "operations.condition",
               "operations.condition.type",
               "operations.condition.status",
               "operations.condition.reason",
               "operations.condition.message",
               "operations.condition.since",
-              "operations.affected",
-              "operations.evidence",
-              "operations.matched",
-              "operations.expected_fingerprint_sha256",
-              "operations.raw_result",
+              "operations.result",
               "*"
             ],
             "type": "string"
@@ -1639,14 +1676,77 @@
           "type": "string"
         }
       },
-      "OperationIdLookup": {
-        "description": "The `operation_id` to read it for.",
-        "in": "path",
-        "name": "identifier",
-        "required": true,
+      "OperationItemFields": {
+        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
+        "explode": false,
+        "in": "query",
+        "name": "fields",
+        "required": false,
         "schema": {
-          "type": "string"
-        }
+          "items": {
+            "enum": [
+              "url",
+              "resource",
+              "title",
+              "state",
+              "state_label",
+              "tone",
+              "headline",
+              "hosts",
+              "by",
+              "approved_by",
+              "approval_url",
+              "correlation",
+              "created_at",
+              "started_at",
+              "finished_at",
+              "duration_seconds",
+              "stated",
+              "stated.host",
+              "stated.kind",
+              "stated.records",
+              "effect",
+              "attempts",
+              "profile",
+              "worker",
+              "lease_until",
+              "events",
+              "events.host",
+              "events.task",
+              "events.outcome",
+              "events.message",
+              "events.data",
+              "events.warnings",
+              "events.tone",
+              "expected",
+              "affected",
+              "affected.consumer",
+              "affected.domain",
+              "affected.fingerprint_sha256",
+              "matched",
+              "id",
+              "source",
+              "kind",
+              "action",
+              "playbook",
+              "reason",
+              "requested_actor",
+              "requested_interface",
+              "condition",
+              "condition.type",
+              "condition.status",
+              "condition.reason",
+              "condition.message",
+              "condition.since",
+              "result",
+              "*"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "style": "form"
       },
       "PageLimit": {
         "description": "How many records a page holds, 1 to 100; `page` reads the ones after.",
@@ -2398,65 +2498,6 @@
           "type": "string"
         }
       },
-      "RunRecordFields": {
-        "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
-        "explode": false,
-        "in": "query",
-        "name": "fields",
-        "required": false,
-        "schema": {
-          "items": {
-            "enum": [
-              "url",
-              "title",
-              "state",
-              "state_label",
-              "tone",
-              "headline",
-              "hosts",
-              "by",
-              "approved_by",
-              "approval_url",
-              "correlation",
-              "created_at",
-              "started_at",
-              "finished_at",
-              "duration_seconds",
-              "stated",
-              "stated.host",
-              "stated.kind",
-              "stated.records",
-              "effect",
-              "attempts",
-              "worker",
-              "lease_until",
-              "events",
-              "events.host",
-              "events.task",
-              "events.outcome",
-              "events.message",
-              "events.data",
-              "events.warnings",
-              "events.tone",
-              "expected",
-              "affected",
-              "affected.consumer",
-              "affected.domain",
-              "affected.fingerprint_sha256",
-              "matched",
-              "operation_id",
-              "playbook",
-              "capability",
-              "reason",
-              "*"
-            ],
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "style": "form"
-      },
       "ScanResultFields": {
         "description": "The fields of each record to keep: a name keeps that whole value (`observed_at`), and a dot keeps only the part named inside it, in every element of a list (`items.waiting`); `*` keeps every field. Absent, a list keeps the fields its description in `describe_resources` names as `operations.list.fields`, and a read of one record keeps the whole record. Sent as one comma-separated value (`observed_at,items.waiting`).",
         "explode": false,
@@ -3156,6 +3197,7 @@
           "items": {
             "enum": [
               "url",
+              "resource",
               "title",
               "state",
               "state_label",
@@ -3176,6 +3218,7 @@
               "stated.records",
               "effect",
               "attempts",
+              "profile",
               "worker",
               "lease_until",
               "events",
@@ -3689,21 +3732,6 @@
           }
         }
       },
-      "EmptyGroupsRemovedSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/EmptyGroupsRemovedSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
       "EntrySavedSuccess": {
         "content": {
           "application/json": {
@@ -3992,6 +4020,21 @@
           }
         }
       },
+      "OperationItemSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OperationItemSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
       "PanelsRefreshRequestedSuccess": {
         "content": {
           "application/json": {
@@ -4057,6 +4100,21 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/PlaybookRecordSuccess"
+            }
+          }
+        },
+        "description": "Success.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/CacheControl"
+          }
+        }
+      },
+      "PolicyAmendedSuccess": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAmendedSuccess"
             }
           }
         },
@@ -4330,21 +4388,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/RootDataSuccess"
-            }
-          }
-        },
-        "description": "Success.",
-        "headers": {
-          "Cache-Control": {
-            "$ref": "#/components/headers/CacheControl"
-          }
-        }
-      },
-      "RunRecordSuccess": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/RunRecordSuccess"
             }
           }
         },
@@ -7362,10 +7405,6 @@
         "maxLength": 120,
         "type": "string"
       },
-      "AttemptCount": {
-        "description": "How many times a controller has tried it.",
-        "type": "integer"
-      },
       "AudiencePart": {
         "additionalProperties": false,
         "properties": {
@@ -9487,19 +9526,6 @@
           "data"
         ],
         "type": "object"
-      },
-      "CompletedAt": {
-        "anyOf": [
-          {
-            "format": "date-time",
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "description": "When it finished, an ISO 8601 date-time; null until it has.",
-        "title": "Completed at"
       },
       "ComposeProject": {
         "description": "The compose project it belongs to; empty for one started on its own.",
@@ -12458,6 +12484,19 @@
         },
         "type": "object"
       },
+      "DeclaredGitHubDeploymentSpec": {
+        "properties": {
+          "kind": {
+            "const": "github.deployment",
+            "description": "What type of record it is.",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/GitHubDeploymentSpec"
+          }
+        },
+        "type": "object"
+      },
       "DeclaredGitHubPullRequestSpec": {
         "properties": {
           "kind": {
@@ -14121,53 +14160,6 @@
           "destructive"
         ],
         "type": "string"
-      },
-      "EmptyGroupsRemoved": {
-        "additionalProperties": false,
-        "description": "The tailnet policy as saved without its empty groups, and what that changes.",
-        "properties": {
-          "applying": {
-            "$ref": "#/components/schemas/Applying"
-          },
-          "change": {
-            "description": "What leaving the empty groups out changes, in a sentence.",
-            "type": "string"
-          },
-          "created": {
-            "$ref": "#/components/schemas/Created"
-          },
-          "message": {
-            "$ref": "#/components/schemas/CallMessage"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/ManagedResourceItem"
-          }
-        },
-        "required": [
-          "created",
-          "resource",
-          "applying",
-          "message",
-          "change"
-        ],
-        "type": "object"
-      },
-      "EmptyGroupsRemovedSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/EmptyGroupsRemoved"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
       },
       "EntityLink": {
         "additionalProperties": false,
@@ -16191,6 +16183,60 @@
         ],
         "type": "object"
       },
+      "GitHubDeploymentSpec": {
+        "additionalProperties": false,
+        "description": "The newest apply of a repository's commit on one machine, as a GitHub\ndeployment to the environment named for the machine: one deployment per\nrun, named by its payload, so asking again reuses it.",
+        "properties": {
+          "environment": {
+            "description": "The environment, named for the machine the apply runs on.",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Environment",
+            "type": "string"
+          },
+          "log_url": {
+            "description": "The run's page, which its status links as the log.",
+            "maxLength": 2000,
+            "pattern": "^https://",
+            "title": "Run page",
+            "type": "string"
+          },
+          "repository": {
+            "$ref": "#/components/schemas/Repository"
+          },
+          "run": {
+            "description": "The apply's run, by its ID, which its deployment's payload names.",
+            "pattern": "^[0-9a-f-]{36}$",
+            "title": "Run",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit the apply runs.",
+            "pattern": "^[0-9a-f]{40}$",
+            "title": "Commit",
+            "type": "string"
+          },
+          "state": {
+            "description": "The state its newest status is to say.",
+            "enum": [
+              "in_progress",
+              "success",
+              "failure"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "environment",
+          "sha",
+          "run",
+          "state",
+          "log_url"
+        ],
+        "type": "object"
+      },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
         "description": "One pull request, at the head commit a person approved merging.",
@@ -17670,6 +17716,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "audit": {
+            "description": "The audit log narrowed to the chain it arrived in, which the reads it asked join; empty for none.",
+            "type": "string"
+          },
           "delivery_id": {
             "description": "The provider's id for the delivery, the same on each retry of it.",
             "type": "string"
@@ -17726,7 +17776,8 @@
           "outcome",
           "reads",
           "received_at",
-          "applied_at"
+          "applied_at",
+          "audit"
         ],
         "type": "object"
       },
@@ -17766,6 +17817,9 @@
         "properties": {
           "applied_at": {
             "$ref": "#/components/schemas/InboundEventItem/properties/applied_at"
+          },
+          "audit": {
+            "$ref": "#/components/schemas/InboundEventItem/properties/audit"
           },
           "delivery_id": {
             "$ref": "#/components/schemas/InboundEventItem/properties/delivery_id"
@@ -18026,6 +18080,10 @@
                 "title": "Declared git hub pull request spec"
               },
               {
+                "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
+                "title": "Declared git hub deployment spec"
+              },
+              {
                 "$ref": "#/components/schemas/DeclaredPortainerContainerSpec",
                 "title": "Declared portainer container spec"
               },
@@ -18282,6 +18340,10 @@
               {
                 "$ref": "#/components/schemas/DeclaredGitHubPullRequestSpec",
                 "title": "Declared git hub pull request spec"
+              },
+              {
+                "$ref": "#/components/schemas/DeclaredGitHubDeploymentSpec",
+                "title": "Declared git hub deployment spec"
               },
               {
                 "$ref": "#/components/schemas/DeclaredPortainerContainerSpec",
@@ -19451,12 +19513,12 @@
           "tone": {
             "$ref": "#/components/schemas/MachineRow/properties/tone"
           },
-          "unanswered": {
-            "description": "Those of `reached_by` that did not answer their last check.",
-            "items": {
+          "troubled": {
+            "additionalProperties": {
               "type": "string"
             },
-            "type": "array"
+            "description": "Each of `reached_by` that is not working, to its state.",
+            "type": "object"
           },
           "url": {
             "$ref": "#/components/schemas/MachineRow/properties/url"
@@ -19482,7 +19544,7 @@
           "hq_hostnames",
           "reached_by",
           "opened_by",
-          "unanswered",
+          "troubled",
           "resources",
           "containers",
           "running",
@@ -19620,8 +19682,8 @@
           "tone": {
             "$ref": "#/components/schemas/MachineRowPartial/properties/tone"
           },
-          "unanswered": {
-            "$ref": "#/components/schemas/MachineRecord/properties/unanswered"
+          "troubled": {
+            "$ref": "#/components/schemas/MachineRecord/properties/troubled"
           },
           "url": {
             "$ref": "#/components/schemas/MachineRowPartial/properties/url"
@@ -19916,6 +19978,7 @@
           "npm.proxy_host",
           "github.delivery",
           "github.pull_request",
+          "github.deployment",
           "portainer.container",
           "tailscale.device",
           "tailscale.policy",
@@ -19940,6 +20003,7 @@
           "cloudflare.dns_record": "Public DNS record",
           "cloudflare.zone": "Domain",
           "github.delivery": "HQ deploys",
+          "github.deployment": "Deployment",
           "github.pull_request": "Pull request",
           "host.unit": "HQ unit",
           "machine": "Machine",
@@ -20225,11 +20289,7 @@
             "$ref": "#/components/schemas/ManagedResourceItem/properties/observed_generation"
           },
           "operations": {
-            "description": "The latest operations that changed it, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/OperationSummary"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/Operations"
           },
           "origin_machine": {
             "$ref": "#/components/schemas/ManagedResourceListed/properties/origin_machine"
@@ -20401,11 +20461,7 @@
             "$ref": "#/components/schemas/ManagedResourceItemPartial/properties/observed_generation"
           },
           "operations": {
-            "description": "The latest operations that changed it, newest first.",
-            "items": {
-              "$ref": "#/components/schemas/OperationSummaryPartial"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/OperationsPartial"
           },
           "origin_machine": {
             "$ref": "#/components/schemas/ManagedResourceListedPartial/properties/origin_machine"
@@ -22090,7 +22146,7 @@
         "type": "object"
       },
       "OperationAction": {
-        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan` or `merge`.",
+        "description": "What it does: `reconcile`, `renew`, `delete`, `restart`, `start`, `stop`, `reset-failed`, `enable`, `approve-routes`, `run`, `scan`, `try-logins` or `merge`.",
         "type": "string"
       },
       "OperationAsked": {
@@ -22176,47 +22232,85 @@
         },
         "type": "object"
       },
-      "OperationId": {
-        "description": "The operation's id.",
-        "type": "string"
-      },
       "OperationItem": {
         "additionalProperties": false,
-        "description": "One operation asked of the controller, as it stands.",
+        "description": "One operation asked of a worker, as Runs says it, with what only an operation has.",
         "properties": {
           "action": {
             "$ref": "#/components/schemas/OperationAction"
           },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
+          "affected": {
+            "$ref": "#/components/schemas/_Evidence/properties/affected"
           },
-          "claimed_by": {
-            "description": "The controller working on it; empty while none is.",
-            "type": "string"
+          "approval_url": {
+            "$ref": "#/components/schemas/_Work/properties/approval_url"
           },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
+          "approved_by": {
+            "$ref": "#/components/schemas/_Work/properties/approved_by"
           },
-          "correlation": {
-            "description": "The asker's own id for finding it later; empty for none.",
-            "type": "string"
+          "attempts": {
+            "$ref": "#/components/schemas/_Evidence/properties/attempts"
           },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
+          "by": {
+            "$ref": "#/components/schemas/_Work/properties/by"
           },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "lease_expires_at": {
+          "condition": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ConditionPart",
+                "title": "Condition part"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "When the controller's hold on it lapses, an ISO 8601 date-time; null while none holds it."
+            "description": "The first condition its run reported holding; null for none."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_Work/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_Work/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_Work/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_Evidence/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_Evidence/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_Evidence/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_Work/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_Work/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItem/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItem/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_Evidence/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_Evidence/properties/matched"
+          },
+          "playbook": {
+            "description": "The id of the playbook a run runs; empty for any other operation.",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
           },
           "reason": {
             "$ref": "#/components/schemas/OperationReason"
@@ -22228,32 +22322,218 @@
             "$ref": "#/components/schemas/RequestedInterface"
           },
           "resource": {
-            "description": "The key of the record it acts on.",
-            "type": "string"
+            "$ref": "#/components/schemas/_Work/properties/resource"
           },
           "result": {
-            "description": "What the controller reported of its run; empty until it has run.",
+            "description": "What its worker reported of its run, leaving out a certificate's file; empty until then.",
             "type": "object"
           },
+          "source": {
+            "$ref": "#/components/schemas/WorkItem/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_Work/properties/started_at"
+          },
           "state": {
-            "$ref": "#/components/schemas/OperationState"
+            "$ref": "#/components/schemas/_Work/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_Work/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_Work/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_Work/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_Work/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_Work/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_Evidence/properties/worker"
           }
         },
         "required": [
-          "id",
+          "url",
           "resource",
-          "action",
+          "title",
           "state",
+          "state_label",
+          "tone",
+          "headline",
+          "hosts",
+          "by",
+          "approved_by",
+          "approval_url",
+          "correlation",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "duration_seconds",
+          "stated",
+          "effect",
+          "attempts",
+          "profile",
+          "worker",
+          "lease_until",
+          "events",
+          "expected",
+          "affected",
+          "matched",
+          "id",
+          "source",
+          "kind",
+          "action",
+          "playbook",
           "reason",
           "requested_actor",
           "requested_interface",
-          "created_at",
-          "completed_at",
-          "claimed_by",
-          "lease_expires_at",
-          "attempt_count",
-          "result",
-          "correlation"
+          "condition",
+          "result"
+        ],
+        "type": "object"
+      },
+      "OperationItemPartial": {
+        "additionalProperties": false,
+        "description": "One operation asked of a worker, as Runs says it, with what only an operation has.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/OperationAction"
+          },
+          "affected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
+          },
+          "approval_url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approval_url"
+          },
+          "approved_by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/approved_by"
+          },
+          "attempts": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/attempts"
+          },
+          "by": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/by"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConditionPartPartial",
+                "title": "Condition part"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first condition its run reported holding; null for none."
+          },
+          "correlation": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/created_at"
+          },
+          "duration_seconds": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/duration_seconds"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/effect"
+          },
+          "events": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/events"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/expected"
+          },
+          "finished_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/finished_at"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/headline"
+          },
+          "hosts": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/hosts"
+          },
+          "id": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/kind"
+          },
+          "lease_until": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/lease_until"
+          },
+          "matched": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/OperationItem/properties/playbook"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/OperationReason"
+          },
+          "requested_actor": {
+            "$ref": "#/components/schemas/RequestedActor"
+          },
+          "requested_interface": {
+            "$ref": "#/components/schemas/RequestedInterface"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/resource"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OperationItem/properties/result"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkItemPartial/properties/source"
+          },
+          "started_at": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/started_at"
+          },
+          "state": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state"
+          },
+          "state_label": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/state_label"
+          },
+          "stated": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/stated"
+          },
+          "title": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/title"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/tone"
+          },
+          "url": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/url"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
+          }
+        },
+        "type": "object"
+      },
+      "OperationItemSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OperationItemPartial"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
         ],
         "type": "object"
       },
@@ -22389,215 +22669,19 @@
         ],
         "type": "object"
       },
-      "OperationState": {
-        "description": "Where it stands: `queued`, `claimed`, `succeeded`, `failed` or `cancelled`.",
-        "type": "string"
-      },
-      "OperationSummary": {
-        "additionalProperties": false,
-        "description": "One operation in a record's history: how it ended, in a sentence, and what it found.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/OperationAction"
-          },
-          "action_label": {
-            "description": "What it does, in words.",
-            "type": "string"
-          },
-          "affected": {
-            "description": "Those of `evidence` that do not match what HQ expects of them.",
-            "items": {
-              "$ref": "#/components/schemas/AsRead"
-            },
-            "type": "array"
-          },
-          "approved_by": {
-            "description": "Who agreed to a change a credential asked for; empty for anything else.",
-            "type": "string"
-          },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
-          },
-          "automatic": {
-            "description": "Whether the controller ran it on its own, unasked.",
-            "type": "boolean"
-          },
-          "by": {
-            "description": "Who asked for it, through which door, and who approved it, as HQ's pages name them.",
-            "type": "string"
-          },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
-          },
-          "condition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConditionPart",
-                "title": "Condition part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The first condition its run reported holding; null for none."
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
-          },
-          "evidence": {
-            "description": "What uses the record, each as the controller found it on its run.",
-            "items": {
-              "$ref": "#/components/schemas/AsRead"
-            },
-            "type": "array"
-          },
-          "expected_fingerprint_sha256": {
-            "description": "The SHA-256 fingerprint of the certificate the run expected to find; empty for none.",
-            "type": "string"
-          },
-          "headline": {
-            "description": "How it ended, in a sentence.",
-            "type": "string"
-          },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "matched": {
-            "description": "How many of `evidence` match what HQ expects of them.",
-            "type": "integer"
-          },
-          "raw_result": {
-            "description": "What the controller reported of its run, leaving out a certificate's file.",
-            "type": "object"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "requested_actor": {
-            "$ref": "#/components/schemas/RequestedActor"
-          },
-          "requested_interface": {
-            "$ref": "#/components/schemas/RequestedInterface"
-          },
-          "state": {
-            "$ref": "#/components/schemas/OperationState"
-          },
-          "state_label": {
-            "description": "How it ended or where it stands, in the words its pill shows.",
-            "type": "string"
-          },
-          "tone": {
-            "description": "How its pill is colored: `paused`, `active`, `serious`, `attention` or `good`.",
-            "type": "string"
-          }
+      "Operations": {
+        "description": "The latest operations that changed it, newest first.",
+        "items": {
+          "$ref": "#/components/schemas/OperationItem"
         },
-        "required": [
-          "id",
-          "action",
-          "action_label",
-          "state",
-          "state_label",
-          "tone",
-          "headline",
-          "automatic",
-          "requested_actor",
-          "requested_interface",
-          "by",
-          "approved_by",
-          "created_at",
-          "completed_at",
-          "attempt_count",
-          "reason",
-          "condition",
-          "affected",
-          "evidence",
-          "matched",
-          "expected_fingerprint_sha256",
-          "raw_result"
-        ],
-        "type": "object"
+        "type": "array"
       },
-      "OperationSummaryPartial": {
-        "additionalProperties": false,
-        "description": "One operation in a record's history: how it ended, in a sentence, and what it found.",
-        "properties": {
-          "action": {
-            "$ref": "#/components/schemas/OperationAction"
-          },
-          "action_label": {
-            "$ref": "#/components/schemas/OperationSummary/properties/action_label"
-          },
-          "affected": {
-            "$ref": "#/components/schemas/OperationSummary/properties/affected"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/OperationSummary/properties/approved_by"
-          },
-          "attempt_count": {
-            "$ref": "#/components/schemas/AttemptCount"
-          },
-          "automatic": {
-            "$ref": "#/components/schemas/OperationSummary/properties/automatic"
-          },
-          "by": {
-            "$ref": "#/components/schemas/OperationSummary/properties/by"
-          },
-          "completed_at": {
-            "$ref": "#/components/schemas/CompletedAt"
-          },
-          "condition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConditionPartPartial",
-                "title": "Condition part"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The first condition its run reported holding; null for none."
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/AskedAt"
-          },
-          "evidence": {
-            "$ref": "#/components/schemas/OperationSummary/properties/evidence"
-          },
-          "expected_fingerprint_sha256": {
-            "$ref": "#/components/schemas/OperationSummary/properties/expected_fingerprint_sha256"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/OperationSummary/properties/headline"
-          },
-          "id": {
-            "$ref": "#/components/schemas/OperationId"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/OperationSummary/properties/matched"
-          },
-          "raw_result": {
-            "$ref": "#/components/schemas/OperationSummary/properties/raw_result"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/OperationReason"
-          },
-          "requested_actor": {
-            "$ref": "#/components/schemas/RequestedActor"
-          },
-          "requested_interface": {
-            "$ref": "#/components/schemas/RequestedInterface"
-          },
-          "state": {
-            "$ref": "#/components/schemas/OperationState"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/OperationSummary/properties/state_label"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/OperationSummary/properties/tone"
-          }
+      "OperationsPartial": {
+        "description": "The latest operations that changed it, newest first.",
+        "items": {
+          "$ref": "#/components/schemas/OperationItemPartial"
         },
-        "type": "object"
+        "type": "array"
       },
       "OptionalTone": {
         "description": "How it stands: `serious`, `attention`, `neutral` or `good`, or empty for no state.",
@@ -23692,6 +23776,53 @@
             "$ref": "#/components/schemas/PlaybookRow/properties/title"
           }
         },
+        "type": "object"
+      },
+      "PolicyAmended": {
+        "additionalProperties": false,
+        "description": "The tailnet policy as saved with an amendment, and what that changes.",
+        "properties": {
+          "applying": {
+            "$ref": "#/components/schemas/Applying"
+          },
+          "change": {
+            "description": "What the amendment changes, in a clause.",
+            "type": "string"
+          },
+          "created": {
+            "$ref": "#/components/schemas/Created"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CallMessage"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/ManagedResourceItem"
+          }
+        },
+        "required": [
+          "created",
+          "resource",
+          "applying",
+          "message",
+          "change"
+        ],
+        "type": "object"
+      },
+      "PolicyAmendedSuccess": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PolicyAmended"
+          },
+          "ok": {
+            "$ref": "#/components/schemas/Outcome",
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "data"
+        ],
         "type": "object"
       },
       "PolicyCounts": {
@@ -26214,7 +26345,7 @@
             "type": "string"
           },
           "read_by": {
-            "description": "Who takes the reading, `controller`, `hq` or `request`: a controller through a connection's credential, HQ from a public registry, or HQ from the requests it serves.",
+            "description": "Who takes the reading, `controller`, `hq`, `request`, `runner` or `run`: a controller through a connection's credential, HQ from a public registry, HQ from the requests it serves, or HQ's playbook worker through its own logins.",
             "type": "string"
           },
           "records": {
@@ -26225,7 +26356,7 @@
             "type": "string"
           },
           "relation": {
-            "description": "What a record is to what it joins, a short phrase such as `Served by Pages project`; empty for none.",
+            "description": "What a record is to what it joins, a short phrase such as `Runs on Worker`; empty for none.",
             "type": "string"
           },
           "remedy": {
@@ -29217,239 +29348,6 @@
         ],
         "type": "object"
       },
-      "RunRecord": {
-        "additionalProperties": false,
-        "description": "One run whole: what Jobs says of it, and its evidence.",
-        "properties": {
-          "affected": {
-            "$ref": "#/components/schemas/_Evidence/properties/affected"
-          },
-          "approval_url": {
-            "$ref": "#/components/schemas/_Work/properties/approval_url"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/_Work/properties/approved_by"
-          },
-          "attempts": {
-            "$ref": "#/components/schemas/_Evidence/properties/attempts"
-          },
-          "by": {
-            "$ref": "#/components/schemas/_Work/properties/by"
-          },
-          "capability": {
-            "description": "The command it was asked for through, by name: a playbook's, or the scan's refresh.",
-            "type": "string"
-          },
-          "correlation": {
-            "$ref": "#/components/schemas/_Work/properties/correlation"
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/_Work/properties/created_at"
-          },
-          "duration_seconds": {
-            "$ref": "#/components/schemas/_Work/properties/duration_seconds"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/_Evidence/properties/effect"
-          },
-          "events": {
-            "$ref": "#/components/schemas/_Evidence/properties/events"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/_Evidence/properties/expected"
-          },
-          "finished_at": {
-            "$ref": "#/components/schemas/_Work/properties/finished_at"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/_Work/properties/headline"
-          },
-          "hosts": {
-            "$ref": "#/components/schemas/_Work/properties/hosts"
-          },
-          "lease_until": {
-            "$ref": "#/components/schemas/_Evidence/properties/lease_until"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/_Evidence/properties/matched"
-          },
-          "operation_id": {
-            "description": "The run's id: the `operation.id` its command answered, which a read of one names.",
-            "type": "string"
-          },
-          "playbook": {
-            "description": "The id of the playbook it runs; empty for a scan.",
-            "type": "string"
-          },
-          "reason": {
-            "description": "Why its asker asked for it; empty when they gave no reason.",
-            "type": "string"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/_Work/properties/started_at"
-          },
-          "state": {
-            "$ref": "#/components/schemas/_Work/properties/state"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/_Work/properties/state_label"
-          },
-          "stated": {
-            "$ref": "#/components/schemas/_Work/properties/stated"
-          },
-          "title": {
-            "$ref": "#/components/schemas/_Work/properties/title"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/_Work/properties/tone"
-          },
-          "url": {
-            "$ref": "#/components/schemas/_Work/properties/url"
-          },
-          "worker": {
-            "$ref": "#/components/schemas/_Evidence/properties/worker"
-          }
-        },
-        "required": [
-          "url",
-          "title",
-          "state",
-          "state_label",
-          "tone",
-          "headline",
-          "hosts",
-          "by",
-          "approved_by",
-          "approval_url",
-          "correlation",
-          "created_at",
-          "started_at",
-          "finished_at",
-          "duration_seconds",
-          "stated",
-          "effect",
-          "attempts",
-          "worker",
-          "lease_until",
-          "events",
-          "expected",
-          "affected",
-          "matched",
-          "operation_id",
-          "playbook",
-          "capability",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "RunRecordPartial": {
-        "additionalProperties": false,
-        "description": "One run whole: what Jobs says of it, and its evidence.",
-        "properties": {
-          "affected": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
-          },
-          "approval_url": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/approval_url"
-          },
-          "approved_by": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/approved_by"
-          },
-          "attempts": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/attempts"
-          },
-          "by": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/by"
-          },
-          "capability": {
-            "$ref": "#/components/schemas/RunRecord/properties/capability"
-          },
-          "correlation": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
-          },
-          "created_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/created_at"
-          },
-          "duration_seconds": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/duration_seconds"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/effect"
-          },
-          "events": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/events"
-          },
-          "expected": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/expected"
-          },
-          "finished_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/finished_at"
-          },
-          "headline": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/headline"
-          },
-          "hosts": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/hosts"
-          },
-          "lease_until": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/lease_until"
-          },
-          "matched": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
-          },
-          "operation_id": {
-            "$ref": "#/components/schemas/RunRecord/properties/operation_id"
-          },
-          "playbook": {
-            "$ref": "#/components/schemas/RunRecord/properties/playbook"
-          },
-          "reason": {
-            "$ref": "#/components/schemas/RunRecord/properties/reason"
-          },
-          "started_at": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/started_at"
-          },
-          "state": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/state"
-          },
-          "state_label": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/state_label"
-          },
-          "stated": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/stated"
-          },
-          "title": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/title"
-          },
-          "tone": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/tone"
-          },
-          "url": {
-            "$ref": "#/components/schemas/_WorkPartial/properties/url"
-          },
-          "worker": {
-            "$ref": "#/components/schemas/_EvidencePartial/properties/worker"
-          }
-        },
-        "type": "object"
-      },
-      "RunRecordSuccess": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/RunRecordPartial"
-          },
-          "ok": {
-            "$ref": "#/components/schemas/Outcome",
-            "const": true
-          }
-        },
-        "required": [
-          "ok",
-          "data"
-        ],
-        "type": "object"
-      },
       "RunTask": {
         "additionalProperties": false,
         "description": "One task's outcome on one machine, as the worker reported it.",
@@ -31191,6 +31089,13 @@
         "description": "Its address in HQ; blank derives one from the name.",
         "type": "string"
       },
+      "Source": {
+        "enum": [
+          "job",
+          "run"
+        ],
+        "type": "string"
+      },
       "SourceSpec": {
         "additionalProperties": false,
         "description": "Where the source's repository is named: the host's configuration\n(``automation`` in its host.json), never HQ's, which holds no repository.",
@@ -31680,6 +31585,7 @@
           "adguard.dns",
           "adguard.query_summary",
           "adguard.rewrite",
+          "automation.login",
           "automation.operation",
           "automation.source",
           "caddy.route",
@@ -31691,7 +31597,6 @@
           "cloudflare.d1_database",
           "cloudflare.dns_record",
           "cloudflare.edge_certificate",
-          "cloudflare.pages_project",
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
@@ -31700,6 +31605,8 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.deployment",
+          "github.installation",
           "github.open_pull_request",
           "github.profile",
           "github.pull_request",
@@ -31709,6 +31616,7 @@
           "host.edge_reboot",
           "host.filesystem",
           "host.firewall",
+          "host.health",
           "host.perimeter",
           "host.reboot",
           "host.rehearsal",
@@ -31756,6 +31664,7 @@
           "adguard.dns": "DNS server",
           "adguard.query_summary": "DNS lookups",
           "adguard.rewrite": "Internal DNS record",
+          "automation.login": "Playbook logins",
           "automation.operation": "Playbook",
           "automation.source": "Playbook repository",
           "caddy.route": "Caddy route",
@@ -31767,7 +31676,6 @@
           "cloudflare.d1_database": "D1 database",
           "cloudflare.dns_record": "Public DNS record",
           "cloudflare.edge_certificate": "Edge certificate",
-          "cloudflare.pages_project": "Pages project",
           "cloudflare.redirect": "Redirect",
           "cloudflare.tunnel": "Tunnel",
           "cloudflare.worker": "Worker",
@@ -31776,6 +31684,8 @@
           "github.allowance": "GitHub hourly allowance",
           "github.delivery": "HQ deploys",
           "github.dependency_run": "Dependency update run",
+          "github.deployment": "Deployment",
+          "github.installation": "GitHub App installation",
           "github.open_pull_request": "Open pull request",
           "github.profile": "GitHub profile",
           "github.pull_request": "Pull request",
@@ -31785,6 +31695,7 @@
           "host.edge_reboot": "Pending restart on an edge",
           "host.filesystem": "Disk space",
           "host.firewall": "Host firewall",
+          "host.health": "Host health",
           "host.perimeter": "Open-port test",
           "host.reboot": "Pending restart",
           "host.rehearsal": "Release rehearsal",
@@ -32431,6 +32342,9 @@
         },
         "type": "object"
       },
+      "TailnetPolicyLoopbackPortsRemoveRequest": {
+        "$ref": "#/components/schemas/TailnetPolicyRemoveEmptyGroupsRequest"
+      },
       "TailnetPolicyRemoveEmptyGroupsRequest": {
         "additionalProperties": false,
         "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
@@ -32442,18 +32356,21 @@
             "$ref": "#/components/schemas/OperationCommand"
           },
           "target": {
-            "description": "The Tailscale policy to change: its key.",
-            "examples": [
-              "example-key"
-            ],
-            "minLength": 1,
-            "type": "string"
+            "$ref": "#/components/schemas/TailnetPolicyRemoveEmptyGroupsTarget"
           }
         },
         "required": [
           "target"
         ],
         "type": "object"
+      },
+      "TailnetPolicyRemoveEmptyGroupsTarget": {
+        "description": "The Tailscale policy to change: its key.",
+        "examples": [
+          "example-key"
+        ],
+        "minLength": 1,
+        "type": "string"
       },
       "TailnetPolicySpec": {
         "additionalProperties": false,
@@ -34408,7 +34325,7 @@
       },
       "WorkItem": {
         "additionalProperties": false,
-        "description": "One job or run as Jobs lists it, its evidence beneath.",
+        "description": "One job or run as Runs lists it, its evidence beneath.",
         "properties": {
           "affected": {
             "$ref": "#/components/schemas/_Evidence/properties/affected"
@@ -34466,13 +34383,15 @@
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_Work/properties/resource"
+          },
           "source": {
-            "description": "Whether it is one of HQ's own jobs or a run of automation.",
-            "enum": [
-              "job",
-              "run"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/Source",
+            "description": "Whether it is one of HQ's own jobs or a run of automation."
           },
           "started_at": {
             "$ref": "#/components/schemas/_Work/properties/started_at"
@@ -34501,6 +34420,7 @@
         },
         "required": [
           "url",
+          "resource",
           "title",
           "state",
           "state_label",
@@ -34518,6 +34438,7 @@
           "stated",
           "effect",
           "attempts",
+          "profile",
           "worker",
           "lease_until",
           "events",
@@ -34562,7 +34483,7 @@
       },
       "WorkItemPartial": {
         "additionalProperties": false,
-        "description": "One job or run as Jobs lists it, its evidence beneath.",
+        "description": "One job or run as Runs lists it, its evidence beneath.",
         "properties": {
           "affected": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/affected"
@@ -34617,6 +34538,12 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/resource"
           },
           "source": {
             "$ref": "#/components/schemas/WorkItem/properties/source"
@@ -34847,6 +34774,10 @@
             "description": "How many names it found serving the certificate it checked for.",
             "type": "integer"
           },
+          "profile": {
+            "description": "The profile whose logins a run, scan or try of the logins plays as; empty for any other work.",
+            "type": "string"
+          },
           "worker": {
             "description": "The worker running it now; empty unless one is.",
             "type": "string"
@@ -34855,6 +34786,7 @@
         "required": [
           "effect",
           "attempts",
+          "profile",
           "worker",
           "lease_until",
           "events",
@@ -34897,6 +34829,9 @@
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
+          "profile": {
+            "$ref": "#/components/schemas/_Evidence/properties/profile"
+          },
           "worker": {
             "$ref": "#/components/schemas/_Evidence/properties/worker"
           }
@@ -34916,7 +34851,7 @@
             "type": "string"
           },
           "by": {
-            "description": "Who asked for it, through which door, and who approved it, as Jobs names them.",
+            "description": "Who asked for it, through which door, and who approved it, as Runs names them.",
             "type": "string"
           },
           "correlation": {
@@ -34959,6 +34894,10 @@
             },
             "type": "array"
           },
+          "resource": {
+            "description": "The key of the record an operation acts on; empty for a job.",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -34971,7 +34910,7 @@
             "description": "When a worker took it up; null while it waits."
           },
           "state": {
-            "description": "Where it stands, as Jobs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
+            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
             "type": "string"
           },
           "state_label": {
@@ -34994,12 +34933,13 @@
             "type": "string"
           },
           "url": {
-            "description": "Its page in HQ; empty for a job, which has none.",
+            "description": "Its page in HQ: a run's or a scan's; empty for a job or any other operation.",
             "type": "string"
           }
         },
         "required": [
           "url",
+          "resource",
           "title",
           "state",
           "state_label",
@@ -35048,6 +34988,9 @@
           },
           "hosts": {
             "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/_Work/properties/resource"
           },
           "started_at": {
             "$ref": "#/components/schemas/_Work/properties/started_at"
@@ -35603,7 +35546,7 @@
             ]
           }
         ],
-        "summary": "Open PR",
+        "summary": "Create PR",
         "tags": [
           "hq.infrastructure"
         ],
@@ -39895,6 +39838,81 @@
         "x-hq-effect": "remote_write"
       }
     },
+    "/api/v2/capabilities/tailnet.policy.loopback_ports.remove/": {
+      "post": {
+        "description": "Remove the grant ports that only loopback listens on from the tailnet policy, and deny them in its tests.",
+        "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TailnetPolicyLoopbackPortsRemoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/TargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Remove loopback ports",
+        "tags": [
+          "hq.infrastructure"
+        ],
+        "x-hq-capability": "tailnet.policy.loopback_ports.remove",
+        "x-hq-effect": "infrastructure_change"
+      }
+    },
     "/api/v2/capabilities/tailnet.policy.remove_empty_groups/": {
       "post": {
         "description": "Remove the groups with no members that the tailnet policy still grants.",
@@ -39916,7 +39934,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/EmptyGroupsRemovedSuccess"
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -39991,7 +40009,7 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/ResourceSavedSuccess"
+            "$ref": "#/components/responses/PolicyAmendedSuccess"
           },
           "202": {
             "$ref": "#/components/responses/AwaitingApprovalAccepted"
@@ -40269,6 +40287,7 @@
                 "project.update",
                 "receipt.delete",
                 "receipt.update",
+                "tailnet.policy.loopback_ports.remove",
                 "tailnet.policy.remove_empty_groups",
                 "tailnet.reach.allow",
                 "tailnet.routes.approve",
@@ -40464,6 +40483,7 @@
                 "credential-expiring",
                 "github-others-spent",
                 "github-webhook",
+                "github-unreached",
                 "render-failing",
                 "render-stale",
                 "connect-sync-stalled",
@@ -40475,6 +40495,8 @@
                 "unit-state-unread",
                 "filesystem-nearly-full",
                 "reboot-pending",
+                "package-source-disabled",
+                "security-upgrades-waiting",
                 "certificate-expiring",
                 "certificate-renewal",
                 "registration-lapsing",
@@ -40494,6 +40516,7 @@
                 "reporting-a-fault",
                 "reconciled-but-still-wrong",
                 "weakly-verified",
+                "fact-not-saved",
                 "never-observed",
                 "resource-unchecked",
                 "tag-granted-to-nobody",
@@ -40523,12 +40546,12 @@
                 "proxy-refuses-uploads",
                 "posture-unmet",
                 "automation-worker-absent",
+                "login-refused",
                 "offsite-backup-late",
                 "event-channel-silent",
                 "events-worker-behind",
                 "events-worker-refusing",
                 "deploy-running",
-                "github-waiting",
                 "release-check-failed",
                 "release-server-errors",
                 "release-pages-heavier",
@@ -40542,11 +40565,13 @@
                 "assets-missing-purchase",
                 "asset-links-to-nothing",
                 "event-links-to-nothing",
+                "github-waiting",
                 "github-failing",
                 "github-unverified",
                 "github-alerts",
                 "github-artifact",
                 "github-posture",
+                "worker-on-workers-dev",
                 "check-could-not-run"
               ],
               "type": "string"
@@ -41524,7 +41549,7 @@
     },
     "/api/v2/resources/audit/": {
       "get": {
-        "description": "Security-sensitive audit events indexed by HQ.",
+        "description": "Security-sensitive audit entries indexed by HQ.",
         "operationId": "listAuditV2",
         "parameters": [
           {
@@ -43950,6 +43975,7 @@
                 "npm.proxy_host",
                 "github.delivery",
                 "github.pull_request",
+                "github.deployment",
                 "portainer.container",
                 "tailscale.device",
                 "tailscale.policy",
@@ -43978,7 +44004,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit))*$",
+              "pattern": "^(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit)(?:,(?:tls\\.certificate|tls\\.uploaded_certificate|npm\\.proxy_host|github\\.delivery|github\\.pull_request|github\\.deployment|portainer\\.container|tailscale\\.device|tailscale\\.policy|network|pki\\.authority|machine|tls\\.delivery_target|caddy\\.route|adguard\\.rewrite|cloudflare\\.dns_record|cloudflare\\.zone|cloudflare\\.contact_inbox|automation\\.operation|automation\\.source|host\\.unit))*$",
               "title": "Type",
               "type": "string"
             },
@@ -44103,6 +44129,13 @@
                   "query.kinds": "$request.query.kinds",
                   "query.limit": "$request.query.limit",
                   "query.page": "$response.body#/data/next"
+                }
+              },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "target": "{$response.body#/data/items/0/key}"
                 }
               },
               "tailnetPolicyRemoveEmptyGroupsV2": {
@@ -44275,6 +44308,14 @@
                   "target": "{$response.body#/data/key}"
                 }
               },
+              "tailnetPolicyLoopbackPortsRemoveV2": {
+                "description": "Only for a record whose `kind` is `tailscale.policy`.",
+                "operationId": "tailnetPolicyLoopbackPortsRemoveV2",
+                "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
+                  "target": "{$response.body#/data/key}"
+                }
+              },
               "tailnetPolicyRemoveEmptyGroupsV2": {
                 "description": "Only for a record whose `kind` is `tailscale.policy`.",
                 "operationId": "tailnetPolicyRemoveEmptyGroupsV2",
@@ -44287,6 +44328,7 @@
                 "description": "Only for a record whose `kind` is `tls.certificate`.",
                 "operationId": "tailnetReachAllowV2",
                 "requestBody": {
+                  "expected_updated_at": "{$response.body#/data/updated_at}",
                   "target": "{$response.body#/data/key}"
                 }
               },
@@ -45254,6 +45296,7 @@
                 "github.dependency_run",
                 "github.allowance",
                 "github.webhook",
+                "github.installation",
                 "portainer.environment",
                 "portainer.network",
                 "portainer.volume",
@@ -45266,7 +45309,6 @@
                 "adguard.client",
                 "adguard.query_summary",
                 "adguard.dns",
-                "cloudflare.pages_project",
                 "cloudflare.d1_database",
                 "cloudflare.worker",
                 "cloudflare.alert",
@@ -45276,6 +45318,7 @@
                 "cloudflare.edge_certificate",
                 "cloudflare.redirect",
                 "r2.backup",
+                "automation.login",
                 "host.firewall",
                 "host.perimeter",
                 "host.render_status",
@@ -45285,6 +45328,7 @@
                 "host.reboot",
                 "host.edge_reboot",
                 "host.rehearsal",
+                "host.health",
                 "machine.telemetry",
                 "nws.forecast",
                 "hq.request_path",
@@ -45360,6 +45404,7 @@
                   "checked",
                   "city",
                   "client_count",
+                  "clock_synchronized",
                   "company",
                   "compose",
                   "conclusion",
@@ -45378,10 +45423,9 @@
                   "cpu_time",
                   "cpu_time_p50_us",
                   "cpu_time_p99_us",
+                  "cpu_time_us",
                   "default_branch",
                   "deliveries",
-                  "deployment_commit",
-                  "deployment_id",
                   "description",
                   "destinations",
                   "device",
@@ -45445,6 +45489,7 @@
                   "interface",
                   "internal",
                   "ipc_mode",
+                  "journal_errors",
                   "key",
                   "labels",
                   "last_trigger_at",
@@ -45456,6 +45501,8 @@
                   "login",
                   "login_name",
                   "logins",
+                  "logs",
+                  "machine",
                   "magic_dns",
                   "main",
                   "main_code",
@@ -45474,7 +45521,9 @@
                   "next_elapse_at",
                   "node_key_signed",
                   "note",
+                  "ntp_enabled",
                   "number",
+                  "on_workers_dev",
                   "organization",
                   "others_since",
                   "others_spent",
@@ -45494,9 +45543,10 @@
                   "prefixes",
                   "preserve_path",
                   "preserve_query_string",
+                  "previews",
                   "private",
                   "privileged",
-                  "production_branch",
+                  "profile",
                   "protection_enabled",
                   "protects",
                   "provider",
@@ -45519,6 +45569,7 @@
                   "registrar",
                   "remaining",
                   "renderer",
+                  "repositories",
                   "repository",
                   "requests",
                   "resolver",
@@ -45531,6 +45582,7 @@
                   "rewrites_enabled",
                   "role",
                   "running",
+                  "said",
                   "satisfy_any",
                   "sbom",
                   "scheduled_action",
@@ -45538,6 +45590,9 @@
                   "scope",
                   "search_paths",
                   "security_opt",
+                  "security_since",
+                  "security_upgrades",
+                  "selection",
                   "serves",
                   "service",
                   "session_duration",
@@ -45564,13 +45619,16 @@
                   "tcp",
                   "title",
                   "total_bytes",
+                  "traces",
                   "type",
                   "udp",
                   "unit",
                   "unread",
                   "unresolved",
                   "updater",
+                  "upgrades_waiting",
                   "upstream_mode",
+                  "uptime_seconds",
                   "url",
                   "use_global_settings",
                   "used",
@@ -46349,15 +46407,15 @@
         "operationId": "getRunsV2",
         "parameters": [
           {
-            "$ref": "#/components/parameters/OperationIdLookup"
+            "$ref": "#/components/parameters/IdLookup"
           },
           {
-            "$ref": "#/components/parameters/RunRecordFields"
+            "$ref": "#/components/parameters/OperationItemFields"
           }
         ],
         "responses": {
           "200": {
-            "$ref": "#/components/responses/RunRecordSuccess"
+            "$ref": "#/components/responses/OperationItemSuccess"
           },
           "400": {
             "$ref": "#/components/responses/InvalidInput"
@@ -46391,11 +46449,11 @@
             ]
           }
         ],
-        "summary": "Playbook runs: one by operation id",
+        "summary": "Playbook runs: one by id",
         "tags": [
           "hq.jobs"
         ],
-        "x-hq-identifier": "operation_id",
+        "x-hq-identifier": "id",
         "x-hq-resource": "runs"
       }
     },
@@ -47193,7 +47251,7 @@
     },
     "/api/v2/resources/work/": {
       "get": {
-        "description": "HQ's own jobs and the automation runs it queued, as Jobs lists them: who asked, its state, its machines and each task's outcome.",
+        "description": "HQ's own jobs and every operation it queued, as Runs lists them: who asked, its state, its machines and each task's outcome.",
         "operationId": "listWorkV2",
         "parameters": [
           {
@@ -47214,7 +47272,7 @@
             "style": "form"
           },
           {
-            "description": "Only the records whose job is one of these, comma-separated; absent, every one.",
+            "description": "Only the records whose run is one of these, comma-separated; absent, every one.",
             "explode": true,
             "in": "query",
             "name": "kind",
@@ -47222,7 +47280,7 @@
             "schema": {
               "maxLength": 2000,
               "pattern": "^[A-Za-z0-9_.:-]{1,253}(?:,[A-Za-z0-9_.:-]{1,253})*$",
-              "title": "Job",
+              "title": "Run",
               "type": "string"
             },
             "style": "form"
@@ -47256,7 +47314,7 @@
             "style": "form"
           },
           {
-            "description": "The order the records come in; absent, the best match first for a search, else last run failed first.",
+            "description": "The order the records come in; absent, the best match first for a search, else still failing first.",
             "explode": true,
             "in": "query",
             "name": "sort",
@@ -47354,7 +47412,7 @@
             ]
           }
         ],
-        "summary": "Background jobs: the list",
+        "summary": "Runs: the list",
         "tags": [
           "hq.jobs"
         ],
@@ -47363,7 +47421,7 @@
     },
     "/api/v2/resources/work/{identifier}/": {
       "get": {
-        "description": "One of the records Background jobs lists, found by its `id`.",
+        "description": "One of the records Runs lists, found by its `id`.",
         "operationId": "getWorkV2",
         "parameters": [
           {
@@ -47409,7 +47467,7 @@
             ]
           }
         ],
-        "summary": "Background jobs: one by id",
+        "summary": "Runs: one by id",
         "tags": [
           "hq.jobs"
         ],
@@ -47713,7 +47771,7 @@
   },
   "tags": [
     {
-      "description": "HQ's own machinery: its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Audit](#tag/hqaudit)\n- [HQ](#tag/hqself)\n- [Errors](#tag/hqerrors)",
+      "description": "HQ's own machinery: its runs, the events it is told of, its controller, its audit log, its agents, this API and HQ itself.\n\n- [API](#tag/hqapi)\n- [Runs](#tag/hqjobs)\n- [Events](#tag/hqevents)\n- [Audit](#tag/hqaudit)\n- [HQ](#tag/hqself)\n- [Errors](#tag/hqerrors)",
       "kind": "nav",
       "name": "nav.system",
       "summary": "System"
@@ -47724,6 +47782,20 @@
       "name": "hq.api",
       "parent": "nav.system",
       "summary": "API"
+    },
+    {
+      "description": "Every piece of work HQ runs: its own jobs and each operation it queued.",
+      "kind": "nav",
+      "name": "hq.jobs",
+      "parent": "nav.system",
+      "summary": "Runs"
+    },
+    {
+      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
+      "kind": "nav",
+      "name": "hq.events",
+      "parent": "nav.system",
+      "summary": "Events"
     },
     {
       "description": "Every security-relevant change HQ made, who asked for it and when.",
@@ -47874,13 +47946,6 @@
       "summary": "Containers"
     },
     {
-      "description": "HQ's background jobs and their runs.",
-      "kind": "nav",
-      "name": "hq.jobs",
-      "parent": "hq.infrastructure",
-      "summary": "Jobs"
-    },
-    {
       "description": "The machines the estate runs on, as the services and agents on them report them.",
       "kind": "nav",
       "name": "hq.machines",
@@ -47900,13 +47965,6 @@
       "name": "hq.connections",
       "parent": "hq.infrastructure",
       "summary": "Connections"
-    },
-    {
-      "description": "What providers and HQ's host told HQ happened, and the readings each made due.",
-      "kind": "nav",
-      "name": "hq.events",
-      "parent": "hq.infrastructure",
-      "summary": "Events"
     },
     {
       "description": "The private network the machines share: its policy, grants and members.",

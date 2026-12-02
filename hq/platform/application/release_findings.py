@@ -59,7 +59,7 @@ def _check_failed(estate: FindingEstate) -> tuple[Finding, ...]:
             subject_link=_subject(release),
             severity=Tone.ATTENTION,
             explanation=ended(declared.get("description") or "A check its deploy ran failed"),
-            evidence=(("Went live", when(release.get("ended_at"), now=estate.now)),),
+            evidence=(("Went live", when(release.get("ended_at"))),),
             since=moment(release.get("ended_at")),
         ),
     )

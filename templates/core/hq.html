@@ -7,7 +7,7 @@ nothing to say is not drawn. An urgent problem is framed above the page; any
 other is the queue's row under the part it is about. The status says how many are open
 and leads to the first.
 {% endcomment %}
-{% with release=hq.release container=hq.container machine=hq.machine work=hq.work sight=hq.sight %}
+{% with release=hq.release container=hq.container machine=hq.machine work=hq.work %}
 
 {% include "partials/_problems.html" with problems=hq.problems|urgent only %}
 
@@ -73,11 +73,11 @@ uptime and how the request came.
 {% endlayout %}
 
 {% comment %}
-Each closing section is a table of four columns or more, so each takes its
-row in the flow.
+The closing section is tables of four columns or more, so it takes its row
+in the flow.
 {% endcomment %}
 {% layout %}
-{% section "Jobs" id="hq-work" %}
+{% section "Units and schedules" id="hq-work" %}
   {% include "partials/_problems.html#rest" with rest=hq.problems_in.work|not_urgent only %}
   {% if work.unread %}
     {% muted element="p" %}{{ work.unread }}{% endmuted %}
@@ -104,20 +104,6 @@ row in the flow.
   {% endif %}
 {% aside %}{% if work.jobs and work.read_at and not work.unread %}{% include "partials/_reading_age.html" with reading=work.reading only %}{% endif %}
 {% endsection %}
-
-{% if sight.groups %}
-{% section "Readings" id="hq-sight" %}
-  {% include "partials/_problems.html#rest" with rest=hq.problems_in.sight|not_urgent only %}
-  {% comment %}A table where every row says "Never read" says one thing; it is said once.{% endcomment %}
-  {% if sight.absent %}
-  {% include "partials/_empty_state.html" with absent=sight.absent only %}
-  {% else %}
-  {% data_table sight.table %}
-  {% endif %}
-  {% if sight.unconnected %}{% muted element="p" %}Not connected: {% listed sight.unconnected kind="words" mark="." %} <a href="{% url 'control_plane:connections' %}">Connections</a>{% endmuted %}{% endif %}
-{% aside %}{% include "partials/_work_queue.html#refresh" with items=hq.problems_in.sight|not_urgent only %}
-{% endsection %}
-{% endif %}
 {% endlayout %}
 {% endwith %}
 {% endblock %}

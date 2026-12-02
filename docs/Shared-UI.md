@@ -713,8 +713,8 @@ through the form's own loop, so no page writes its markup.
 
 A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
 written after its part. A no-break space joins the mark to that part, the loader takes out any
-space written before the tag (`held_values`), and a reader never hears it, so no line starts with
-a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+space written before the tag and the drawn template moves a dot into the box its part ends on
+(`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
 the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
 (`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
 tag does; markup built in Python joins with `dotted_html(...)`.
@@ -1676,12 +1676,12 @@ The form posts `next`, the page with the editor closed. *Gate:* `part/row-editor
 
 What a run of automation shows for itself is `{% run_evidence evidence %}` in a declared row's
 open line (`Row(evidence=)`). That is its machines, its correlation id, its lease while a worker holds it, and
-each task's outcome, each a labeled `row-below` block of the row's open line. Jobs draws it in a
+each task's outcome, each a labeled `row-below` block of the row's open line. Runs draws it in a
 run's row, and a section's rows draw it through `ServiceSection.below`, so a machine's page and
-a playbook's page show a run as Jobs does. A run's own page draws the same pieces as its facts,
-`layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Jobs
+a playbook's page show a run as Runs does. A run's own page draws the same pieces as its facts,
+`layout="facts"` inside its `{% facts %}`. A section shows it only to a reader who may open Runs
 (`service_context.recent_work`). A section's rows end with what may be done to each record
-through `ServiceSection.actions`, drawn as a row's actions as Jobs draws a run's Cancel
+through `ServiceSection.actions`, drawn as a row's actions as Runs draws a run's Cancel
 button (`automation_runs.cancel_action`); a section none of whose rows has one draws no column
 for them.
 
@@ -1817,9 +1817,13 @@ runs it, and it carries no secret.
 
 A workflow HQ declares (`sequences.SequenceSpec`) is drawn whole by `{% steps of=sequence %}`,
 which encloses nothing: one list read down at every width, each step numbered, its title linked to
-the page that holds it, its state's word and its sentence. A step made of parts (a check, an app)
+the page that holds it, its state's word and its sentence. While a step of it is under way it is
+drawn again alone as its read set (`Sequence.follows`) commits, on every page that draws it, so no
+page says when it is live. A step made of parts (a check, an app)
 is one line, its word and how many stand where, folding its parts (`{% section line=True %}`): each
-on a line of its own, its mark and state in its tone, its name linked. A failed part opens the fold
+on a line of its own, its mark and state in its tone, its name linked, then the step's own title
+linked to the page that holds it, where one does, since the line is the fold's toggle and holds no
+link. A failed part opens the fold
 as it is drawn. A part an event told HQ of since its record was read says who told it, until the
 next read replaces it.
 

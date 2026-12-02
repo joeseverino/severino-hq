@@ -7,6 +7,7 @@ machine exists because something reported it, and a declaration is for the
 printer and the offline CA, which nothing will ever sweep.
 """
 
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -31,7 +32,7 @@ from .tailnet_presence import Presence, tailnet_presence
 from .tone import Tone, Toned
 lazy from . import derived_reads
 lazy from .answers.machine import MachineRecord, MachineRow
-lazy from .connections.lifecycle import WORKING, connection_standing
+lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
 lazy from .facts import Subject, kept_by, snapshots_of
@@ -171,8 +172,8 @@ class Machine:
     # Passed in rather than looked up, because a board of these would otherwise
     # ask the same table once per row.
     reachable: bool = False
-    # The subset of ``reached_by`` whose connection did not answer its last probe.
-    unanswered: tuple[str, ...] = ()
+    # Each of ``reached_by`` that is not working, to the word its state is said in.
+    troubled: dict[str, str] = field(default_factory=dict)
 
     @property
     def state(self) -> MachineState:
@@ -221,7 +222,9 @@ def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machin
     resources = _resources_by_host()
     # A declared machine counts on its own; declaring one is a deliberate act.
     names = set(containers) | set(reached) | set(resources) | set(declared) | set(present)
-    answered = {connection.connection_ref for connection in connections if connection_standing(connection) in WORKING}
+    states = {connection.connection_ref: connection_standing(connection) for connection in connections}
+    answered = {ref for ref, state in states.items() if state in WORKING}
+    standing = defaultdict(lambda: Lifecycle.CONFIGURED.label, {ref: state.label for ref, state in states.items()})
     aliases = same_machine(index, addresses, connections, present)
     canonical = sorted(names - set(aliases))
     hq_names = hq_hostnames()
@@ -249,7 +252,7 @@ def machine_catalog(*, served_at: tuple[str, ...] | None = None) -> tuple[Machin
             telemetry=declared.get(name, Declared()).telemetry,
             telemetry_observed_at=declared.get(name, Declared()).telemetry_observed_at,
             reachable=any(ref in answered for ref in _refs(reached, name, aliases)),
-            unanswered=tuple(ref for ref in _refs(reached, name, aliases) if ref not in answered),
+            troubled={ref: standing[ref] for ref in _refs(reached, name, aliases) if ref not in answered},
             reached_by=_refs(reached, name, aliases),
             opened_by=_refs(opened, name, aliases),
             aliases=tuple(sorted(alias for alias, target in aliases.items() if target == name)),

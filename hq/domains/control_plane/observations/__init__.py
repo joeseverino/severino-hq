@@ -1,6 +1,6 @@
 """Readings: what a connection reports that HQ shows and never declares.
 
-A reading is only observed (a host's firewall, a Pages project), where a
+A reading is only observed (a host's firewall, a Worker), where a
 resource kind in ``providers.PROVIDERS`` is something HQ can create, reconcile
 or delete. Each source's readings are a module here, and only a module
 ``provider_adapters.ADMITTED`` reaches is registered; the rules every reading

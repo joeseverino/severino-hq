@@ -203,7 +203,7 @@ class ReachedThroughTests(TestCase):
             "aliases": [],
             "addresses": [],
             "reached_by": ["box", "example-other"],
-            "unanswered": [],
+            "troubled": {},
             "presence": None,
         }
 

@@ -30,7 +30,7 @@ STORE = {
     "bootstrap": "op://Operator Vault/Cloudflare bootstrap",
 }
 SECRET = "sekret-value-that-must-not-appear"
-PAGES = "cloudflare.pages_project"
+ALERTS = "cloudflare.alert"
 
 
 def cloudflare_kinds() -> tuple[str, ...]:
@@ -38,17 +38,17 @@ def cloudflare_kinds() -> tuple[str, ...]:
 
 
 def production_shape(refusal: str = CREDENTIAL_REFUSAL) -> None:
-    """Pages read; every other account reading refused with code 10000.
+    """Alerts read; every other account reading refused with code 10000.
 
     What an older controller stored: each refusal marked as the credential.
     """
 
     now = timezone.now()
     for kind in cloudflare_kinds():
-        if kind == PAGES:
+        if kind == ALERTS:
             ProviderInventory.objects.create(
                 kind=kind,
-                records=[{"name": "example", "account_id": ACCOUNT}],
+                records=[{"id": "example-alert", "account_id": ACCOUNT}],
                 observed_at=now,
             )
         else:

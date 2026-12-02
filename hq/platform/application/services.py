@@ -71,7 +71,7 @@ class Service:
     # never part of what HQ asks the controller to make true.
     pinned: bool = False
     # Readings joined to the name that say what serves it, where no record
-    # names an origin: a Pages project with this custom domain.
+    # names an origin: a Worker on this custom domain.
     served_by: tuple[str, ...] = ()
     # Readings joined to the name that supply no facet: an Access application.
     observed: tuple[Joined, ...] = ()
@@ -129,6 +129,12 @@ class Service:
         if not self.project:
             return None
         return entity_link("project", self.project["slug"], label=self.project["name"])
+
+    @property
+    def served_here(self) -> bool:
+        """Whether a certificate HQ holds can be what it is served with (``served_here``)."""
+
+        return served_here(self.origin, (item for facet in self.facets for item in facet.readings))
 
     @property
     def claims(self) -> tuple[Claim, ...]:
@@ -362,14 +368,15 @@ def _serves(hostname: str, names, claim: Claim, served_with: frozenset[str]) -> 
     return certificate_covers(hostname, names) and (not served_with or claim.resource_key in served_with)
 
 
-def served_here(origin: Origin | None) -> bool:
+def served_here(origin: Origin | None, readings: Iterable[Joined] = ()) -> bool:
     """Whether a certificate HQ holds can be what the name is served with.
 
-    A name served somewhere HQ does not reach (a CNAME to a hosted page) is
-    served with that host's certificate, whatever names HQ's own cover.
+    A name served somewhere HQ does not reach (a CNAME to a hosted page) or at
+    a provider's edge (a reading ``fronted_as`` a record) is served with that
+    host's certificate, whatever names HQ's own cover.
     """
 
-    return origin is None or not origin.external
+    return (origin is None or not origin.external) and not any(item.spec.fronted_as for item in readings)
 
 
 def certificates_serving(hostname: str) -> tuple[str, ...]:
@@ -377,7 +384,7 @@ def certificates_serving(hostname: str) -> tuple[str, ...]:
 
     wanted = normalized_hostname(hostname)
     service = find_service(wanted)
-    if service is not None and not served_here(service.origin):
+    if service is not None and not service.served_here:
         return ()
     found = declarations()
     covering, served_with = found.covering, found.served_with
@@ -544,7 +551,7 @@ def _assemble(
         else None
     )
     context = name_context(hostname)
-    certified_here = served_here(origin)
+    certified_here = served_here(origin, by_name)
     # A container declaration names a machine and a container, not a hostname,
     # so nothing else ties it to the name it serves. The origin resolves both
     # halves, which is the tie.

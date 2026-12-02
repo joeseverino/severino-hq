@@ -1,13 +1,16 @@
 """Readings a controller takes of the machine it runs on and the edges it can see."""
 
 import re
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application.labels import human_bytes
+lazy from hq.platform.application.ui import counted
 
 from ..provider_spec import InboundSpec, SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
@@ -391,6 +394,56 @@ class HostEdgeRebootRecord(HostRebootRecord):
     connection_ref: str = Field(description="The edge's SSH transport, which names the machine it reads.")
 
 
+# A file under /etc/apt/sources.list.d by its name alone, as run-parts names one.
+SOURCE_FILE = r"^[A-Za-z0-9_.+-]{1,255}$"
+# The most failed units, disabled sources and units with journal errors a record keeps.
+HEALTH_ITEMS = 64
+
+
+class HostHealthRecord(ObservationRecord):
+    """What the host health playbook read of one machine, as its last task
+    states it: the host.health reading's record. Every field a run states is
+    required, so a record a read left short is refused whole and never read
+    as a zero. It holds counts, unit and file names, and no text a program
+    logged."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, json_schema_extra={"additionalProperties": False})
+
+    machine: str = Field(max_length=253, description="The machine, by its name in the run's inventory.")
+    journal_errors: int = Field(ge=0, description="Error-level journal entries in the last hour.")
+    journal_errors_by_unit: dict[Annotated[str, Field(max_length=UNIT_NAME_LENGTH)], Annotated[int, Field(ge=0)]] = (
+        Field(max_length=HEALTH_ITEMS, description="Those entries, by the unit or container that wrote them.")
+    )
+    units_failed: tuple[UnitName, ...] = Field(
+        max_length=HEALTH_ITEMS, description="Each unit systemd holds as failed."
+    )
+    upgrades_waiting: int = Field(ge=0, description="The upgrades apt would install.")
+    security_upgrades: int = Field(ge=0, description="Those from a security pocket.")
+    sources_disabled: tuple[Annotated[str, Field(pattern=SOURCE_FILE)], ...] = Field(
+        max_length=HEALTH_ITEMS, description="Each package source a release upgrade disabled, by its file's name."
+    )
+    clock_synchronized: bool = Field(description="Whether timedated says the clock is synchronized.")
+    ntp_enabled: bool = Field(description="Whether NTP is on.")
+    uptime_seconds: int = Field(ge=0, description="Seconds since the machine started.")
+    read_at: Stamp = None
+    # When security upgrades were first stated waiting, in a run of readings
+    # that each stated some: HQ's, set as it keeps the record
+    # (``security_waiting_since``), so no run states it.
+    security_since: SkipJsonSchema[str | None] = None
+
+
+def security_waiting_since(last: Iterable[Mapping[str, Any]], records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each health record with when its security upgrades were first stated
+    waiting, from the same machine's record kept last."""
+
+    earlier = {record.get("machine"): record for record in last}
+    for record in records:
+        before = earlier.get(record.get("machine")) or {}
+        waited = before.get("security_since") if before.get("security_upgrades") else None
+        record["security_since"] = (waited or record.get("read_at")) if record.get("security_upgrades") else None
+    return records
+
+
 # A page as the rehearsal's walk names one: its path in printable ASCII. A
 # release is its whole commit. A walk that read nothing says why in a short
 # line of printable ASCII. The controller reads each from this record's schema
@@ -520,6 +573,7 @@ FILESYSTEM_KIND = "host.filesystem"
 REBOOT_KIND = "host.reboot"
 EDGE_REBOOT_KIND = "host.edge_reboot"
 REHEARSAL_KIND = "host.rehearsal"
+HEALTH_KIND = "host.health"
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (
     ObservationSpec(
@@ -599,6 +653,21 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         HostRehearsalRecord,
         title=lambda record: str(record.get("revision", ""))[:7],
         relation="Release rehearsed on",
+    ),
+    ObservationSpec(
+        HEALTH_KIND,
+        # Read by a run, through the playbook worker's own login, never an HQ connection's credential.
+        None,
+        "Host health",
+        HostHealthRecord,
+        machines=lambda record: (str(record.get("machine") or ""),),
+        title=lambda record: f"{counted(record.get('upgrades_waiting', 0), 'upgrade')} waiting",
+        describe=lambda record: f"{record.get('security_upgrades', 0):,} security",
+        relation="Health of",
+        read_by="run",
+        # A run of the host health playbook states it; a day's runs keep it current.
+        every=timedelta(days=1),
+        from_last=security_waiting_since,
     ),
 )
 

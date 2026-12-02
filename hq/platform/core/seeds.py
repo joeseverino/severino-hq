@@ -235,13 +235,22 @@ def _readings_aged(owner) -> None:
     example_estate.work.readings_aged()
 
 
-def _edge(owner) -> None:
-    """The example estate with an edge machine, an exit node whose Caddy
-    serves two names, so its page, its container's and the topology are drawn
-    with what it serves."""
+def _events_unread(owner) -> None:
+    """The example estate with an event whose read is still to come and one
+    whose read never came, so each way an event stands in is drawn."""
 
     _estate(owner)
-    example_estate.infra.edge()
+    example_estate.events.unread()
+
+
+def _demo(owner) -> None:
+    """The example estate as the demo shows it, beside an edge machine, an
+    exit node whose Caddy serves two names, so its page, its container's and
+    the topology are drawn with what it serves."""
+
+    _estate(owner)
+    with example_estate.history.dated(owner):
+        example_estate.infra.edge()
 
 
 def _certificate(days: int) -> Callable[[Any], None]:
@@ -252,6 +261,21 @@ def _certificate(days: int) -> Callable[[Any], None]:
         example_estate.infra.certificate_expires_in(days)
 
     return seed
+
+
+def _renewal(ended: str) -> Callable[[Any], None]:
+    """The example estate with its certificate's renewal left as ``ended`` says (``example_estate.infra.certificate_renewal``)."""
+
+    def seed(owner) -> None:
+        _estate(owner)
+        example_estate.infra.certificate_renewal(ended)
+
+    return seed
+
+
+def _not_saved(owner) -> None:
+    _estate(owner)
+    example_estate.infra.certificate_not_saved()
 
 
 def _retired(owner) -> None:
@@ -275,10 +299,12 @@ def _short_named(owner) -> None:
 def _loopback_granted(owner) -> None:
     """The example estate with the tailnet grant opening the proxy's admin
     port, which the proxy binds only to loopback, so the machine's page, the
-    policy page and the finding draw a port that reaches nothing."""
+    policy page and the finding draw a port that reaches nothing, and the
+    agent's ask to remove it is held."""
 
     _estate(owner)
     example_estate.network.loopback_granted()
+    example_estate.agents.asks_to_remove_loopback_ports()
 
 
 def _glance_aged(owner) -> None:
@@ -401,6 +427,14 @@ def _opening(at: str) -> Callable[[Any], None]:
     return seed
 
 
+def _login_refused(owner) -> None:
+    """The update of each app (``_updates``), on a machine that refused the
+    login its apply plays as when the worker last tried it."""
+
+    _updates()(owner)
+    example_estate.automation.logins(refused=example_estate.names.MACHINE)
+
+
 def _checks_running(owner) -> None:
     _updates()(owner)
     update_steps.checks_running()
@@ -432,8 +466,8 @@ def seeded_by_hand(path: str, *, at: datetime) -> Iterator[None]:
 _SET_UP = frozendict({"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": "1"})
 
 SEEDS: dict[str, Seed] = {
-    "showcase": Seed(_estate, frozendict({**_SET_UP, "SEVERINO_POSTURE": "advanced"})),
-    "standard": Seed(_estate, _SET_UP),
+    "showcase": Seed(_demo, frozendict({**_SET_UP, "SEVERINO_POSTURE": "advanced"})),
+    "standard": Seed(_demo, _SET_UP),
     "reading": Seed(_reading, _SET_UP),
     "read-empty": Seed(_read_empty, _SET_UP),
     "advised": Seed(_advised, _SET_UP),
@@ -453,12 +487,20 @@ SEEDS: dict[str, Seed] = {
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": Seed(_policy_change, _SET_UP),
     "readings-aged": Seed(_readings_aged, _SET_UP),
+    "events-unread": Seed(_events_unread, _SET_UP),
     "short-named": Seed(_short_named, _SET_UP),
     "loopback-granted": Seed(_loopback_granted, _SET_UP),
-    "edge": Seed(_edge, _SET_UP),
     "retired": Seed(_retired, _SET_UP),
     # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
     **{f"certificate-{at}": Seed(_certificate(days), _SET_UP) for at, days in (("waiting", 60), ("overdue", 5))},
+    # The certificate's renewal, queued by the controller inside its window,
+    # under way, under way with 5 days left, failed or done.
+    **{
+        f"certificate-{ended}": Seed(_renewal(ended), _SET_UP)
+        for ended in ("renewing", "renewal-stuck", "renewal-failed", "renewed")
+    },
+    # The certificate whose last pass could not write its facts to its vault item.
+    "certificate-not-saved": Seed(_not_saved, _SET_UP),
     **{f"start-{ended}": Seed(_started(ended), _SET_UP) for ended in ("queued", "running", "done", "failed")},
     "neglected-domain": Seed(_neglected_domain, _SET_UP),
     "glance-aged": Seed(_glance_aged, _SET_UP),
@@ -479,6 +521,8 @@ SEEDS: dict[str, Seed] = {
     },
     # The open app update's new image, whose publisher attaches no package list.
     "update-unlisted": Seed(_unlisted, _SET_UP),
+    # The open app update on a machine that refuses the login its playbook runs as.
+    "update-login-refused": Seed(_login_refused, _SET_UP),
     "app-updates": Seed(_updates(), _SET_UP),
     **{
         f"deploy-{at}": Seed(_deploying(state), _SET_UP)

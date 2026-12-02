@@ -36,6 +36,10 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
     "github_app",
     (
         Setting("APP_ID", label="app_id"),
+        # The age identity that opens a failed run's sealed failure logs, the
+        # one the pipeline seals to beside the operator's own
+        # (tools/pipeline/seal-failure-logs.sh). It opens nothing else.
+        Setting("FAILURE_LOG_IDENTITY", label="failure_log_identity", optional=True, concealed=True),
         # The name of the key item, never the key.
         Setting("SIGNING_KEY", label="signing_key"),
     ),

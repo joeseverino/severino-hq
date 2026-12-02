@@ -19,7 +19,6 @@ from .contract import ObservationRecord, ObservationSpec, ReadingPart, Stamp
 
 CONTACT_SUBMISSION_KIND = "cloudflare.contact_submission"
 WORKER_KIND = "cloudflare.worker"
-PAGES_PROJECT_KIND = "cloudflare.pages_project"
 ACCESS_SERVICE_TOKEN_KIND = "cloudflare.access_service_token"  # noqa: S105 - a reading's kind, never a token
 TUNNEL_KIND = "cloudflare.tunnel"
 EDGE_CERTIFICATE_KIND = "cloudflare.edge_certificate"
@@ -35,19 +34,6 @@ def _present(*values: Any) -> tuple[str, ...]:
             if text and text not in found:
                 found.append(text)
     return tuple(found)
-
-
-class PagesProjectRecord(ObservationRecord):
-    connection_ref: str = ""
-    account_id: str = ""
-    name: str
-    subdomain: str = ""
-    domains: tuple[str, ...] = ()
-    production_branch: str = ""
-    # The latest production deployment.
-    deployment_id: str = ""
-    deployment_commit: str = ""
-    deployment_created_on: Stamp = None
 
 
 class D1DatabaseRecord(ObservationRecord):
@@ -119,23 +105,97 @@ class WorkerAnswersRecord(ObservationRecord):
 _INVOCATIONS = Field(default=None, json_schema_extra={"x-go-type-skip-optional-pointer": False})
 
 
+class WorkerDeploymentRecord(ObservationRecord):
+    """One deployment of a Worker (List Deployments,
+    https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/)."""
+
+    id: str
+    created_on: Stamp = None
+    # What made it: wrangler, api, dash, terraform, workersci.
+    source: str = ""
+    # The account member who made it.
+    author_email: str = ""
+    versions: tuple[WorkerVersionRecord, ...] = ()
+
+
+class WorkerBindingRecord(ObservationRecord):
+    """One binding of a version the Worker serves, by its type and the name the
+    code reads it by; what it points at and any value it carries are never kept."""
+
+    type: str
+    name: str
+
+
 class WorkerRecord(ObservationRecord):
-    """One Worker script and the deployment serving it, with what Workers
-    analytics counted of it over the last day and, for a version that binds
-    HQ's answers dataset, its answers by route and status."""
+    """One Worker script as Cloudflare runs it: its latest deployments, newest
+    first and the first serving; the addresses it answers at; the bindings and
+    observability of what it serves; what Workers analytics counted of it this
+    month (UTC); and, for a version that binds HQ's answers dataset, its last
+    day of answers by route and status.
+
+    Its addresses are its hostnames, so a Worker shows on the service page of
+    each one, as what runs it. A Worker with no address shows only on the
+    Cloudflare connection's page.
+    """
 
     connection_ref: str = ""
     account_id: str = ""
     name: str
-    deployment_id: str = ""
-    deployed_at: Stamp = None
-    versions: tuple[WorkerVersionRecord, ...] = ()
+    deployments: tuple[WorkerDeploymentRecord, ...] = ()
+    # Its custom domains (List Domains,
+    # https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/list/).
+    domains: tuple[str, ...] = ()
+    # Whether it answers at its workers.dev address, and whether its versions
+    # answer at Preview URLs, each a name under the account's workers.dev
+    # subdomain, read where either is on, else "" (Get Worker subdomain and
+    # the account's subdomain,
+    # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/subdomain/methods/get/).
+    on_workers_dev: bool = False
+    previews: bool = False
+    subdomain: str = ""
+    bindings: tuple[WorkerBindingRecord, ...] = ()
+    # Whether Workers Logs and Traces are on (Get Script Settings,
+    # https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/settings/methods/get/).
+    logs: bool = False
+    traces: bool = False
     requests: int | None = _INVOCATIONS
     errors: int | None = _INVOCATIONS
-    # CPU time per invocation, in microseconds.
+    # CPU time over the month, and per invocation, in microseconds.
+    cpu_time_us: int | None = _INVOCATIONS
     cpu_time_p50_us: float | None = _INVOCATIONS
     cpu_time_p99_us: float | None = _INVOCATIONS
     answers: tuple[WorkerAnswersRecord, ...] | None = _INVOCATIONS
+
+    @property
+    def workers_dev(self) -> str:
+        """Its workers.dev address while it answers there, else ""."""
+
+        return workers_dev_address(self.name, self.subdomain, on=self.on_workers_dev)
+
+
+def workers_dev_address(name: str, subdomain: str, *, on: bool) -> str:
+    """Where Cloudflare serves the Worker ``name`` under the account's
+    workers.dev ``subdomain`` while it answers there, else ""."""
+
+    return f"{name}.{subdomain}.workers.dev" if on and subdomain else ""
+
+
+def worker_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
+    """The names a Worker answers at: its custom domains, then workers.dev."""
+
+    return _present(
+        record.get("domains") or (),
+        workers_dev_address(
+            str(record.get("name") or ""), str(record.get("subdomain") or ""), on=bool(record.get("on_workers_dev"))
+        ),
+    )
+
+
+def _deployed(record: Mapping[str, Any]) -> str:
+    """When its latest deployment was made, the first Cloudflare lists."""
+
+    latest: Mapping[str, Any] = next(iter(record.get("deployments") or ()), {})
+    return str(latest.get("created_on") or "")
 
 
 class AlertRecord(ObservationRecord):
@@ -277,19 +337,6 @@ def _origin_addresses(record: Mapping[str, Any]) -> tuple[str, ...]:
 
 OBSERVATIONS: tuple[ObservationSpec, ...] = (
     ObservationSpec(
-        PAGES_PROJECT_KIND,
-        "cloudflare_api",
-        "Pages project",
-        PagesProjectRecord,
-        requires=(Cloudflare.PAGES_READ,),
-        hostnames=lambda record: _present(record.get("domains") or (), record.get("subdomain")),
-        title=lambda record: str(record.get("name", "")),
-        relation="Served by Pages project",
-        facet="runtime",
-        names_services=True,
-        console=lambda record: cloudflare_dashboard(record, "pages", "view", str(record.get("name", ""))),
-    ),
-    ObservationSpec(
         "cloudflare.d1_database",
         "cloudflare_api",
         "D1 database",
@@ -312,9 +359,13 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
             # (x-api-token-group of analytics-engine-sql-query-post).
             ReadingPart("answers", "Worker answers by route", (Cloudflare.ACCOUNT_ANALYTICS_READ,)),
         ),
+        hostnames=worker_addresses,
+        fronted_as="cloudflare.dns_record",
         title=lambda record: str(record.get("name", "")),
         relation="Runs on Worker",
-        at=lambda record: str(record.get("deployed_at", "") or ""),
+        facet="runtime",
+        names_services=True,
+        at=_deployed,
         console=lambda record: cloudflare_dashboard(
             record, "workers", "services", "view", str(record.get("name", "")), "production"
         ),

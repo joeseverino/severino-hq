@@ -7,7 +7,7 @@ sweeping must not cost a provider call a minute for records that change monthly.
 import os
 import tempfile
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -39,6 +39,7 @@ from ..cadence import (
     request_controller_sweep,
     sweep_interval,
 )
+from ..derivation_testing import frozen
 from ..report_testing import bridged
 from ..resource_operations import OperationCommand, request_reconcile
 from ..security import cli_principal
@@ -135,7 +136,8 @@ class SweepPolicyTests(TestCase):
     def test_use_stops_counting_once_the_window_passes(self):
         note_activity()
 
-        self.assertFalse(recently_used(now=timezone.now().timestamp() + 5))
+        with frozen(timezone.now() + timedelta(seconds=5)):
+            self.assertFalse(recently_used())
 
     def test_nobody_having_used_it_is_not_an_error(self):
         self.assertFalse(recently_used())
@@ -545,8 +547,9 @@ class WorkerStandingTests(TestCase):
         cadence.note_controller()
         later = timezone.now() + cadence.CONTROLLER_SILENT_AFTER + timedelta(minutes=1)
 
-        self.assertTrue(cadence.controller_standing(later).silent)
-        self.assertEqual(cadence.controller_standing(later).state, cadence.WorkerState.SILENT)
+        with frozen(later):
+            self.assertTrue(cadence.controller_standing().silent)
+            self.assertEqual(cadence.controller_standing().state, cadence.WorkerState.SILENT)
 
     def test_the_arrival_is_noted_on_the_claim_every_applying_run_makes(self):
         """An idle pass claims too, so a healthy controller with nothing to do
@@ -683,8 +686,10 @@ class DefaultCadenceTests(TestCase):
         note_activity()
         touched = (self.directory / "activity").stat().st_mtime
 
-        self.assertTrue(recently_used(now=touched + 15 * 60))
-        self.assertFalse(recently_used(now=touched + 15 * 60 + 1))
+        with frozen(datetime.fromtimestamp(touched + 15 * 60, tz=UTC)):
+            self.assertTrue(recently_used())
+        with frozen(datetime.fromtimestamp(touched + 15 * 60 + 1, tz=UTC)):
+            self.assertFalse(recently_used())
 
     def test_the_marker_is_rewritten_once_a_minute_at_most_and_a_quiet_spell_ended_wakes_the_doorbell(self):
         marker = self.directory / "activity"
@@ -829,6 +834,18 @@ class AnsweredReadTests(TestCase):
             self.assertEqual(read_requests.forced_reads(), ())
             self.assertEqual(read_standing((kind,), asked).state, DONE)
 
+    def test_every_part_of_one_page_reads_the_pending_reads_once(self):
+        from django.db import connection as database
+        from django.test.utils import CaptureQueriesContext
+
+        from ..projection import projection_scope
+
+        self.ask(kind="adguard.rewrite")
+        with projection_scope(), CaptureQueriesContext(database) as captured:
+            first = read_requests.forced_reads()
+            self.assertEqual(read_requests.forced_reads(), first)
+        self.assertEqual(sum("control_plane_readrequest" in query["sql"] for query in captured.captured_queries), 1)
+
     def test_a_connection_probed_at_the_moment_it_was_asked_for_is_still_owed(self):
         connection("tailscale", "example-tailnet", observed_at=self.start)
         self.ask(connection_ref="example-tailnet")
@@ -878,5 +895,7 @@ class ControllerSilenceTests(TestCase):
         cadence.note_controller()
         seen = cadence.controller_standing().seen_at
 
-        self.assertFalse(cadence.controller_standing(seen + timedelta(minutes=30)).silent)
-        self.assertTrue(cadence.controller_standing(seen + timedelta(minutes=30, seconds=1)).silent)
+        with frozen(seen + timedelta(minutes=30)):
+            self.assertFalse(cadence.controller_standing().silent)
+        with frozen(seen + timedelta(minutes=30, seconds=1)):
+            self.assertTrue(cadence.controller_standing().silent)

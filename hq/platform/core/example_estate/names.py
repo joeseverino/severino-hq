@@ -17,7 +17,7 @@ PROXY = "172.18.0.2"
 # The tailnet's devices besides the machine, as their owner named them.
 LAPTOP_NAME = "macbook-pro-16"
 PHONE_NAME = "iphone-16-pro"
-# A machine at the edge, which only the edge seed adds.
+# A machine at the edge, an exit node whose Caddy serves two names.
 EDGE = "edge-01"
 # The home's public address, from a documentation range.
 PUBLIC = "198.51.100.7"

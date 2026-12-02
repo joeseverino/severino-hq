@@ -22,7 +22,7 @@ class SequenceExampleTests(TestCase):
                 with self.subTest(spec.name, seed=seed), transaction.atomic():
                     with throwaway_media(), seeds.built(seed), projection_scope():
                         for name, example in examples:
-                            sequence = spec.of(spec.subject(example.key))
+                            sequence = spec.read(example.key)
                             at = sequence.at
                             self.assertEqual(
                                 (at.title, at.standing.state) if at else ("", ""),

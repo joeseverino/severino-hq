@@ -120,11 +120,10 @@ def estate():
         },
     )
     store(
-        "cloudflare.pages_project",
+        "cloudflare.worker",
         {
             "connection_ref": CLOUDFLARE,
             "name": "example-site",
-            "subdomain": "example-site.pages.dev",
             "domains": ["example.com"],
         },
     )
@@ -417,13 +416,12 @@ class HqPathTests(TestCase):
         self.assertEqual(hops[-1].step, "hq")
         self.assertEqual([hop.step for hop in hops][:3], ["dns", "network", "machine"])
 
-    def test_the_connections_page_renders_hq_path(self):
+    def test_your_connection_renders_the_path_to_hq(self):
         operator(self.client)
 
-        response = self.client.get(reverse("control_plane:connections"))
+        response = self.client.get(reverse("connection"), HTTP_HOST="app.example.com")
 
-        path = response.context["connections"].hq_path
-        self.assertEqual(path.primary.hops[-1].step, "hq")
+        self.assertEqual(response.context["request_path"].route.hops[-1].step, "hq")
         self.assertContains(response, reverse("control_plane:machine", args=["lab-1"]))
 
 

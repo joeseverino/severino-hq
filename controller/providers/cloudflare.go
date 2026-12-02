@@ -25,7 +25,6 @@ func (r *Registry) admitCloudflare() {
 	act(r, runtime.ResourceKindCloudflareContactInbox, "reconcile", r.contactInboxReconcile)
 	r.reader(runtime.ResourceKindCloudflareZone, r.cloudflareZoneInventory)
 	r.reader(runtime.ResourceKindCloudflareDNSRecord, r.cloudflareRecordInventory)
-	r.reader(runtime.ResourceKindCloudflarePagesProject, r.cloudflarePagesProjects)
 	r.reader(runtime.ResourceKindCloudflareD1Database, r.cloudflareD1Databases)
 	r.reader(runtime.ResourceKindCloudflareContactSubmission, r.cloudflareContactSubmissions)
 	r.reader(runtime.ResourceKindCloudflareAccessApp, r.cloudflareAccessApps)

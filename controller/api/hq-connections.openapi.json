@@ -178,6 +178,17 @@
               "setting": "APP_ID"
             }
           },
+          "failure_log_identity": {
+            "type": "string",
+            "x-go-name": "FailureLogIdentity",
+            "x-oapi-codegen-extra-tags": {
+              "setting": "FAILURE_LOG_IDENTITY"
+            },
+            "x-go-type": "secret.Value",
+            "x-go-type-import": {
+              "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
+            }
+          },
           "signing_key": {
             "type": "string",
             "x-go-name": "SigningKey",

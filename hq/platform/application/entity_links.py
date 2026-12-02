@@ -18,14 +18,19 @@ from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS, read_spec, registry_label
 from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_LABELS
+lazy from hq.platform.core.models import AgentDevice
 
 from .command_fields import Describe
 from .labels import human_label
 from .references import Kind
+lazy from .action_links import command_url
+lazy from .agent_devices import device_anchor
+lazy from .capabilities import capability_title
 lazy from .connections.reachable import connection_names
 lazy from .infrastructure import enabled_resources
 lazy from .outbound_work import job_names, reader_of
 lazy from .projection import read_once
+lazy from .refusal_codes import Code
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +85,35 @@ def _service_page(hostname: str) -> str:
     return reverse("control_plane:service", kwargs={"hostname": normalized_hostname(hostname)})
 
 
+def _device(node_id: str) -> tuple[int, str] | None:
+    """An agent's tailnet device by its node id: its row's key and the name the tailnet gave it."""
+
+    return read_once("entity_links.devices", _devices).get(node_id)
+
+
+def _devices() -> dict[str, tuple[int, str]]:
+    return {node_id: (key, name) for key, node_id, name in AgentDevice.objects.values_list("pk", "node_id", "name")}
+
+
+def _device_page(node_id: str) -> str:
+    found = _device(node_id)
+    return f"{reverse('agent_policy')}#{device_anchor(found[0])}" if found else ""
+
+
+def _device_label(node_id: str) -> str:
+    found = _device(node_id)
+    return (found[1] or node_id) if found else node_id
+
+
+def _command_page(name: str) -> str:
+    # A function of its own, so loading this module loads no command registry.
+    return command_url(name)
+
+
+def _command_label(name: str) -> str:
+    return capability_title(name)
+
+
 NODE_KINDS: Mapping[str, NodeKind] = {
     Kind.CONTROLLER: NodeKind("controller", "controllers"),
     Kind.CONNECTION: NodeKind("connection", "connections", _connection_page),
@@ -119,7 +153,17 @@ NODE_KINDS: Mapping[str, NodeKind] = {
     Kind.RUN: NodeKind("run", "runs", lambda pk: reverse("jobs:run", kwargs={"pk": pk})),
     Kind.TARGET: NodeKind("account or item", "accounts and items"),
     Kind.DEPENDENCY: NodeKind("not in HQ", "not in HQ"),
+    Kind.CAPABILITY: NodeKind("command", "commands", _command_page),
+    Kind.DEVICE: NodeKind("device", "devices", _device_page),
+    Kind.PROVIDER: NodeKind("provider", "providers"),
+    Kind.REFUSAL: NodeKind("refusal", "refusals"),
 }
+
+
+def _refusal_label(code: str) -> str:
+    """A refusal's code in the words it declares; a reason no code names as stored."""
+
+    return capfirst(Code(code).said) if code in Code._value2member_map_ else code
 
 
 def page_url(kind: str, identity: str) -> str:
@@ -197,10 +241,6 @@ def _connection_label(ref: str) -> str:
     return connection_names().get(ref, ref) if ref else ref
 
 
-# A kind whose identity is HQ's filing of it, by what a person calls it instead.
-_NAMED: Mapping[str, Callable[[str], str]] = {"resource": _record_label, "connection": _connection_label}
-
-
 def kind_label(kind: str) -> str:
     """What a kind is called in a sentence. Never the identifier itself."""
 
@@ -216,6 +256,17 @@ def provider_label(provider: str) -> str:
     """What a provider is called: its connection's label, else its name in words ("host" is "Host")."""
 
     return CONNECTION_LABELS.get(provider, human_label(provider))
+
+
+# A kind whose identity is HQ's filing of it, by what a person calls it instead.
+_NAMED: Mapping[str, Callable[[str], str]] = {
+    Kind.RESOURCE: _record_label,
+    Kind.CONNECTION: _connection_label,
+    Kind.CAPABILITY: _command_label,
+    Kind.DEVICE: _device_label,
+    Kind.PROVIDER: provider_label,
+    Kind.REFUSAL: _refusal_label,
+}
 
 
 def web_url(value: Any) -> str:

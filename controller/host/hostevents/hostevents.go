@@ -75,8 +75,8 @@ func TellHQ(ctx context.Context, reconnected bool, lines []byte) error {
 	if reconnected {
 		args = append(args, "--reconnected")
 	}
-	command := hostcore.Command(ctx, "docker", args...)
-	command.Stdin, command.Stderr = bytes.NewReader(lines), os.Stderr
+	command := hostcore.Feed(hostcore.Command(ctx, "docker", args...), lines)
+	command.Stderr = os.Stderr
 	if said, err := command.Output(); err != nil {
 		return fmt.Errorf("HQ was not told: %w: %s", err, bytes.TrimSpace(said))
 	}

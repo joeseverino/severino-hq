@@ -2,6 +2,8 @@ from hq.platform.core.testing import declare
 
 from ....tone import Tone
 from .. import NOW, Example, Examples, Raised, Says, ago, on, stored
+from .health import EDGE, KIND as HEALTH, health, on_edge
+from .reboot import edge
 from .render_status import KIND as RENDERED, read
 
 KIND = "host.unit"
@@ -194,8 +196,27 @@ EXAMPLES = (
             ),
             # One that failed before it could say so is its unit's to report.
             Example(readings={KIND: (failed(SECRETS),), RENDERED: (read(),)}, raises=(on_host(f"{SECRETS} failed"),)),
+            # A machine no controller reads, by the names the host health playbook found failed.
+            on_edge(
+                health(units_failed=["example-agent-update.service"]),
+                raises=(on(EDGE, "example-agent-update.service failed"),),
+            ),
+            on_edge(
+                health(units_failed=["example-agent-update.service", "logrotate.service"]),
+                raises=(on(EDGE, "2 units failed"),),
+            ),
         ),
-        quiet=QUIET,
+        quiet=(
+            *QUIET,
+            # Where the controller reads the machine's units, its reading alone is judged.
+            Example(
+                readings={
+                    KIND: stored(service(), controller_id=EDGE),
+                    HEALTH: (health(units_failed=["example-agent-update.service"]),),
+                },
+                given=edge,
+            ),
+        ),
     ),
     Examples(
         "unit-not-installed",

@@ -63,13 +63,13 @@ class OffSiteCopy:
 
         return entity_link("connection", self.connection_ref).url
 
-    def late(self, now: datetime) -> bool:
+    def late(self) -> bool:
         """Whether the newest copy is older than the backup's schedule
         allows, or none has arrived in that long since it was set up."""
 
         if self.uploaded_at is None and not self.answered:
             return False
-        return passed((self.uploaded_at or self.set_up_at) + COPIED_WITHIN, now=now)
+        return passed((self.uploaded_at or self.set_up_at) + COPIED_WITHIN)
 
 
 def off_site_copies() -> tuple[OffSiteCopy, ...]:
@@ -100,23 +100,22 @@ def _copies() -> tuple[OffSiteCopy, ...]:
 
 
 def _late(estate: FindingEstate) -> tuple[Finding, ...]:
-    nodes = {node.connection_ref: node for node in estate.nodes() if node.kind == "connection" and node.connection_ref}
     found = []
     for copy in off_site_copies():
-        if not copy.late(estate.now):
+        if not copy.late():
             continue
-        node = nodes.get(copy.connection_ref)
+        node = estate.connections.get(copy.connection_ref, "")
         found.append(
             Finding(
                 rule=RULE,
-                subject=node.id if node is not None else "",
-                part="" if node is not None else copy.connection_ref,
-                part_label="" if node is not None else copy.connection_ref,
+                subject=node,
+                part="" if node else copy.connection_ref,
+                part_label="" if node else copy.connection_ref,
                 claim="Off-site backup is late" if copy.uploaded_at else "No off-site backup yet",
                 severity=Tone.ATTENTION,
                 explanation="Losing HQ's machine would lose the backups no off-site copy holds.",
                 evidence=(
-                    ("Newest copy", when(copy.uploaded_at, now=estate.now) if copy.uploaded_at else "none"),
+                    ("Newest copy", when(copy.uploaded_at) if copy.uploaded_at else "none"),
                     ("Allowed age", _ALLOWED),
                     *((("Copies kept", counted(copy.copies, "copy", "copies")),) if copy.copies else ()),
                 ),

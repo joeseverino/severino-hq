@@ -652,7 +652,9 @@ Tables and names:
 - A table row stays a few lines tall; a cell that would make it a column of
   text gives the rest to the open row.
 - An identifier that fits its line moves to the next line whole, and one
-  longer breaks only at a seam `|breakable` marks, never at a hyphen.
+  longer breaks only at a seam `|breakable` marks, never at a hyphen. A run
+  with neither (a digest, a key) breaks anywhere once it alone is longer than
+  its line, so it never holds the box it stands in wider than that line.
 - No identifier leaves a scrap of one or two characters alone on a line.
 - A mark that closes or opens what it punctuates stays on that word's line.
 - A name's parts are one run that wraps, never side-by-side items of a flex or

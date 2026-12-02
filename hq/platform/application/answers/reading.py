@@ -52,7 +52,7 @@ class ReadingItem(ReadingRow, Aged):
         str,
         Describe(
             f"Who takes the reading, {listed(READERS)}: a controller through a connection's credential, HQ from "
-            "a public registry, or HQ from the requests it serves."
+            "a public registry, HQ from the requests it serves, or HQ's playbook worker through its own logins."
         ),
     ]
     facet: Annotated[
@@ -60,9 +60,7 @@ class ReadingItem(ReadingRow, Aged):
     ]
     relation: Annotated[
         str,
-        Describe(
-            "What a record is to what it joins, a short phrase such as `Served by Pages project`; empty for none."
-        ),
+        Describe("What a record is to what it joins, a short phrase such as `Runs on Worker`; empty for none."),
     ]
     requires: Annotated[list[str], Describe("The permissions the read needs, each as the service names it.")]
     refusal: Annotated[

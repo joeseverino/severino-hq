@@ -367,31 +367,44 @@ class Image:
         self.name = f"severino-hq-perf-{os.getpid()}-{int(time.time())}"
         self.url = ""
         self.started = False
+        self.settings: tuple[str, ...] = ()
 
     def _docker(self, *args: str) -> str:
         return run(["docker", *args])
 
-    def _manage(self, *args: str, env: dict[str, str] | None = None) -> str:
+    def _manage(self, *args: str, env: dict[str, str] | None = None, release: bool = False) -> str:
+        """``manage.py <args>`` in the running web, or with ``release`` in a container of its own on
+        the volume, as a host's release phase runs."""
+
         flags = [f"--env={name}={value}" for name, value in (env or {}).items()]
-        return self._docker("exec", *flags, self.name, "python", "manage.py", *args)
+        where = ("run", "--rm", *flags, *self.settings, self.image) if release else ("exec", *flags, self.name)
+        return self._docker(*where, "python", "manage.py", *args)
 
     def _seed(self) -> None:
-        """The set, owned by the operator, as dev:scratch --seed makes it."""
+        """The set, owned by the operator, as dev:scratch --seed makes it, written before the web
+        boots: the web's boot writes records of its own, which a seed refuses to merge with."""
 
         password = {"DJANGO_SUPERUSER_PASSWORD": os.urandom(12).hex()}
-        if "seed" in self._manage("help", "--commands").split():
+        if "seed" in self._manage("help", "--commands", release=True).split():
             # A composed image's extensions write their demos only in a development
             # process (hq.platform.core.seeds), and the image names a database of its
             # own, which SEVERINO_SANDBOX leaves as it is: DEBUG says this one is.
-            self._manage("seed", self.seed, "--owner", USER, env={**password, "DJANGO_DEBUG": "1"})
+            self._manage("seed", self.seed, "--owner", USER, env={**password, "DJANGO_DEBUG": "1"}, release=True)
             return
         # An image older than the seed registry, measured as the base, holds the showcase alone.
         if self.seed != "showcase":
             raise NotMeasured(f"{self.image} is older than the seed registry, so it seeds no {self.seed}")
         self._manage(
-            "createsuperuser", "--noinput", "--username", USER, "--email", "operator@example.invalid", env=password
+            "createsuperuser",
+            "--noinput",
+            "--username",
+            USER,
+            "--email",
+            "operator@example.invalid",
+            env=password,
+            release=True,
         )
-        self._manage("seed_demo")
+        self._manage("seed_demo", release=True)
 
     def _published(self) -> str:
         address = self._docker("port", self.name, f"{PORT}/tcp").split()[0]
@@ -412,7 +425,7 @@ class Image:
         return self._docker("network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}").strip()
 
     def __enter__(self) -> Image:
-        settings = (
+        self.settings = (
             "--mount",
             f"type=volume,source={self.name},target=/data",
             "--env",
@@ -436,8 +449,10 @@ class Image:
             # As a host starts it: the release phase migrates in a container
             # of its own, and the web serves only what it migrated. Migrate is
             # the release phase's whole work on a volume that keeps no copy,
-            # and an image older than the release phase runs it too.
-            self._docker("run", "--rm", *settings, self.image, "python", "manage.py", "migrate")
+            # and an image older than the release phase runs it too. The seed
+            # goes in beside it, on the database the web then finds made.
+            self._manage("migrate", release=True)
+            self._seed()
             self._docker(
                 "run",
                 "--detach",
@@ -447,11 +462,10 @@ class Image:
                 f"127.0.0.1::{PORT}",
                 "--env",
                 f"{serve.HANDOFF}={HANDOFF_SOCKET}",
-                *settings,
+                *self.settings,
                 self.image,
             )
             self._serve(FIRST_BOOT_S)
-            self._seed()
         except BaseException:
             self.stop()
             raise

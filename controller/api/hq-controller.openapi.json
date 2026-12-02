@@ -946,77 +946,16 @@
           "id": {
             "type": "string"
           },
-          "resource": {
-            "type": "string"
-          },
           "action": {
-            "type": "string"
-          },
-          "state": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "requested_actor": {
-            "type": "string"
-          },
-          "requested_interface": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "completed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "claimed_by": {
-            "type": "string"
-          },
-          "lease_expires_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "attempt_count": {
-            "type": "integer"
-          },
-          "result": {
-            "description": "The provider's last result for this operation, as Django stored it.",
-            "x-go-type": "any"
-          },
-          "correlation": {
-            "description": "The asker's own id for finding it later; empty for none.",
             "type": "string"
           }
         },
-        "additionalProperties": false,
+        "additionalProperties": true,
         "required": [
           "id",
-          "resource",
-          "action",
-          "state",
-          "reason",
-          "requested_actor",
-          "requested_interface",
-          "created_at",
-          "completed_at",
-          "claimed_by",
-          "lease_expires_at",
-          "attempt_count",
-          "result",
-          "correlation"
+          "action"
         ],
-        "description": "A queued or claimed operation, as serialize_operation emits it."
+        "description": "The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action."
       },
       "Resource": {
         "type": "object",
@@ -1267,6 +1206,14 @@
             "$ref": "#/components/schemas/RunOutcome",
             "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
             "x-go-type-skip-optional-pointer": false
+          },
+          "logins": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/AutomationLoginRecord"
+            },
+            "description": "Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none."
           }
         },
         "additionalProperties": false,
@@ -3373,6 +3320,59 @@
         ],
         "type": "object"
       },
+      "AutomationLoginRecord": {
+        "description": "One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "machine": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "profile": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "reached",
+              "refused",
+              "unanswered"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "default": "",
+            "maxLength": 32,
+            "type": "string"
+          },
+          "key": {
+            "default": "",
+            "maxLength": 2200,
+            "type": "string"
+          },
+          "said": {
+            "default": "",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "read_at": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection_ref",
+          "machine",
+          "profile",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "CaddyCertificateDirectory": {
         "maxLength": 500,
         "pattern": "^(?:/[A-Za-z0-9._-]+)+/?$",
@@ -3762,56 +3762,6 @@
         "type": "object",
         "description": "One cloudflare.edge_certificate record: Edge certificate."
       },
-      "CloudflarePagesProjectRecord": {
-        "properties": {
-          "connection_ref": {
-            "default": "",
-            "type": "string"
-          },
-          "account_id": {
-            "default": "",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "subdomain": {
-            "default": "",
-            "type": "string"
-          },
-          "domains": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "production_branch": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_id": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_commit": {
-            "default": "",
-            "type": "string"
-          },
-          "deployment_created_on": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object",
-        "description": "One cloudflare.pages_project record: Pages project."
-      },
       "CloudflareRedirectRecord": {
         "properties": {
           "connection_ref": {
@@ -3967,7 +3917,7 @@
         "type": "object"
       },
       "CloudflareWorkerRecord": {
-        "description": "One Worker script and the deployment serving it, with what Workers analytics counted of it over the last day and, for a version that binds HQ's answers dataset, its answers by route and status.",
+        "description": "One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.",
         "properties": {
           "connection_ref": {
             "default": "",
@@ -3980,23 +3930,46 @@
           "name": {
             "type": "string"
           },
-          "deployment_id": {
+          "deployments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerDeploymentRecord"
+            },
+            "type": "array"
+          },
+          "domains": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "on_workers_dev": {
+            "default": false,
+            "type": "boolean"
+          },
+          "previews": {
+            "default": false,
+            "type": "boolean"
+          },
+          "subdomain": {
             "default": "",
             "type": "string"
           },
-          "deployed_at": {
-            "default": null,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "versions": {
+          "bindings": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/CloudflareWorkerWorkerVersionRecord"
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerBindingRecord"
             },
             "type": "array"
+          },
+          "logs": {
+            "default": false,
+            "type": "boolean"
+          },
+          "traces": {
+            "default": false,
+            "type": "boolean"
           },
           "requests": {
             "type": [
@@ -4007,6 +3980,14 @@
             "x-go-type-skip-optional-pointer": false
           },
           "errors": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null,
+            "x-go-type-skip-optional-pointer": false
+          },
+          "cpu_time_us": {
             "type": [
               "integer",
               "null"
@@ -4068,6 +4049,56 @@
           "status",
           "requests",
           "last_hour"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkerWorkerBindingRecord": {
+        "description": "One binding of a version the Worker serves, by its type and the name the\ncode reads it by; what it points at and any value it carries are never kept.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name"
+        ],
+        "type": "object"
+      },
+      "CloudflareWorkerWorkerDeploymentRecord": {
+        "description": "One deployment of a Worker (List Deployments,\nhttps://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "created_on": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "default": "",
+            "type": "string"
+          },
+          "author_email": {
+            "default": "",
+            "type": "string"
+          },
+          "versions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CloudflareWorkerWorkerVersionRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -4352,6 +4383,68 @@
         ],
         "type": "object"
       },
+      "GitHubDeploymentSpec": {
+        "additionalProperties": false,
+        "description": "A github.deployment declaration: the deployment an apply makes, and the state its status is to say.",
+        "properties": {
+          "repository": {
+            "$ref": "#/components/schemas/GitHubDeploymentSpecRepository"
+          },
+          "environment": {
+            "description": "The environment, named for the machine the apply runs on.",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "sha": {
+            "description": "The commit the apply runs.",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "run": {
+            "description": "The apply's run, by its ID, which its deployment's payload names.",
+            "pattern": "^[0-9a-f-]{36}$",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GitHubDeploymentState"
+          },
+          "log_url": {
+            "description": "The run's page, which its status links as the log.",
+            "maxLength": 2000,
+            "pattern": "^https://",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "environment",
+          "sha",
+          "run",
+          "state",
+          "log_url"
+        ],
+        "type": "object"
+      },
+      "GitHubDeploymentSpecRepository": {
+        "description": "The repository, as owner/name.",
+        "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
+        "type": "string"
+      },
+      "GitHubDeploymentState": {
+        "type": "string",
+        "description": "The state HQ asks a github.deployment's newest status to say.",
+        "enum": [
+          "in_progress",
+          "success",
+          "failure"
+        ],
+        "x-enum-varnames": [
+          "GitHubDeploymentStateInProgress",
+          "GitHubDeploymentStateSuccess",
+          "GitHubDeploymentStateFailure"
+        ]
+      },
       "GitHubFailingConclusion": {
         "type": "string",
         "description": "A conclusion that fails a check, a job or a run, as GitHub words it.",
@@ -4367,6 +4460,57 @@
           "GitHubFailingConclusionStartupFailure",
           "GitHubFailingConclusionTimedOut"
         ]
+      },
+      "GitHubInstallationRecord": {
+        "description": "One installation of the App: the account it is on, the repositories it lets the App reach, from ``GET /installation/repositories``, and the permissions it grants, from ``GET /app/installations``.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "installation": {
+            "type": "integer"
+          },
+          "account": {
+            "type": "string"
+          },
+          "app": {
+            "default": "",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "type": "string"
+          },
+          "selection": {
+            "default": "selected",
+            "enum": [
+              "all",
+              "selected"
+            ],
+            "type": "string"
+          },
+          "repositories": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "permissions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "installation",
+          "account"
+        ],
+        "type": "object"
       },
       "GitHubMergeRefusal": {
         "type": "string",
@@ -4499,7 +4643,7 @@
         "type": "object"
       },
       "GitHubOpenPullRequestJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4522,6 +4666,14 @@
               "$ref": "#/components/schemas/GitHubOpenPullRequestAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -4711,6 +4863,23 @@
           "connection_ref",
           "repository"
         ],
+        "type": "object"
+      },
+      "GitHubOpenPullRequestWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "GitHubProfileRecord": {
@@ -4933,7 +5102,7 @@
         "type": "object"
       },
       "GitHubRepositoryJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -4956,6 +5125,14 @@
               "$ref": "#/components/schemas/GitHubRepositoryAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubRepositoryWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -5369,6 +5546,23 @@
         },
         "type": "object"
       },
+      "GitHubRepositoryWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "GitHubWebhookDelivery": {
         "description": "One delivery of the App's webhook, as GitHub's delivery log says it.",
         "properties": {
@@ -5509,7 +5703,7 @@
         "type": "object"
       },
       "GitHubWorkflowRunJobFailure": {
-        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, and the annotations its check run carries; for any\nother check, no step, its output's title as the error and its summary as\nthe log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
+        "description": "Why one failing check failed: for a workflow's job, the step it failed\nat, the error GitHub's log of that step marks, the step's last lines of\noutput before it, the annotations its check run carries, and what its\nsealed failure logs say where the controller holds their identity; for\nany other check, no step, its output's title as the error and its summary\nas the log. Each is the check's own words, bounded (``github_failures.go``,\n``github_checks.go``).",
         "properties": {
           "step": {
             "default": "",
@@ -5532,6 +5726,14 @@
               "$ref": "#/components/schemas/GitHubWorkflowRunAnnotation"
             },
             "maxItems": 50,
+            "type": "array"
+          },
+          "withheld": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GitHubWorkflowRunWithheldLog"
+            },
+            "maxItems": 8,
             "type": "array"
           },
           "job": {
@@ -5613,6 +5815,23 @@
           "connection_ref",
           "repository"
         ],
+        "type": "object"
+      },
+      "GitHubWorkflowRunWithheldLog": {
+        "description": "One log a failed job withheld from its public log and sealed: its file\nname and its last lines.",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "log": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "GlanceObservation": {
@@ -7783,6 +8002,7 @@
           "adguard.dns",
           "adguard.query_summary",
           "adguard.rewrite",
+          "automation.login",
           "automation.operation",
           "automation.source",
           "caddy.route",
@@ -7794,7 +8014,6 @@
           "cloudflare.d1_database",
           "cloudflare.dns_record",
           "cloudflare.edge_certificate",
-          "cloudflare.pages_project",
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
@@ -7803,6 +8022,8 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.deployment",
+          "github.installation",
           "github.open_pull_request",
           "github.profile",
           "github.pull_request",
@@ -7812,6 +8033,7 @@
           "host.edge_reboot",
           "host.filesystem",
           "host.firewall",
+          "host.health",
           "host.perimeter",
           "host.reboot",
           "host.rehearsal",
@@ -7858,6 +8080,7 @@
           "ResourceKindAdGuardDNS",
           "ResourceKindAdGuardQuerySummary",
           "ResourceKindAdGuardRewrite",
+          "ResourceKindAutomationLogin",
           "ResourceKindAutomationOperation",
           "ResourceKindAutomationSource",
           "ResourceKindCaddyRoute",
@@ -7869,7 +8092,6 @@
           "ResourceKindCloudflareD1Database",
           "ResourceKindCloudflareDNSRecord",
           "ResourceKindCloudflareEdgeCertificate",
-          "ResourceKindCloudflarePagesProject",
           "ResourceKindCloudflareRedirect",
           "ResourceKindCloudflareTunnel",
           "ResourceKindCloudflareWorker",
@@ -7878,6 +8100,8 @@
           "ResourceKindGitHubAllowance",
           "ResourceKindGitHubDelivery",
           "ResourceKindGitHubDependencyRun",
+          "ResourceKindGitHubDeployment",
+          "ResourceKindGitHubInstallation",
           "ResourceKindGitHubOpenPullRequest",
           "ResourceKindGitHubProfile",
           "ResourceKindGitHubPullRequest",
@@ -7887,6 +8111,7 @@
           "ResourceKindHostEdgeReboot",
           "ResourceKindHostFilesystem",
           "ResourceKindHostFirewall",
+          "ResourceKindHostHealth",
           "ResourceKindHostPerimeter",
           "ResourceKindHostReboot",
           "ResourceKindHostRehearsal",
@@ -7975,7 +8200,6 @@
           "cloudflare.d1_database",
           "cloudflare.dns_record",
           "cloudflare.edge_certificate",
-          "cloudflare.pages_project",
           "cloudflare.redirect",
           "cloudflare.tunnel",
           "cloudflare.worker",
@@ -7983,6 +8207,7 @@
           "github.allowance",
           "github.delivery",
           "github.dependency_run",
+          "github.installation",
           "github.open_pull_request",
           "github.profile",
           "github.repository",
@@ -8030,7 +8255,6 @@
           "SweptCloudflareD1Database",
           "SweptCloudflareDNSRecord",
           "SweptCloudflareEdgeCertificate",
-          "SweptCloudflarePagesProject",
           "SweptCloudflareRedirect",
           "SweptCloudflareTunnel",
           "SweptCloudflareWorker",
@@ -8038,6 +8262,7 @@
           "SweptGitHubAllowance",
           "SweptGitHubDelivery",
           "SweptGitHubDependencyRun",
+          "SweptGitHubInstallation",
           "SweptGitHubOpenPullRequest",
           "SweptGitHubProfile",
           "SweptGitHubRepository",

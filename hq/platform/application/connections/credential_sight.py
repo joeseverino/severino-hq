@@ -321,8 +321,8 @@ class Standing:
     age: Freshness
 
     @classmethod
-    def of(cls, seen: Sight, now: datetime | None = None) -> Standing:
-        return cls(seen, freshness(seen.kind, seen.observed_at, now))
+    def of(cls, seen: Sight) -> Standing:
+        return cls(seen, freshness(seen.kind, seen.observed_at))
 
     @property
     def read(self) -> bool:
@@ -356,7 +356,6 @@ def standing(
     *,
     label: str = "",
     permissions: tuple[str, ...] = (),
-    now: datetime | None = None,
 ) -> Standing:
     """One stored kind's standing, every surface's. A credential refused for
     it that read something else is missing a permission, as the credential's
@@ -366,7 +365,7 @@ def standing(
     found = sight(
         kind, label, "reading", row, permissions=permissions, credential_valid=refused and _credential_valid(kind)
     )
-    return Standing.of(found, now)
+    return Standing.of(found)
 
 
 def _credential_valid(kind: str) -> bool:

@@ -172,7 +172,7 @@ def resources() -> tuple[ResourceSpec, ...]:
         ResourceSpec(
             "audit",
             "Audit log",
-            "Security-sensitive audit events indexed by HQ.",
+            "Security-sensitive audit entries indexed by HQ.",
             Capability.READ_AUDIT_LOG,
             listing=ListRead(
                 list_audit,

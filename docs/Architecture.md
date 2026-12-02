@@ -681,7 +681,7 @@ mise run manage --scratch -- rebuild_search_index
 `hq.platform.application.list_pages.ListPageMixin` draws a table page from
 one page of its resource's list read, which composes indexed search with
 multi-value filters, toggles, declared sorts and paging by page number, over
-a queryset, a union of several (Jobs) or a list derived whole. The browser enhances that GET contract with debounced, cancelable
+a queryset, a union of several (Runs) or a list derived whole. The browser enhances that GET contract with debounced, cancelable
 requests; plain links and forms remain the complete fallback.
 
 ## Emit once, derive everywhere
@@ -1582,8 +1582,9 @@ holds its lease and reports: [The controller](#the-controller).
 The command takes `hosts` (machines by their name in HQ), `parameters` (the
 manifest's input type), an optional `correlation` (up to 200 printable
 characters, no space or comma, kept with the run so an investigation can find
-it on Jobs or in the `work` list), `reason` and `check`, which makes the run a
-preview ([Previewing a run](#previewing-a-run)).
+it on Runs or in the `work` list), an optional `finding` (the key of the
+finding it is started from, which must offer it), `reason` and `check`, which
+makes the run a preview ([Previewing a run](#previewing-a-run)).
 Anything else is refused, inside the parameters too. Each host resolves to a
 machine `machine_catalog()` knows, by its name or an alias, and is held to
 `admits`. The operation's `input` carries `operation`, `revision`,
@@ -1592,7 +1593,8 @@ machine `machine_catalog()` knows, by its name or an alias, and is held to
 process holds no SSH user, key or host key, which stay in the connections
 document the worker reads. Each resolved host is also an `OperationHost` row
 written in the same transaction, so a machine's runs, and the one-writer check
-below, are one indexed query.
+below, are one indexed query. A run started from a finding is likewise an
+`OperationFlow` row, a step of that finding's way.
 
 Each procedure has one record, of kind `automation.operation`, written when a
 run is first asked for and pinned to the manifest at every ask. Its spec is the
@@ -1607,10 +1609,10 @@ playbook is safe to repeat. The refusal's `details.holding`
 is the run in the way, `details.machines` the machines it is on and
 `details.shared` the asked machines it holds, empty when it is the playbook's
 own run; a page words it with the run's playbook, state and age and a link to
-it on Jobs (`automation_runs.held_words`), with the button that cancels it
+it on Runs (`automation_runs.held_words`), with the button that cancels it
 where the reader may. A run nothing has claimed is cancelled through
 `automation.run.cancel`, by its `operation.id`: a person cancels any run
-they have the authority to ask for, from its row on Jobs, on its machine's
+they have the authority to ask for, from its row on Runs, on its machine's
 or playbook's page, or from that refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
@@ -1693,22 +1695,42 @@ that follows it (`SequenceSpec.then`), and `follow` asks that workflow's
 follow-on for the step's action once the step ends, however it ended
 (`_end`): the worker's report of a passing
 preview queues the merge once for that preview, as its requester and
-approver (`resource_operations.queue_carried_merge`), so a replayed report
+approver (`resource_operations.queue_carried`), so a replayed report
 queues nothing and a merge GitHub refused is asked again by the next approval
 at the same head; the controller's settle
 of the merge with its commit queues the apply, that commit as its `revision`
 (`automation_runs.queue_follow_up`), and an apply that ends, a held one once
 its read settles it, asks the readings a container's change makes due
 (`CONTAINER_CHANGED`), so its health check says at once what it left the
-containers as, a failed apply's among them. An update's card keeps each
+containers as, a failed apply's among them.
+An apply is a GitHub deployment on each machine it runs on
+(`app_update_deployments`). As its run is claimed, the workflow's `starts`
+asks for one, and as it ends, its follow-on asks for how it ended: each
+writes the `github.deployment` record of the repository and the machine (the
+commit, the run, the state `in_progress`, `success` or `failure`, and the
+run's page) as the run's requester and approver
+(`infrastructure.save_carried`), and queues its reconcile once per change
+(`queue_carried`). The controller finds the deployment of that commit to the
+environment named for the machine whose payload names the run, makes one
+where none does, and posts the state unless its newest status says it,
+under a token for that repository with Deployments write alone. Its
+reconcile is automatic, so a state written while the last one was under
+way is asked again. The record is the ask: how each deployment stands is
+GitHub's `deployment_status` event, told as it arrives, else the
+repository's reading, which the apply step draws as its parts, each linking
+GitHub's deployments to that environment. An update's card keeps each
 step's newest attempt, failed or not, until a newer one replaces it.
-Every operation of an update carries its identity as its correlation
-(`app_update_approval.update_id`): the app, its repository and what it moves
-to, the pin as written or, where it moves no pin, the commit that brings it.
-It reads the same before the merge and after, whoever merged it, and an
-unrelated commit leaves it alone, so the card finds each step by it. The
-merge's `then` is the playbook's id, its adopted revision, its machines, and
-the repository and targets the apply's correlation is made from. Each
+Every operation of an update is filed under its identity
+(`app_update_approval.update_id`), an `OperationFlow` row HQ writes as it
+queues the operation (`resource_operations.enqueue`): the app, its repository
+and what it moves to, the pin as written or, where it moves no pin, the
+commit that brings it. It reads the same before the merge and after, whoever
+merged it, and an unrelated commit leaves it alone, so the card finds each
+step by it in one indexed query. An asker's own `correlation` is never read
+there, so no run an asker correlates becomes a step. The merge's `then` is
+the playbook's id, its adopted revision, its machines, and the repository and
+targets the apply is filed under. A run's own page draws the workflow it is a
+step of (`sequences.of_operation`). Each
 step's result says what it queued, or why nothing was. A preview that fails
 queues nothing, so nothing merges. An agent's call waits for a person every
 time. Its approval is measured against the head, every pin before and after,
@@ -1731,7 +1753,7 @@ not run (the repository record's `compose_images`) is Apply, which queues the
 playbook at that head on the machines the app runs on (`app_update.apply`, through
 `apply_of`). A branch Renovate holds with no pull request (a branch of the last
 dependency run's report, `dependency_updates.Branch`), or a release Renovate
-has not seen, is Open PR (`app_update.open`, `app_update_open.py`): it asks a
+has not seen, is Create PR (`app_update.open`, `app_update_open.py`): it asks a
 dependency run of that one repository, naming the held branch as Renovate's
 `checkedBranches`, and its card follows the run's outcome, which names the
 pull request the run opened. A repository that holds the app's directory but
@@ -1747,12 +1769,16 @@ and the `sequences` resource's answer for the key an `app_updates` record
 names are that one value. HQ's deploy is another (`deploy_flow.DEPLOYS`),
 and a certificate's renewal a third (`certificate_renewal.RENEWALS`), which
 waits for the window its declaration names (`Read.until`) and is the person's
-to ask for once that opens: each declaration names its subjects, the read set
-its page follows while a step works, a step's stall (`stalls_after`) and the
-finding a subject raises while it stands at a step (`finds`), on the node the
-map holds its record on, offering the press the step takes, and one whose
-subjects are records draws on its record's page and holds that record's
-health under way. While a step HQ queued works, or once it
+to ask for once that opens: each declaration names its subjects by their
+keys, read once for every reader, the read set its page follows while a step
+works, a step's stall (`stalls_after`) and the finding a subject raises while
+it stands at a step (`finds`), on the node the map holds its record on,
+offering the press the step takes. One whose subjects are records draws on its
+record's page, declares the finding a failed step raises where the step names
+none, so a load refuses one that leaves a failure unsaid, and names the reasons
+of the record's own faults its way explains (`explains`): while it stands at a
+step those read as its step, and a fault it does not explain is the record's
+own finding. While a step HQ queued works, or once it
 applied and until a reading of the containers since says they still run an
 older pin, the update asks nothing of anyone and raises no finding
 (`UpdateState.at_work`). A step that is a playbook's run is said as the run
@@ -1903,6 +1929,40 @@ is offered that the run would refuse. The refusal lists each missing pair in
 after the next one. That list is the worker's word, so a worker that lies can
 only make the early refusal wrong. The worker's own check at the claim still
 holds.
+
+#### Whether each machine lets the login in
+
+A login the worker holds can still be refused by the machine, which a scan
+cannot see, so HQ asks before a run needs it (`automation_logins`). The pairs
+come from the adopted manifests alone: each playbook plays as its privilege's
+profile (`playbook_reach.login_profile`) on every machine it is written for and
+every one in its `delegates_to`, where the newest scan says the worker has that
+login (`playbook_reach.logins`). Nothing declares them a second time.
+
+HQ's hourly work "Check logins" (`host_work`) queues one try per profile,
+asked on one of that profile's playbook records, so only the worker lent that
+profile's keys claims it (`automation.operation:try-logins`), once for the job
+that asks.
+The worker tries each named machine's login by its key alone
+(`hq_runner/logins.py`): OpenSSH with `-N` and the run's own options, killed
+once it says it authenticated. It opens no session, runs no command or shell,
+never escalates, and holds no key beyond the ones its runs use. A refused key
+is tried once an hour, never in a loop, so a host's ban on failed logins is
+never tripped.
+
+The probe lives in the worker because the worker alone holds these keys: no
+controller pass is lent a runner transport's identity (`Pass.lends` in
+`controller/host/controller.go`), and that invariant is not to change.
+
+What it finds is the `automation.login` reading, one record per machine and
+profile, each naming the runner connection it tried, and HQ refuses a record
+for a login it did not ask that worker to try. A refused login, while a
+playbook still plays as it there, is the `login-refused` finding on its
+machine, naming the playbooks it blocks and the `authorized_keys` line to add.
+It refuses a run there before it starts (`playbook_reach.reached`, the refused
+pairs in `details.refused`), holds an app update's approval, and makes the SSH
+connection to that machine read Credential refused, since a connection is only
+as good as the weakest login HQ needs of it (`connections.lifecycle`).
 
 A run through the `read` login never escalates. The worker sets
 `ansible_become` to false as an extra var, after the run's parameters, so no

@@ -28,10 +28,14 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
         # Said once for its controller, by connections-lost.
         if node.kind != "connection" or fact_values(node, credential_findings.UNREPORTED):
             continue
-        if not set(fact_values(node, STATE_FACT)) & {Lifecycle.UNREACHABLE, Lifecycle.REVOKED}:
+        states = set(fact_values(node, STATE_FACT))
+        if not states & {Lifecycle.UNREACHABLE, Lifecycle.REVOKED}:
             continue
         refusal = next((value for key, value in node.facts if key == "credential-refused"), None)
         refused = refusal is not None
+        # Refused for a playbook's login, which its machine's finding says.
+        if not refused and Lifecycle.UNREACHABLE not in states:
+            continue
         reason = refusal or node.detail
         failure = credential_findings.failure_of_node(node)
         found.append(

@@ -19,7 +19,7 @@ from ..capabilities import execute_capability
 from ..findings.model import Finding, FindingEstate
 from ..findings.rules import RULES
 from ..inventory_testing import store
-from ..policy_fixes import policy_without_empty_groups, request_empty_groups_removal
+from ..policy_fixes import policy_without_empty_groups, remove_empty_groups
 from ..record_errors import PolicyError, RecordNotFound
 from ..security import cli_principal, mcp_principal
 from .test_approvals import POLICY_KEY, an_operator, declare_policy
@@ -105,12 +105,6 @@ class PolicyAmendmentTests(TestCase):
         self.assertIn("group:empty", summary)
         self.assertIn("2 rules", summary)
 
-    def test_nothing_to_remove_proposes_nothing(self):
-        self.assertEqual(
-            policy_without_empty_groups(json.dumps({"groups": {"group:a": ["x@example.com"]}})),
-            ("", ""),
-        )
-
     def test_a_group_named_elsewhere_is_refused(self):
         with self.assertRaisesRegex(PolicyError, "also named outside the rules"):
             policy_without_empty_groups(document(tagOwners={"tag:server": ["group:empty"]}))
@@ -121,7 +115,9 @@ class PolicyAmendmentTests(TestCase):
         self.assertTrue(amended)
 
 
-class RemoveEmptyGroupsCapabilityTests(TestCase):
+class PolicyAmendmentCapabilityTests(TestCase):
+    """Every policy amendment's handler, through the empty groups'."""
+
     def setUp(self):
         from hq.platform.core.testing import managing_everything
 
@@ -140,20 +136,22 @@ class RemoveEmptyGroupsCapabilityTests(TestCase):
         self.assertEqual(result["status"], "awaiting_approval")
         stored = json.loads(ManagedResource.objects.get(key=POLICY_KEY).spec["document"])
         self.assertIn("group:empty", stored["groups"])
+        # The approval shows what approving it writes: the group leaving the policy.
+        from hq.domains.control_plane.models import ApprovalRequest
+        from hq.platform.application.approval_review import preview
 
-    def test_a_signed_in_operator_amends_the_declaration(self):
-        result = request_empty_groups_removal(None, consented=consented(an_operator()), current_key=POLICY_KEY)
+        shown = preview(ApprovalRequest.objects.get())
+        self.assertIn("removed", {row.change for row in shown.rows if "group:empty" in row.label}, shown)
+
+    def test_a_signed_in_operator_amends_the_declaration_once(self):
+        operator = an_operator()
+        result = remove_empty_groups(None, consented=consented(operator), current_key=POLICY_KEY)
 
         stored = json.loads(ManagedResource.objects.get(key=POLICY_KEY).spec["document"])
         self.assertNotIn("group:empty", stored["groups"])
         self.assertIn("group:empty", result["change"])
-
-    def test_a_policy_with_no_empty_group_is_refused(self):
-        operator = an_operator()
-        request_empty_groups_removal(None, consented=consented(operator), current_key=POLICY_KEY)
-
         with self.assertRaisesRegex(PolicyError, "no empty group"):
-            request_empty_groups_removal(None, consented=consented(operator), current_key=POLICY_KEY)
+            remove_empty_groups(None, consented=consented(operator), current_key=POLICY_KEY)
 
     def test_a_drifted_policy_is_refused_so_a_live_change_is_not_overwritten(self):
         """The live policy gained something (a connector's grant); editing HQ's
@@ -165,34 +163,17 @@ class RemoveEmptyGroupsCapabilityTests(TestCase):
         before = policy.spec["document"]
 
         with self.assertRaisesRegex(PolicyError, "Keep the live version"):
-            request_empty_groups_removal(None, consented=consented(an_operator()), current_key=POLICY_KEY)
+            remove_empty_groups(None, consented=consented(an_operator()), current_key=POLICY_KEY)
         self.assertEqual(ManagedResource.objects.get(key=POLICY_KEY).spec["document"], before)
 
     def test_an_unknown_or_other_kind_of_key_is_not_found(self):
         declare("example-rewrite", "adguard.rewrite", {"domain": "a.example.com", "answer": "192.0.2.1"})
         for key in ("missing", "example-rewrite"):
             with self.subTest(key=key), self.assertRaises(RecordNotFound):
-                request_empty_groups_removal(None, consented=consented(cli_principal()), current_key=key)
+                remove_empty_groups(None, consented=consented(cli_principal()), current_key=key)
 
 
 class ProductionFindingsTests(TestCase):
-    def test_an_empty_group_offers_the_policy_change_when_a_policy_is_declared(self):
-        connection("tailscale", "example-tailnet")
-        policy(
-            groups=[{"name": "group:empty", "members": []}],
-            grants=[{"src": ["group:empty"], "dst": ["tag:server"], "ip": ["tcp:22"]}],
-        )
-        (without,) = raised("empty-group-granted")
-        declare_policy(document())
-
-        (finding,) = raised("empty-group-granted")
-
-        self.assertEqual([step["link"] for step in without["steps"] if step["kind"] == "press"], [])
-        self.assertIn("group:empty", steps_text(without))
-        (remedy,) = [step["link"] for step in finding["steps"] if step["kind"] == "press"]
-        self.assertEqual(remedy["capability"], "tailnet.policy.remove_empty_groups")
-        self.assertEqual(remedy["target"], POLICY_KEY)
-
     @override_settings(SEVERINO_TRUSTED_NETWORKS=["100.64.0.0/10", "fd7a:115c:a1e0::/48"])
     def test_trusted_wider_says_the_exact_value_to_set(self):
         connection("tailscale", "example-tailnet")

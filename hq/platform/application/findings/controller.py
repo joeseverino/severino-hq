@@ -15,7 +15,7 @@ from ..connections.credential_findings import UNREPORTED
 from ..derivations import since
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
-from ..infrastructure import DRIFT_LABEL
+from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
 from ..moments import Span, when
 from ..reading_facts import refusals
@@ -30,6 +30,7 @@ from .model import (
     LookInto,
     Said,
     cannot_run_commands,
+    distinct,
     fact_values,
     per_connection,
     reconcile_remedy,
@@ -37,6 +38,7 @@ from .model import (
 from .steps import ByHand, Does, Fix, Why
 lazy from ..facts import inventory_records
 lazy from ..moments import moment
+lazy from ..sequences import spoken_for
 lazy from .steps import on_unit
 
 
@@ -211,7 +213,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
-                    ("Listed until", when(last, estate.now)),
+                    ("Listed until", when(last)),
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
@@ -254,9 +256,9 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
     # declares, since that is the only thing left to compare against. Out of
     # date is ``freshness``'s word, so a page and this claim cannot disagree.
     for kind_key, newest in sorted(estate.latest_by_kind.items()):
-        if not freshness(kind_key, newest, estate.now).stale or unswept(kind_key):
+        if not freshness(kind_key, newest).stale or unswept(kind_key):
             continue
-        silent = since(newest, now=estate.now)
+        silent = since(newest)
         # Staleness is a statement about declarations, and a kind HQ declares
         # nothing of has none to be stale. An inventory also carries rows
         # written on their own schedule by something that is not the sweep;
@@ -382,10 +384,14 @@ def _faults(estate: FindingEstate, otherwise: tuple[str, str]) -> Iterator[tuple
     """Each record HQ manages whose own condition says it is wrong, with what
     it says as a claim and a reason (``_fault_said``). Only a fault is drawn
     serious; a reading out of date, a change on its way and a deploy held for
-    a reviewer say none, so their words never title a finding."""
+    a reviewer say none, so their words never title a finding. A fault the
+    record's way explains, while that way raises its own finding, is the
+    way's to speak of (``sequences.spoken_for``)."""
 
-    for held in estate.records():
-        if held.record.managed and held.record.status == Tone.SERIOUS:
+    resources = {resource.key: resource for resource in enabled_resources()}
+    for key, held in estate.by_key().items():
+        serious = held.record.managed and held.record.status == Tone.SERIOUS
+        if serious and ((resource := resources.get(key)) is None or not spoken_for(resource)):
             yield held, *_fault_said(held.record, otherwise)
 
 
@@ -604,6 +610,30 @@ def _weakly_verified(estate: FindingEstate) -> tuple[Finding, ...]:
     )
 
 
+def _not_saved(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A fact the controller writes from a record onto another store (a
+    certificate's fingerprint and files onto a 1Password item) that its last
+    pass did not write, in the step's own words: any record's
+    ``published_facts`` entry that carries a ``detail``."""
+
+    records = estate.by_key()
+    return distinct(
+        Finding(
+            rule="fact-not-saved",
+            **held.placed,
+            claim=f"Not saved to {fact['target']}",
+            severity=Tone.SERIOUS,
+            explanation=ended(str(fact["detail"])),
+            evidence=(("Item", str(fact["target"])),),
+            fixes=reconcile_remedy(held.record),
+        )
+        for resource in enabled_resources()
+        if (held := records.get(resource.key)) is not None
+        for fact in (resource.status or {}).get("published_facts") or ()
+        if isinstance(fact, dict) and fact.get("detail")
+    )
+
+
 def _settings(node: TopologyNode) -> str:
     """The settings HQ could not check, by the titles their form gives them."""
 
@@ -661,7 +691,7 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
     found: list[Finding] = []
     for controller_id, connections in sorted(held.items()):
         node = by_id[controller_id]
-        since = when(min(fact_values(connection, UNREPORTED)[0] for connection in connections), estate.now)
+        since = when(min(fact_values(connection, UNREPORTED)[0] for connection in connections))
         found.append(
             Finding(
                 rule="connections-lost",
@@ -713,7 +743,7 @@ def _report_refused(estate: FindingEstate) -> tuple[Finding, ...]:
             evidence=(
                 ("Report", refusal.action),
                 ("Reason", refusal.detail),
-                ("Last refused", when(refusal.refused_at, estate.now)),
+                ("Last refused", when(refusal.refused_at)),
             ),
             no_help_reason=cannot_run_commands(node.label),
             look_into=_controller(node.label),
@@ -835,6 +865,16 @@ RULES: tuple[FindingRule, ...] = (
         no_help_reason="HQ cannot read this setting from the service.",
         subsumes=("resource-unchecked",),
         bars={Tone.ATTENTION: "HQ cannot read back a setting it holds"},
+    ),
+    FindingRule(
+        "fact-not-saved",
+        "Facts not saved",
+        Tone.SERIOUS,
+        _not_saved,
+        gathered=True,
+        operator_action="Fix what the write said, then apply HQ's config to write it again.",
+        no_help_reason="HQ cannot tell what to change from what the write said.",
+        bars={Tone.SERIOUS: "the controller could not write a fact where its record says to"},
     ),
     FindingRule(
         "never-observed",

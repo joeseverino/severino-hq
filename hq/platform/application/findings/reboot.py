@@ -6,7 +6,6 @@ everything on the machine, so this says both before either surprises anyone
 """
 
 from dataclasses import dataclass, replace
-from typing import Any
 
 from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, REBOOT_KIND
 
@@ -27,21 +26,12 @@ class RebootState(ReadingRow):
 
     KIND = REBOOT_KIND
 
-    pending: str = ""
+    pending: bool = False
     since: str = ""
-    # The packages that wait on it, space-separated.
-    packages: str = ""
+    packages: tuple[str, ...] = ()
     scheduled_action: str = ""
     scheduled_at: str = ""
     read_at: str = ""
-
-    @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> RebootState:
-        return reboot_state(record)
-
-    @property
-    def waiting(self) -> bool:
-        return self.pending == "true"
 
     @property
     def scheduled(self) -> str:
@@ -63,43 +53,14 @@ class EdgeRebootState(RebootState):
 
     connection_ref: str = ""
 
-    @classmethod
-    def record(cls, record: dict[str, Any], snapshot: Any) -> EdgeRebootState:
-        return edge_reboot_state(record)
-
     @property
     def through(self) -> str:
         return self.connection_ref
 
 
-def _said(record: dict[str, Any]) -> dict[str, str]:
-    """What a restart record says, as a row's fields."""
-
-    return {
-        "pending": "true" if record.get("pending") else "",
-        "since": str(record.get("since", "") or ""),
-        "packages": " ".join(str(name) for name in record.get("packages") or ()),
-        "scheduled_action": str(record.get("scheduled_action", "") or ""),
-        "scheduled_at": str(record.get("scheduled_at", "") or ""),
-        "read_at": str(record.get("read_at", "") or ""),
-    }
-
-
-def reboot_state(record: dict[str, Any]) -> RebootState:
-    """One ``host.reboot`` record as the rule reads it."""
-
-    return RebootState(**_said(record))
-
-
-def edge_reboot_state(record: dict[str, Any]) -> EdgeRebootState:
-    """One ``host.edge_reboot`` record as the rule reads it."""
-
-    return EdgeRebootState(**_said(record), connection_ref=str(record.get("connection_ref", "") or ""))
-
-
 def _claim(rows: tuple[RebootState, ...]) -> str:
     (row, *_) = rows
-    if not row.waiting:
+    if not row.pending:
         return f"Scheduled to {row.action} at {row.scheduled}"
     if row.scheduled:
         return f"Waits on a restart, scheduled for {row.scheduled}"
@@ -118,8 +79,8 @@ def _explanation(rows: tuple[RebootState, ...]) -> str:
 def _evidence(row: RebootState) -> tuple[tuple[str, str], ...]:
     since = moment(row.since)
     return (
-        *((("Waiting", since_when(since)),) if row.waiting and since else ()),
-        *((("Packages", ", ".join(row.packages.split())),) if row.packages else ()),
+        *((("Waiting", since_when(since)),) if row.pending and since else ()),
+        *((("Packages", ", ".join(row.packages)),) if row.packages else ()),
         *((("Scheduled", f"To {row.action} at {row.scheduled}"),) if row.scheduled else ()),
     )
 
@@ -141,7 +102,7 @@ def _steps(node: TopologyNode, row: RebootState) -> tuple[ByHand, ...]:
 _waiting = OnEachMachine(
     rule="reboot-pending",
     row=RebootState,
-    picked=lambda row: row.waiting or bool(row.scheduled),
+    picked=lambda row: row.pending or bool(row.scheduled),
     severity=lambda _rows: Tone.ATTENTION,
     claim=_claim,
     explanation=_explanation,

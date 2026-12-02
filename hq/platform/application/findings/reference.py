@@ -7,14 +7,13 @@ said to match nothing only when HQ holds the whole list it would be on: some
 controller reports its connections, or a reachable read listed the domains.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any
 
 from hq.domains.control_plane.models import REFERENCE_COLUMNS
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
 
-from ..connections.lifecycle import UNREPORTED_NODE
 from ..entity_links import entity_link
 from ..tone import Tone
 from ..topology_model import TopologyNode
@@ -32,20 +31,6 @@ def containments() -> tuple[tuple[str, str, str, str], ...]:
     holds, the kind held, and the field of each that names the holder."""
 
     return tuple((kind, *provider.contains) for kind, provider in PROVIDERS.items() if provider.contains is not None)
-
-
-def _reported_connections(nodes: Mapping[str, TopologyNode]) -> frozenset[str]:
-    """Every connection a controller has, by its ref.
-
-    A connection node no controller reports stands in for a name that was read
-    through once; it is not a connection a controller has.
-    """
-
-    return frozenset(
-        node.connection_ref
-        for node in nodes.values()
-        if node.kind == "connection" and node.connection_ref and not node.id.startswith(UNREPORTED_NODE)
-    )
 
 
 def _read_parents(kind: str) -> frozenset[str] | None:
@@ -123,8 +108,7 @@ def _no_parent(held: Held, kind: str, missing: str) -> Finding:
 def _names_nothing(estate: FindingEstate) -> tuple[Finding, ...]:
     """A record whose connection or domain matches nothing HQ knows."""
 
-    nodes = {node.id: node for node in estate.nodes()}
-    reported = _reported_connections(nodes)
+    reported = frozenset(estate.connections)
     listed = declared_resources()
     parents = _missing_parents(listed)
     found: list[Finding] = []

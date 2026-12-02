@@ -22,7 +22,7 @@ lazy from hq.platform.core.attribution import continuing
 
 lazy from .cadence import every_sweep
 lazy from .connections.credential_sight import fed_kinds
-lazy from .projection import iso
+lazy from .projection import iso, read_once
 
 
 def read_request_lifetime() -> timedelta:
@@ -126,7 +126,8 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
 
     since = timezone.now() - read_request_lifetime()
     if asked is None:
-        asked = ReadRequest.objects.filter(requested_at__gte=since)
+        # Read once for every caller a page draws, each container's plan among them.
+        asked = read_once("read_requests.pending", lambda: tuple(ReadRequest.objects.filter(requested_at__gte=since)))
     requests = sorted(
         (request for request in asked if request.requested_at >= since), key=lambda request: request.requested_at
     )

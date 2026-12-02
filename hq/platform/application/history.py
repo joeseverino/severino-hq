@@ -34,7 +34,6 @@ from django.db.models import (
 from django.db.models.functions import RowNumber
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
 lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_kind
@@ -53,6 +52,8 @@ from .routes import reverse
 from .tables import Cell, DataTable, Group, Row, TableColumn
 from .ui import counted
 from .url_query import with_query
+lazy from .cadence import AUTOMATION_WORK
+lazy from .github_estate import repositories
 lazy from .inventory import READING_AUDIT_TYPE
 lazy from .work_runs import run_url
 
@@ -71,8 +72,8 @@ SHOWN = 5
 # The audit list's filter to every row of one chain, by its id, and the ids it takes.
 CHAIN = "chain"
 CHAIN_PATTERN = r"^[\w.:-]{0,128}$"
-# What every page that draws a chain heads it: its rows are the audit log's events.
-EVENTS = "Events"
+# What every page that draws a chain heads it: its rows are the audit log's entries.
+ENTRIES = "Audit entries"
 
 # How far a run of like moments reaches back from its newest: a host's boot
 # or a `compose up` starts every container it holds within a few minutes, so
@@ -670,9 +671,8 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, fewest: int = 2) -> d
         if (held := next((row.object_id for row in rows if row.object_type == approval), ""))
     }
     steps = {operation for steps in several for operation in steps if operation and operation not in pages}
-    listed = (OperationRequest.Action.RUN, OperationRequest.Action.SCAN)
     found = (
-        OperationRequest.objects.filter(pk__in=_uuids(steps), action__in=listed).values_list("pk", flat=True)
+        OperationRequest.objects.filter(pk__in=_uuids(steps), action__in=AUTOMATION_WORK).values_list("pk", flat=True)
         if steps
         else ()
     )
@@ -886,27 +886,22 @@ def _between(stamp: object, since: datetime | None, until: datetime | None) -> d
 
 def _deploys(since: datetime | None, until: datetime | None) -> list[Moment]:
     found = []
-    for _snapshot, record in inventory_records(REPOSITORY_KIND):
-        for deployment in record.get("deployments") or ():
+    for name, repository in repositories().items():
+        for deployment in repository.deployments:
             at = _between(deployment.get("created_at"), since, until)
             if at is None:
                 continue
             sha = str(deployment.get("sha") or "")[:7]
+            environment = deployment.get("environment") or "an environment"
             found.append(
                 Moment(
                     at,
                     "Deploy",
-                    f"Deployed {sha} to {deployment.get('environment') or 'an environment'}".replace("  ", " "),
-                    detail=str(record.get("repository") or ""),
+                    f"Deployed {sha} to {environment}".replace("  ", " "),
+                    detail=name,
                     url=web_url(deployment.get("url")),
                     actor="GitHub",
-                    like=(
-                        "deploy",
-                        (
-                            f"of {record.get('repository') or 'a repository'} to "
-                            f"{deployment.get('environment') or 'an environment'}"
-                        ),
-                    ),
+                    like=("deploy", f"of {name} to {environment}"),
                 )
             )
     return found

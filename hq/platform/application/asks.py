@@ -25,6 +25,7 @@ lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
+from .derivations import clock
 from .derived_inputs import region
 from .describe import Describe, listed
 from .moments import Span
@@ -142,7 +143,7 @@ class Standing:
     def seconds(self) -> int:
         if self.since is None:
             return 0
-        return max(0, int((timezone.now() - self.since).total_seconds()))
+        return max(0, int((clock() - self.since).total_seconds()))
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:
@@ -459,7 +460,7 @@ def _untried(asked: datetime) -> Standing:
     controller = cadence.controller_standing()
     if controller.here and controller.seen_at is not None and controller.seen_at > asked:
         return Standing(RUNNING, REFRESHING, since=asked)
-    if untaken := controller.cannot("refresh", now=timezone.now()):
+    if untaken := controller.cannot("refresh"):
         return Standing(FAILED, untaken, since=asked)
     return Standing(QUEUED, REFRESHING, since=asked)
 

@@ -453,5 +453,5 @@ def _off_site_json(copy: OffSiteCopy) -> dict[str, Any]:
         "key": copy.key,
         "uploaded_at": iso(copy.uploaded_at),
         "copies": copy.copies,
-        "late": copy.late(timezone.now()),
+        "late": copy.late(),
     }

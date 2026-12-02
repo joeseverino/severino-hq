@@ -21,7 +21,7 @@ from .topology_model import RELATIONS
 
 def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) -> Relationships:
     """Less what the path names (what it runs on, what declares it, and each
-    kind of part a hop on it shows) and the access list when it has a section.
+    kind of part a hop on it shows) and each reading a section renders.
     Only the kinds a hop shows: a name with no certificate hop still needs
     Relationships to name its certificate."""
 
@@ -42,9 +42,8 @@ def for_service(service: Any, sections: Iterable[Any], *, principal: Principal) 
         RELATIONS["served_through"].phrase,
         RELATIONS["contains"].inverse,
         *(spec.relation for spec in OBSERVATIONS.values() if spec.facet in on_the_path and spec.relation),
+        *(OBSERVATIONS[kind].relation for section in sections for kind in section.renders if kind in OBSERVATIONS),
     ]
-    if any(section.id == "access" for section in sections):
-        shown.append(OBSERVATIONS["npm.access_list"].relation)
     return relationships_for(Kind.SERVICE.of(service.hostname), principal=principal).without(*shown)
 
 

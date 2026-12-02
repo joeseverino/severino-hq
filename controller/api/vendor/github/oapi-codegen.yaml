@@ -55,6 +55,8 @@ output-options:
     - pulls/merge
     - rate-limit/get
     - repos/check-vulnerability-alerts
+    - repos/create-deployment
+    - repos/create-deployment-status
     - repos/get
     - repos/get-all-environments
     - repos/get-branch-rules

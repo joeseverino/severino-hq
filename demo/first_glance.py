@@ -4,6 +4,8 @@ first glance promises; what it does and why is in ``demo/README.md``."""
 from collections import Counter
 from datetime import timedelta
 
+from django.utils import timezone
+
 from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
@@ -16,8 +18,18 @@ from hq.domains.control_plane.models import (
     ProviderInventory,
 )
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
-from hq.domains.control_plane.observations.github import REPOSITORY_KIND, WEBHOOK_KIND, WORKFLOW_RUN_KIND
-from hq.domains.control_plane.observations.host import EDGE_REBOOT_KIND, FILESYSTEM_KIND, REBOOT_KIND, UNIT_KIND
+from hq.domains.control_plane.observations.github import (
+    REPOSITORY_KIND,
+    WEBHOOK_KIND,
+    WORKFLOW_RUN_KIND,
+)
+from hq.domains.control_plane.observations.host import (
+    EDGE_REBOOT_KIND,
+    FILESYSTEM_KIND,
+    HEALTH_KIND,
+    REBOOT_KIND,
+    UNIT_KIND,
+)
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
 from hq.domains.expenses.models import Expense
@@ -25,31 +37,26 @@ from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.services import UPDATE as RECEIPT_UPDATE, serialize_receipt
-from hq.platform.application import certificate_renewal, readings
+from hq.platform.application import readings
 from hq.platform.application.action_items import item_key
 from hq.platform.application.agent_devices import device_anchor
 from hq.platform.application.approvals import REJECT, offers
 from hq.platform.application.attention import APPROVAL, APPROVALS, INFRASTRUCTURE
-from hq.platform.application.automation_runs import capability_name, command_type, request_run
 from hq.platform.application.capabilities import run_capability
-from hq.platform.application.containers.findings import UNPINNED, UPDATE as IMAGE_UPDATE
-from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.dashboard import estate_rows, readable_queue
 from hq.platform.application.findings.derived import estate_findings
 from hq.platform.application.findings.model import matter_key
 from hq.platform.application.inbound_events import channel
-from hq.platform.application.integration_specs import IDEMPOTENCY_FIELD
+from hq.platform.application.inventory import keep_stated
 from hq.platform.application.projection import projection_scope
-from hq.platform.application.references import Kind
+from hq.platform.application.read_requests import forced_reads
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.report_testing import bridged
-from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import cli_principal, web_principal
-from hq.platform.core.example_estate import automation, doors, network, work
+from hq.platform.core.example_estate import LEFT_ON_PURPOSE, automation, doors, network, update_steps, work
 from hq.platform.core.example_estate.agents import ASSISTANT
-from hq.platform.core.example_estate.docker import BY_TAG
-from hq.platform.core.example_estate.infra import CERTIFICATE
-from hq.platform.core.example_estate.names import LAPTOP_NAME, MACHINE, NEWER, iso, stamp
+from hq.platform.core.example_estate.names import EDGE, LAPTOP_NAME, MACHINE, iso, stamp
 from hq.platform.core.example_estate.sweep import CONTROLLER as CONTROLLER_ID
 from hq.platform.core.models import AgentDevice
 
@@ -58,14 +65,8 @@ ESTATES = ("showcase", "standard")
 # The agent's request kept waiting for a person, its change to a DNS rewrite,
 # beside the owner's laptop it called from, which they have not approved.
 _KEPT_REQUEST = "infrastructure.resource.update"
-# What is left to do on purpose, each by the key its finding's rule gives it:
-# the images with an update, which fold under one name, the image run by tag
-# alone, and the certificate whose renewal has not run.
-_KEPT = (
-    *(item_key(INFRASTRUCTURE, matter_key(IMAGE_UPDATE, Kind.MACHINE.of(MACHINE), name)) for name in sorted(NEWER)),
-    item_key(INFRASTRUCTURE, matter_key(UNPINNED, Kind.MACHINE.of(MACHINE), BY_TAG)),
-    item_key(INFRASTRUCTURE, matter_key(certificate_renewal.DUE.rule, Kind.CERTIFICATE.of(CERTIFICATE), CERTIFICATE)),
-)
+# What is left to do on purpose, as the estate declares it beside its records.
+_KEPT = tuple(item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE)
 
 
 def settle(owner) -> list[str]:
@@ -77,10 +78,12 @@ def settle(owner) -> list[str]:
     automation.rescanned()
     _finish_waiting()
     _run_again_what_did_not_finish(person)
+    _update_applied(owner, person)
     _ran_to_the_end()
     _swept_since()
     _file_dropped_receipts(person)
     _cost_handed_down(person)
+    _read_what_was_asked()
     return _left_on_purpose(person)
 
 
@@ -104,41 +107,28 @@ def _refused(answer: dict) -> None:
         raise RuntimeError(f"The demo's settling was refused: {answer}")
 
 
-def _report(operation_id: str) -> None:
-    """The worker's report that the run did what it was asked on each machine."""
-
-    run = OperationRequest.objects.get(pk=operation_id)
-    # A run's tasks reach its record through the worker's renewal, as a real worker's do.
-    with doors.controller("renew"):
-        renew_operation(
-            operation_id,
-            controller_id=automation.WORKER,
-            events=[
-                {"host": host, "task": "Run the playbook", "outcome": "ok", "message": "", "warnings": [], "data": ""}
-                for host in run.input["hosts"]
-            ],
-        )
-    report = ControllerReport(
-        success=True, observed_generation=run.input["generation"], outcome=ended_as(Ending.SUCCEEDED)
-    )
-    with doors.controller("report"):
-        report_operation(operation_id, report, controller_id=automation.WORKER)
-
-
 def _finish_waiting() -> None:
     """The worker finishes the run it holds, then takes each run that waits
     for it and finishes it; a claim also ends a run whose worker stopped
     reporting."""
 
     held = OperationRequest.objects.filter(state=OperationState.CLAIMED, claimed_by=automation.WORKER)
-    for operation_id in held.values_list("pk", flat=True):
-        _report(str(operation_id))
+    for run in held:
+        automation.finished(run)
     while True:
         with doors.controller("claim"):
             claimed = claim_next_operation(automation.WORKER, capabilities=automation.CLAIMS_RUNS)["operation"]
         if claimed is None:
             return
-        _report(claimed["id"])
+        automation.finished(OperationRequest.objects.get(pk=claimed["id"]))
+
+
+def _update_applied(owner, person) -> None:
+    """The playbook that applies app updates adopted, and the open app update
+    approved and applied by it, its deployment live on GitHub."""
+
+    automation.applies_updates(person, (MACHINE,))
+    update_steps.approval(owner, update_steps.APPLIED)
 
 
 def _run_again_what_did_not_finish(person) -> None:
@@ -154,13 +144,8 @@ def _run_again_what_did_not_finish(person) -> None:
         )
         if newest is None or newest.state not in ended:
             continue
-        key = f"demo-run-again-{manifest.id}"
-        command = command_type(manifest).model_validate(
-            {"hosts": newest.input["hosts"], **({IDEMPOTENCY_FIELD: key} if manifest.effect != "read" else {})}
-        )
-        with doors.request(f"/commands/{capability_name(manifest.id)}/"):
-            request_run(manifest, command, principal=person, idempotency_key=key)
-    _finish_waiting()
+        for host in newest.input["hosts"]:
+            automation.ran_again(manifest, host, person)
 
 
 def _ran_to_the_end() -> None:
@@ -175,7 +160,8 @@ def _ran_to_the_end() -> None:
 def _swept_since() -> None:
     """The controller's next sweep, after the machine restarted for its
     updates, a build's leftovers were cleared from its root, the service
-    systemd kept restarting was fixed, which leaves it off the reading, each
+    systemd kept restarting was fixed, which leaves it off the reading, the
+    edge's failed update job started again, each
     device whose tailnet key runs out was signed in again, the certificates
     Nginx Proxy Manager held for no name were deleted, the events Worker was
     deployed again with Tailscale's secret, and the App's webhook secret set
@@ -203,8 +189,32 @@ def _swept_since() -> None:
         payload[kind] = {"ok": True, "records": [{**record, "read_at": now} for record in kept if record]}
     with doors.controller(READINGS_ACTION):
         bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
+    # The host health playbook's next run on the edge, after its agent's
+    # update job was started again and ran.
+    (edge,) = (
+        record for record in ProviderInventory.objects.get(kind=HEALTH_KIND).records if record["machine"] == EDGE
+    )
+    ran = {**edge, "units_failed": [], "journal_errors": 0, "journal_errors_by_unit": {}}
+    keep_stated({EDGE: {HEALTH_KIND: [ran]}}, read_at=timezone.now())
     # The host's event reader, running again, says it is listening.
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {})
+
+
+def _read_what_was_asked() -> None:
+    """The controller's read of what each read still asked for forces (the
+    host's event reader, heard again, asks for what it may have missed), each
+    reading as HQ holds it: a static copy never moves on, so a page would
+    show that read under way forever."""
+
+    forced = {kind for read in forced_reads() for kind in read.kinds or ()}
+    now = stamp()
+    payload = {
+        kind: {"ok": True, "records": [{**record, "read_at": now} for record in records]}
+        for kind, records in ProviderInventory.objects.filter(kind__in=forced).values_list("kind", "records")
+    }
+    if payload:
+        with doors.controller(READINGS_ACTION):
+            bridged(READINGS_ACTION, payload, controller_id=CONTROLLER_ID)
 
 
 # How GitHub's delivery log says an answered delivery.
@@ -215,9 +225,18 @@ def _deployed_worker(record: dict) -> dict:
     """The events Worker deployed from the commit production runs, which
     holds the secret Tailscale signs with, so its deliveries are accepted."""
 
+    if record["name"] != inbound_worker.SETTINGS["name"]:
+        return record
     answers = [{**answer, "status": 202} if answer["route"] == "/tailscale" else answer for answer in record["answers"]]
-    versions = [{**version, "tag": inbound_worker.deploy_tag()} for version in record["versions"]]
-    return {**record, "deployed_at": iso(timedelta(hours=1)), "versions": versions, "answers": answers}
+    latest = record["deployments"][0]
+    versions = [{**version, "tag": inbound_worker.deploy_tag()} for version in latest["versions"]]
+    deployed = {
+        **latest,
+        "id": "example-deployment-current",
+        "created_on": iso(timedelta(hours=1)),
+        "versions": versions,
+    }
+    return {**record, "deployments": [deployed, *record["deployments"]], "answers": answers}
 
 
 def _repository(record: dict) -> dict:

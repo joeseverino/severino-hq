@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 from django.test import SimpleTestCase
 
+from ..derivation_testing import frozen
 from ..expiry import days_until, renewal_opens_at, renewal_window
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -11,7 +12,8 @@ NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 class DaysUntilTests(SimpleTestCase):
     def test_a_naive_moment_is_utc(self):
-        self.assertEqual(days_until(datetime(2026, 1, 11), NOW), 10)  # noqa: DTZ001 - the naive moment is under test
+        with frozen(NOW):
+            self.assertEqual(days_until(datetime(2026, 1, 11)), 10)  # noqa: DTZ001 - the naive moment is under test
 
     def test_renewal_window_and_opening(self):
         self.assertEqual(renewal_window({}), 30)

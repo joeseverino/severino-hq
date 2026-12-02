@@ -54,12 +54,12 @@ and the client is the finest unit (agent_devices.placement_posture).
 {% endwith %}{% endwith %}
 
 {% comment %}
-Each agent's latest events over the same window, under its name, each drawn
+Each agent's latest audit entries over the same window, under its name, each drawn
 as the audit log draws its rows.
 {% endcomment %}
-{% if agent_events %}
-{% section "Latest events" id="agent-events" %}
-  {% history_table "Latest events" agent_events %}
+{% if agent_entries %}
+{% section "Latest entries" id="agent-entries" %}
+  {% history_table "Latest entries" agent_entries %}
 {% endsection %}
 {% endif %}
 

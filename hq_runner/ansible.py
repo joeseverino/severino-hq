@@ -122,10 +122,16 @@ PINNED: Mapping[str, str | None] = {
 DOC_TIMEOUT_SECONDS = 60
 
 
+def ssh_options(target: Target) -> tuple[str, ...]:
+    """The ssh options ``target`` is opened with, wherever the worker opens it."""
+
+    return (f"UserKnownHostsFile={target.known_hosts}", *_SSH_OPTIONS)
+
+
 def login(target: Target) -> dict[str, Any]:
     """How ``target`` is reached, as ``LOGINS`` holds it: every value ``PINNED`` reads."""
 
-    options = [f"UserKnownHostsFile={target.known_hosts}", *_SSH_OPTIONS]
+    options = ssh_options(target)
     return {
         "host": target.host,
         "port": target.port,

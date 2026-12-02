@@ -146,7 +146,7 @@ def _due(kinds: tuple[str, ...], now: datetime) -> list[str]:
         kind
         # One no sweep has stored cannot be answered, so it is not asked for.
         for kind in kinds
-        if kind in attempted and kind not in asked and askable(kind) and freshness(PAGE_VISIT, attempted[kind], now).due
+        if kind in attempted and kind not in asked and askable(kind) and freshness(PAGE_VISIT, attempted[kind]).due
     ]
 
 

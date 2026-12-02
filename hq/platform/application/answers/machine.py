@@ -160,7 +160,7 @@ class MachineRecord(MachineRow):
     opened_by: Annotated[
         list[str], Describe("Those of `reached_by` whose credential opens a shell or a Docker environment on it.")
     ]
-    unanswered: Annotated[list[str], Describe("Those of `reached_by` that did not answer their last check.")]
+    troubled: Annotated[dict[str, str], Describe("Each of `reached_by` that is not working, to its state.")]
     resources: Annotated[list[str], Describe("The keys of HQ's records on the machine.")]
     containers: Annotated[list[MachineContainerPart], Describe("The containers last read on it.")]
     running: Annotated[int, Describe("How many of `containers` are running.")]

@@ -27,7 +27,7 @@ from ..json_schemas import as_written
 from ..moments import moment
 from ..path_model import ServicePath
 from ..paths import hq_path
-from ..posture import estate_inputs, guide, posture
+from ..posture import estate_inputs, posture
 from ..problems import problem_counts
 from ..projection import iso, page_of, projection_scope, read_once
 from ..read_requests import forced_reads
@@ -304,12 +304,6 @@ class ConnectionsContext:
         """Where adding a connection is written down."""
 
         return guide_url()
-
-    @property
-    def standard_guide(self) -> str:
-        """Where HQ's standard is written down."""
-
-        return guide()
 
     @property
     def connection_count(self) -> int:

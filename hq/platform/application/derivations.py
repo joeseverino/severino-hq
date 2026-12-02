@@ -87,13 +87,15 @@ SERVED: Counter[str] = Counter()
 
 @dataclass
 class _Frame:
-    """One derivation in progress: what it may read and how long it holds."""
+    """One derivation in progress: what it may read, the instant it reads the
+    clock at, and how long it holds."""
 
     tables: frozenset[str]
     until: datetime | None = None
     undeclared: set[str] = field(default_factory=set)
     # Whether what it reads is learned as it reads, not declared ahead.
     learns: bool = False
+    at: datetime = field(default_factory=clock)
 
     def note(self, execute: Callable, sql: str, params: Any, many: bool, context: dict) -> Any:
         """Record a table read that the derivation did not declare."""
@@ -140,27 +142,27 @@ def holds_until(moment: datetime) -> None:
         frame.hold_until(moment)
 
 
-def reached(moment: datetime, *, now: datetime | None = None) -> bool:
+def reached(moment: datetime) -> bool:
     """Whether ``moment`` has come. False now turns true at ``moment``."""
 
-    current = now or clock()
+    current = clock()
     if current >= moment:
         return True
     holds_until(moment)
     return False
 
 
-def passed(moment: datetime, *, now: datetime | None = None) -> bool:
+def passed(moment: datetime) -> bool:
     """Whether ``moment`` is behind us. False now turns true just after it."""
 
-    current = now or clock()
+    current = clock()
     if current > moment:
         return True
     holds_until(moment)
     return False
 
 
-def since(moment: datetime, *, now: datetime | None = None) -> timedelta:
+def since(moment: datetime) -> timedelta:
     """How long ago ``moment`` was, for wording as an age.
 
     An age is written to one unit: minutes inside the hour and no finer than
@@ -169,28 +171,17 @@ def since(moment: datetime, *, now: datetime | None = None) -> timedelta:
     of ``reached`` or ``passed``, never of this.
     """
 
-    current = now or clock()
+    current = clock()
     age = current - moment
     unit = timedelta(minutes=1) if abs(age) < timedelta(hours=1) else timedelta(hours=1)
     holds_until(moment + (math.floor(age / unit) + 1) * unit)
     return age
 
 
-def present() -> datetime:
-    """The moment a derivation is made at, to hand to the functions here as ``now``.
-
-    Held by a rule set so every rule reads one instant. It records nothing:
-    whatever is compared against it goes through ``reached``, ``passed``,
-    ``since``, ``whole`` or ``expiry.days_until``.
-    """
-
-    return clock()
-
-
-def whole(since: datetime, unit: timedelta, *, now: datetime | None = None) -> int:
+def whole(since: datetime, unit: timedelta) -> int:
     """Whole ``unit``s elapsed since ``since``; negative before it."""
 
-    current = now or clock()
+    current = clock()
     count = math.floor((current - since) / unit)
     holds_until(since + (count + 1) * unit)
     return count
@@ -566,7 +557,9 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
     """
 
     frame = _Frame(declared.tables, learns=declared.learns)
-    with _FRAME.set(frame):
+    # A derivation and every one it asks read the clock at one instant, the
+    # outermost's, so a rule set's rules all judge one moment.
+    with _FRAME.set(frame), _PINNED.set(_PINNED.get() or frame.at):
         # What a learning computation reads, the clock included, is seen as it
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.

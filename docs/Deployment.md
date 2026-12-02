@@ -220,18 +220,31 @@ Every log is public, so each failure is reported at two levels:
 | Where | Says | Holds |
 | :--- | :--- | :--- |
 | the run's log and summary | the failed step and its error, failing host test ids, counts | nothing that names an extension or the host |
-| the sealed `failure-logs` artifacts, one per failed job | what the log withheld: the composed suite's output, an extension's check against the host, a refused composition's reason, a container's log | readable only with the operator's identity |
+| the sealed `failure-logs` artifacts, one per failed job | what the log withheld: the composed suite's output, an extension's check against the host, a refused composition's reason, a container's log | readable only with the operator's identity, or the controller's, which shows each log's last lines as the failing job's cause |
 | Fuzz's `failure-logs-fuzz` artifact | each input that failed, at its path under `controller/` | public, as the inputs are |
 | the host, `/var/log/severino-hq/` | the pull, sync, install and failed-health output, root-only | the host's own detail |
 
 Compose writes what it withholds to `WITHHELD_DIR`;
 `tools/pipeline/seal-failure-logs.sh` encrypts it with [age](https://age-encryption.org)
-to `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env).
-`mise run failure-logs RUN_ID` opens it with the identity in
+to `FAILURE_LOG_RECIPIENT` in [`tools/pipeline/toolchain.env`](../tools/pipeline/toolchain.env),
+and to the repository variable `FAILURE_LOG_CONTROLLER_RECIPIENT` where it is
+set. `mise run failure-logs RUN_ID` opens it with the identity in
 `SEVERINO_FAILURE_LOG_IDENTITY`, and fetches Fuzz's inputs beside it as they
 are. To rotate, generate a pair with
 `age-keygen -pq`, store the identity, and replace the recipient; runs sealed
 before then need the old identity.
+
+The controller opens a failed job's artifact, `failure-logs-<check run id>`,
+with the `failure_log_identity` field of the GitHub App connection
+([Connections](Connections.md#github-app)), whose public half is
+`FAILURE_LOG_CONTROLLER_RECIPIENT`, made with `age-keygen -pq` as the
+operator's is: age refuses to seal to a classic key beside a post-quantum one,
+so a run whose controller recipient it refuses is sealed for the operator
+alone, with a warning. That identity opens only these artifacts,
+which the operator's identity opens too, and lives only in the controller's
+connections on the host. The artifact is read with the repository's read
+token, opened in memory, and only each log's last lines are kept, which may
+name extensions: this is the operator's own HQ, so its pages show them.
 
 Extension values never pass through a step's `env:` block, which the log
 prints: they move between steps as files.

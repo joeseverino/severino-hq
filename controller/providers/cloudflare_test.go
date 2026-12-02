@@ -178,7 +178,7 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 		"GET /accounts": refusing(http.StatusForbidden, 9109, "Cannot use the access token from location: 192.0.2.1"),
 	})
 	snap, end := r.BeginSnapshot(t.Context())
-	for _, read := range []Reader{r.cloudflarePagesProjects, r.cloudflareD1Databases, r.cloudflareTunnels} {
+	for _, read := range []Reader{r.cloudflareD1Databases, r.cloudflareTunnels} {
 		_, err := read(snap)
 		failure, refusal, reason := runtime.Classify(err)
 		if failure != runtime.FailureClassCredential || refusal != runtime.RefusalCredential || !strings.Contains(reason, "from location") {
@@ -191,7 +191,7 @@ func TestRefusedCredentialIsNotRetriedThisSweep(t *testing.T) {
 	end()
 	snap, end = r.BeginSnapshot(t.Context())
 	defer end()
-	if _, err := r.cloudflarePagesProjects(snap); err == nil || fake.count("GET", "/accounts") != 2 {
+	if _, err := r.cloudflareD1Databases(snap); err == nil || fake.count("GET", "/accounts") != 2 {
 		t.Fatalf("the next sweep asks again: %v", err)
 	}
 }
@@ -606,7 +606,6 @@ func TestAccessAppsAndServiceTokens(t *testing.T) {
 func TestCloudflareAccountModelsAndDetailCalls(t *testing.T) {
 	routes := map[string]http.HandlerFunc{
 		"GET /accounts":                                       answer([]any{map[string]any{"id": "acct"}}),
-		"GET /accounts/acct/pages/projects":                   answer([]any{map[string]any{"name": "site", "subdomain": "site.example.com", "canonical_deployment": map[string]any{"id": "deploy", "deployment_trigger": map[string]any{"metadata": map[string]any{"commit_hash": "abcdef123"}}}}}),
 		"GET /accounts/acct/d1/database":                      answer([]any{map[string]any{"uuid": "db", "name": "database"}}),
 		"GET /accounts/acct/d1/database/db":                   answer(map[string]any{"file_size": 42}),
 		"GET /accounts/acct/cfd_tunnel":                       answer([]any{map[string]any{"id": "tunnel", "name": "ingress"}}),
@@ -623,7 +622,7 @@ func TestCloudflareAccountModelsAndDetailCalls(t *testing.T) {
 		name string
 		read Reader
 	}{
-		{"pages", r.cloudflarePagesProjects}, {"databases", r.cloudflareD1Databases}, {"tunnels", r.cloudflareTunnels}, {"certificates", r.cloudflareEdgeCertificates},
+		{"databases", r.cloudflareD1Databases}, {"tunnels", r.cloudflareTunnels}, {"certificates", r.cloudflareEdgeCertificates},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			records, err := test.read(ctx)

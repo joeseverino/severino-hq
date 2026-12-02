@@ -12,6 +12,7 @@ from hq.platform.application.projection import page_of
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.testing import throwaway_media
 
+from ..derivation_testing import frozen
 from ..integration_specs import ListRead
 from ..integrations import held_graph
 from ..plugin_testing import offering
@@ -38,7 +39,8 @@ class ListFieldTests(TestCase):
         with throwaway_media(), seeds.built("standard"):
             pass
 
-    # Held still, so a standing's age (``asks.Standing.seconds``) reads the same in both reads.
+    # Both clocks held still, so a standing's age (``asks.Standing.seconds``) reads the same in both reads.
+    @frozen()
     @mock.patch("django.utils.timezone.now", return_value=timezone.now())
     def test_a_star_keeps_every_field(self, _now):
         for name, spec in _declaring().items():

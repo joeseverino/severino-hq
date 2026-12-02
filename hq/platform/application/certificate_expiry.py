@@ -142,15 +142,15 @@ def expiring(estate: FindingEstate) -> tuple[Finding, ...]:
     none, inside three weeks of expiry or past it. One HQ renews is its
     renewal's (``certificate_renewal``)."""
 
-    return judged(_held_on(estate), estate.now)
+    return judged(_held_on(estate))
 
 
-def judged(found: Iterable[tuple[Any, HeldCertificate]], now: datetime) -> tuple[Finding, ...]:
+def judged(found: Iterable[tuple[Any, HeldCertificate]]) -> tuple[Finding, ...]:
     """Each certificate ``found``, by the node that holds it, inside three
-    weeks of expiry or past it as of ``now``."""
+    weeks of expiry or past it."""
 
     held_now = serving(
-        (_served_as(node, certificate), when, (node, certificate, days_until(when, now)))
+        (_served_as(node, certificate), when, (node, certificate, days_until(when)))
         for node, certificate in found
         if (when := moment(certificate.expires)) is not None
     )

@@ -418,6 +418,8 @@ class InboundEvent(TimestampedModel):
     about = models.CharField(max_length=255, blank=True)
     said_at = models.DateTimeField(null=True, blank=True)
     fact = StoredJSONField(default=dict, blank=True, load=told_fact)
+    # The chain it arrived in, which the reads it asked join, as a W3C ``traceparent``.
+    traceparent = queued_chain()
 
     class Meta:
         ordering = ("-applied_at",)
@@ -542,12 +544,12 @@ class OperationState(models.TextChoices):
 
     @property
     def as_job(self) -> JobState:
-        """The job state this one reads as on Jobs."""
+        """The job state this one reads as on Runs."""
 
         return READS_AS_JOB[self]
 
 
-# Each operation state and the job state it reads as on Jobs, declared as data
+# Each operation state and the job state it reads as on Runs, declared as data
 # so that rewording a label changes words alone; each label above is the words
 # of the state it maps to here.
 READS_AS_JOB: dict[OperationState, JobState] = {
@@ -598,6 +600,10 @@ class OperationRequest(TimestampedModel):
         # repository's default branch moves past the newest scan's commit
         # (``automation_sources.scan_when_due``), never on a timer.
         SCAN = "scan", "Scan playbooks"
+        # A try of the logins a playbook's runs play as, asked on one of its
+        # records so only the worker lent that profile's keys claims it
+        # (``automation_logins.ask_logins``).
+        TRY_LOGINS = "try-logins", "Check logins"
         # A pull request merged once, at the head a person approved, by the
         # controller through HQ's GitHub App (``provider_adapters.github``).
         MERGE = "merge", "Merge"
@@ -674,13 +680,13 @@ class OperationRequest(TimestampedModel):
 
     @override
     def __str__(self) -> str:
-        # A run and a scan by the title Jobs and their own pages give them.
+        # A run, a scan and a try of the logins by the title Runs and their own pages give them.
         if self.action == self.Action.RUN:
             asked = self.input or {}
             return run_title(
                 str(asked.get("operation") or ""), automation_adoption.playbook_titles(), check=asked.get(CHECK) is True
             )
-        if self.action == self.Action.SCAN:
+        if self.action in (self.Action.SCAN, self.Action.TRY_LOGINS):
             return self.get_action_display()
         return f"{self.get_action_display()}: {self.resource.key}"
 
@@ -707,6 +713,33 @@ class OperationHost(models.Model):
     @override
     def __str__(self) -> str:
         return self.host
+
+
+class OperationFlow(models.Model):
+    """One workflow an operation is a step of, as a row: the workflow by its
+    name and the key HQ files the operation under there (an update's id, a
+    finding's key), so "the operations of this update" is an indexed query
+    rather than a scan of every operation's ``input``.
+
+    HQ writes it, never an asker: the correlation id an asker sends stays
+    theirs, and so cannot put their work in a workflow. Written with the
+    operation, in its transaction, by ``resource_operations.enqueue``, its one
+    writer.
+    """
+
+    operation = models.ForeignKey(OperationRequest, on_delete=models.CASCADE, related_name="flows")
+    sequence = models.CharField(max_length=64)
+    key = models.CharField(max_length=253)
+
+    class Meta:
+        constraints = [
+            # Leads with the workflow and key, so it is also the index a subject's operations are found by.
+            models.UniqueConstraint(fields=("sequence", "key", "operation"), name="one_row_per_operation_and_flow_key"),
+        ]
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.sequence}:{self.key}"
 
 
 class SourceProposal(TimestampedModel):

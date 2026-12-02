@@ -43,15 +43,16 @@ lazy from .absence import NOT_CHECKED
 lazy from .answers.managed import HealthPart, ManagedResourceItem
 lazy from .asks import APPLIES_SHORTLY
 lazy from .cadence import ask, swept
-lazy from .capabilities import Consented, consent
+lazy from .capabilities import Consent, Consented, consent
 lazy from .entity_links import record_name
 lazy from .facts import kinds_read
 lazy from .freshness import OUT_OF_DATE, behind, cadence, freshness, never_read
 lazy from .locate import names_by_connection
 lazy from .moments import Span
 lazy from .resource_capabilities import kind_converges
-lazy from .resource_operations import OperationItem, ResourceSaved, queue_reconcile
-lazy from .sequences import of_record
+lazy from .resource_operations import ResourceSaved, queue_reconcile
+lazy from .run_reads import OperationItem
+lazy from .sequences import record_way
 lazy from .ui import ended
 
 if TYPE_CHECKING:
@@ -338,17 +339,19 @@ def resource_health(resource: ManagedResource) -> HealthPart:
     if not resource.enabled:
         return _health(ResourceState.OFF, "Switched off in HQ", message="HQ does not apply or check it.")
     active = {condition.get("type"): condition for condition in holding(resource.conditions)}
-    for condition_type, state, label in (
-        (DRIFTED, ResourceState.DRIFTED, DRIFT_LABEL),
-        (DEGRADED, ResourceState.DEGRADED, "Has a problem"),
-    ):
-        if condition_type in active:
-            condition = active[condition_type]
-            reason = condition.get("reason", "")
-            going = of_record(resource.kind, resource.key) if state is ResourceState.DEGRADED else None
-            if going is not None and going.under_way and going.at is not None:
-                return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))
-            return _health(state, label, reason, condition.get("message", ""))
+    if (drift := active.get(DRIFTED)) is not None:
+        return _health(ResourceState.DRIFTED, DRIFT_LABEL, drift.get("reason", ""), drift.get("message", ""))
+    if faults := holding(resource.conditions, DEGRADED):
+        # A fault its way explains reads as the step it stands at while that is under way.
+        way = record_way(resource.kind)
+        subject = way.explaining(resource) if way is not None else None
+        going = way.of(subject) if way is not None and subject is not None else None
+        if going is not None and going.under_way and going.at is not None:
+            reason = faults[0].get("reason", "")
+            return _health(ResourceState.UNDER_WAY, capfirst(going.at.said), reason, ended(going.at.detail))
+        explained = way.explains if way is not None else frozenset()
+        fault = next((each for each in faults if each.get("reason") not in explained), faults[0])
+        return _health(ResourceState.DEGRADED, "Has a problem", fault.get("reason", ""), fault.get("message", ""))
     # HQ has asked for something the controller has not confirmed yet. That is
     # the normal state of a resource between being declared and being applied,
     # not a fault: the model already says so by carrying two generations.
@@ -496,6 +499,19 @@ def save_managed_resource(
         expected_updated_at=expected_updated_at,
         sent=sent,
     )
+
+
+@transaction.atomic
+def save_carried(command: ManagedResourceCommand, *, principal: Principal, current_key: str | None = None) -> None:
+    """Write a declaration the work a principal asked carries as its next
+    step, as that work's requester and approver
+    (``resource_operations.acting_for``), held to the consent and the
+    connection an authored write is. It applies nothing: the caller queues
+    the step (``resource_operations.queue_carried``)."""
+
+    Consent(principal).require(command.kind)
+    require_writable(command.kind, command.spec)
+    _save(command, principal=principal, consented=None, current_key=current_key)
 
 
 @transaction.atomic

@@ -55,6 +55,11 @@
       "CONNECTION_REF": {
         "source": "connection_ref"
       },
+      "FAILURE_LOG_IDENTITY": {
+        "source": "field",
+        "label": "failure_log_identity",
+        "optional": true
+      },
       "MANAGES": {
         "source": "field",
         "label": "manages",

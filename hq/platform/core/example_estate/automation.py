@@ -29,6 +29,8 @@ from hq.domains.control_plane.models import (
     SourceProposal,
 )
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.jobs.models import Job
+from hq.platform.application import automation_logins
 from hq.platform.application.agent_registry import observe
 from hq.platform.application.app_update_approval import APPROVE as APPROVE_UPDATE
 from hq.platform.application.approvals import APPROVE, is_held
@@ -40,6 +42,7 @@ from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbea
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
 from hq.platform.application.machines import machine_catalog
+from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
 from hq.platform.application.run_outcome import Ending, ended_as
 from hq.platform.application.security import (
@@ -281,7 +284,7 @@ def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelt
     for ``key``, claimed by its worker and reported: reading ``found``, or
     failing with ``message`` when it found nothing. Asked ``ago``, with
     every row it writes dated so, or now when not given, so the estate's
-    scans read on Jobs in the order they tell."""
+    scans read on Runs in the order they tell."""
 
     at = back(ago, key) if ago is not None else None
     # Each profile's worker reached HQ a moment ago, so what is asked of it is taken.
@@ -437,7 +440,7 @@ def fixed_from_finding(owner) -> None:
     found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["example.disk_cleanup"]
     with numbered(_FIXES):
-        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, correlation=found)
+        _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
 
 
 def rescanned() -> None:
@@ -620,6 +623,16 @@ APPLIED = Ended(
         "apps.receipt": [{"revision": APPLY_REVISION, "last_attempt": APPLY_REVISION, "ok": True}],
     },
 )
+UPGRADED = Ended(
+    Ending.SUCCEEDED,
+    events=(
+        ("Refresh the package index", "ok", ""),
+        ("Upgrade the security packages", "changed", "Upgraded 3 packages."),
+        ("Check no upgrade asked for is left", "ok", ""),
+    ),
+)
+# How a run of each procedure ends when nothing goes wrong: what ``finished`` reports.
+ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED}
 
 
 def procedures() -> list[OperationManifest]:
@@ -656,6 +669,8 @@ def runs(
     adopted(person)
     proposed()
     supplied = procedures()
+    # Their logins tried, before any run here waits to be claimed.
+    logins()
     first, *others = supplied
     endings: tuple[tuple[Principal, Callable[[OperationRequest], None], str], ...] = (
         (person, _reported(DONE), ""),
@@ -710,6 +725,7 @@ def _asked(
     *,
     approver: Principal | None,
     correlation="",
+    finding="",
     parameters=None,
     check=False,
 ) -> None:
@@ -727,6 +743,7 @@ def _asked(
         asked = {
             "hosts": [host],
             "correlation": correlation,
+            **({"finding": finding} if finding else {}),
             **({"parameters": parameters} if parameters else {}),
             **({"check": True} if check else {}),
         }
@@ -748,6 +765,13 @@ def _asked(
         ApprovalRequest.objects.filter(pk=held).update(created_at=at)
     run = OperationRequest.objects.get(pk=answer["operation"]["id"])
     OperationRequest.objects.filter(pk=run.pk).update(created_at=queued, updated_at=queued)
+    _carry_out(run, queued, carried_out)
+
+
+def _carry_out(run: OperationRequest, queued: datetime, carried_out: Callable[[OperationRequest], None]) -> None:
+    """``carried_out`` done to ``run``, each audit row it writes and the run's
+    own times dated as long after ``queued`` as a worker would take."""
+
     claimed, completed = _times(run.pk, queued)
 
     def when(obj, *_: Any) -> dict[str, Any]:
@@ -756,6 +780,19 @@ def _asked(
     with stamped(when):
         carried_out(run)
     _dated(run.pk, queued)
+
+
+def finished(run: OperationRequest) -> None:
+    """``run`` claimed, if no worker holds it yet, and reported as its
+    procedure ends well (``ENDS_WELL``), dated from when it was queued."""
+
+    _carry_out(run, run.created_at, _reported(ENDS_WELL[run.input["operation"]]))
+
+
+def ran_again(manifest: OperationManifest, host: str, person: Principal) -> None:
+    """``manifest`` asked again on ``host`` by ``person`` a quarter hour ago, and finished."""
+
+    _asked(manifest, host, person, timedelta(minutes=15), _reported(ENDS_WELL[manifest.id]), approver=person)
 
 
 def _ran(
@@ -872,8 +909,10 @@ def _lapse(run: OperationRequest) -> None:
 def _times(pk, at) -> tuple[datetime, datetime]:
     """When a worker claims a run queued ``at``, and when it ends."""
 
-    claimed = at + timedelta(seconds=5) + share(timedelta(seconds=40), pk, "claimed")
-    return claimed, claimed + timedelta(seconds=30) + share(timedelta(minutes=4), pk, "took")
+    # A run queued a moment ago has not taken longer than the time since.
+    now = timezone.now()
+    claimed = min(at + timedelta(seconds=5) + share(timedelta(seconds=40), pk, "claimed"), now)
+    return claimed, min(claimed + timedelta(seconds=30) + share(timedelta(minutes=4), pk, "took"), now)
 
 
 def _dated(pk, at) -> None:
@@ -888,3 +927,40 @@ def _dated(pk, at) -> None:
     OperationRequest.objects.filter(pk=pk).update(
         updated_at=dates.get("completed_at") or dates["claimed_at"] or at, **dates
     )
+
+
+# The key of the example login a machine refused, as authorized_keys takes it.
+REFUSED_KEY = "ssh-ed25519 AAAAExampleRefusedLoginKey"
+
+
+def logins(refused: str = "") -> None:
+    """Each profile's logins tried as HQ asks on its clock, its own work's
+    job asking, claimed by their workers and reported: the machine named
+    ``refused`` refused the read login's key; every other login let the
+    worker in."""
+
+    for profile in PROFILES:
+        note_automation(profile)
+    job = run_for_host(automation_logins.TRY)["job"]
+    for profile in Job.objects.get(pk=job).result["asked"]:
+        with doors.controller("claim"):
+            claimed = claim_next_operation(WORKER, capabilities=((OPERATION_KIND, "try-logins"),), profile=profile)
+        operation = OperationRequest.objects.get(pk=claimed["operation"]["id"])
+        tried = [
+            _tried(host, profile, refused=host == refused and profile == "read") for host in operation.input["hosts"]
+        ]
+        report = ControllerReport(
+            success=True, observed_generation=operation.input["generation"], message="Tried the logins.", logins=tried
+        )
+        with doors.controller("report"):
+            report_operation(str(operation.pk), report, controller_id=WORKER)
+
+
+def _tried(host: str, profile: str, *, refused: bool) -> dict[str, str]:
+    """One login as the worker reports it (``AutomationLoginRecord``)."""
+
+    # Each machine's SSH connection is named for it in the example estate.
+    found = {"connection_ref": host, "machine": host, "profile": profile, "user": "hq-runner", "key": REFUSED_KEY}
+    if not refused:
+        return {**found, "outcome": "reached"}
+    return {**found, "outcome": "refused", "said": "hq-runner@192.0.2.10: Permission denied (publickey)."}

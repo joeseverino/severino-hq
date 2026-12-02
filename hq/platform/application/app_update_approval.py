@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
 from django.db import transaction
-from django.utils import timezone
 from django.utils.text import capfirst, get_text_list
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -32,17 +31,18 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
-from .resource_operations import ACTION_CAPABILITY, THEN, OperationAsked, queue_carried_merge
+from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
 from .work_runs import StatedKind
-lazy from . import cadence
+lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     CHECK,
@@ -64,7 +64,8 @@ lazy from .infrastructure import ManagedResourceCommand, save_managed_resource, 
 lazy from .labels import dotted
 lazy from .machines import served_by
 lazy from .payload_words import ChangeRow
-lazy from .playbook_reach import reached
+lazy from .playbook_reach import logins_refused, reached
+lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
 _ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
@@ -122,7 +123,7 @@ def _image(image: Any) -> str:
     return f"{image.name}:{image.tag}@{image.digest}" if image else ""
 
 
-def _measured(command: ApproveUpdateCommand) -> ApprovalSubject | None:
+def _measured(command: ApproveUpdateCommand, _target: object = None) -> ApprovalSubject | None:
     """What an approval is of: the head, every pin before and after, what the
     new pins fix and bring, and the run that applies the merge, so a moved
     head, a changed pin or a new adoption stales it."""
@@ -258,34 +259,18 @@ def update_id(repository: str, app: str, target: str) -> str:
     the image a pin names as written, or for an update that moves no pin the
     commit that brings it. It reads the same before the merge and after,
     whoever merged it, and an unrelated commit leaves it alone, so the card
-    finds every operation of the update by it (``joins``)."""
+    finds every operation of the update by it, the key each is filed under
+    (``sequences.SequenceSpec.flow``)."""
 
     digest = hashlib.sha256("\n".join((repository.casefold(), app, target)).encode()).hexdigest()[:12]
     return f"{app}@{digest}"
 
 
-# What separates the updates one operation is of, as its correlation says them.
-_JOINED = "+"
+def updates_of(repository: str, targets: list[list[str]], commit: str) -> Flow:
+    """What every operation of a change is filed as: a step of each update it
+    makes, by its identity, where a target of "" is the commit ``commit``."""
 
-
-def correlation(repository: str, targets: list[list[str]], commit: str) -> str:
-    """The correlation every operation of a change carries: the identity of
-    each update it makes, where a target of "" is the commit ``commit``."""
-
-    return _JOINED.join(sorted({update_id(repository, app, target or commit) for app, target in targets}))
-
-
-def joins(operation: OperationRequest, identity: str) -> bool:
-    """Whether ``operation`` is of the update ``identity`` names."""
-
-    return identity in str((operation.input or {}).get("correlation") or "").split(_JOINED)
-
-
-def of_update(identity: str) -> list[OperationRequest]:
-    """Every operation of the update ``identity`` names, newest first."""
-
-    found = OperationRequest.objects.filter(input__correlation__icontains=identity).order_by("-created_at")
-    return [each for each in found if joins(each, identity)]
+    return SEQUENCE.flow(*sorted({update_id(repository, app, target or commit) for app, target in targets}))
 
 
 @transaction.atomic
@@ -313,7 +298,6 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     pull = _declared(command, consented=consented)
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
-    carried = correlation(command.repository, targets, command.head_sha)
     # The preview is the run in check mode, asked the one way every preview
     # is (``queue_run``), whose record is the playbook's as approved: the
     # apply runs only while it still is.
@@ -324,7 +308,6 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": carried,
             THEN: SEQUENCE.then(
                 pull_request=pull.key,
                 head_sha=command.head_sha,
@@ -343,6 +326,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
         reason="",
         consented=consented,
         check=True,
+        flow=updates_of(command.repository, targets, command.head_sha),
     )
 
 
@@ -411,13 +395,11 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
             "revision": manifest.revision,
             "parameters": _parameters(manifest, command.head_sha),
             "hosts": list(hosts),
-            "correlation": correlation(
-                command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha
-            ),
-            THEN: SEQUENCE.then(),
+            THEN: SEQUENCE.then(repository=command.repository),
         },
         reason="",
         consented=consented,
+        flow=updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha),
     )
 
 
@@ -430,7 +412,12 @@ def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
     if (run.input or {}).get(CHECK) is True:
         return _merge_previewed(run, then) if run.state == OperationRequest.State.SUCCEEDED else {}
     cadence.ask(reads=CONTAINER_CHANGED)
-    return {"read": list(CONTAINER_CHANGED)}
+    # Its own savepoint, so a refused deployment keeps the read and says itself as ``follow`` does.
+    try:
+        with transaction.atomic():
+            return deployments.asked(run, "success" if run.state == OperationRequest.State.SUCCEEDED else "failure")
+    except PolicyError as refused:
+        return {REFUSAL: str(refused)}
 
 
 def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[str, str]:
@@ -443,9 +430,16 @@ def _merge_previewed(preview: OperationRequest, then: dict[str, Any]) -> dict[st
     )
     if pull is None or pull.spec.get("head_sha") != then.get("head_sha"):
         raise PolicyError("The pull request was approved at another head since, so nothing merged.")
-    carries = {"head_sha": pull.spec["head_sha"], "correlation": str(preview.input.get("correlation", ""))}
-    merge = queue_carried_merge(
-        pull, asked=preview, carries={**carries, "apps": then.get("apps"), THEN: then.get(THEN)}
+    # The merge is a step of each update its preview is.
+    filed = SEQUENCE.flow(*preview.flows.filter(sequence=SEQUENCE.name).values_list("key", flat=True))
+    # Keyed on the preview, so a merge GitHub refused is asked again by the next approval at the same head.
+    merge = queue_carried(
+        pull,
+        OperationRequest.Action.MERGE,
+        asked=preview,
+        once=f"merge:{pull.pk}:{pull.spec['head_sha']}:{preview.pk}",
+        carries={"head_sha": pull.spec["head_sha"], "apps": then.get("apps"), THEN: then.get(THEN)},
+        flow=filed,
     )
     return {"merge": str(merge.pk)}
 
@@ -469,10 +463,10 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         "revision": manifest.revision,
         "parameters": _parameters(manifest, sha),
         "hosts": hosts,
-        "correlation": correlation(str(then.get("repository", "")), list(then.get("targets") or ()), sha),
-        THEN: SEQUENCE.then(),
+        THEN: SEQUENCE.then(repository=str(then.get("repository", ""))),
     }
-    return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}").pk)}
+    filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
+    return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
 
 def capabilities() -> tuple[CapabilitySpec, ...]:
@@ -494,7 +488,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
                     "Queue a preview of that playbook at the head, in check mode, on the machines the app runs on. "
                     "Once it passes, "
                     "queue the merge at that head; once GitHub makes the merge commit, queue one run of the "
-                    "playbook with the commit as its revision. Each runs as you, joined by one correlation."
+                    "playbook with the commit as its revision. Each runs as you, a step of the update."
                 ),
                 "A preview that fails merges nothing, and the update says which step it stopped on.",
                 "When an agent asks, it waits for an operator's approval.",
@@ -560,7 +554,7 @@ def waits_on(operation: OperationRequest) -> str:
 
     if operation.state != OperationRequest.State.QUEUED or operation.action == OperationRequest.Action.RUN:
         return ""
-    return controller_standing().cannot("", now=timezone.now())
+    return controller_standing().cannot("")
 
 
 # The readings the applier states of each machine it runs on, each record
@@ -762,6 +756,9 @@ class Approval:
     said: str = ""
     # Held because no one adopted playbook applies it: the Playbooks page's step.
     adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as:
+    # that machine's finding's step.
+    login: bool = False
 
 
 def approval_of(update: AppUpdate) -> Approval:
@@ -800,6 +797,9 @@ def _approval(items: tuple[Container, ...], refused: str, does: str) -> Approval
         hosts = applied_on(manifest, items)
     except PolicyError as refusal:
         return Approval(str(refusal))
+    # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
+    if logins_refused(manifest, hosts):
+        return Approval(LOGIN_REFUSED, login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
     if busy := run_in_way(manifest, hosts):
         return Approval(busy)

@@ -25,6 +25,7 @@ from tools.browser.survey import (
 )
 from tools.browser.widths import DENSE, ENTRY, LIST, SCRIPTED, SCRIPTED_ENTRY, UNSCRIPTED, Judged
 from tools.look.asked import _asked, _shown, this_run
+from tools.look.demo import is_demo
 from tools.look.posts import is_post, posted
 from tools.look.reference import (
     OpenedTag,
@@ -483,7 +484,7 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
         # A named POST's page is its refusal, so it answers that refusal's
         # status; so does a page the viewer is refused.
         # Only a served page has an answer recorded: a part draws without one.
-        served = is_estate(name) or is_post(name)
+        served = is_estate(name) or is_demo(name) or is_post(name)
         said = self.answered.get(_address(self.page.url), (None, "")) if served else (None, "")
         expected = posted(name).status if is_post(name) else 200
         if _asked().text("as") == VIEWER and said == (HTTPStatus.FORBIDDEN, ""):

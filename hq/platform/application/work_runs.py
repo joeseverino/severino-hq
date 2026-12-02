@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -36,13 +36,16 @@ from .ui import counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import automation_standing, swept
+lazy from .cadence import AUTOMATION_WORK, automation_standing, swept
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
+
+if TYPE_CHECKING:
+    from .entity_links import EntityLink
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -113,12 +116,10 @@ NEWEST = ("-created_at", "-id")
 # How many runs a machine's or an operation's page shows.
 RECENT = 10
 
-# A run's procedure is named on Jobs by the command it is run through: what
-# ``capability_name`` puts before and after the procedure's id. A scan is
-# named by its action.
+# A run's procedure is named on Runs by the command it is run through: what
+# ``capability_name`` puts before and after the procedure's id. Any other
+# operation is named by its action.
 _RUN_KIND = tuple(capability_name("\0").split("\0"))
-# The automation work Jobs lists: a procedure's runs and the source's scans.
-_LISTED = (OperationRequest.Action.RUN, OperationRequest.Action.SCAN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +184,9 @@ class RunEvidence:
     records}`` per machine and kind (``stated_readings``)."""
 
     hosts: tuple[str, ...] = ()
+    # The profile whose logins it plays as, for work a profile's worker
+    # claims (a run, a scan, a try of the logins); empty for any other.
+    profile: str = ""
     correlation: str = ""
     worker: str = ""
     lease_until: datetime | None = None
@@ -316,6 +320,8 @@ class WorkRun:
     effect: str = ""
     # What its reader may do to it where it is listed (``automation_runs.listed_with_actions``).
     actions: tuple[Any, ...] = ()
+    # The record an operation is queued against, or what a read asked for reads; None for a job.
+    record: EntityLink | None = None
 
     @property
     def tone(self) -> Tone:
@@ -340,13 +346,11 @@ class WorkRun:
 
     @property
     def url(self) -> str:
-        """Its own page, for a run or a scan; "" for a job or any other
-        operation (a merge, a reconcile), which has none."""
+        """Its own page, for a run, a scan or a try of the logins; "" for a job
+        or any other operation (a merge, a reconcile), which has none."""
 
         return (
-            run_url(self.id)
-            if self.source == RUN and (operation_of(self.kind) or self.kind == OperationRequest.Action.SCAN)
-            else ""
+            run_url(self.id) if self.source == RUN and (operation_of(self.kind) or self.kind in AUTOMATION_WORK) else ""
         )
 
 
@@ -425,7 +429,7 @@ def _run_title() -> Collate:
 
 
 def _run_kind() -> Case:
-    """``capability_name`` of the run's procedure, or the action of a scan, as SQL."""
+    """``capability_name`` of the run's procedure, or any other operation's action, as SQL."""
 
     start, end = _RUN_KIND
     return Case(
@@ -445,7 +449,7 @@ def _jobs_latest() -> Exists:
 
 
 def _runs_latest() -> Exists:
-    """Where a run is its procedure's latest, or a scan its source's."""
+    """Where an operation is the latest of its action on its record: a run its procedure's, a scan its source's."""
 
     later = OperationRequest.objects.filter(
         resource=OuterRef("resource"), action=OuterRef("action"), created_at__gt=OuterRef("created_at")
@@ -473,7 +477,7 @@ def work(search: str = "") -> Combined:
 
     now = timezone.now()
     jobs = Job.objects.annotate(seen=job_seen_state(now), title=_job_title())
-    runs = seen_as_runs(OperationRequest.objects.filter(action__in=_LISTED), now).annotate(kind=_run_kind())
+    runs = seen_as_runs(OperationRequest.objects.all(), now).annotate(kind=_run_kind())
     if search:
         jobs = jobs.filter(Q(label__icontains=search) | Q(note__icontains=search))
         runs = runs.annotate(procedure=KT("input__operation"), said=KT("result__message")).filter(
@@ -493,14 +497,38 @@ def on_hosts(hosts: Iterable[str]) -> Q:
 
 
 def work_kinds() -> list[WorkKind]:
-    """Each kind of work that has run, by its latest run, A to Z by what it is
-    called: what the list is filtered by, and what failed on its last run,
-    read once for a page that asks both."""
+    """Each kind of work that has run, once by what it is called, A to Z, by
+    its latest run: what the list is filtered by, and what failed on its last
+    run, read once for a page that asks both.
 
-    return read_once("work_runs.kinds", _kinds)
+    Kinds that share a title are one kind of work to a reader (the job that
+    files a try of the logins and the tries it files), so they stand as one,
+    named by all their kinds as the filter takes several, in the worse of
+    their states."""
+
+    return read_once("work_runs.kinds", _titled)
+
+
+def _titled() -> list[WorkKind]:
+    kinds: dict[str, list[WorkKind]] = {}
+    for found in sorted(_kinds(), key=lambda found: found.kind):
+        kinds.setdefault(found.title, []).append(found)
+    return sorted(
+        (
+            WorkKind(
+                ",".join(found.kind for found in alike),
+                title,
+                next((found.state for found in alike if found.state in ENDED_BADLY), alike[0].state),
+            )
+            for title, alike in kinds.items()
+        ),
+        key=lambda found: found.title.casefold(),
+    )
 
 
 def _kinds() -> list[WorkKind]:
+    """Each kind of work that has run, by its latest run."""
+
     now = timezone.now()
     jobs = (
         Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"))
@@ -509,19 +537,20 @@ def _kinds() -> list[WorkKind]:
         .order_by()
     )
     runs = (
-        OperationRequest.objects.filter(action__in=_LISTED)
-        .annotate(seen=run_seen_state(now), title=_run_title(), named=_run_kind())
+        OperationRequest.objects.annotate(seen=run_seen_state(now), title=_run_title(), named=_run_kind())
         .filter(_runs_latest())
         .values_list("named", "title", "seen")
         .order_by()
     )
     titles = automation_adoption.playbook_titles()
-    # Two runs of a kind made in the same instant are both its latest; one names it.
-    latest = {
-        named: WorkKind(named, run_title(operation, titles) if (operation := operation_of(named)) else title, seen)
-        for named, title, seen in jobs.union(runs, all=True).order_by()
-    }
-    return sorted(latest.values(), key=lambda found: found.title.casefold())
+    latest: dict[str, WorkKind] = {}
+    for named, title, seen in jobs.union(runs, all=True).order_by():
+        # A kind asked of several records (a restart) stands as its worst latest
+        # run, and of two latest made in the same instant one names it.
+        if named not in latest or seen in ENDED_BADLY:
+            operation = operation_of(named)
+            latest[named] = WorkKind(named, run_title(operation, titles) if operation else title, seen)
+    return list(latest.values())
 
 
 def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
@@ -536,11 +565,11 @@ def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) 
     playbook worker that takes it does not report; "" while it does, or
     for anything else. ``said`` keeps each profile's, so a list asks once."""
 
-    if seen != JobState.QUEUED or operation.action not in _LISTED:
+    if seen != JobState.QUEUED or operation.action not in AUTOMATION_WORK:
         return ""
     profile = run_profile(operation)
     if profile not in said:
-        said[profile] = automation_standing(profile).cannot("", now=timezone.now())
+        said[profile] = automation_standing(profile).cannot("")
     return said[profile]
 
 
@@ -565,12 +594,20 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
     ]
 
 
+def controllers_waiting(limit: int = 50) -> list[WorkRun]:
+    """The operations the controller has to take or is taking, oldest first:
+    every action but a run or a scan, which HQ's playbook worker takes."""
+
+    waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
+    return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
+
+
 def run_of(operation_id: str, now: datetime | None = None) -> tuple[WorkRun, OperationRequest] | None:
     """The run or scan ``operation_id`` names as its page shows it, with its
     record; None for an id no listed run has."""
 
     now = now or timezone.now()
-    listed = OperationRequest.objects.filter(pk=operation_id, action__in=_LISTED).select_related("resource")
+    listed = OperationRequest.objects.filter(pk=operation_id, action__in=AUTOMATION_WORK).select_related("resource")
     found = seen_as_runs(listed, now).first()
     if found is None:
         return None
@@ -607,7 +644,7 @@ def asked_with(correlations: Iterable[str]) -> Q:
 def run_correlations() -> list[str]:
     """Each correlation id a run was asked with, A to Z."""
 
-    said = OperationRequest.objects.filter(action__in=_LISTED).values_list("input__correlation", flat=True)
+    said = OperationRequest.objects.filter(action__in=AUTOMATION_WORK).values_list("input__correlation", flat=True)
     return sorted({str(each) for each in said.distinct() if each})
 
 
@@ -674,7 +711,7 @@ def standing_of(run: WorkRun) -> Standing:
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
-    controllers = run.kind in OperationRequest.Action.values and run.kind not in _LISTED
+    controllers = run.kind in OperationRequest.Action.values and run.kind not in AUTOMATION_WORK
     waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
     return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
@@ -750,6 +787,7 @@ def _run_row(
     started, finished = operation.claimed_at, operation.completed_at
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
+        profile=run_profile(operation) if operation.action in AUTOMATION_WORK else "",
         correlation=str(asked.get("correlation") or ""),
         worker=operation.claimed_by if claimed else "",
         lease_until=operation.lease_expires_at if claimed else None,
@@ -760,7 +798,7 @@ def _run_row(
         consumers=tuple(status.get("consumers") or ()),
         # A run or a scan has a page of its own, where its record is.
         raw=""
-        if operation.action in _LISTED or not result
+        if operation.action in AUTOMATION_WORK or not result
         else json.dumps(shown_result(result), indent=2, sort_keys=True, default=str),
     )
     return WorkRun(
@@ -788,6 +826,7 @@ def _run_row(
         duration=_seconds(started, finished or (operation.lease_expires_at if lapsed else now)),
         evidence=evidence,
         effect=str((operation.resource.spec or {}).get("effect", "")),
+        record=entity_link(Kind.RESOURCE, operation.resource.key),
     )
 
 

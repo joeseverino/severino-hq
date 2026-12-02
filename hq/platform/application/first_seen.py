@@ -35,14 +35,13 @@ def _recorded() -> dict[str, datetime]:
 _looked: list[datetime] = []
 
 
-def look_due(now: datetime | None = None) -> bool:
+def look_due() -> bool:
     """Whether the last look is old enough for another. At most one read."""
 
-    now = now or timezone.now()
-    if _looked and _looked[0] <= now and not freshness(READING_KEY, _looked[0], now).due:
+    if _looked and _looked[0] <= timezone.now() and not freshness(READING_KEY, _looked[0]).due:
         return False
     found = stored(READING_KEY)
-    if found is None or freshness(READING_KEY, found.observed_at, now).due:
+    if found is None or freshness(READING_KEY, found.observed_at).due:
         return True
     _looked[:] = [found.observed_at]
     return False
@@ -59,7 +58,7 @@ def note_open(keys: Iterable[str], *, now: datetime | None = None) -> None:
     now = now or timezone.now()
     found = stored(READING_KEY)
     known = dict(found.value) if found is not None and isinstance(found.value, dict) else {}
-    watched = found is not None and not freshness(READING_KEY, found.observed_at, now).stale
+    watched = found is not None and not freshness(READING_KEY, found.observed_at).stale
     stamp = now.isoformat() if watched else None
     record(READING_KEY, {key: known.get(key, stamp) for key in keys}, observed_at=now)
     _looked[:] = [now]

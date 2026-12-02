@@ -2,14 +2,8 @@ name: Seal the withheld output
 description: >-
   Seal what a failed job withheld from its public log ($WITHHELD_DIR) for the
   operator, and upload it as the job's failure-logs artifact, which
-  `mise run failure-logs` opens.
-
-inputs:
-  job:
-    description: >-
-      The artifact's name after failure-logs-, apart for each job that can
-      fail in one run.
-    required: true
+  `mise run failure-logs` opens. The artifact is named for the job's check
+  run, which is how HQ's controller finds a failed job's own.
 
 outputs:
   sealed:
@@ -33,6 +27,6 @@ runs:
     - if: steps.seal.outputs.sealed == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: failure-logs-${{ inputs.job }}
+        name: failure-logs-${{ job.check_run_id }}
         path: failure-logs.tar.age
         retention-days: 14

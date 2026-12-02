@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from hq.domains.control_plane.observations.host import HostRehearsalRecord
 from hq.platform.core.models import ServerError
 
 from ...release_snapshots import KeptRelease, keep, rehearsed as walked
@@ -63,7 +64,9 @@ def rehearsed(kept: dict[str, tuple[dict, ...]]) -> None:
     """Each release's snapshot, keeping the pages its rehearsal drew."""
 
     for commit, pages in kept.items():
-        keep(commit, KeptRelease(measurements=walked({"pages": pages})))
+        image = f"ghcr.io/example/hq@sha256:{commit[:1] * 64}"
+        record = HostRehearsalRecord(revision=commit, image=image, result="pass", pages=pages)
+        keep(commit, KeptRelease(measurements=walked(record)))
 
 
 def hq(

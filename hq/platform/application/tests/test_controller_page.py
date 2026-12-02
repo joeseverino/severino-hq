@@ -29,7 +29,7 @@ def store(kind: str, *, age: timedelta = timedelta(0), **fields) -> None:
 
 @SWEEPS
 class ControllerPageTests(TestCase):
-    def test_work_and_reads_waiting_for_it_are_listed_and_finished_work_is_not(self):
+    def test_its_own_work_and_reads_waiting_for_it_are_listed_and_finished_or_the_workers_work_is_not(self):
         resource = declare("example-dns", "adguard.rewrite")
         asked = {
             "resource": resource,
@@ -38,6 +38,8 @@ class ControllerPageTests(TestCase):
             "requested_interface": "web",
         }
         OperationRequest.objects.create(**asked, idempotency_key="waiting")
+        # HQ's playbook worker takes a run, never the controller.
+        OperationRequest.objects.create(**{**asked, "action": "run"}, idempotency_key="worker")
         OperationRequest.objects.create(
             **asked,
             idempotency_key="finished",
@@ -49,9 +51,11 @@ class ControllerPageTests(TestCase):
 
         page = controller_page()
 
-        self.assertEqual([(work.record.identity, work.state) for work in page.queue], [("example-dns", "Waiting")])
-        self.assertEqual([read.record.kind for read in page.asked], ["adguard.rewrite"])
-        self.assertEqual(page.pending.short, "1 change and 1 refresh")
+        self.assertEqual(
+            [(work.record.identity, work.word.label) for work in page.waiting],
+            [("example-dns", "Waiting"), ("", "Waiting")],
+        )
+        self.assertEqual(page.waiting[-1].record.kind, "adguard.rewrite")
 
     def test_the_page_shows_a_controller_that_has_gone_quiet(self):
         controller_arrived(ago=timedelta(hours=26))

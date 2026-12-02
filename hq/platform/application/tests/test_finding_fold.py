@@ -1,6 +1,9 @@
 """One item per cause, each saying why: what follows from a standing finding is said beneath it."""
 
+from datetime import timedelta
+
 from django.test import SimpleTestCase
+from django.utils import timezone
 
 from hq.platform.core.testing import READER
 
@@ -64,3 +67,12 @@ class ReaderTests(SimpleTestCase):
         self.assertEqual(item["label"], "Example example-mount")
         self.assertNotIn("Example example-failed", [fact["value"] for fact in item["facts"]])
         self.assertEqual(item["consequences"], [])
+
+
+class SinceTests(SimpleTestCase):
+    def test_a_finding_stands_since_no_later_than_the_reading_that_saw_it(self):
+        read = timezone.now() - timedelta(hours=3)
+
+        found = finding("example-read", observed_at=read, since=read + timedelta(hours=2))
+
+        self.assertEqual(found.since, read)

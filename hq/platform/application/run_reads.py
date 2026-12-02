@@ -1,14 +1,14 @@
 """The runs of HQ's playbooks and the scans of their source as a readable
-resource, declared beside Jobs.
+resource, declared beside Runs.
 
-Each run says what Jobs and its own page show of it to anyone who may read
+Each run says what Runs and its own page show of it to anyone who may read
 it, and nothing more.
 """
 
 import uuid
 from collections.abc import Mapping
 from datetime import timedelta
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
@@ -17,7 +17,14 @@ from django.utils import timezone
 from hq.domains.jobs.models import Job, JobState
 
 from .answer_fields import AsRead
-from .answers.managed import AskedAt
+from .answers.managed import (
+    AskedAt,
+    ConditionPart,
+    OperationAction,
+    OperationReason,
+    RequestedActor,
+    RequestedInterface,
+)
 from .automation_runs import CORRELATION_CHARACTER, CORRELATION_LONGEST
 from .describe import Describe, listed
 from .integration_specs import DetailRead, ListFilter, ListRead, ListSort, ResourceSpec
@@ -30,12 +37,12 @@ from .tone import Tone
 from .ui import ended
 from .work_runs import (
     RunEvidence,
+    Source,
     TaskOutcome,
     WorkRun,
     asked_with,
     hydrated,
     on_hosts,
-    operation_of,
     run_correlations,
     run_hosts,
     run_of,
@@ -43,6 +50,7 @@ from .work_runs import (
     work_kinds,
 )
 lazy from . import sequence_reads
+lazy from .resource_operations import serialize_operation
 
 RUNS = "runs"
 
@@ -93,12 +101,13 @@ class StatedReading(TypedDict):
 class _Work(TypedDict):
     """What a piece of work says of itself, a job or a run."""
 
-    url: Annotated[str, Describe("Its page in HQ; empty for a job, which has none.")]
+    url: Annotated[str, Describe("Its page in HQ: a run's or a scan's; empty for a job or any other operation.")]
+    resource: Annotated[str, Describe("The key of the record an operation acts on; empty for a job.")]
     title: Annotated[str, Describe("What it is, in words.")]
     state: Annotated[
         str,
         Describe(
-            ended(f"Where it stands, as Jobs shows it: {listed(JobState.values)}") + " "
+            ended(f"Where it stands, as Runs shows it: {listed(JobState.values)}") + " "
             f"`{JobState.LOST}` is work whose worker stopped reporting."
         ),
     ]
@@ -106,7 +115,7 @@ class _Work(TypedDict):
     tone: Annotated[str, Describe(ended(f"How that state is colored: {listed(Tone)}"))]
     headline: Annotated[str, Describe("What it is doing or how it ended, in a sentence.")]
     hosts: Annotated[list[str], Describe("The machines it acts on, each by its name in HQ.")]
-    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Jobs names them.")]
+    by: Annotated[str, Describe("Who asked for it, through which door, and who approved it, as Runs names them.")]
     approved_by: Annotated[str, Describe("Who approved it; empty for work that needed no approval.")]
     approval_url: Annotated[
         str, Describe("The page of the approval `approved_by` decided; empty where no held request was decided.")
@@ -129,6 +138,9 @@ class _Evidence(TypedDict):
         str, Describe("What its playbook changes, as its record pins it, which cancelling it takes the authority of.")
     ]
     attempts: Annotated[int, Describe("How many times a worker has taken it up.")]
+    profile: Annotated[
+        str, Describe("The profile whose logins a run, scan or try of the logins plays as; empty for any other work.")
+    ]
     worker: Annotated[str, Describe("The worker running it now; empty unless one is.")]
     lease_until: Annotated[
         str | None,
@@ -146,33 +158,20 @@ class _Evidence(TypedDict):
     matched: Annotated[int, Describe("How many names it found serving the certificate it checked for.")]
 
 
-class RunRecord(_Work, _Evidence):
-    """One run whole: what Jobs says of it, and its evidence."""
-
-    operation_id: Annotated[
-        str, Describe("The run's id: the `operation.id` its command answered, which a read of one names.")
-    ]
-    playbook: Annotated[str, Describe("The id of the playbook it runs; empty for a scan.")]
-    capability: Annotated[
-        str, Describe("The command it was asked for through, by name: a playbook's, or the scan's refresh.")
-    ]
-
-    reason: Annotated[str, Describe("Why its asker asked for it; empty when they gave no reason.")]
-
-
 class WorkItem(_Work, _Evidence):
-    """One job or run as Jobs lists it, its evidence beneath."""
+    """One job or run as Runs lists it, its evidence beneath."""
 
     id: Annotated[str, Describe("Its id: a run's `operation.id`, or a job's.")]
-    source: Annotated[Literal["job", "run"], Describe("Whether it is one of HQ's own jobs or a run of automation.")]
+    source: Annotated[Source, Describe("Whether it is one of HQ's own jobs or a run of automation.")]
     kind: Annotated[
         str, Describe("What the `kind` filter names it by: a job's kind, or the command a run was asked through.")
     ]
 
 
-def _work(run: WorkRun) -> dict[str, Any]:
+def _work(run: WorkRun) -> _Work:
     return {
         "url": run.url,
+        "resource": run.record.identity if run.record is not None else "",
         "title": run.title,
         "state": run.state,
         "state_label": str(run.word.label),
@@ -192,14 +191,15 @@ def _work(run: WorkRun) -> dict[str, Any]:
     }
 
 
-def _evidence(run: WorkRun) -> dict[str, Any]:
+def _evidence(run: WorkRun) -> _Evidence:
     evidence = run.evidence
     return {
         "effect": run.effect,
         "attempts": evidence.attempts,
+        "profile": evidence.profile,
         "worker": evidence.worker,
         "lease_until": iso(evidence.lease_until),
-        # The fields a task's line on Jobs draws, whatever else the report held.
+        # The fields a task's line on Runs draws, whatever else the report held.
         "events": [{name: event.get(name, "") for name in RunTask.__annotations__} for event in evidence.events],
         "expected": evidence.expected,
         "affected": [
@@ -214,6 +214,7 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
 
     return RunEvidence(
         hosts=tuple(item["hosts"]),
+        profile=item["profile"],
         correlation=item["correlation"],
         worker=item["worker"],
         lease_until=moment(item["lease_until"]),
@@ -228,7 +229,24 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
     )
 
 
-def _item(run: WorkRun) -> dict[str, Any]:
+class OperationItem(WorkItem):
+    """One operation asked of a worker, as Runs says it, with what only an operation has."""
+
+    action: OperationAction
+    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for any other operation.")]
+    reason: OperationReason
+    requested_actor: RequestedActor
+    requested_interface: RequestedInterface
+    condition: Annotated[ConditionPart | None, Describe("The first condition its run reported holding; null for none.")]
+    result: Annotated[
+        dict[str, Any],
+        Describe("What its worker reported of its run, leaving out a certificate's file; empty until then."),
+    ]
+
+
+def work_item(run: WorkRun) -> WorkItem:
+    """A piece of work as every answer says it (``WorkItem``)."""
+
     return {
         **_work(run),
         **_evidence(run),
@@ -248,21 +266,14 @@ def get_run(run_id: str) -> dict[str, Any]:
     if found is None:
         raise RecordNotFound("No run of a playbook or scan of its source has that id.")
     run, operation = found
-    return {
-        **_work(run),
-        **_evidence(run),
-        "operation_id": run.id,
-        "playbook": operation_of(run.kind),
-        "capability": run.kind,
-        "reason": operation.reason,
-    }
+    return serialize_operation(operation, run)
 
 
 def list_work(*, query: str | None = None, limit: int = 50) -> dict[str, Any]:
     """HQ's jobs and the automation runs it queued, as one list, a page at a time."""
 
     page = page_of(work(query or ""), limit)
-    return {**page, "items": [_item(run) for run in hydrated(page["items"])]}
+    return {**page, "items": [work_item(run) for run in hydrated(page["items"])]}
 
 
 def get_work(work_id: str) -> dict[str, Any]:
@@ -274,7 +285,7 @@ def get_work(work_id: str) -> dict[str, Any]:
         found = []
     if not found:
         raise RecordNotFound("No job or run has that id.")
-    return _item(found[0])
+    return work_item(found[0])
 
 
 class WorkQuery(BoundedQuery):
@@ -319,8 +330,8 @@ def resources() -> tuple[ResourceSpec, ...]:
     return (
         ResourceSpec(
             "work",
-            "Background jobs",
-            "HQ's own jobs and the automation runs it queued, as Jobs lists them: who asked, its state, its "
+            "Runs",
+            "HQ's own jobs and every operation it queued, as Runs lists them: who asked, its state, its "
             "machines and each task's outcome.",
             Capability.READ,
             listing=ListRead(
@@ -328,16 +339,16 @@ def resources() -> tuple[ResourceSpec, ...]:
                 WorkQuery,
                 WorkItem,
                 sorts=(
-                    ListSort("failed", "Last run failed first", ("lead", "-created_at"), _failed_first),
-                    ListSort("-failed", "Last run failed last", ("-lead", "-created_at")),
+                    ListSort("failed", "Still failing first", ("lead", "-created_at"), _failed_first),
+                    ListSort("-failed", "Still failing last", ("-lead", "-created_at")),
                     *ListSort.both("-created_at", "Newest first", "Oldest first"),
-                    ListSort("title", "Job A–Z", ("title", "-created_at"), _a_to_z),
-                    ListSort("-title", "Job Z–A", ("-title", "-created_at")),
+                    ListSort("title", "Run A–Z", ("title", "-created_at"), _a_to_z),
+                    ListSort("-title", "Run Z–A", ("-title", "-created_at")),
                 ),
                 filters=(
                     ListFilter("state", "State", JobState.choices, lookup="seen"),
                     # A kind and a machine are offered where work has named them.
-                    ListFilter("kind", "Job", lambda: [(k.kind, k.title) for k in work_kinds()], pattern=_NAMES),
+                    ListFilter("kind", "Run", lambda: [(k.kind, k.title) for k in work_kinds()], pattern=_NAMES),
                     ListFilter(
                         "host", "Host", lambda: [(host, host) for host in run_hosts()], pattern=_NAMES, narrows=on_hosts
                     ),
@@ -361,8 +372,8 @@ def resources() -> tuple[ResourceSpec, ...]:
             "Every run of a playbook, and every scan of their source: its machines, who asked and approved it, "
             "its state and each task's outcome.",
             Capability.READ,
-            detail=DetailRead(get_run, RunRecord),
-            identifier="operation_id",
+            detail=DetailRead(get_run, OperationItem),
+            identifier="id",
             web_route="jobs:list",
         ),
         # Each step of a workflow links the run that holds it.

@@ -27,7 +27,7 @@ from hq.domains.control_plane.observations.host import (
     REHEARSAL_KIND,
     UNIT_KIND,
     ComposedExtension,
-    RehearsedPage,
+    HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.platform.core.models import ReleaseSnapshot
@@ -57,8 +57,8 @@ from .release_measures import (
 from .titled import Titled
 lazy from . import hq_self
 lazy from .cadence import ask
-lazy from .facts import stored_snapshots
-lazy from .findings.unit import unit_state
+lazy from .facts import kept_by, stored_snapshots
+lazy from .findings.unit import UnitState
 lazy from .hq_context.release_part import release
 
 # The operation a snapshot's audit row names, written as HQ.
@@ -147,18 +147,17 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     if fresh and running.runs_deployed:
         rehearsal = _rehearsal(running.revision, asked_at)
         if rehearsal is not None:
-            states = [unit_state(record) for record in units.records or () if isinstance(record, dict)]
+            states = [row for row in UnitState.rows(units) if row.unit]
+            record = rehearsal if isinstance(rehearsal, HostRehearsalRecord) else None
             return keep(
                 commit,
                 KeptRelease(
                     went_live_at=since,
                     subject=str(production.get("subject") or ""),
                     failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
-                    extensions=tuple(
-                        ComposedExtension.model_validate(each) for each in rehearsal.get("extensions") or ()
-                    ),
-                    pages_unread=str(rehearsal.get("reason") or ""),
-                    measurements=(*rehearsed(rehearsal), *_production(runtime, states)),
+                    extensions=record.extensions if record else (),
+                    pages_unread=record.reason if record else str(rehearsal),
+                    measurements=(*(rehearsed(record) if record else ()), *_production(runtime, states)),
                 ),
             )
     # Asked once a release: a container read older than the release still
@@ -179,25 +178,21 @@ def own_peak() -> int | None:
         return None
 
 
-def _rehearsal(revision: str, asked_at: datetime | None) -> Mapping[str, Any] | None:
+def _rehearsal(revision: str, asked_at: datetime | None) -> HostRehearsalRecord | str | None:
     """The rehearsal's record of the image stamped ``revision``, which a
     release promoted from its pull request stamps with that head rather than
     the commit deployed; else, once a read asked for at ``asked_at`` came
     back without it, why its pages were not read; else None, to wait for it."""
 
-    stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
-    records = (stored.records or ()) if stored is not None else ()
-    found = next(
-        (record for record in records if isinstance(record, dict) and record.get("revision") == revision), None
-    )
-    if found is not None:
+    if (found := kept_by(REHEARSAL_KIND, "revision", HostRehearsalRecord).get(revision)) is not None:
         return found
+    stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
     if stored is None or asked_at is None or stored.read_at <= asked_at:
         return None
-    return {"reason": f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"}
+    return f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"
 
 
-def rehearsed(rehearsal: Mapping[str, Any]) -> tuple[Measurement, ...]:
+def rehearsed(rehearsal: HostRehearsalRecord) -> tuple[Measurement, ...]:
     """What a release's rehearsal on production's copy measured: each page
     the walk drew, and its web container's memory and time to ready."""
 
@@ -206,8 +201,8 @@ def rehearsed(rehearsal: Mapping[str, Any]) -> tuple[Measurement, ...]:
             return ()
         return (Measurement(measure=measure.name, subject=subject, value=value, testbed=Testbed.REHEARSAL),)
 
-    pages = [RehearsedPage.model_validate(page).model_dump() for page in rehearsal.get("pages") or ()]
-    ready = rehearsal.get("ready_ms")
+    pages = [page.model_dump() for page in rehearsal.pages]
+    ready = rehearsal.ready_ms
     return (
         *(
             figure
@@ -223,8 +218,8 @@ def rehearsed(rehearsal: Mapping[str, Any]) -> tuple[Measurement, ...]:
             for figure in taken(measure, value, page["page"])
         ),
         *taken(PAGES, len(pages) or None),
-        *taken(MEMORY, rehearsal.get("memory_before"), BEFORE_WALK),
-        *taken(PEAK, rehearsal.get("memory_peak")),
+        *taken(MEMORY, rehearsal.memory_before, BEFORE_WALK),
+        *taken(PEAK, rehearsal.memory_peak),
         *taken(READY, ready / 1000 if ready else None),
     )
 

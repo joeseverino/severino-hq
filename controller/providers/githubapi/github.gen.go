@@ -564,6 +564,24 @@ func (e EnvironmentApprovalsState) Valid() bool {
 	}
 }
 
+// Defines values for InstallationRepositorySelection.
+const (
+	InstallationRepositorySelectionAll      InstallationRepositorySelection = "all"
+	InstallationRepositorySelectionSelected InstallationRepositorySelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the InstallationRepositorySelection enum.
+func (e InstallationRepositorySelection) Valid() bool {
+	switch e {
+	case InstallationRepositorySelectionAll:
+		return true
+	case InstallationRepositorySelectionSelected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStepsStatus.
 const (
 	JobStepsStatusCompleted  JobStepsStatus = "completed"
@@ -1035,6 +1053,39 @@ func (e ChecksListForRefParamsFilter) Valid() bool {
 	case ChecksListForRefParamsFilterAll:
 		return true
 	case ChecksListForRefParamsFilterLatest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReposCreateDeploymentStatusJSONBodyState.
+const (
+	ReposCreateDeploymentStatusJSONBodyStateError      ReposCreateDeploymentStatusJSONBodyState = "error"
+	ReposCreateDeploymentStatusJSONBodyStateFailure    ReposCreateDeploymentStatusJSONBodyState = "failure"
+	ReposCreateDeploymentStatusJSONBodyStateInProgress ReposCreateDeploymentStatusJSONBodyState = "in_progress"
+	ReposCreateDeploymentStatusJSONBodyStateInactive   ReposCreateDeploymentStatusJSONBodyState = "inactive"
+	ReposCreateDeploymentStatusJSONBodyStatePending    ReposCreateDeploymentStatusJSONBodyState = "pending"
+	ReposCreateDeploymentStatusJSONBodyStateQueued     ReposCreateDeploymentStatusJSONBodyState = "queued"
+	ReposCreateDeploymentStatusJSONBodyStateSuccess    ReposCreateDeploymentStatusJSONBodyState = "success"
+)
+
+// Valid indicates whether the value is a known member of the ReposCreateDeploymentStatusJSONBodyState enum.
+func (e ReposCreateDeploymentStatusJSONBodyState) Valid() bool {
+	switch e {
+	case ReposCreateDeploymentStatusJSONBodyStateError:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStateFailure:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStateInProgress:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStateInactive:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStatePending:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStateQueued:
+		return true
+	case ReposCreateDeploymentStatusJSONBodyStateSuccess:
 		return true
 	default:
 		return false
@@ -1538,9 +1589,13 @@ type Artifact struct {
 	// Expired Whether or not the artifact has expired.
 	Expired   bool   `json:"expired"`
 	ExpiresAt string `json:"expires_at"`
+	ID        int    `json:"id"`
 
 	// Name The name of the artifact.
-	Name        string `json:"name"`
+	Name string `json:"name"`
+
+	// SizeInBytes The size in bytes of the artifact.
+	SizeInBytes int `json:"size_in_bytes"`
 	WorkflowRun struct {
 		HeadBranch       string `json:"head_branch,omitempty"`
 		HeadRepositoryID int    `json:"head_repository_id,omitempty"`
@@ -1906,15 +1961,26 @@ type HookDeliveryItem struct {
 // Installation Installation
 type Installation struct {
 	Account Installation_Account `json:"account"`
+	AppSlug string               `json:"app_slug"`
+	HTMLURL string               `json:"html_url"`
 
 	// ID The ID of the installation.
 	ID int `json:"id"`
+
+	// Permissions Each permission the installation grants, by name, and its level.
+	Permissions map[string]string `json:"permissions"`
+
+	// RepositorySelection Describe whether all repositories have been selected or there's a selection involved
+	RepositorySelection InstallationRepositorySelection `json:"repository_selection"`
 }
 
 // Installation_Account defines model for Installation.Account.
 type Installation_Account struct {
 	union json.RawMessage
 }
+
+// InstallationRepositorySelection Describe whether all repositories have been selected or there's a selection involved
+type InstallationRepositorySelection string
 
 // InstallationToken Authentication token for a GitHub App installed on a user or org.
 type InstallationToken struct {
@@ -2491,6 +2557,9 @@ type AppsListReposAccessibleToInstallationParams struct {
 
 // ActionsListArtifactsForRepoParams defines parameters for ActionsListArtifactsForRepo.
 type ActionsListArtifactsForRepoParams struct {
+	// Name The name field of an artifact. When specified, only artifacts with this name will be returned.
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
+
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
@@ -2817,8 +2886,42 @@ type DependabotListAlertsForRepoParams struct {
 
 // ReposListDeploymentsParams defines parameters for ReposListDeployments.
 type ReposListDeploymentsParams struct {
+	// Sha The SHA recorded at creation time.
+	Sha *string `form:"sha,omitempty" json:"sha,omitempty"`
+
+	// Environment The name of the environment that was deployed to (e.g., `staging` or `production`).
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
+}
+
+// ReposCreateDeploymentJSONBody defines body for ReposCreateDeployment for application/json ContentType.
+type ReposCreateDeploymentJSONBody struct {
+	// AutoMerge Attempts to automatically merge the default branch into the requested ref, if it's behind the default branch.
+	AutoMerge *bool `json:"auto_merge,omitempty"`
+
+	// Description Short description of the deployment.
+	Description string `json:"description,omitempty"`
+
+	// Environment Name for the target deployment environment (e.g., `production`, `staging`, `qa`).
+	Environment string          `json:"environment,omitempty"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+
+	// ProductionEnvironment Specifies if the given environment is one that end-users directly interact with. Default: `true` when `environment` is `production` and `false` otherwise.
+	ProductionEnvironment bool `json:"production_environment,omitempty"`
+
+	// Ref The ref to deploy. This can be a branch, tag, or SHA.
+	Ref string `json:"ref"`
+
+	// RequiredContexts The [status](https://docs.github.com/rest/commits/statuses) contexts to verify against commit status checks. If you omit this parameter, GitHub verifies all unique contexts before creating a deployment. To bypass checking entirely, pass an empty array. Defaults to all unique contexts.
+	RequiredContexts *[]string `json:"required_contexts,omitempty"`
+
+	// Task Specifies a task to execute (e.g., `deploy` or `deploy:migrations`).
+	Task string `json:"task,omitempty"`
+
+	// TransientEnvironment Specifies if the given environment is specific to the deployment and will no longer exist at some point in the future. Default: `false`
+	TransientEnvironment bool `json:"transient_environment,omitempty"`
 }
 
 // ReposListDeploymentStatusesParams defines parameters for ReposListDeploymentStatuses.
@@ -2826,6 +2929,36 @@ type ReposListDeploymentStatusesParams struct {
 	// PerPage The number of results per page (max 100). For more information, see "[Using pagination in the REST API](https://docs.github.com/rest/using-the-rest-api/using-pagination-in-the-rest-api)."
 	PerPage *int `form:"per_page,omitempty" json:"per_page,omitempty"`
 }
+
+// ReposCreateDeploymentStatusJSONBody defines body for ReposCreateDeploymentStatus for application/json ContentType.
+type ReposCreateDeploymentStatusJSONBody struct {
+	// AutoInactive Adds a new `inactive` status to all prior non-transient, non-production environment deployments with the same repository and `environment` name as the created status's deployment. An `inactive` status is only added to deployments that had a `success` state. Default: `true`
+	AutoInactive bool `json:"auto_inactive,omitempty"`
+
+	// Description A short description of the status. The maximum description length is 140 characters.
+	Description string `json:"description,omitempty"`
+
+	// Environment Name for the target deployment environment, which can be changed when setting a deploy status. For example, `production`, `staging`, or `qa`. If not defined, the environment of the previous status on the deployment will be used, if it exists. Otherwise, the environment of the deployment will be used.
+	Environment string `json:"environment,omitempty"`
+
+	// EnvironmentURL Sets the URL for accessing your environment. Default: `""`
+	EnvironmentURL string `json:"environment_url,omitempty"`
+
+	// LogURL The full URL of the deployment's output. This parameter replaces `target_url`. We will continue to accept `target_url` to support legacy uses, but we recommend replacing `target_url` with `log_url`. Setting `log_url` will automatically set `target_url` to the same value. Default: `""`
+	LogURL string `json:"log_url,omitempty"`
+
+	// State The state of the status. When you set a transient deployment to `inactive`, the deployment will be shown as `destroyed` in GitHub.
+	State ReposCreateDeploymentStatusJSONBodyState `json:"state"`
+
+	// TargetURL The target URL to associate with this status. This URL should contain output to keep the user updated while the task is running or serve as historical information for what happened in the deployment.
+	//
+	// > [!NOTE]
+	// > It's recommended to use the `log_url` parameter, which replaces `target_url`.
+	TargetURL string `json:"target_url,omitempty"`
+}
+
+// ReposCreateDeploymentStatusJSONBodyState defines model for ReposCreateDeploymentStatusJSONBody.State.
+type ReposCreateDeploymentStatusJSONBodyState string
 
 // GitGetTreeParams defines parameters for GitGetTree.
 type GitGetTreeParams struct {
@@ -3008,6 +3141,12 @@ type ChecksCreateJSONRequestBody ChecksCreateJSONBody
 
 // ChecksUpdateJSONRequestBody defines body for ChecksUpdate for application/json ContentType.
 type ChecksUpdateJSONRequestBody ChecksUpdateJSONBody
+
+// ReposCreateDeploymentJSONRequestBody defines body for ReposCreateDeployment for application/json ContentType.
+type ReposCreateDeploymentJSONRequestBody ReposCreateDeploymentJSONBody
+
+// ReposCreateDeploymentStatusJSONRequestBody defines body for ReposCreateDeploymentStatus for application/json ContentType.
+type ReposCreateDeploymentStatusJSONRequestBody ReposCreateDeploymentStatusJSONBody
 
 // IssuesUpdateJSONRequestBody defines body for IssuesUpdate for application/json ContentType.
 type IssuesUpdateJSONRequestBody = IssuesUpdateJSONBody
@@ -3686,8 +3825,24 @@ type ClientInterface interface {
 	// ReposListDeployments performs a GET /repos/{owner}/{repo}/deployments (the `ReposListDeployments` operationId) request.
 	ReposListDeployments(ctx context.Context, owner string, repo string, params *ReposListDeploymentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ReposCreateDeploymentWithBody performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request,
+	// with any type of body and a specified content type.
+	ReposCreateDeploymentWithBody(ctx context.Context, owner string, repo string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReposCreateDeployment performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ReposCreateDeployment(ctx context.Context, owner string, repo string, body ReposCreateDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ReposListDeploymentStatuses performs a GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposListDeploymentStatuses` operationId) request.
 	ReposListDeploymentStatuses(ctx context.Context, owner string, repo string, deploymentID string, params *ReposListDeploymentStatusesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReposCreateDeploymentStatusWithBody performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request,
+	// with any type of body and a specified content type.
+	ReposCreateDeploymentStatusWithBody(ctx context.Context, owner string, repo string, deploymentID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReposCreateDeploymentStatus performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ReposCreateDeploymentStatus(ctx context.Context, owner string, repo string, deploymentID string, body ReposCreateDeploymentStatusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReposGetAllEnvironments performs a GET /repos/{owner}/{repo}/environments (the `ReposGetAllEnvironments` operationId) request.
 	ReposGetAllEnvironments(ctx context.Context, owner string, repo string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4213,9 +4368,65 @@ func (c *Client) ReposListDeployments(ctx context.Context, owner string, repo st
 	return c.Client.Do(req)
 }
 
+// ReposCreateDeploymentWithBody performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReposCreateDeploymentWithBody(ctx context.Context, owner string, repo string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposCreateDeploymentRequestWithBody(c.Server, owner, repo, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReposCreateDeployment performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ReposCreateDeployment(ctx context.Context, owner string, repo string, body ReposCreateDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposCreateDeploymentRequest(c.Server, owner, repo, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ReposListDeploymentStatuses performs a GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposListDeploymentStatuses` operationId) request.
 func (c *Client) ReposListDeploymentStatuses(ctx context.Context, owner string, repo string, deploymentID string, params *ReposListDeploymentStatusesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReposListDeploymentStatusesRequest(c.Server, owner, repo, deploymentID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReposCreateDeploymentStatusWithBody performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReposCreateDeploymentStatusWithBody(ctx context.Context, owner string, repo string, deploymentID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposCreateDeploymentStatusRequestWithBody(c.Server, owner, repo, deploymentID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReposCreateDeploymentStatus performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ReposCreateDeploymentStatus(ctx context.Context, owner string, repo string, deploymentID string, body ReposCreateDeploymentStatusJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReposCreateDeploymentStatusRequest(c.Server, owner, repo, deploymentID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4900,6 +5111,18 @@ func NewActionsListArtifactsForRepoRequest(server string, owner string, repo str
 		// styled parameters, preserving literal commas as delimiters
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
+
+		if params.Name != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "name", *params.Name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
 
 		if params.PerPage != nil {
 
@@ -6442,6 +6665,30 @@ func NewReposListDeploymentsRequest(server string, owner string, repo string, pa
 		// per the OpenAPI spec (e.g. "color=blue,black,brown").
 		var rawQueryFragments []string
 
+		if params.Sha != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "sha", *params.Sha, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Environment != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "environment", *params.Environment, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
 		if params.PerPage != nil {
 
 			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "per_page", *params.PerPage, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
@@ -6464,6 +6711,60 @@ func NewReposListDeploymentsRequest(server string, owner string, repo string, pa
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewReposCreateDeploymentRequest calls the generic ReposCreateDeployment builder with application/json body
+func NewReposCreateDeploymentRequest(server string, owner string, repo string, body ReposCreateDeploymentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReposCreateDeploymentRequestWithBody(server, owner, repo, "application/json", bodyReader)
+}
+
+// NewReposCreateDeploymentRequestWithBody constructs an http.Request for the ReposCreateDeployment method, with any body, and a specified content type
+func NewReposCreateDeploymentRequestWithBody(server string, owner string, repo string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/deployments"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6539,6 +6840,67 @@ func NewReposListDeploymentStatusesRequest(server string, owner string, repo str
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewReposCreateDeploymentStatusRequest calls the generic ReposCreateDeploymentStatus builder with application/json body
+func NewReposCreateDeploymentStatusRequest(server string, owner string, repo string, deploymentID string, body ReposCreateDeploymentStatusJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReposCreateDeploymentStatusRequestWithBody(server, owner, repo, deploymentID, "application/json", bodyReader)
+}
+
+// NewReposCreateDeploymentStatusRequestWithBody constructs an http.Request for the ReposCreateDeploymentStatus method, with any body, and a specified content type
+func NewReposCreateDeploymentStatusRequestWithBody(server string, owner string, repo string, deploymentID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "owner", owner, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "repo", repo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "deployment_id", deploymentID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/repos/" + pathParam0 + "/" + pathParam1 + "/deployments/" + pathParam2 + "/statuses"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -8012,10 +8374,30 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ReposListDeploymentsWithResponse(ctx context.Context, owner string, repo string, params *ReposListDeploymentsParams, reqEditors ...RequestEditorFn) (*ReposListDeploymentsReply, error)
 
+	// ReposCreateDeploymentWithBodyWithResponse performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReposCreateDeploymentWithBodyWithResponse(ctx context.Context, owner string, repo string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentReply, error)
+
+	// ReposCreateDeploymentWithResponse performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ReposCreateDeploymentWithResponse(ctx context.Context, owner string, repo string, body ReposCreateDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentReply, error)
+
 	// ReposListDeploymentStatusesWithResponse performs a GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposListDeploymentStatuses` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ReposListDeploymentStatusesWithResponse(ctx context.Context, owner string, repo string, deploymentID string, params *ReposListDeploymentStatusesParams, reqEditors ...RequestEditorFn) (*ReposListDeploymentStatusesReply, error)
+
+	// ReposCreateDeploymentStatusWithBodyWithResponse performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReposCreateDeploymentStatusWithBodyWithResponse(ctx context.Context, owner string, repo string, deploymentID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentStatusReply, error)
+
+	// ReposCreateDeploymentStatusWithResponse performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ReposCreateDeploymentStatusWithResponse(ctx context.Context, owner string, repo string, deploymentID string, body ReposCreateDeploymentStatusJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentStatusReply, error)
 
 	// ReposGetAllEnvironmentsWithResponse performs a GET /repos/{owner}/{repo}/environments (the `ReposGetAllEnvironments` operationId) request.
 	//
@@ -9476,6 +9858,58 @@ func (r ReposListDeploymentsReply) ContentType() string {
 	return ""
 }
 
+type ReposCreateDeploymentReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Deployment
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *struct {
+		Message string `json:"message,omitempty"`
+	}
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r ReposCreateDeploymentReply) GetJSON201() *Deployment {
+	return r.JSON201
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r ReposCreateDeploymentReply) GetJSON202() *struct {
+	Message string `json:"message,omitempty"`
+} {
+	return r.JSON202
+}
+
+// GetBody returns the raw response body bytes
+func (r ReposCreateDeploymentReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReposCreateDeploymentReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReposCreateDeploymentReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReposCreateDeploymentReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ReposListDeploymentStatusesReply struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9511,6 +9945,47 @@ func (r ReposListDeploymentStatusesReply) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReposListDeploymentStatusesReply) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReposCreateDeploymentStatusReply struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *DeploymentStatus
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r ReposCreateDeploymentStatusReply) GetJSON201() *DeploymentStatus {
+	return r.JSON201
+}
+
+// GetBody returns the raw response body bytes
+func (r ReposCreateDeploymentStatusReply) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReposCreateDeploymentStatusReply) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReposCreateDeploymentStatusReply) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReposCreateDeploymentStatusReply) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10858,6 +11333,28 @@ func (c *ClientWithResponses) ReposListDeploymentsWithResponse(ctx context.Conte
 	return ParseReposListDeploymentsReply(rsp)
 }
 
+// ReposCreateDeploymentWithBodyWithResponse performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposCreateDeploymentWithBodyWithResponse(ctx context.Context, owner string, repo string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentReply, error) {
+	rsp, err := c.ReposCreateDeploymentWithBody(ctx, owner, repo, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposCreateDeploymentReply(rsp)
+}
+
+// ReposCreateDeploymentWithResponse performs a POST /repos/{owner}/{repo}/deployments (the `ReposCreateDeployment` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposCreateDeploymentWithResponse(ctx context.Context, owner string, repo string, body ReposCreateDeploymentJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentReply, error) {
+	rsp, err := c.ReposCreateDeployment(ctx, owner, repo, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposCreateDeploymentReply(rsp)
+}
+
 // ReposListDeploymentStatusesWithResponse performs a GET /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposListDeploymentStatuses` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -10867,6 +11364,28 @@ func (c *ClientWithResponses) ReposListDeploymentStatusesWithResponse(ctx contex
 		return nil, err
 	}
 	return ParseReposListDeploymentStatusesReply(rsp)
+}
+
+// ReposCreateDeploymentStatusWithBodyWithResponse performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposCreateDeploymentStatusWithBodyWithResponse(ctx context.Context, owner string, repo string, deploymentID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentStatusReply, error) {
+	rsp, err := c.ReposCreateDeploymentStatusWithBody(ctx, owner, repo, deploymentID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposCreateDeploymentStatusReply(rsp)
+}
+
+// ReposCreateDeploymentStatusWithResponse performs a POST /repos/{owner}/{repo}/deployments/{deployment_id}/statuses (the `ReposCreateDeploymentStatus` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReposCreateDeploymentStatusWithResponse(ctx context.Context, owner string, repo string, deploymentID string, body ReposCreateDeploymentStatusJSONRequestBody, reqEditors ...RequestEditorFn) (*ReposCreateDeploymentStatusReply, error) {
+	rsp, err := c.ReposCreateDeploymentStatus(ctx, owner, repo, deploymentID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReposCreateDeploymentStatusReply(rsp)
 }
 
 // ReposGetAllEnvironmentsWithResponse performs a GET /repos/{owner}/{repo}/environments (the `ReposGetAllEnvironments` operationId) request.
@@ -11964,6 +12483,41 @@ func ParseReposListDeploymentsReply(rsp *http.Response) (*ReposListDeploymentsRe
 	return response, nil
 }
 
+// ParseReposCreateDeploymentReply parses an HTTP response from a ReposCreateDeploymentWithResponse call
+func ParseReposCreateDeploymentReply(rsp *http.Response) (*ReposCreateDeploymentReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReposCreateDeploymentReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Deployment
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest struct {
+			Message string `json:"message,omitempty"`
+		}
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseReposListDeploymentStatusesReply parses an HTTP response from a ReposListDeploymentStatusesWithResponse call
 func ParseReposListDeploymentStatusesReply(rsp *http.Response) (*ReposListDeploymentStatusesReply, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -11984,6 +12538,32 @@ func ParseReposListDeploymentStatusesReply(rsp *http.Response) (*ReposListDeploy
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReposCreateDeploymentStatusReply parses an HTTP response from a ReposCreateDeploymentStatusWithResponse call
+func ParseReposCreateDeploymentStatusReply(rsp *http.Response) (*ReposCreateDeploymentStatusReply, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReposCreateDeploymentStatusReply{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest DeploymentStatus
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	}
 

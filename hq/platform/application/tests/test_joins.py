@@ -92,11 +92,12 @@ EDGE = (
         "expires_on": SOON,
     },
 )
-PAGES = {
+WORKER = {
     "connection_ref": CLOUDFLARE,
     "name": "example-site",
-    "subdomain": "example-site.pages.dev",
     "domains": ["example.com"],
+    "on_workers_dev": True,
+    "subdomain": "example-account",
 }
 ACCESS = {
     "connection_ref": CLOUDFLARE,
@@ -114,7 +115,7 @@ TUNNEL = {
 
 
 def estate():
-    """A zone with two edge certificates, a Pages project, an Access app and a tunnel."""
+    """A zone with two edge certificates, a Worker, an Access app and a tunnel."""
 
     declare("example-com", ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE})
     store(ZONE_KIND, {"zone": "example.com", "connection_ref": CLOUDFLARE})
@@ -124,17 +125,17 @@ def estate():
         *(
             {"zone": "example.com", "name": name, "record_type": "CNAME", "content": content, "proxied": True, "ttl": 1}
             for name, content in (
-                ("example.com", "example-site.pages.dev"),
+                ("example.com", "example-site.example-account.workers.dev"),
                 ("admin.example.com", "example-access.example.net"),
                 ("app.example.com", "example-tunnel.example.net"),
             )
         ),
     )
-    declare_record("apex", "example.com", "CNAME", "example-site.pages.dev")
+    declare_record("apex", "example.com", "CNAME", "example-site.example-account.workers.dev")
     declare_record("admin", "admin.example.com", "CNAME", "example-access.example.net")
     declare_record("app", "app.example.com", "CNAME", "example-tunnel.example.net")
     store("cloudflare.edge_certificate", *EDGE)
-    store("cloudflare.pages_project", PAGES)
+    store("cloudflare.worker", WORKER)
     store("cloudflare.access_app", ACCESS)
     store("cloudflare.tunnel", TUNNEL)
 
@@ -199,12 +200,12 @@ class DomainCardTests(TestCase):
     def services_card(self):
         return next(i for i in self.zone.insights if i.label == "Services")
 
-    def test_the_pages_project_serving_the_apex_is_named(self):
+    def test_the_worker_serving_the_apex_is_named(self):
         card = self.services_card()
 
         ((label, (link,)),) = card.links
         self.assertEqual((label, link.label), ("Served by", "example-site"))
-        self.assertEqual(self.relationships().labels("Served by Pages project"), ("example-site",))
+        self.assertEqual(self.relationships().labels("Runs on Worker"), ("example-site",))
 
     def test_access_apps_protecting_names_in_the_zone_are_related(self):
         self.assertEqual(self.relationships().labels("Behind Access"), ("Admin",))
@@ -383,7 +384,7 @@ class ServiceColumnTests(TestCase):
 
         self.assertEqual([item.label for item in facet.readings], ["Edge certificate"])
 
-    def test_runs_on_names_the_pages_project(self):
+    def test_runs_on_names_the_worker(self):
         self.assertIn("example-site", self.services()["example.com"].origin.headline)
 
     def test_a_documentation_address_is_parked(self):

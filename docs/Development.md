@@ -172,7 +172,7 @@ open the second's link with `127.0.0.1` in place of `localhost`.
 does the same for a scratch server. A scan HQ asks for, once a reading of
 the repositories finds the source's branch moved, is then claimed, its commit
 can be adopted, and a run is claimed, run by ansible-playbook and reported
-with each task's outcome, on the machine page and in Jobs. Without
+with each task's outcome, on the machine page and in Runs. Without
 `--runner`, a scratch server's scan or run stays queued.
 
 The server serves the bridge as the image does (`SEVERINO_BRIDGE_SOCKET`,
@@ -1341,6 +1341,13 @@ page that answers anything but 200 fails the run. A query rides on the page's na
 (`'search/?q=docker'`, `'control_plane:containers?q=hq'`), on any page the
 server answers, so a page drawn from its query (Command Center's results, a
 filtered list) is a name like any other.
+
+A page named `demo/<path>` is the saved demo's: the task builds the seed's demo
+first (`demo:build`, which does nothing while the site is newer than its
+sources) and the look asks every file of the page from that site served as
+`browser:demo` serves it, so a check judges what a visitor of the published
+demo draws, its policy and scripts included. `mise run dev:look demo/all`
+looks at each page `browser:demo` loads.
 
 A look of many pages (`all`) is split among processes, each with its own
 browser and a copy of the test database, its pages dealt as CI deals a

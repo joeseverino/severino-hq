@@ -23,7 +23,7 @@ from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
 from .containers.words import named
 from .entity_links import EntityLink
-from .github_estate import PullCheck, PullChecks, Repository, pull_checks, repositories
+from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
 from .images import ImageRef
 from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
@@ -42,14 +42,14 @@ lazy from .app_update_approval import (
 )
 lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing, open_target
-lazy from .asks import FAILED, IDLE, Standing
+lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
 lazy from .findings.model import Fact
 lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
-lazy from .sequences import PERSON, Sequence
+lazy from .sequences import Sequence
 
 if TYPE_CHECKING:
     from .dependency_updates import Branch
@@ -123,7 +123,7 @@ class AppUpdate:
     # Whether HQ read every file GitHub says it changes.
     whole: bool
     # Each check on its head as its last run stands, or as GitHub told HQ
-    # since (``Repository.pull_check_runs``).
+    # since (``github_estate.pull_check_runs``).
     check_runs: tuple[PullCheck, ...] = ()
 
     @property
@@ -271,8 +271,10 @@ def _app(path: str) -> str:
 def _app_updates() -> tuple[AppUpdate, ...]:
     running = containers()
     found = []
-    for _name, repository in sorted(repositories().items()):
-        checks = repository.pull_check_runs()
+    updating = {name: repository for name, repository in sorted(repositories().items()) if repository.update_pulls}
+    told = pull_check_runs(updating)
+    for name, repository in updating.items():
+        checks = told.get(name, {})
         for pull in sorted(repository.update_pulls, key=lambda pull: -pull.number):
             for change in pull.apps or ():
                 app = str(change.get("app") or "")
@@ -425,6 +427,8 @@ class UpdateState:
     said: str = ""
     # Held because no one adopted playbook applies it: the Playbooks page's step.
     adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as.
+    login: bool = False
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
@@ -440,16 +444,6 @@ class UpdateState:
         """Its press, while nothing holds it back and the step it takes is the person's next."""
 
         return None if self.reason or self.flow.next is None else self.action
-
-    @property
-    def at_work(self) -> bool:
-        """Whether HQ is moving it now, or moved it: nothing is asked of
-        anyone. So it is once the person's steps are done and none failed,
-        or while the one they pressed is under way."""
-
-        flow, at = self.flow, self.flow.at
-        ended = flow.next is None and (at is None or at.standing.state != FAILED)
-        return bool(flow.steps) and (ended or (at is not None and at.by == PERSON and at.live))
 
     @property
     def flow(self) -> Sequence:
@@ -518,6 +512,19 @@ def update_state(item: Container) -> UpdateState:
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
 
 
+def has_update(item: Container, state: UpdateState | None = None) -> bool:
+    """Whether ``item`` has an update, as its finding raises it and every
+    count of updates counts it: for an image built on its host, a pull request
+    that changes it or a merge its host has not built; for a pulled one, a
+    move its plan recommends. ``state`` is ``update_state(item)`` where the
+    caller holds it."""
+
+    state = state or update_state(item)
+    if item.standing.built_here:
+        return state.kind in (UpdateKind.OPEN, UpdateKind.MERGED)
+    return state.plan is not None and state.plan.recommended
+
+
 def _move(item: Container, plan: Plan | None) -> str:
     """``2.16.0 to 2.17.1``: from what runs to the version ``plan`` moves it to, "" where none."""
 
@@ -537,7 +544,11 @@ def _decided(
 ) -> UpdateState:
     """A state whose press runs while ``approval`` holds nothing back."""
 
-    held = {"reason": approval.held, "adopt": approval.adopt} if approval.held else {"said": approval.said}
+    held = (
+        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login}
+        if approval.held
+        else {"said": approval.said}
+    )
     return UpdateState(kind, move, words, action, **held, **of)
 
 

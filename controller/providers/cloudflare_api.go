@@ -20,7 +20,6 @@ import (
 const (
 	cloudflarePerPage        = 100 // default and maximum page size
 	cloudflareAccountPerPage = 50  // account lists
-	cloudflarePagesPerPage   = 10  // Pages projects, which answer at most 10
 	cloudflareMaxPages       = 50
 	cloudflareMaxCursorPages = 200
 )

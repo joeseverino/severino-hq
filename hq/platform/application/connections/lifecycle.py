@@ -8,10 +8,14 @@ Every surface that says how a connection stands reads it from
 from collections.abc import Mapping
 from typing import Any
 
+lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
+
 from ..freshness import OUT_OF_DATE, freshness
 from ..projection import read_once
 from ..references import Kind
 from ..tone import Tone, TonedChoices
+lazy from ..automation_logins import refusing_machines
+lazy from ..locate import host_of, machines_index
 lazy from .credential_sight import credential_refusals
 lazy from .rows import connection_rows
 
@@ -92,18 +96,44 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
     since the credential still reads the rest."""
 
     def build() -> dict[tuple[str, str], Lifecycle]:
-        refused = credential_refusals()
+        refused, logins = credential_refusals(), _refusing_logins()
         return {
             (row.controller_id, row.connection_ref): standing(
                 probed(reachable=row.reachable, was_probed=row.probed),
                 stale=freshness(row.provider, row.reported_at or row.observed_at).stale,
                 unreported=row.unreported_at is not None,
-                refused=row.provider in refused,
+                refused=row.provider in refused or row.connection_ref in logins,
             )
             for row in connection_rows()
         }
 
     return read_once("connections.standings", build)
+
+
+def _refusing_logins() -> frozenset[str]:
+    """Each connection that logs in to a machine refusing a login a playbook
+    runs as there, by ref: the connection to that machine is only as good as
+    the weakest login HQ needs of it."""
+
+    named = refusing_machines()
+    if not named:
+        return frozenset()
+    # The address index, never the machine catalog: the catalog reads how
+    # each connection stands, which reads this.
+    index = machines_index()
+    machines = {index.resolve(name) or name for name in named}
+    return frozenset(
+        row.connection_ref
+        for row in connection_rows()
+        if row.provider in LOGS_IN and (index.resolve(row.endpoint) or host_of(row.endpoint)) in machines
+    )
+
+
+def refusal(connection: Any) -> str:
+    """Why a connection stands refused: its provider's words, else the
+    playbook login its machine refused (``_refusing_logins``)."""
+
+    return credential_refusals().get(connection.provider) or "Its machine refuses a playbook's login"
 
 
 def connection_standing(connection: Any) -> Lifecycle:

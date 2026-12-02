@@ -35,17 +35,18 @@ from . import agent_access
 from .adoption import manages_through, observes_only
 from .conditions import DRIFTED, PROBLEMS, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import read_as, read_since, strike_removed
+from .inventory import keep_stated, read_as, read_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
+lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .derivations import present
+lazy from .derivations import clock
 lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
@@ -71,6 +72,9 @@ class ControllerReport:
     stated: dict[str, Any] | None = None
     # How a run ended (``RunOutcome``); every run reports one, nothing else does.
     outcome: dict[str, Any] | None = None
+    # What each login a try of a playbook's logins tried found
+    # (``AutomationLoginRecord``); no other operation reports any.
+    logins: list[dict[str, Any]] | None = None
 
 
 def _confirm_delivery_targets(resource: ManagedResource, status: dict[str, Any]) -> None:
@@ -319,7 +323,7 @@ def _repairs(controller_id: str, now) -> list[str]:
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
-    now = present()
+    now = clock()
     automatic = enabled_controller_actions(automatic_only=True)
     by_kind: dict[str, list[str]] = {}
     for kind, action in automatic:
@@ -387,8 +391,8 @@ def waiting_profiles(profiles: tuple[str, ...], *, capabilities: tuple[tuple[str
     workers. Work whose lease ran out is put back first, as before a claim."""
 
     release_lapsed(timezone.now())
-    queued = _claimable(capabilities, None).order_by().values_list("action", "resource__spec__privilege").distinct()
-    due = {claimant(action, privilege) for action, privilege in queued}
+    queued = _claimable(capabilities, None).order_by().values_list("resource__spec__privilege", flat=True).distinct()
+    due = {claimant(privilege) for privilege in queued}
     return [profile for profile in profiles if profile in due]
 
 
@@ -455,9 +459,17 @@ def claim_next_operation(
                 "updated_at",
             )
         )
+    # What its workflow asks for as it starts is a side effect of the claim,
+    # run once the claim commits, so nothing it raises takes the claim back.
+    transaction.on_commit(partial(_started, operation), robust=True)
     result = _pending(operation, claimed=True)
     result.update(contract)
     return result
+
+
+def _started(operation: OperationRequest) -> None:
+    with own_operation(operation):
+        follow(operation, started=True)
 
 
 def _next_resolvable(operations):
@@ -630,16 +642,21 @@ def report_operation(
             raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
     scan = operation.action == OperationRequest.Action.SCAN
+    tries = operation.action == OperationRequest.Action.TRY_LOGINS
     if report.catalog is not None and not scan:
-        raise ValueError("Only a scan reports the playbooks it found.")
-    if scan and report.status:
-        raise ValueError("A scan reports the playbooks it found, never a status for its record.")
-    if scan and report.success and report.catalog is None:
-        raise ValueError("A scan that succeeded reports the playbooks it found.")
+        raise ValueError("Only a scan of the playbooks' source reports the playbooks it found.")
+    if report.logins is not None and not tries:
+        raise ValueError("Only a try of a playbook's logins reports what each login found.")
+    if (scan or tries) and report.status:
+        raise ValueError("A scan or a try of the logins reports what it found, never a status for its record.")
+    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is None:
+        raise ValueError("A scan or a try of the logins that succeeded reports what it found.")
 
     with own_operation(operation):
         if run:
             return _settle_run(operation, report)
+        if tries:
+            return _settle_logins(operation, report)
         if scan:
             return _settle_scan(operation, report)
         return _settle_report(operation, report)
@@ -697,8 +714,9 @@ def _stated_bytes(stated: dict[str, Any]) -> int:
 
 
 def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
-    """Record how a run ended, as evidence on the run alone, struck of
-    secrets, beside the tasks its renewals held (``renew_operation``).
+    """Record how a run ended, as evidence on the run, struck of secrets,
+    beside the tasks its renewals held (``renew_operation``), and keep each
+    reading it stated that a run reads (``inventory.keep_stated``).
 
     What its playbook stated is struck again here, so one built outside a
     request holds no secret either.
@@ -710,6 +728,7 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
         result[LEFT_OUT] = report.message
     if report.stated:
         result["stated"] = struck(report.stated, declared_names())[0]
+        keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
     ending = (report.outcome or {}).get("ending")
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:
@@ -729,6 +748,15 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
     if report.catalog is not None:
         result["proposal"] = propose(operation, report.catalog).pk
     _finish(operation, report, result)
+    return {"ok": True, "operation": serialize_operation(operation)}
+
+
+def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
+    """Store what a try of the logins found, as the reading of them, and record how it ended."""
+
+    if report.logins is not None:
+        record_logins(operation, report.logins)
+    _finish(operation, report, {"message": report.message, "conditions": report.conditions})
     return {"ok": True, "operation": serialize_operation(operation)}
 
 

@@ -4,7 +4,9 @@
 What HQ knows of the controller from what it left behind: when it last
 connected, what it read and when, when it reads next, and the changes waiting
 for it, under the open problems about it and the listener (`problems`).
-Nothing here asks it anything.
+Nothing here asks it anything. What waits is drawn again as the estate
+changes, and each reading's row is where a link to that reading leads
+(`sight_part.readings_url`).
 {% endcomment %}
 {% include "partials/_problems.html" with problems=problems only %}
 {% with standing=controller.standing %}
@@ -33,7 +35,6 @@ Nothing here asks it anything.
     {% elif controller.overdue %}{% list kind="dots" %}<li>{{ controller.oldest.sight.label }}</li><li>{% include "partials/_reading_age.html" with at=controller.oldest.sight.tried_at only %}</li>{% endlist %}<small>{{ controller.cadence }}.</small>
     {% elif controller.sweep_due or controller.next_sweep_at %}<small>{{ controller.cadence }}.</small>{% endif %}
   {% endfact %}
-  {% fact "Pending" icon="layers" value=controller.pending %}
 {% endfacts %}{% endcard %}
 {% comment %}
 Never run: what the controller is, and how to start it and see why it has not
@@ -51,17 +52,16 @@ arrived, from the unit HQ ships (deploy/systemd/severino-hq-controller.*).
 {% endif %}
 {% endwith %}
 
-{% if controller.waiting %}
-{% section "Pending" counts=controller.waiting %}
-  {% data_table pending %}
+{% section "Pending" counts=controller.waiting id="pending" data_fragment_live="estate" %}
+  {% data_table pending empty="Nothing pending." %}
 {% endsection %}
-{% endif %}
 
 {% if controller.standing.known %}
-{% section "Readings" counts=sight.rows %}
+{% section "Readings" counts=sight.rows id=sight.anchor %}
   {% if not sight.absent %}
   {% data_table sight.table %}
   {% endif %}
+  {% if sight.unconnected %}{% muted element="p" %}Not connected: {% listed sight.unconnected kind="words" mark="." %} <a href="{% url 'control_plane:connections' %}">Connections</a>{% endmuted %}{% endif %}
 {% empty %}{{ sight.absent|or_empty }}
 {% endsection %}
 {% endif %}

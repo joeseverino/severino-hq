@@ -186,7 +186,7 @@ func TestCaddySkippedHostIsAFailedStep(t *testing.T) {
 	for _, failure := range r.Commands.StepFailures() {
 		steps = append(steps, failure.Step+": "+failure.Reason)
 	}
-	want := []string{"SSH routes for down: exit 255", "SSH routes for odd: config did not decode"}
+	want := []string{"SSH routes for down: exit 255: refused", "SSH routes for odd: config did not decode"}
 	if !slices.Equal(steps, want) {
 		t.Fatalf("steps %v", steps)
 	}

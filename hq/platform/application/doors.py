@@ -49,9 +49,12 @@ DOORS = {
 @cache
 def _machinery() -> dict[tuple[str, str], str]:
     """HQ's own machinery, by the name it acts under and its door, as it reads
-    in place of both: its door would only name it again."""
+    in place of both: its door would only name it again. It acts through its
+    own door, or inside HQ as the principal its work binds
+    (``internal_principal``), and reads alike through either."""
 
-    return {(CONTROLLER, CONTROLLER_INTERFACE): "HQ's controller", (SCHEDULER, JOB_INTERFACE): "HQ's schedule"}
+    own = {CONTROLLER: ("HQ's controller", CONTROLLER_INTERFACE), SCHEDULER: ("HQ's schedule", JOB_INTERFACE)}
+    return {(actor, door): name for actor, (name, its) in own.items() for door in (its, INTERNAL_INTERFACE)}
 
 
 def interface_label(interface: str) -> str:

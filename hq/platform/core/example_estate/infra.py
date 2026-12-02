@@ -3,6 +3,8 @@ the connections HQ reads them through."""
 
 from datetime import timedelta
 
+from django.db.models import Q
+from django.utils import timezone
 from django.utils.timezone import localtime
 
 from hq.domains.control_plane.models import (
@@ -18,12 +20,19 @@ from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.platform.application import cadence
+from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY
-from hq.platform.application.inventory import keep
+from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
+from hq.platform.application.references import Kind
 from hq.platform.application.report_testing import report_connections
 lazy from hq.platform.application.capabilities import run_capability
-lazy from hq.platform.application.controller import ControllerReport, claim_next_operation, report_operation
+lazy from hq.platform.application.controller import (
+    ControllerReport,
+    claim_next_operation,
+    report_operation,
+    schedule_automatic_operations,
+)
 lazy from hq.platform.application.security import web_principal
 
 from . import doors, network, work
@@ -114,15 +123,15 @@ def declare():
             spec={"connection_ref": ref, "name": CERTIFICATE, "certificate_resource": CERTIFICATE, **place},
         )
     network.declare_zone()
-    _observe_everything()
+    _observe(ManagedResource.objects.all())
 
 
 def _route(hostname, port):
     return {"domain_names": [hostname], "forward_scheme": "http", "forward_host": LAN, "forward_port": port}
 
 
-def _observe_everything():
-    """One sweep read every declaration just now, and found it as declared.
+def _observe(declared):
+    """One sweep read each of ``declared`` just now, and found it as declared.
 
     The certificate also carries what its last issue reported."""
 
@@ -133,7 +142,7 @@ def _observe_everything():
             "not_before": (now() + CERTIFICATE_EXPIRES - timedelta(days=90)).isoformat(),
         }
     }
-    for record in ManagedResource.objects.all():
+    for record in declared:
         ManagedResource.objects.filter(pk=record.pk).update(
             last_observed_at=now(),
             generation=1,
@@ -150,6 +159,48 @@ def certificate_expires_in(days: int) -> None:
     issued = {"not_after": expires.isoformat(), "not_before": (expires - timedelta(days=90)).isoformat()}
     certificate = ManagedResource.objects.filter(key=CERTIFICATE)
     certificate.update(status={**certificate.get().status, **issued})
+
+
+def certificate_renewal(ended: str) -> None:
+    """The certificate HQ issues, 20 days from expiring, its renewal queued by
+    the controller as its window opened and left as ``ended`` says: taken
+    (``renewing``), taken and never reported until 5 days are left
+    (``renewal-stuck``), or reported failed (``renewal-failed``) or ``renewed``."""
+
+    certificate_expires_in(20)
+    with doors.controller("schedule"):
+        scheduled = schedule_automatic_operations(CONTROLLER)["scheduled"]
+    if not scheduled:
+        raise RuntimeError("The estate's certificate renewal was not queued.")
+    with doors.controller("claim"):
+        claimed = claim_next_operation(CONTROLLER, capabilities=(("tls.certificate", "renew"),))["operation"]
+    if claimed is None:
+        raise RuntimeError("The estate's certificate renewal was not claimed.")
+    if ended == "renewal-stuck":
+        certificate_expires_in(5)
+    if ended in ("renewing", "renewal-stuck"):
+        return
+    record = ManagedResource.objects.get(key=CERTIFICATE)
+    if ended == "renewed":
+        expires = now() + timedelta(days=90)
+        status = {**record.status, "not_after": expires.isoformat(), "not_before": now().isoformat()}
+        ready = [{"type": READY, "status": True, "reason": "Renewed", "message": ""}]
+        report = ControllerReport(success=True, observed_generation=record.generation, status=status, conditions=ready)
+    else:
+        said = "DNS-01 challenge for example.com failed: the TXT record was not found."
+        report = ControllerReport(success=False, observed_generation=record.generation, message=said)
+    with doors.controller("report"):
+        report_operation(claimed["id"], report, controller_id=CONTROLLER)
+
+
+def certificate_not_saved() -> None:
+    """The certificate HQ issues, its last pass refused by the vault item it writes its facts to."""
+
+    target = "onepassword-certificate-target"
+    said = f"1Password write for {target}: exit 1: [ERROR] invalid JSON provided"
+    certificate = ManagedResource.objects.filter(key=CERTIFICATE)
+    facts = [{"target": target, "written": False, "detail": said}]
+    certificate.update(status={**certificate.get().status, "published_facts": facts})
 
 
 def _answering(ref, provider, endpoint, detail, reaches=()):
@@ -222,6 +273,14 @@ def unreached():
     )
 
 
+# Left to point out once the estate is settled (``LEFT_ON_PURPOSE`` in
+# ``__init__``): the certificate whose renewal has not run, and on the edge
+# the package source a release upgrade disabled and the security upgrades
+# waiting since.
+LEFT_ON_PURPOSE = (
+    (RENEWAL_DUE.rule, Kind.CERTIFICATE.of(CERTIFICATE), CERTIFICATE),
+    *((rule, Kind.MACHINE.of(EDGE)) for rule in ("package-source-disabled", "security-upgrades-waiting")),
+)
 # What the edge machine runs, and the names its Caddy hands to it or answers itself.
 EDGE_CONTAINER = "uptime-kuma"
 EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
@@ -248,6 +307,7 @@ def edge():
         kind="portainer.container",
         spec={"connection_ref": PORTAINER, "host": EDGE, "name": EDGE_CONTAINER},
     )
+    _observe(ManagedResource.objects.filter(Q(kind="caddy.route", spec__connection_ref=EDGE) | Q(spec__host=EDGE)))
     store(
         "caddy.route",
         *(
@@ -289,6 +349,38 @@ def edge():
         },
     )
     _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
+    # Two weeks after a release upgrade disabled its agent's package source:
+    # the agent's update job failing on it, and security upgrades waiting.
+    stated_health(
+        EDGE,
+        journal_errors=3,
+        journal_errors_by_unit={"example-agent-update.service": 3},
+        units_failed=["example-agent-update.service"],
+        upgrades_waiting=14,
+        security_upgrades=5,
+        sources_disabled=["example-agent.sources.disabled"],
+    )
+
+
+def stated_health(machine, **said):
+    """What the daily runs of the host health playbook stated of ``machine``
+    a day and two hours ago, and two hours ago: up two weeks with its clock
+    kept, and what ``said`` adds."""
+
+    record = {
+        "journal_errors": 0,
+        "journal_errors_by_unit": {},
+        "units_failed": [],
+        "upgrades_waiting": 0,
+        "security_upgrades": 0,
+        "sources_disabled": [],
+        "clock_synchronized": True,
+        "ntp_enabled": True,
+        "uptime_seconds": 14 * 86400,
+        **said,
+    }
+    for ago in (timedelta(days=1, hours=2), timedelta(hours=2)):
+        keep_stated({machine: {"host.health": [record]}}, read_at=timezone.now() - ago)
 
 
 # Two host-network containers on the machine started only on demand, each
@@ -425,6 +517,9 @@ def host():
     }
     store("host.reboot", restart)
     store("host.edge_reboot", {"connection_ref": SSH, **restart})
+    # The machine's units are the controller's to judge; the playbook's
+    # reading of it says what else it found.
+    stated_health(MACHINE, upgrades_waiting=3)
 
     # A root a build has all but filled, beside a roomy boot partition.
     store(

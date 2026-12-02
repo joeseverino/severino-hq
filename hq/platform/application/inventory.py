@@ -26,8 +26,8 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import (
-    OBSERVATION_KINDS,
     PROVIDERS,
+    STORED_KINDS,
     observation,
     read_spec,
     record_spec,
@@ -105,9 +105,12 @@ def record_inventory(
     observed_at = _read_at(controller_id)
     stored = []
     summary: dict[str, dict[str, Any]] = {}
+    # A reading since removed leaves its last snapshot, which every reader of
+    # the stored snapshots would show as current.
+    ProviderInventory.objects.exclude(kind__in=STORED_KINDS).delete()
     # Each member is read as the type the contract gives it.
     for kind, report in sorted(payload.items()):
-        if kind not in PROVIDERS and kind not in OBSERVATION_KINDS:
+        if kind not in STORED_KINDS:
             # A controller ahead of this HQ. Ignored rather than rejected: the
             # rest of the sweep is still true, and refusing it would make a
             # controller upgrade take the whole inventory down.
@@ -151,20 +154,28 @@ def _record_carried(kind: str, report: dict[str, Any], controller_id: str, obser
 
 
 @transaction.atomic
-def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, failed: str = "") -> None:
+def keep(
+    kind: str, key: str | tuple[str, ...], record: Mapping[str, Any], *, read_at: datetime, failed: str = ""
+) -> None:
     """Store one subject's record of a reading kept per subject (one machine,
-    one address), named by its ``key`` field, beside the others' records.
+    one address, one login), named by its ``key`` field or fields, beside the
+    others' records.
 
     ``failed`` is why this read did not answer. The row keeps the moment of
     the last read that did, and is unreadable only while none has, so one
     subject failing never hides the others' records.
     """
 
-    found, refused = OBSERVATIONS[kind].clean([{**record, "read_at": read_at.isoformat()}])
+    reading = OBSERVATIONS[kind]
+    found, refused = reading.clean([{**record, "read_at": read_at.isoformat()}])
     if refused:
         raise ValueError(f"A {kind} record is not the shape its reading declares.")
+    fields = (key,) if isinstance(key, str) else key
+    subject = tuple(found[0].get(field) for field in fields)
     row = ProviderInventory.objects.filter(kind=kind).first()
-    others = [held for held in (row.records if row else ()) if held.get(key) != found[0][key]]
+    if reading.from_last is not None:
+        found = reading.from_last(row.records if row else (), found)
+    others = [held for held in (row.records if row else ()) if tuple(held.get(field) for field in fields) != subject]
     answered = {"observed_at": read_at} if not failed else {}
     reachable = not failed or (row is not None and row.observed_at is not None)
     ProviderInventory.objects.update_or_create(
@@ -177,6 +188,27 @@ def keep(kind: str, key: str, record: Mapping[str, Any], *, read_at: datetime, f
             **answered,
         },
     )
+
+
+def keep_stated(readings: Mapping[str, Mapping[str, Any]], *, read_at: datetime) -> None:
+    """Keep each reading a run stated whose kind a run reads (``read_by``
+    "run"), one record per machine, named by the machine's name in the run.
+
+    A run states only of its own machines (``controller._hold_stated``), so
+    a worker misstates only the machines of the runs it claims, and only the
+    kinds a run reads. A record its kind's schema refuses is left out, never
+    kept as a zero.
+    """
+
+    for machine, kinds in readings.items():
+        for kind, records in kinds.items():
+            reading = OBSERVATIONS.get(kind)
+            if reading is None or reading.read_by != "run":
+                continue
+            for record in records:
+                held = {**record, "machine": machine}
+                if not reading.clean([held])[1]:
+                    keep(kind, "machine", held, read_at=read_at)
 
 
 def _record_report(kind: str, report: dict[str, Any], controller_id: str, observed_at: datetime) -> ProviderInventory:

@@ -32,10 +32,9 @@ from .ui import DomainOverview
 from .workflow_contracts import ActionLink
 lazy from . import derived_reads, machines, zones
 lazy from .answers.estate import EstateFigure
-lazy from .certificate_renewal import renewing
-lazy from .connections.catalog import connection_total
-lazy from .connections.credential_sight import credential_refusals
-lazy from .connections.lifecycle import connection_standing
+lazy from .certificate_renewal import RENEWALS
+lazy from .connections.catalog import ConnectionTotal, connection_total
+lazy from .connections.lifecycle import connection_standing, refusal
 lazy from .connections.rows import connection_rows
 lazy from .facts import Subject, inventory_about, readings
 lazy from .machines import MachineState, in_states
@@ -139,7 +138,7 @@ def _estate() -> Estate:
         domains=domains,
         connections=connection_states(),
         registrations=_registrations(domains),
-        renewals=renewing(),
+        renewals=tuple(RENEWALS.now().values()),
         missed=tuple(item for item in edge_certificates(domains, hostnames) if item.days <= WARN_DAYS.value),
     )
 
@@ -155,7 +154,7 @@ def _connections() -> tuple[ConnectionState, ...]:
     for row in connection_rows():
         state = connection_standing(row)
         if state in _TROUBLED:
-            detail = credential_refusals()[row.provider] if state == Lifecycle.REVOKED else row.detail
+            detail = refusal(row) if state == Lifecycle.REVOKED else row.detail
             found.append(ConnectionState(row.connection_ref, state, detail))
     return tuple(sorted(found, key=lambda item: item.ref))
 
@@ -269,20 +268,23 @@ def cards(*, principal: Principal) -> tuple[dict[str, Any], ...]:
                     ),
                 }
             )
-    if total := connection_total(principal=principal):
+    if (total := connection_total(principal=principal)).total:
         found.append(_connections_card(estate, total))
     return tuple(found)
 
 
-def _connections_card(estate: Estate, total: int) -> dict[str, Any]:
-    """Every connection, like machines and services; one with a problem says which."""
+def _connections_card(estate: Estate, total: ConnectionTotal) -> dict[str, Any]:
+    """Every connection, like machines and services, and how many HQ ships;
+    one with a problem says which."""
 
     troubled = estate.connections
     card = {
         "id": "hq.estate.connections",
-        "label": Counted(total, "Connection"),
+        "label": Counted(total.total, "Connection"),
         "url": reverse("control_plane:connections"),
     }
+    if total.built_in:
+        card["detail"] = dotted(f"{total.added or 'None'} added", f"{total.built_in} built in")
     if len(troubled) == 1:
         # One leads to its own row; several to the page that lists them.
         card |= {

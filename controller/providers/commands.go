@@ -1,7 +1,6 @@
 package providers
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -27,7 +26,8 @@ type Exec func(ctx context.Context, argv []string, stdin []byte, env []string) (
 type RemoteOperation func(ctx context.Context, ref, operation string, payload []byte) (stdout, stderr []byte, exit int, err error)
 
 // Commands runs local tools and SSH operations for one pass. A failure is
-// recorded as a step HQ can see; the tool's own output never reaches a result.
+// recorded as a step HQ can see, with the last line the tool wrote to stderr;
+// nothing else it prints reaches a result.
 // Exec and Remote replace the process runner and the SSH client, each nil for
 // the real one.
 type Commands struct {
@@ -51,8 +51,7 @@ var errOutputLimit = errors.New("output over limit")
 func execProcess(ctx context.Context, argv []string, stdin []byte, env []string) ([]byte, []byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, runtime.CommandTimeout)
 	defer cancel()
-	cmd := hostcore.Process(ctx, env, argv[0], argv[1:]...)
-	cmd.Stdin = bytes.NewReader(stdin)
+	cmd := hostcore.Feed(hostcore.Process(ctx, env, argv[0], argv[1:]...), stdin)
 	stdout, stderr := runtime.BoundedBuffer{Limit: CommandOutputLimit}, runtime.BoundedBuffer{Limit: CommandOutputLimit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
@@ -118,7 +117,8 @@ func (c *Commands) Run(ctx context.Context, argv []string, input []byte, step, s
 }
 
 // result is a call's output, or the failure Run and SSH both record: a start
-// failure by its kind, a non-zero exit by its code.
+// failure by its kind, a non-zero exit by its code and the last line the tool
+// wrote to stderr, with every learned secret struck (runtime.LastLine).
 func (c *Commands) result(step, subject string, stdout, stderr []byte, exit int, err error) ([]byte, error) {
 	if errors.Is(err, errOutputLimit) {
 		c.logger().Warn(fmt.Sprintf("controller step failed: %s (output over limit)", step),
@@ -134,15 +134,14 @@ func (c *Commands) result(step, subject string, stdout, stderr []byte, exit int,
 		return nil, &ProviderError{Message: step + ": " + kind}
 	}
 	if exit != 0 {
-		said := runtime.LastLine(string(stderr))
-		suffix := ""
-		if said != "" {
-			suffix = ": " + said
+		reason := "exit " + strconv.Itoa(exit)
+		if said := runtime.LastLine(string(stderr)); said != "" {
+			reason += ": " + said
 		}
-		c.logger().Warn(fmt.Sprintf("controller step failed: %s (exit %d)%s", step, exit, suffix),
+		c.logger().Warn("controller step failed: "+step+" ("+reason+")",
 			slog.String("event", "controller.step.failed"), slog.String("step", step), slog.Int("exit_code", exit))
-		c.record(step, subject, "exit "+strconv.Itoa(exit))
-		return nil, &ProviderError{Message: step + ": exit " + strconv.Itoa(exit)}
+		c.record(step, subject, reason)
+		return nil, &ProviderError{Message: step + ": " + reason}
 	}
 	return stdout, nil
 }

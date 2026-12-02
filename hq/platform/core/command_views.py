@@ -32,6 +32,7 @@ from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import field_label
 from hq.platform.application.pages import RouteNamed, page_context
 from hq.platform.application.payload_words import value_words
+from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.refusal_status import refusal_of
 from hq.platform.application.resource_operations import OperationAsked
 from hq.platform.application.routes import reverse
@@ -123,7 +124,7 @@ _QUEUED_WORK = OperationAsked.__required_keys__ | OperationAsked.__optional_keys
 def _only_queues(payload: dict) -> bool:
     """Whether a result says only that work was queued, with no sentence of
     its own, so the page draws no result: the work stands in its own row,
-    among its runs or on Jobs."""
+    among its runs or on Runs."""
 
     return "operation" in payload and set(payload) <= _QUEUED_WORK and not payload.get("message")
 
@@ -400,10 +401,10 @@ class CommandView(View):
             return run_again(self.spec.name, again) or None
         if not key:
             return None
-        start = finding_run(self.spec.name, key, self.principal)
-        if start is None:
-            raise FindingChanged()
-        return start
+        try:
+            return finding_run(self.spec.name, key, self.principal)
+        except HostRefusal as refusal:
+            raise FindingChanged() from refusal
 
     def _held(self, target: str) -> dict:
         """What the record a form edits holds, so a posted value its source no
@@ -425,8 +426,8 @@ class CommandView(View):
 
         payload = _json_value(form.command_payload)
         if start and not request.GET.get("again") and (finding := request.GET.get("finding", "")):
-            # A run started from a finding keeps it, so its way reads it again (``finding_flow``).
-            payload["correlation"] = finding
+            # A run started from a finding is a step of its way (``finding_flow``).
+            payload["finding"] = finding
         target = form.cleaned_data.get("__target")
         expected_updated_at = form.cleaned_data.get("__expected_updated_at") or None
         result, replayed = run_posted(

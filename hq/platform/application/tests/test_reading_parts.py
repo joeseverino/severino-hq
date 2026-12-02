@@ -42,9 +42,9 @@ def refused_on_every_zone():
     return sweep(
         **{
             REDIRECT: {"ok": True, "records": [], "refused_parts": [refused("example.com"), refused("example.net")]},
-            "cloudflare.pages_project": {
+            "cloudflare.alert": {
                 "ok": True,
-                "records": [{"name": "site", "account_id": ACCOUNT, "connection_ref": "example-api"}],
+                "records": [{"id": "example-alert", "account_id": ACCOUNT, "connection_ref": "example-api"}],
             },
         }
     )

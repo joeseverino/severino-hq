@@ -64,6 +64,48 @@ class AppUpdateTests(TestCase):
         (found,) = app_updates()
         return found
 
+    def test_the_cost_of_every_update_s_steps_does_not_grow_with_the_repositories_holding_one(self):
+        from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND, REPOSITORY_KIND
+        from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
+
+        from ..projection import MAX_PAGE_SIZE
+        from ..sequence_reads import list_sequences
+        from .test_containers import running
+
+        def arrange(count):
+            """``count`` apps of example-box, each moved by an open update in a repository of its own."""
+
+            apps = [f"app-{index}" for index in range(count)]
+            arranged()
+            inventory("portainer.container", [running(app, RUNNING) for app in apps])
+            inventory("portainer.runtime", [runtime(app, service="app") for app in apps])
+            projects = [
+                {"host": "example-box", "name": app, "config_files": [f"/srv/apps/{app}/compose.yaml"]} for app in apps
+            ]
+            inventory("portainer.compose_project", projects)
+            held = {
+                "url": "https://github.com/example",
+                "default_branch": "main",
+                "head": {"sha": "abc"},
+                "updater": UPDATER,
+            }
+            named = [({"connection_ref": "github", "repository": f"example/{app}"}, app) for app in apps]
+            inventory(
+                REPOSITORY_KIND, [each | held | {"compose": [f"compose/{app}/compose.yaml"]} for each, app in named]
+            )
+            pulls = [
+                each | pull(app=app, moves=[moved()]) | {"head_repository": each["repository"]} for each, app in named
+            ]
+            inventory(PULL_REQUEST_KIND, pulls)
+
+        def updates(items):
+            return sum(item["sequence"] == "app_update" for item in items)
+
+        def draw(_count):
+            return list_sequences(limit=MAX_PAGE_SIZE)["items"]
+
+        assert_cost_does_not_grow(self, sizes=(1, 4), arrange=arrange, draw=draw, rows=updates)
+
     def test_a_serious_finding_the_new_pin_brings_is_named(self):
         arranged(pull(moves=[moved()]), target_findings=[SERIOUS])
 

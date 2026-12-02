@@ -17,13 +17,18 @@ const githubLogHost = "logs.example.com"
 // stepLog serves one step's log as GitHub does: the API answers with a
 // redirect to a signed link, and the link's host serves the plain text.
 func (f *githubFake) stepLog(job, step int, log string) {
-	key := "/repos/example/app/actions/jobs/" + strconv.Itoa(job) + "/steps/" + strconv.Itoa(step) + "/logs"
-	link := "/signed/" + strconv.Itoa(job) + "/" + strconv.Itoa(step)
+	f.signed("/repos/example/app/actions/jobs/"+strconv.Itoa(job)+"/steps/"+strconv.Itoa(step)+"/logs", log)
+}
+
+// signed serves body at a download GitHub hands out as a signed link: key
+// answers with a redirect to the link, and the link's host serves body.
+func (f *githubFake) signed(key, body string) {
+	link := "/signed" + key
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.status[githubFakeAPI+" "+key] = http.StatusFound
 	f.headers[githubFakeAPI+" "+key] = map[string]string{"Location": "https://" + githubLogHost + link + "?sig=example"}
-	f.routes[githubLogHost+" "+link+"?sig=example"] = log
+	f.routes[githubLogHost+" "+link+"?sig=example"] = body
 }
 
 // githubLog is a step's log as GitHub writes it: each line after its time.
@@ -128,6 +133,7 @@ func TestAFailingJobSaysWhyFromItsStepsLog(t *testing.T) {
 			"Use '-show verbose' for more details.",
 		}},
 		{"a secret the controller learned", githubLog("token example-learned-secret", "##[error]Process completed with exit code 1."), "Process completed with exit code 1.", []string{"token " + mask.Redacted}},
+		{"a line over any read's buffer", githubLog("before", "##[debug]"+strings.Repeat("x", 2<<20), "after", "##[error]Process completed with exit code 1."), "Process completed with exit code 1.", []string{"before", "after"}},
 		{"a log longer than its bound", githubLog(append(long, "##[error]Process completed with exit code 1.")...), "Process completed with exit code 1.", nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {

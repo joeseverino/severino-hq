@@ -706,8 +706,6 @@ class PublicLogTests(SimpleTestCase):
         for upload in uploads:
             with self.subTest(step=label(upload)):
                 self.assertRegex(upload["with"]["path"], r"\.age$")
-        names = [step["with"]["job"] for step in self.steps if step.get("uses") == f"./{SEAL}"]
-        self.assertEqual(len(names), len(set(names)), "two jobs that fail in one run upload under one name")
 
     def test_every_upload_of_a_failure_is_one_failure_logs_fetches(self):
         task = (ROOT / "mise-tasks" / "failure-logs").read_text()

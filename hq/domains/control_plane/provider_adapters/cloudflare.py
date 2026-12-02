@@ -15,6 +15,7 @@ from hq.platform.application.tone import Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
+from ..credential_spec import Minter
 from ..names import LEADS_TO, normalized_hostname
 from ..observations import cloudflare as readings
 from ..observations.contract import ReadingPart
@@ -22,7 +23,6 @@ from ..permissions import Cloudflare
 from ..provider_spec import (
     ConnectionKind,
     InboundSpec,
-    Minter,
     NameContext,
     Observes,
     ProviderModel,
@@ -745,7 +745,7 @@ CONNECTIONS = {
         # Changing a contact message's status, notes or presence: the
         # cloudflare.contact_inbox declaration.
         writes=(Cloudflare.D1_EDIT,),
-        gives="Your site's visits and contact-form messages, its tunnels, Access apps and Pages projects.",
+        gives="Your site's visits and contact-form messages, its tunnels, Access apps and Workers.",
         minter=Minter(
             task="mint:cloudflare",
             stores=(("--store", "API_TOKEN"),),
@@ -798,7 +798,6 @@ _ALERTED = {
     "expiring_service_token_alert": ("Access service token expiring", (readings.ACCESS_SERVICE_TOKEN_KIND,)),
     "tunnel_health_event": ("Tunnel health", (readings.TUNNEL_KIND,)),
     "tunnel_update_event": ("Tunnel created or deleted", (readings.TUNNEL_KIND,)),
-    "pages_event_alert": ("Pages project", (readings.PAGES_PROJECT_KIND,)),
     "workers_observability_real_time_issue": ("Worker issue", (readings.WORKER_KIND,)),
 }
 INBOUND = {

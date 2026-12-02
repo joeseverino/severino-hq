@@ -22,7 +22,8 @@ PAGE = {"page": "/search/", "status": 200, "queries": 9, "repeated_queries": 1, 
 
 
 def rehearsal(revision: str) -> dict:
-    return {"revision": revision, "pages": [{**PAGE, "row_html_bytes": 1_200}]}
+    image = f"ghcr.io/example/hq@sha256:{revision[:1] * 64}"
+    return {"revision": revision, "image": image, "result": "pass", "pages": [{**PAGE, "row_html_bytes": 1_200}]}
 
 
 class SettleTests(TestCase):

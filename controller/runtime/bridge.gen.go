@@ -65,6 +65,27 @@ func (e AnalyticsWindowReason) Valid() bool {
 	}
 }
 
+// Defines values for AutomationLoginRecordOutcome.
+const (
+	AutomationLoginRecordOutcomeReached    AutomationLoginRecordOutcome = "reached"
+	AutomationLoginRecordOutcomeRefused    AutomationLoginRecordOutcome = "refused"
+	AutomationLoginRecordOutcomeUnanswered AutomationLoginRecordOutcome = "unanswered"
+)
+
+// Valid indicates whether the value is a known member of the AutomationLoginRecordOutcome enum.
+func (e AutomationLoginRecordOutcome) Valid() bool {
+	switch e {
+	case AutomationLoginRecordOutcomeReached:
+		return true
+	case AutomationLoginRecordOutcomeRefused:
+		return true
+	case AutomationLoginRecordOutcomeUnanswered:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConditionType.
 const (
 	ConditionDegraded ConditionType = "Degraded"
@@ -191,6 +212,27 @@ func (e GitHubDeliveryProduction) Valid() bool {
 	}
 }
 
+// Defines values for GitHubDeploymentState.
+const (
+	GitHubDeploymentStateFailure    GitHubDeploymentState = "failure"
+	GitHubDeploymentStateInProgress GitHubDeploymentState = "in_progress"
+	GitHubDeploymentStateSuccess    GitHubDeploymentState = "success"
+)
+
+// Valid indicates whether the value is a known member of the GitHubDeploymentState enum.
+func (e GitHubDeploymentState) Valid() bool {
+	switch e {
+	case GitHubDeploymentStateFailure:
+		return true
+	case GitHubDeploymentStateInProgress:
+		return true
+	case GitHubDeploymentStateSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubFailingConclusion.
 const (
 	GitHubFailingConclusionActionRequired GitHubFailingConclusion = "action_required"
@@ -209,6 +251,24 @@ func (e GitHubFailingConclusion) Valid() bool {
 	case GitHubFailingConclusionStartupFailure:
 		return true
 	case GitHubFailingConclusionTimedOut:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubInstallationRecordSelection.
+const (
+	All      GitHubInstallationRecordSelection = "all"
+	Selected GitHubInstallationRecordSelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the GitHubInstallationRecordSelection enum.
+func (e GitHubInstallationRecordSelection) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Selected:
 		return true
 	default:
 		return false
@@ -977,6 +1037,7 @@ const (
 	ResourceKindAdGuardDNS                   ResourceKind = "adguard.dns"
 	ResourceKindAdGuardQuerySummary          ResourceKind = "adguard.query_summary"
 	ResourceKindAdGuardRewrite               ResourceKind = "adguard.rewrite"
+	ResourceKindAutomationLogin              ResourceKind = "automation.login"
 	ResourceKindAutomationOperation          ResourceKind = "automation.operation"
 	ResourceKindAutomationSource             ResourceKind = "automation.source"
 	ResourceKindCaddyRoute                   ResourceKind = "caddy.route"
@@ -988,7 +1049,6 @@ const (
 	ResourceKindCloudflareD1Database         ResourceKind = "cloudflare.d1_database"
 	ResourceKindCloudflareDNSRecord          ResourceKind = "cloudflare.dns_record"
 	ResourceKindCloudflareEdgeCertificate    ResourceKind = "cloudflare.edge_certificate"
-	ResourceKindCloudflarePagesProject       ResourceKind = "cloudflare.pages_project"
 	ResourceKindCloudflareRedirect           ResourceKind = "cloudflare.redirect"
 	ResourceKindCloudflareTunnel             ResourceKind = "cloudflare.tunnel"
 	ResourceKindCloudflareWorker             ResourceKind = "cloudflare.worker"
@@ -997,6 +1057,8 @@ const (
 	ResourceKindGitHubAllowance              ResourceKind = "github.allowance"
 	ResourceKindGitHubDelivery               ResourceKind = "github.delivery"
 	ResourceKindGitHubDependencyRun          ResourceKind = "github.dependency_run"
+	ResourceKindGitHubDeployment             ResourceKind = "github.deployment"
+	ResourceKindGitHubInstallation           ResourceKind = "github.installation"
 	ResourceKindGitHubOpenPullRequest        ResourceKind = "github.open_pull_request"
 	ResourceKindGitHubProfile                ResourceKind = "github.profile"
 	ResourceKindGitHubPullRequest            ResourceKind = "github.pull_request"
@@ -1007,6 +1069,7 @@ const (
 	ResourceKindHostEdgeReboot               ResourceKind = "host.edge_reboot"
 	ResourceKindHostFilesystem               ResourceKind = "host.filesystem"
 	ResourceKindHostFirewall                 ResourceKind = "host.firewall"
+	ResourceKindHostHealth                   ResourceKind = "host.health"
 	ResourceKindHostPerimeter                ResourceKind = "host.perimeter"
 	ResourceKindHostReboot                   ResourceKind = "host.reboot"
 	ResourceKindHostRehearsal                ResourceKind = "host.rehearsal"
@@ -1059,6 +1122,8 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindAdGuardRewrite:
 		return true
+	case ResourceKindAutomationLogin:
+		return true
 	case ResourceKindAutomationOperation:
 		return true
 	case ResourceKindAutomationSource:
@@ -1081,8 +1146,6 @@ func (e ResourceKind) Valid() bool {
 		return true
 	case ResourceKindCloudflareEdgeCertificate:
 		return true
-	case ResourceKindCloudflarePagesProject:
-		return true
 	case ResourceKindCloudflareRedirect:
 		return true
 	case ResourceKindCloudflareTunnel:
@@ -1098,6 +1161,10 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindGitHubDelivery:
 		return true
 	case ResourceKindGitHubDependencyRun:
+		return true
+	case ResourceKindGitHubDeployment:
+		return true
+	case ResourceKindGitHubInstallation:
 		return true
 	case ResourceKindGitHubOpenPullRequest:
 		return true
@@ -1118,6 +1185,8 @@ func (e ResourceKind) Valid() bool {
 	case ResourceKindHostFilesystem:
 		return true
 	case ResourceKindHostFirewall:
+		return true
+	case ResourceKindHostHealth:
 		return true
 	case ResourceKindHostPerimeter:
 		return true
@@ -1324,7 +1393,6 @@ const (
 	SweptCloudflareD1Database         SweptKind = "cloudflare.d1_database"
 	SweptCloudflareDNSRecord          SweptKind = "cloudflare.dns_record"
 	SweptCloudflareEdgeCertificate    SweptKind = "cloudflare.edge_certificate"
-	SweptCloudflarePagesProject       SweptKind = "cloudflare.pages_project"
 	SweptCloudflareRedirect           SweptKind = "cloudflare.redirect"
 	SweptCloudflareTunnel             SweptKind = "cloudflare.tunnel"
 	SweptCloudflareWorker             SweptKind = "cloudflare.worker"
@@ -1332,6 +1400,7 @@ const (
 	SweptGitHubAllowance              SweptKind = "github.allowance"
 	SweptGitHubDelivery               SweptKind = "github.delivery"
 	SweptGitHubDependencyRun          SweptKind = "github.dependency_run"
+	SweptGitHubInstallation           SweptKind = "github.installation"
 	SweptGitHubOpenPullRequest        SweptKind = "github.open_pull_request"
 	SweptGitHubProfile                SweptKind = "github.profile"
 	SweptGitHubRepository             SweptKind = "github.repository"
@@ -1394,8 +1463,6 @@ func (e SweptKind) Valid() bool {
 		return true
 	case SweptCloudflareEdgeCertificate:
 		return true
-	case SweptCloudflarePagesProject:
-		return true
 	case SweptCloudflareRedirect:
 		return true
 	case SweptCloudflareTunnel:
@@ -1409,6 +1476,8 @@ func (e SweptKind) Valid() bool {
 	case SweptGitHubDelivery:
 		return true
 	case SweptGitHubDependencyRun:
+		return true
+	case SweptGitHubInstallation:
 		return true
 	case SweptGitHubOpenPullRequest:
 		return true
@@ -1760,6 +1829,21 @@ type AppliedOperationOutput struct {
 	Resource  string `json:"resource"`
 }
 
+// AutomationLoginRecord One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.
+type AutomationLoginRecord struct {
+	ConnectionRef string                       `json:"connection_ref"`
+	Key           string                       `json:"key,omitempty"`
+	Machine       string                       `json:"machine"`
+	Outcome       AutomationLoginRecordOutcome `json:"outcome"`
+	Profile       string                       `json:"profile"`
+	ReadAt        string                       `json:"read_at,omitempty"`
+	Said          string                       `json:"said,omitempty"`
+	User          string                       `json:"user,omitempty"`
+}
+
+// AutomationLoginRecordOutcome defines model for AutomationLoginRecord.Outcome.
+type AutomationLoginRecordOutcome string
+
 // BridgeBody One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.
 type BridgeBody = string
 
@@ -1882,19 +1966,6 @@ type CloudflareEdgeCertificateRecord struct {
 	Zone                 string   `json:"zone"`
 }
 
-// CloudflarePagesProjectRecord One cloudflare.pages_project record: Pages project.
-type CloudflarePagesProjectRecord struct {
-	AccountID           string   `json:"account_id,omitempty"`
-	ConnectionRef       string   `json:"connection_ref,omitempty"`
-	DeploymentCommit    string   `json:"deployment_commit,omitempty"`
-	DeploymentCreatedOn string   `json:"deployment_created_on,omitempty"`
-	DeploymentID        string   `json:"deployment_id,omitempty"`
-	Domains             []string `json:"domains,omitempty"`
-	Name                string   `json:"name"`
-	ProductionBranch    string   `json:"production_branch,omitempty"`
-	Subdomain           string   `json:"subdomain,omitempty"`
-}
-
 // CloudflareRedirectRecord One cloudflare.redirect record: Redirect.
 type CloudflareRedirectRecord struct {
 	AccountID           string   `json:"account_id,omitempty"`
@@ -1938,19 +2009,25 @@ type CloudflareTunnelTunnelIngressRecord struct {
 	Service  string `json:"service,omitempty"`
 }
 
-// CloudflareWorkerRecord One Worker script and the deployment serving it, with what Workers analytics counted of it over the last day and, for a version that binds HQ's answers dataset, its answers by route and status.
+// CloudflareWorkerRecord One Worker script as Cloudflare runs it: its latest deployments, newest first and the first serving; the addresses it answers at; the bindings and observability of what it serves; what Workers analytics counted of it this month (UTC); and, for a version that binds HQ's answers dataset, its last day of answers by route and status. Its addresses are its hostnames, so a Worker shows on the service page of each one, as what runs it. A Worker with no address shows only on the Cloudflare connection's page.
 type CloudflareWorkerRecord struct {
-	AccountID     string                                 `json:"account_id,omitempty"`
-	Answers       *[]CloudflareWorkerWorkerAnswersRecord `json:"answers,omitempty"`
-	ConnectionRef string                                 `json:"connection_ref,omitempty"`
-	CPUTimeP50Us  *float32                               `json:"cpu_time_p50_us,omitempty"`
-	CPUTimeP99Us  *float32                               `json:"cpu_time_p99_us,omitempty"`
-	DeployedAt    string                                 `json:"deployed_at,omitempty"`
-	DeploymentID  string                                 `json:"deployment_id,omitempty"`
-	Errors        *int                                   `json:"errors,omitempty"`
-	Name          string                                 `json:"name"`
-	Requests      *int                                   `json:"requests,omitempty"`
-	Versions      []CloudflareWorkerWorkerVersionRecord  `json:"versions,omitempty"`
+	AccountID     string                                   `json:"account_id,omitempty"`
+	Answers       *[]CloudflareWorkerWorkerAnswersRecord   `json:"answers,omitempty"`
+	Bindings      []CloudflareWorkerWorkerBindingRecord    `json:"bindings,omitempty"`
+	ConnectionRef string                                   `json:"connection_ref,omitempty"`
+	CPUTimeP50Us  *float32                                 `json:"cpu_time_p50_us,omitempty"`
+	CPUTimeP99Us  *float32                                 `json:"cpu_time_p99_us,omitempty"`
+	CPUTimeUs     *int                                     `json:"cpu_time_us,omitempty"`
+	Deployments   []CloudflareWorkerWorkerDeploymentRecord `json:"deployments,omitempty"`
+	Domains       []string                                 `json:"domains,omitempty"`
+	Errors        *int                                     `json:"errors,omitempty"`
+	Logs          bool                                     `json:"logs,omitempty"`
+	Name          string                                   `json:"name"`
+	OnWorkersDev  bool                                     `json:"on_workers_dev,omitempty"`
+	Previews      bool                                     `json:"previews,omitempty"`
+	Requests      *int                                     `json:"requests,omitempty"`
+	Subdomain     string                                   `json:"subdomain,omitempty"`
+	Traces        bool                                     `json:"traces,omitempty"`
 }
 
 // CloudflareWorkerWorkerAnswersRecord How many requests to one route the Worker answered with one status.
@@ -1959,6 +2036,23 @@ type CloudflareWorkerWorkerAnswersRecord struct {
 	Requests int    `json:"requests"`
 	Route    string `json:"route"`
 	Status   int    `json:"status"`
+}
+
+// CloudflareWorkerWorkerBindingRecord One binding of a version the Worker serves, by its type and the name the
+// code reads it by; what it points at and any value it carries are never kept.
+type CloudflareWorkerWorkerBindingRecord struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+// CloudflareWorkerWorkerDeploymentRecord One deployment of a Worker (List Deployments,
+// https://developers.cloudflare.com/api/resources/workers/subresources/scripts/subresources/deployments/methods/list/).
+type CloudflareWorkerWorkerDeploymentRecord struct {
+	AuthorEmail string                                `json:"author_email,omitempty"`
+	CreatedOn   string                                `json:"created_on,omitempty"`
+	ID          string                                `json:"id"`
+	Source      string                                `json:"source,omitempty"`
+	Versions    []CloudflareWorkerWorkerVersionRecord `json:"versions,omitempty"`
 }
 
 // CloudflareWorkerWorkerVersionRecord defines model for CloudflareWorkerWorkerVersionRecord.
@@ -2078,6 +2172,9 @@ type ControllerReport struct {
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
 
+	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
+	Logins []AutomationLoginRecord `json:"logins,omitempty"`
+
 	// Message How the work ended, in a line; a run says only what its report leaves out, beside its outcome.
 	Message            string `json:"message,omitempty"`
 	ObservedGeneration int64  `json:"observed_generation"`
@@ -2180,8 +2277,50 @@ type GitHubDependencyRunRecord struct {
 	StartedAt    string                      `json:"started_at,omitempty"`
 }
 
+// GitHubDeploymentSpec A github.deployment declaration: the deployment an apply makes, and the state its status is to say.
+type GitHubDeploymentSpec struct {
+	// Environment The environment, named for the machine the apply runs on.
+	Environment string `json:"environment"`
+
+	// LogURL The run's page, which its status links as the log.
+	LogURL string `json:"log_url"`
+
+	// Repository The repository, as owner/name.
+	Repository GitHubDeploymentSpecRepository `json:"repository"`
+
+	// Run The apply's run, by its ID, which its deployment's payload names.
+	Run string `json:"run"`
+
+	// Sha The commit the apply runs.
+	Sha string `json:"sha"`
+
+	// State The state HQ asks a github.deployment's newest status to say.
+	State GitHubDeploymentState `json:"state"`
+}
+
+// GitHubDeploymentSpecRepository The repository, as owner/name.
+type GitHubDeploymentSpecRepository = string
+
+// GitHubDeploymentState The state HQ asks a github.deployment's newest status to say.
+type GitHubDeploymentState string
+
 // GitHubFailingConclusion A conclusion that fails a check, a job or a run, as GitHub words it.
 type GitHubFailingConclusion string
+
+// GitHubInstallationRecord One installation of the App: the account it is on, the repositories it lets the App reach, from “GET /installation/repositories“, and the permissions it grants, from “GET /app/installations“.
+type GitHubInstallationRecord struct {
+	Account       string                            `json:"account"`
+	App           string                            `json:"app,omitempty"`
+	ConnectionRef string                            `json:"connection_ref"`
+	Installation  int                               `json:"installation"`
+	Permissions   map[string]string                 `json:"permissions,omitempty"`
+	Repositories  []string                          `json:"repositories,omitempty"`
+	Selection     GitHubInstallationRecordSelection `json:"selection,omitempty"`
+	URL           string                            `json:"url,omitempty"`
+}
+
+// GitHubInstallationRecordSelection defines model for GitHubInstallationRecord.Selection.
+type GitHubInstallationRecordSelection string
 
 // GitHubMergeRefusal Why GitHub refused a merge, as a refused merge's status says it.
 type GitHubMergeRefusal string
@@ -2229,16 +2368,18 @@ type GitHubOpenPullRequestChecks struct {
 
 // GitHubOpenPullRequestJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubOpenPullRequestJobFailure struct {
-	Annotations []GitHubOpenPullRequestAnnotation `json:"annotations,omitempty"`
-	Error       string                            `json:"error,omitempty"`
-	Job         int                               `json:"job,omitempty"`
-	Log         []string                          `json:"log,omitempty"`
-	Step        string                            `json:"step,omitempty"`
+	Annotations []GitHubOpenPullRequestAnnotation  `json:"annotations,omitempty"`
+	Error       string                             `json:"error,omitempty"`
+	Job         int                                `json:"job,omitempty"`
+	Log         []string                           `json:"log,omitempty"`
+	Step        string                             `json:"step,omitempty"`
+	Withheld    []GitHubOpenPullRequestWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubOpenPullRequestPullFile One file a pull request changes.
@@ -2277,6 +2418,13 @@ type GitHubOpenPullRequestRecord struct {
 	Title           string                          `json:"title,omitempty"`
 	UpdatedAt       string                          `json:"updated_at,omitempty"`
 	URL             string                          `json:"url,omitempty"`
+}
+
+// GitHubOpenPullRequestWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubOpenPullRequestWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
 }
 
 // GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
@@ -2383,16 +2531,18 @@ type GitHubRepositoryHeld struct {
 
 // GitHubRepositoryJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubRepositoryJobFailure struct {
-	Annotations []GitHubRepositoryAnnotation `json:"annotations,omitempty"`
-	Error       string                       `json:"error,omitempty"`
-	Job         int                          `json:"job,omitempty"`
-	Log         []string                     `json:"log,omitempty"`
-	Step        string                       `json:"step,omitempty"`
+	Annotations []GitHubRepositoryAnnotation  `json:"annotations,omitempty"`
+	Error       string                        `json:"error,omitempty"`
+	Job         int                           `json:"job,omitempty"`
+	Log         []string                      `json:"log,omitempty"`
+	Step        string                        `json:"step,omitempty"`
+	Withheld    []GitHubRepositoryWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubRepositoryRecord One github.repository record: GitHub repository.
@@ -2497,6 +2647,13 @@ type GitHubRepositorySecuritySecretScanningPushProtection string
 // GitHubRepositorySecuritySecretScanningValidityChecks defines model for GitHubRepositorySecurity.SecretScanningValidityChecks.
 type GitHubRepositorySecuritySecretScanningValidityChecks string
 
+// GitHubRepositoryWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubRepositoryWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
+}
+
 // GitHubWebhookDelivery One delivery of the App's webhook, as GitHub's delivery log says it.
 type GitHubWebhookDelivery struct {
 	Action      string `json:"action,omitempty"`
@@ -2542,16 +2699,18 @@ type GitHubWorkflowRunCheckRun struct {
 
 // GitHubWorkflowRunJobFailure Why one failing check failed: for a workflow's job, the step it failed
 // at, the error GitHub's log of that step marks, the step's last lines of
-// output before it, and the annotations its check run carries; for any
-// other check, no step, its output's title as the error and its summary as
-// the log. Each is the check's own words, bounded (“github_failures.go“,
+// output before it, the annotations its check run carries, and what its
+// sealed failure logs say where the controller holds their identity; for
+// any other check, no step, its output's title as the error and its summary
+// as the log. Each is the check's own words, bounded (“github_failures.go“,
 // “github_checks.go“).
 type GitHubWorkflowRunJobFailure struct {
-	Annotations []GitHubWorkflowRunAnnotation `json:"annotations,omitempty"`
-	Error       string                        `json:"error,omitempty"`
-	Job         int                           `json:"job,omitempty"`
-	Log         []string                      `json:"log,omitempty"`
-	Step        string                        `json:"step,omitempty"`
+	Annotations []GitHubWorkflowRunAnnotation  `json:"annotations,omitempty"`
+	Error       string                         `json:"error,omitempty"`
+	Job         int                            `json:"job,omitempty"`
+	Log         []string                       `json:"log,omitempty"`
+	Step        string                         `json:"step,omitempty"`
+	Withheld    []GitHubWorkflowRunWithheldLog `json:"withheld,omitempty"`
 }
 
 // GitHubWorkflowRunRecord A workflow's newest run on one branch, under the workflow's name now, each of its jobs, and why each failing job failed. On the default branch a pull request's run is not the branch's; on any other the newest run of either is.
@@ -2570,6 +2729,13 @@ type GitHubWorkflowRunRecord struct {
 	Sha           string                                 `json:"sha,omitempty"`
 	Status        string                                 `json:"status,omitempty"`
 	URL           string                                 `json:"url,omitempty"`
+}
+
+// GitHubWorkflowRunWithheldLog One log a failed job withheld from its public log and sealed: its file
+// name and its last lines.
+type GitHubWorkflowRunWithheldLog struct {
+	Log  []string `json:"log,omitempty"`
+	Name string   `json:"name,omitempty"`
 }
 
 // GlanceMachineTarget defines model for GlanceMachineTarget.
@@ -3179,26 +3345,11 @@ type NPMStreamRecord struct {
 	UDP            bool   `json:"udp,omitempty"`
 }
 
-// Operation A queued or claimed operation, as serialize_operation emits it.
+// Operation The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action.
 type Operation struct {
-	Action       string     `json:"action"`
-	AttemptCount int        `json:"attempt_count"`
-	ClaimedBy    string     `json:"claimed_by"`
-	CompletedAt  *time.Time `json:"completed_at"`
-
-	// Correlation The asker's own id for finding it later; empty for none.
-	Correlation        string     `json:"correlation"`
-	CreatedAt          time.Time  `json:"created_at"`
-	ID                 string     `json:"id"`
-	LeaseExpiresAt     *time.Time `json:"lease_expires_at"`
-	Reason             string     `json:"reason"`
-	RequestedActor     string     `json:"requested_actor"`
-	RequestedInterface string     `json:"requested_interface"`
-	Resource           string     `json:"resource"`
-
-	// Result The provider's last result for this operation, as Django stored it.
-	Result any    `json:"result"`
-	State  string `json:"state"`
+	Action               string         `json:"action"`
+	ID                   string         `json:"id"`
+	AdditionalProperties map[string]any `json:"-"`
 }
 
 // PassDue Whether a controller pass is due, and why; the reason is empty when none is.
@@ -3963,6 +4114,85 @@ func (a Acknowledgement) MarshalJSON() ([]byte, error) {
 	object["ok"], err = runtime.JSONMarshal(a.OK)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'ok': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
+
+// Getter for additional properties for Operation. Returns the specified
+// element and whether it was found
+func (a Operation) Get(fieldName string) (value any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for Operation
+func (a *Operation) Set(fieldName string, value any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for Operation to handle AdditionalProperties
+func (a *Operation) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["action"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Action)
+		if err != nil {
+			return fmt.Errorf("error reading 'action': %w", err)
+		}
+		delete(object, "action")
+	}
+
+	if raw, found := object["id"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.ID)
+		if err != nil {
+			return fmt.Errorf("error reading 'id': %w", err)
+		}
+		delete(object, "id")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for Operation to handle AdditionalProperties
+func (a Operation) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["action"], err = runtime.JSONMarshal(a.Action)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'action': %w", err)
+	}
+
+	object["id"], err = runtime.JSONMarshal(a.ID)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'id': %w", err)
 	}
 
 	for fieldName, field := range a.AdditionalProperties {

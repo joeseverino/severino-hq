@@ -64,6 +64,8 @@ ARTIFACT_SERIOUS_DAYS = Threshold(3, "days")
 # A deploy held for approval is fine for a while; hours later it is a
 # scheduled run about to be cancelled.
 WAITING_SERIOUS_AFTER = Threshold(timedelta(hours=1), "time")
+# The rule that raises a run held for a reviewer, which a deploy's Approval step leaves to it.
+WAITING_RULE = "github-waiting"
 
 
 class CheckState(NamedTuple):
@@ -233,14 +235,16 @@ _SAYS_FAILED = re.compile(r"\b(error|fatal|panic|failed|failure)\b", re.IGNORECA
 
 
 def failure_cause(said: JobFailure) -> str:
-    """Why a job failed, in its own words: the error GitHub's log marks,
-    where it says more than an exit code; else the first line of output
-    before it that says what failed, else the last; empty where the reading
-    read no log (``JobFailure``)."""
+    """Why a job failed, in its own words: where its sealed failure logs were
+    opened, what they say, since the public log only points at them; else the
+    error GitHub's log marks, where it says more than an exit code; else the
+    first line of output before it that says what failed, else the last;
+    empty where the reading read no log (``JobFailure``)."""
 
-    if said.error and not _EXITED.fullmatch(said.error):
+    withheld = [line.strip() for each in said.withheld for line in each.log]
+    if not withheld and said.error and not _EXITED.fullmatch(said.error):
         return said.error
-    log = [line.strip() for line in said.log]
+    log = withheld or [line.strip() for line in said.log]
     return next(
         (line for line in log if _SAYS_FAILED.search(line) or VULNERABILITY.match(line)),
         log[-1] if log else said.error,
@@ -267,21 +271,6 @@ class Repository:
         """A field of the record, as its kind's schema reads it."""
 
         return getattr(self.record, item)
-
-    def pull_check_runs(self) -> dict[int, tuple[PullCheck, ...]]:
-        """Each open pull request's checks by its number: each as it was read,
-        with what a job's event said since that read laid over it as told,
-        the one place a told check stands in for a read one."""
-
-        said = told(PROVIDER, self.name, self.record.read_at)
-        found = {}
-        for pull in self.pull_requests:
-            checks = {run.name: PullCheck(run) for run in pull.check_runs}
-            for each in said.get(pull.head, ()):
-                if isinstance(each.fact, CheckRun):
-                    checks[each.fact.name] = PullCheck(each.fact, told=True)
-            found[pull.number] = tuple(checks.values())
-        return found
 
     @property
     def reading(self) -> Freshness:
@@ -590,6 +579,23 @@ def repositories() -> dict[str, Repository]:
     """Every repository the App reads, by ``owner/name``. Read once per projection."""
 
     return read_once("github_estate.repositories", _load)
+
+
+def pull_check_runs(found: Mapping[str, Repository]) -> dict[str, dict[int, tuple[PullCheck, ...]]]:
+    """Each repository's open pull requests' checks, by its name and the pull's number: each as it
+    was read, with what a job's event said since that read laid over it as told, the one place a
+    told check stands in for a read one. The events are read once for every repository."""
+
+    said = told(PROVIDER, {name: repository.record.read_at for name, repository in found.items()})
+    checks: dict[str, dict[int, tuple[PullCheck, ...]]] = {}
+    for name, repository in found.items():
+        for pull in repository.pull_requests:
+            runs = {run.name: PullCheck(run) for run in pull.check_runs}
+            for each in said.get(name, {}).get(pull.head, ()):
+                if isinstance(each.fact, CheckRun):
+                    runs[each.fact.name] = PullCheck(each.fact, told=True)
+            checks.setdefault(name, {})[pull.number] = tuple(runs.values())
+    return checks
 
 
 def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: type[R]) -> dict[str, list[R]]:

@@ -125,21 +125,22 @@ def _most_pages() -> int:
 _WIDTHS = (390, *WIDTHS)
 
 
-def _sample() -> list[str]:
-    """The address of every saved page that draws a class or a script hook no
-    earlier page drew, so each template, and each part a template can show, is
-    loaded at least once without loading every record's page."""
+def sample(site: Path = OUT) -> list[str]:
+    """The address of every page saved in ``site`` that draws a class or a
+    script hook no earlier page drew, so each template, and each part a
+    template can show, is loaded at least once without loading every record's
+    page: what this check loads, and what dev:look's demo/all walks."""
 
     seen: set[str] = set()
     picked = []
-    for page in sorted(page for page in OUT.rglob("index.html") if "__fragments__" not in page.parts):
+    for page in sorted(page for page in site.rglob("index.html") if "__fragments__" not in page.parts):
         text = page.read_text(encoding="utf-8")
         if 'http-equiv="refresh"' in text:
             continue
         marks = {mark for classes, hook in _MARK.findall(text) for mark in (classes.split() if classes else [hook])}
         if marks - seen:
             seen |= marks
-            path = page.parent.relative_to(OUT).as_posix()
+            path = page.parent.relative_to(site).as_posix()
             picked.append("/" if path == "." else f"/{path}/")
     return picked
 
@@ -294,6 +295,17 @@ class DemoSiteTests(unittest.TestCase):
                 shown.setdefault(anchor.group(0) if anchor else found, set()).add(page.relative_to(OUT).as_posix())
         live = {anchor: sorted(pages)[:3] for anchor, pages in shown.items() if anchor in raised - kept}
         self.assertEqual(live, {})
+
+    def test_no_page_shows_work_under_way(self):
+        # A saved copy never moves on, so work drawn under way would stay so.
+        # The component catalog draws its own examples.
+        under_way = sorted(
+            page.relative_to(OUT).as_posix()
+            for page in OUT.rglob("*.html")
+            if page.relative_to(OUT).parts[0] != "design"
+            and re.search(r'data-ask-state="(?:queued|running)"', page.read_text(encoding="utf-8"))
+        )
+        self.assertEqual(under_way[:10], [])
 
     def test_the_playbooks_open_healthy_with_an_approved_run_finished(self):
         # Playbooks and Jobs say nothing failed or alarming at first glance:
@@ -532,7 +544,7 @@ class DemoSiteTests(unittest.TestCase):
             # Every address with a query is opened through the one saved-copy
             # lookup in demo-theme.js, so one of them stands for all.
             queried = min(json.loads((OUT / "__fragments__" / "variants.json").read_text(encoding="utf-8"))["variants"])
-            for path in dict.fromkeys([*_VISITED, *_sample(), queried]):
+            for path in dict.fromkeys([*_VISITED, *sample(), queried]):
                 at[0] = path
                 page.goto(self.origin + path, wait_until="load")
                 waiting.settle(path)

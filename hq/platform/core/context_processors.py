@@ -36,6 +36,7 @@ def nav(request):
 
     entries: list[dict] = []
     groups: dict[str, dict] = {}
+    exact = sectioned = ""
     offers = offering_for(request)
     for nav_item in domain_navigation():
         if not offers.route(nav_item.route):
@@ -69,16 +70,18 @@ def nav(request):
             }
             entries.append(groups[nav_item.group])
         groups[nav_item.group]["items"].append(item)
-        # The group is active for anywhere in the section, including pages that
-        # have no nav entry of their own, otherwise opening one makes the
-        # current section vanish from the bar.
-        # An item with no namespace shares one with every root page, so it can
-        # only light its group by being the page itself.
-        groups[nav_item.group]["active"] = (
-            groups[nav_item.group]["active"]
-            or item["active"]
-            or bool(nav_item.namespace and namespace == nav_item.namespace)
-        )
+        if item["active"]:
+            exact = nav_item.group
+        # The first group a namespace's entries stand in is the section of its
+        # pages that have no nav entry of their own, otherwise opening one makes
+        # the current section vanish from the bar. An item with no namespace
+        # shares one with every root page, so it can only light its group by
+        # being the page itself.
+        if nav_item.namespace and namespace == nav_item.namespace:
+            sectioned = sectioned or nav_item.group
+    # The page's own entry lights its group alone, wherever else its namespace stands.
+    if lit := exact or sectioned:
+        groups[lit]["active"] = True
 
     # The bar's controls are buttons of the bar look, though each holds markup
     # of its own (a mark, a count, a picture) that the button tag cannot.

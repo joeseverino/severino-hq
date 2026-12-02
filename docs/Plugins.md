@@ -1141,6 +1141,9 @@ of the words it leads with.
 `PLUGIN_API_VERSION` 36 retires `line_chart`'s `in_order`: a chart of events
 whose order is the question passes `steps`, each event's name by the instant
 its readings are dated by, and draws each one step after the one before.
+`PLUGIN_API_VERSION` 37 retires the `now` of `reached`, `whole`,
+`freshness` and `when`: each reads the one clock a derivation is made at,
+which a test holds with `derivation_testing.frozen`.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

@@ -6,4 +6,4 @@ class JobsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "hq.domains.jobs"
     label = "jobs"
-    verbose_name = "Background jobs"
+    verbose_name = "Runs"

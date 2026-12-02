@@ -1,8 +1,10 @@
 from datetime import timedelta
 from typing import Any
 
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.provider_adapters import INBOUND
-from hq.platform.core.testing import connection
+from hq.domains.control_plane.provider_adapters.github import granting
+from hq.platform.core.testing import connection, declare
 
 from ...findings.steps import Do
 from ...inventory import record_inventory
@@ -63,6 +65,33 @@ def hooked(raises: tuple[Says, ...] = (), **said: Any) -> Example:
             **said,
         }
         record_inventory({"github.webhook": {"ok": True, "records": [record]}})
+
+    return Example(given=given, raises=raises)
+
+
+# GitHub's settings page for the example installation.
+INSTALLATION_URL = "https://github.com/settings/installations/7"
+
+
+def installed(deploys: str = "example/hq", *, raises: tuple[Says, ...] = (), **said: Any) -> Example:
+    """HQ deploying from ``deploys``, and the App installed on the example
+    account, covering example/hq and granting what HQ asks of it, with
+    ``said`` over that."""
+
+    def given() -> None:
+        connection("github_app", "example-app")
+        declare("delivery", "github.delivery", {"repository": deploys})
+        record = {
+            "connection_ref": "example-app",
+            "installation": 7,
+            "account": "example",
+            "app": "example-hq",
+            "url": INSTALLATION_URL,
+            "repositories": ["example/hq", "example/web"],
+            "permissions": granting(credential_permissions("github_app")),
+            **said,
+        }
+        record_inventory({"github.installation": {"ok": True, "records": [record]}})
 
     return Example(given=given, raises=raises)
 
@@ -132,6 +161,39 @@ EXAMPLES = (
             hooked(newest={**FAILED, "status": "Accepted", "status_code": 202}),
             # An App never pointed at HQ is not set up.
             hooked(events=["installation"], deliveries=0, newest=None),
+        ),
+    ),
+    Examples(
+        "github-unreached",
+        fires=(
+            # The deploy repository, left out of the installation that covers its account.
+            installed(
+                repositories=["example/web"],
+                raises=(
+                    Raised(
+                        on("GitHub App", "Cannot reach example/hq"),
+                        evidence=(("Repository", "example/hq"), ("Named by", "HQ deploys")),
+                        steps=(Do("Choose example/hq under Repository access, then save."),),
+                        primary=("Open the installation's settings", INSTALLATION_URL),
+                    ),
+                ),
+            ),
+            # On an account the App is not installed on.
+            installed(
+                "other/hq",
+                raises=(
+                    Raised(
+                        on("GitHub App", "Cannot reach other/hq"),
+                        steps=(Do("Choose other/hq when installing the App on other."),),
+                        primary=("Install the App", "https://github.com/apps/example-hq/installations/new"),
+                    ),
+                ),
+            ),
+        ),
+        quiet=(
+            installed(),
+            # Spelled as GitHub would not, the same repository.
+            installed("Example/HQ"),
         ),
     ),
 )

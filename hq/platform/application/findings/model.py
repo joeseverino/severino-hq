@@ -218,6 +218,10 @@ class Finding:
             # runs said by its by_hand, and the rest as written.
             shown = tuple(fix.by_hand if isinstance(fix, Does) else fix for fix in self.fixes)
             object.__setattr__(self, "steps", tuple(step for step in shown if step is not None))
+        # The reading it rests on already saw it open, so it stood by then
+        # whenever a look first recorded it.
+        if self.since is not None and self.observed_at is not None and self.observed_at < self.since:
+            object.__setattr__(self, "since", self.observed_at)
         # A card says it as written, so what it says is words, and each
         # reading's label is drawn once with its values beside it.
         in_words(self.claim, "Finding.claim")
@@ -368,7 +372,6 @@ class FindingEstate:
     """The projection plus the two indices every rule wants, built once."""
 
     topology: Topology
-    now: datetime
     latest_by_kind: dict[str, datetime]
     observed: dict[str, datetime]
     governed: frozenset[str]
@@ -379,6 +382,15 @@ class FindingEstate:
     controllers_by_kind: dict[str, frozenset[str]]
     # Whom it was narrowed for, so a gathered rule reads only what they may.
     principal: Principal | None = None
+    # Each connection's node id by its ref, the first where controllers share one.
+    connections: Mapping[str, str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        found: dict[str, str] = {}
+        for node in self.topology.nodes:
+            if node.kind == "connection" and node.connection_ref:
+                found.setdefault(node.connection_ref, node.id)
+        object.__setattr__(self, "connections", found)
 
     def nodes(self) -> tuple[TopologyNode, ...]:
         return self.topology.nodes

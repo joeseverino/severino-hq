@@ -135,26 +135,26 @@ def when_at(value: date) -> str:
     return f"{when_day(value)}, {clock(value)}" if isinstance(value, datetime) else when_day(value)
 
 
-def when(value: date | str | None, now: datetime | None = None) -> str:
+def when(value: date | str | None) -> str:
     """A moment as HQ writes one, on every page and in every sentence.
 
     Within ``NEAR`` of now, how far it lies: "just now", "5 minutes ago", "in
     3 hours". Further off, as ``when_at`` says it. A bare date is its day. A
     provider's stamp is read as it is written; one that is missing or does
-    not parse is "never". ``now`` is the instant a derivation was made at.
+    not parse is "never".
     """
 
     found = moment(value) if isinstance(value, str) else value
     if found is None:
         return "never"
-    return Figure(_when(found, now), epoch(found))
+    return Figure(_when(found), epoch(found))
 
 
-def _when(found: date, now: datetime | None) -> str:
-    if not isinstance(found, datetime) or reached(found + NEAR, now=now) or not reached(found - NEAR, now=now):
+def _when(found: date) -> str:
+    if not isinstance(found, datetime) or reached(found + NEAR) or not reached(found - NEAR):
         return when_at(found)
     # ``since`` holds the wording until the next whole unit, ahead or behind.
-    age = since(found, now=now)
+    age = since(found)
     if abs(age) < _MINUTE:
         return "just now" if age >= timedelta(0) else "in under a minute"
     return f"{Span(abs(age))} ago" if age >= timedelta(0) else f"in {Span(abs(age))}"
@@ -214,7 +214,7 @@ def _day_of(value: date) -> date:
     return _local(value) if isinstance(value, datetime) else value
 
 
-def length(moment: date, now: datetime | None = None) -> str:
+def length(moment: date) -> str:
     """How far ``moment`` lies from now, either way, as a ``Span``: "5 minutes",
     and "under a minute" inside the first, which an age never counts in
     seconds. A bare date is the day."""
@@ -222,7 +222,7 @@ def length(moment: date, now: datetime | None = None) -> str:
     if not isinstance(moment, datetime):
         return when_day(moment)
     # ``since`` holds the wording until the next whole unit, ahead or behind.
-    age = abs(since(moment, now=now))
+    age = abs(since(moment))
     return "under a minute" if age < _MINUTE else Span(age)
 
 
@@ -299,7 +299,7 @@ def span(days: int) -> str:
     return Figure(f"{said} overdue" if days < 0 else said, days)
 
 
-def expiry_words(when: datetime | int, now: datetime | None = None) -> str:
+def expiry_words(when: datetime | int) -> str:
     """When something runs out, from today: "expires in 3 days", "expires today", "expired 4 days ago".
 
     ``when`` is the moment it runs out, or the days left as ``days_until``
@@ -308,7 +308,7 @@ def expiry_words(when: datetime | int, now: datetime | None = None) -> str:
     ``controller/providers/testdata/expiry-words.json`` holds both to one table.
     """
 
-    days = when if isinstance(when, int) else days_until(when, now)
+    days = when if isinstance(when, int) else days_until(when)
     if days > 0:
         return f"expires in {span(days)}"
     if days == 0:

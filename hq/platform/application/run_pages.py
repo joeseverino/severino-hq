@@ -9,46 +9,46 @@ from django.utils import timezone
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.jobs.models import JobState
 
-from . import finding_flow
 from .action_links import command_url
 from .automation_findings import worker_problems
 from .automation_runs import operation_registry
 from .capabilities import capability_spec
 from .doors import NOBODY
-from .history import EVENTS, HistoryGroup, asked_by, chain_made, chain_url
+from .history import ENTRIES, HistoryGroup, asked_by, chain_made, chain_url
 from .moments import moment
 from .pages import offered
 from .playbook_about import reading_words
 from .routes import reverse
 from .run_reads import evidence_of
 from .security import web_principal
+from .sequences import of_operation
 from .work_runs import NOT_STARTED
 
 
 def run_context(record: dict[str, Any], *, user: Any) -> dict[str, Any]:
-    """The run page's context for ``user``, who may open Jobs, beside the run's
+    """The run page's context for ``user``, who may open Runs, beside the run's
     record: the page of the playbook it is run through, the chain it ran in
     (the press, approval and merge that set it going) where they may read the
     audit log, and, while it has not started because no worker reports, the
     problem that says how to set one up."""
 
-    capability = record["capability"]
-    operation = record["operation_id"]
+    capability = record["kind"]
+    operation = record["id"]
     steps = chain_made(OperationRequest, operation) if offered(user, reverse("core:audit_list")) else ()
     return {
         # Who asked, its approval opening the approval's entry: read as the record's ``by`` was.
         "asked_by": asked_by(OperationRequest, (OperationRequest(pk=operation),)).get(str(operation), NOBODY),
-        "events": (HistoryGroup(steps),) if steps else (),
-        "events_heading": EVENTS,
-        "events_url": chain_url(steps[0].events[0].trace) if steps else "",
+        "entries": (HistoryGroup(steps),) if steps else (),
+        "entries_heading": ENTRIES,
+        "entries_url": chain_url(steps[0].events[0].trace) if steps else "",
         # A playbook no longer adopted has no command to link to.
         "playbook_url": command_url(capability) if capability_spec(capability) else "",
         "problems": worker_problems(web_principal(user)) if record["state_label"] == NOT_STARTED else (),
         "evidence": evidence_of(record),
         "reading": _declared_reading(record),
         "duration": _duration(record),
-        # The way of the finding it was started from, while it is that way's newest run.
-        "sequence": finding_flow.way_of(record["correlation"], operation),
+        # The workflow it is a step of, while it still is one.
+        "sequence": of_operation(OperationRequest(pk=operation)),
     }
 
 

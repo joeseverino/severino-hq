@@ -294,15 +294,17 @@ class Readings:
             keys=keys,
         )
 
-    def hostnames(self, *, names_services: bool = False) -> tuple[str, ...]:
+    def hostnames(self, *, names_services: bool = False, fronted_as: str = "") -> tuple[str, ...]:
         """Every hostname key the stored records hold; with ``names_services``,
-        only those of kinds whose names are services."""
+        only those of kinds whose names are services; with ``fronted_as``, only
+        those served as a proxied record of that kind."""
 
         return tuple(
             dict.fromkeys(
                 name
                 for entry in self._entries
-                if entry.spec.names_services or not names_services
+                if (entry.spec.names_services or not names_services)
+                and (entry.spec.fronted_as == fronted_as or not fronted_as)
                 for name in entry.hostnames
             )
         )
@@ -313,7 +315,7 @@ class Readings:
 
         kind = entry.spec.fronted_by
         if kind not in self._fronted_by:
-            self._fronted_by[kind] = self._fronted(kind)
+            self._fronted_by[kind] = self._fronted(kind) | frozenset(self.hostnames(fronted_as=kind))
         fronted = self._fronted_by[kind]
         served = frozenset(name for name in subject.hostnames if name in fronted)
         return tuple(

@@ -68,6 +68,12 @@ def _example_runs():
         ),
         ("Scan playbooks", JobState.QUEUED, "Waiting for HQ to start it.", RunEvidence()),
         (
+            "Check logins",
+            JobState.SUCCEEDED,
+            "",
+            RunEvidence(hosts=("example-01", "example-02"), profile="example.package_admin"),
+        ),
+        (
             "Run example.upgrade_packages",
             JobState.FAILED,
             "The example upgrade failed on one machine.",
@@ -130,7 +136,7 @@ def _example_runs():
     )
 
 
-# A run's evidence ({% run_evidence %}) in its row's open line, as Jobs,
+# A run's evidence ({% run_evidence %}) in its row's open line, as Runs,
 # a machine's page and a procedure's page draw it: a run with every field,
 # one with none, one whose names and messages run long, and one with many
 # tasks that stated readings: a swept kind's, the applier's, and one HQ

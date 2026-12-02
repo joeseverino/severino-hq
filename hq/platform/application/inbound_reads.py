@@ -5,6 +5,7 @@ from typing import Annotated, Any, TypedDict, override
 
 from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
+lazy from hq.platform.core.tracing import chain_of
 
 from .answer_fields import DateTime
 from .describe import Describe, listed
@@ -17,6 +18,7 @@ from .search_contracts import SearchDefinition
 from .security import Capability
 from .ui import ended
 lazy from .entity_links import provider_label
+lazy from .history import chain_url
 
 INBOUND_EVENTS = "inbound_events"
 
@@ -49,6 +51,10 @@ class InboundEventItem(TypedDict):
     reads: Annotated[list[str], Describe("The reading kinds it made due; empty for an ignored event.")]
     received_at: Annotated[str, DateTime(), Describe("When the provider's request arrived, an ISO 8601 date-time.")]
     applied_at: Annotated[str, DateTime(), Describe("When HQ stored it, an ISO 8601 date-time.")]
+    audit: Annotated[
+        str,
+        Describe("The audit log narrowed to the chain it arrived in, which the reads it asked join; empty for none."),
+    ]
 
 
 def subject_words(provider: str, subject: str) -> str:
@@ -58,17 +64,25 @@ def subject_words(provider: str, subject: str) -> str:
     return spec.worded(subject) if spec is not None else subject
 
 
+def event_title(provider: str, event: str, subject: str) -> str:
+    """An event named as its page names it: by its provider's label, its
+    name, and its subject in its provider's words."""
+
+    about = subject_words(provider, subject)
+    return f"{provider_label(provider)} {event}" + (f" on {about}" if about else "")
+
+
 class EventSearchDefinition(SearchDefinition):
-    """An event found by search is named as its page names it: by its
-    provider's label, its name, and its subject in its provider's words."""
+    """An event found by search, named as its page names it."""
 
     @override
     def title(self, instance: Any) -> str:
-        about = subject_words(instance.provider, instance.subject)
-        return f"{provider_label(instance.provider)} {instance.event}" + (f" on {about}" if about else "")
+        return event_title(instance.provider, instance.event, instance.subject)
 
 
-def _item(event: InboundEvent) -> dict[str, Any]:
+def item_of(event: InboundEvent) -> dict[str, Any]:
+    """``event`` as the list and a read of one answer it."""
+
     return {
         "id": event.pk,
         "provider": event.provider,
@@ -81,13 +95,14 @@ def _item(event: InboundEvent) -> dict[str, Any]:
         "reads": list(event.reads),
         "received_at": iso(event.received_at),
         "applied_at": iso(event.applied_at),
+        "audit": chain_url(chain_of(event.traceparent)),
     }
 
 
 def list_events(*, limit: int = 50) -> dict[str, Any]:
     """The events kept, newest first."""
 
-    return page_of(guarded(InboundEvent.objects.all()), limit, each=_item)
+    return page_of(guarded(InboundEvent.objects.all()), limit, each=item_of)
 
 
 def get_event(identifier: int) -> dict[str, Any]:
@@ -96,7 +111,7 @@ def get_event(identifier: int) -> dict[str, Any]:
     event = InboundEvent.objects.filter(pk=identifier).first()
     if event is None:
         raise RecordNotFound("HQ keeps no event by that id.")
-    return _item(event)
+    return item_of(event)
 
 
 def resources() -> tuple[ResourceSpec, ...]:

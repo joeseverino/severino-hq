@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -251,10 +252,10 @@ func TestSSHRunsTheOperationWithThePayload(t *testing.T) {
 func refused(t *testing.T, fixture sshFixture, server *sshServer) {
 	t.Helper()
 	out, err := fixture.commands.SSH(t.Context(), "edge", "status", nil)
-	if provider, ok := errors.AsType[*ProviderError](err); !ok || provider.Message != "SSH status for edge: exit 255" || out != nil {
+	if provider, ok := errors.AsType[*ProviderError](err); !ok || !strings.HasPrefix(provider.Message, "SSH status for edge: exit 255: ") || out != nil {
 		t.Fatalf("%q %v", out, err)
 	}
-	if failures := fixture.commands.StepFailures(); len(failures) != 1 || failures[0].Reason != "exit 255" || failures[0].Subject != "edge" {
+	if failures := fixture.commands.StepFailures(); len(failures) != 1 || !strings.HasPrefix(failures[0].Reason, "exit 255: ") || failures[0].Subject != "edge" {
 		t.Fatalf("%v", failures)
 	}
 	if commands, _ := server.asked(); len(commands) != 0 {
@@ -311,10 +312,10 @@ func TestSSHReportsARemoteExit(t *testing.T) {
 	server.answer = echo
 	fixture := newSSHFixture(t, server, identity.OpenSSH, host.PublicKey())
 	out, err := fixture.commands.SSH(t.Context(), "edge", "fail", nil)
-	if provider, ok := errors.AsType[*ProviderError](err); !ok || provider.Message != "SSH fail for edge: exit 3" || out != nil {
+	if provider, ok := errors.AsType[*ProviderError](err); !ok || provider.Message != "SSH fail for edge: exit 3: refused by the host" || out != nil {
 		t.Fatalf("%q %v", out, err)
 	}
-	if failures := fixture.commands.StepFailures(); len(failures) != 1 || failures[0].Reason != "exit 3" {
+	if failures := fixture.commands.StepFailures(); len(failures) != 1 || failures[0].Reason != "exit 3: refused by the host" {
 		t.Fatalf("%v", failures)
 	}
 }

@@ -38,7 +38,7 @@ class Origin:
     # Defaults true: an origin comes from an ingress unless a record says
     # otherwise.
     routed: Annotated[bool, Describe("Whether a proxy forwards to it, over a record that names it.")] = True
-    # What readings joined to the origin name as serving it: a Pages project,
+    # What readings joined to the origin name as serving it: a Worker,
     # the holder of a public address.
     serving: Annotated[tuple[str, ...], Field(exclude=True)] = ()
 

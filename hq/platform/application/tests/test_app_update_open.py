@@ -1,4 +1,4 @@
-"""Open PR has Renovate open the pull request of an app's newer release: it
+"""Create PR has Renovate open the pull request of an app's newer release: it
 asks a run of the app's one repository, naming the branch Renovate holds it
 under as the run's checked branch, and the run's outcome says what became
 of it."""

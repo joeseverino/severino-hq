@@ -31,25 +31,11 @@ from .adoption import (
     require_writable,
 )
 from .answer_fields import CallMessage
-from .answers.managed import (
-    AskedAt,
-    AttemptCount,
-    CompletedAt,
-    ConditionPart,
-    ManagedResourceItem,
-    OperationAction,
-    OperationId,
-    OperationReason,
-    OperationState,
-    OperationSummary,
-    RequestedActor,
-    RequestedInterface,
-)
-from .asks import Asked, AskedAnswer, Standing
+from .answers.managed import ConditionPart, ManagedResourceItem, OperationReason
+from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
-from .doors import NOBODY
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
@@ -58,52 +44,28 @@ from .infrastructure import (
     save_managed_resource,
 )
 from .moments import Span
-from .projection import iso
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
-from .records.saves import Created, row
+from .records.saves import Created
+from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
-lazy from . import tailnet, uploads
+lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
 lazy from .containers.running import Running
 lazy from .entity_links import record_name
-lazy from .history import asked_by
 lazy from .integration_specs import requested
 lazy from .machines import Machine, container_context
 lazy from .moments import when_day
 lazy from .resource_capabilities import public_dns_enabled
-lazy from .sequences import follow_on
-lazy from .tailnet import POLICY_KIND, device_at, may_reach, observer, policy_allowing
-lazy from .work_runs import WorkRun, run_row, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .sequences import Flow, follow_on
+lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
 @dataclass(frozen=True, slots=True)
 class OperationCommand:
     reason: Annotated[str, Field(title="Why"), Describe("Why it is done, kept with the operation it queues.")] = ""
-
-
-class OperationItem(TypedDict):
-    """One operation asked of the controller, as it stands."""
-
-    id: OperationId
-    resource: Annotated[str, Describe("The key of the record it acts on.")]
-    action: OperationAction
-    state: OperationState
-    reason: OperationReason
-    requested_actor: RequestedActor
-    requested_interface: RequestedInterface
-    created_at: AskedAt
-    completed_at: CompletedAt
-    claimed_by: Annotated[str, Describe("The controller working on it; empty while none is.")]
-    lease_expires_at: Annotated[
-        str | None,
-        Describe("When the controller's hold on it lapses, an ISO 8601 date-time; null while none holds it."),
-    ]
-    attempt_count: AttemptCount
-    result: Annotated[dict[str, Any], Describe("What the controller reported of its run; empty until it has run.")]
-    correlation: Annotated[str, Describe("The asker's own id for finding it later; empty for none.")]
 
 
 # The reconcile a save queues, which every answer built on a save carries.
@@ -139,13 +101,20 @@ class RunAsked(OperationAsked):
 
 
 def operation_asked(
-    operation: OperationRequest, *, queued: bool, message: str = "", standing: Standing | None = None
+    operation: OperationRequest,
+    *,
+    queued: bool,
+    message: str = "",
+    standing: Standing | None = None,
+    run: WorkRun | None = None,
 ) -> OperationAsked:
     """What asking for ``operation`` answers: how it stands as a list of work
-    says it (``work_runs.standing_of``) unless the caller words it."""
+    says it (``work_runs.standing_of``) unless the caller words it, read from
+    ``run`` where the caller read it."""
 
-    asked = Asked(standing or standing_of(run_row(operation)), message).answer()
-    return {**asked, "queued": queued, "operation": serialize_operation(operation)}
+    run = run or run_row(operation)
+    asked = Asked(standing or standing_of(run), message).answer()
+    return {**asked, "queued": queued, "operation": serialize_operation(operation, run)}
 
 
 class DeclarationForgotten(TypedDict):
@@ -173,17 +142,23 @@ class UploadsAllowed(ResourceSaved):
     reason: OperationReason
 
 
-def serialize_operation(operation: OperationRequest) -> OperationItem:
-    who = asked_by(OperationRequest, (operation,)).get(str(operation.pk), NOBODY)
-    return row(
-        operation,
-        OperationItem,
-        id=str(operation.id),
-        resource=operation.resource.key,
-        requested_actor=who.actor,
-        requested_interface=who.interface,
-        correlation=str((operation.input or {}).get("correlation", "")),
-    )
+def serialize_operation(operation: OperationRequest, run: WorkRun | None = None) -> OperationItem:
+    """``operation`` as every answer says it: its row of work (``work_runs.run_rows``),
+    which ``run`` is where a caller read it, and what only an operation has."""
+
+    run = run or run_row(operation)
+    result = operation.result or {}
+    return {
+        **work_item(run),
+        "action": operation.action,
+        "playbook": operation_of(run.kind),
+        "reason": operation.reason,
+        "requested_actor": run.by.actor,
+        "requested_interface": run.by.interface,
+        # A condition the controller reported is the part's shape.
+        "condition": cast(ConditionPart | None, next(iter(holding(result.get("conditions"))), None)),
+        "result": shown_result(result),
+    }
 
 
 # How many past operations are read to find the ones that changed something,
@@ -192,46 +167,11 @@ HISTORY_WINDOW = 200
 HISTORY_ROWS = 20
 
 
-def operation_summary(run: WorkRun, operation: OperationRequest) -> OperationSummary:
-    """One operation as its run (``work_runs.run_rows``) says it, with what
-    only an operation has: its action, the condition its result carries, and
-    what each name served of the certificate it checked."""
-
-    who = run.by
-    return {
-        "id": run.id,
-        "action": operation.action,
-        "action_label": operation.get_action_display(),
-        "state": operation.state,
-        "state_label": str(run.word.label),
-        "tone": run.tone,
-        "headline": run.note,
-        "automatic": who.interface == CONTROLLER_INTERFACE,
-        "requested_actor": who.actor,
-        "requested_interface": who.interface,
-        "by": who.words,
-        # Blank for almost everything, and the point when it is not: this is the
-        # person who agreed to a change a credential asked for.
-        "approved_by": who.approved_by,
-        "created_at": iso(run.created_at),
-        "completed_at": iso(run.finished),
-        "attempt_count": operation.attempt_count,
-        "reason": operation.reason,
-        # A condition the controller reported is the part's shape.
-        "condition": cast(ConditionPart | None, next(iter(holding((operation.result or {}).get("conditions"))), None)),
-        "affected": list(run.evidence.affected),
-        "evidence": list(run.evidence.consumers),
-        "matched": run.evidence.matched,
-        "expected_fingerprint_sha256": run.evidence.expected,
-        "raw_result": shown_result(operation.result or {}),
-    }
-
-
-def summaries(operations: Iterable[OperationRequest]) -> list[OperationSummary]:
-    """``operations``, read through ``work_runs.seen_as_runs``, each as ``operation_summary`` says it."""
+def summaries(operations: Iterable[OperationRequest]) -> list[OperationItem]:
+    """``operations``, read through ``work_runs.seen_as_runs``, each as every answer says it."""
 
     found = list(operations)
-    return [operation_summary(run, operation) for run, operation in zip(run_rows(found), found, strict=True)]
+    return [serialize_operation(operation, run) for run, operation in zip(run_rows(found), found, strict=True)]
 
 
 def changes(operations: QuerySet[OperationRequest], limit: int) -> list[OperationRequest]:
@@ -273,7 +213,7 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
     return kept[:limit]
 
 
-def resource_history(resource: ManagedResource) -> list[OperationSummary]:
+def resource_history(resource: ManagedResource) -> list[OperationItem]:
     """One record's history: each operation that changed something, newest first."""
 
     return summaries(changes(resource.operations.all(), HISTORY_ROWS))
@@ -305,6 +245,8 @@ REPLACES = "replaces"
 # The key of an operation's input holding the step HQ queues once it ends
 # (``follow``): HQ's own, never told to the worker that runs it.
 THEN = "then"
+# The key of what an operation's step said once HQ refused to queue it (``refusal``).
+REFUSED = "refused"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
@@ -315,10 +257,11 @@ def enqueue(
     prepare: Callable[[], Prepared],
     *,
     once: str = "",
+    flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits, and once for ``once``. Returns it and whether this call
-    queued it.
+    while one waits, and once for ``once``, filed as a step of ``flow`` where
+    one is given. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
     ``prepare`` checks anything. A caller's retry key is the capability
@@ -340,6 +283,8 @@ def enqueue(
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
+    if created and flow is not None:
+        flow.file(operation)
     return operation, created
 
 
@@ -435,22 +380,27 @@ def acting_for(asked: OperationRequest) -> Principal:
     )
 
 
-def queue_carried_merge(
-    resource: ManagedResource, *, asked: OperationRequest, carries: dict[str, Any]
+def queue_carried(
+    resource: ManagedResource,
+    action: str,
+    *,
+    asked: OperationRequest,
+    once: str,
+    carries: dict[str, Any] | None = None,
+    flow: Flow | None = None,
 ) -> OperationRequest:
-    """Queue the merge ``asked`` carries as its next step, once for ``asked``,
-    as its requester and its approver, whose consent is held as a capability's
-    is (``Consent.require``). Keyed on the step that carries it, so a replay
-    of that step queues nothing and a merge GitHub refused is asked again by
-    the next approval at the same head."""
+    """Queue the ``action`` on ``resource`` that ``asked`` carries as its next
+    step, once for ``once``, as its requester and its approver, whose consent
+    is held as a capability's is (``Consent.require``). A key naming the step
+    that carries it means a replay of that step queues nothing."""
 
     acting = acting_for(asked)
-    action = OperationRequest.Action.MERGE
     with own_operation(asked, operation=ACTION_CAPABILITY[action], principal=acting):
         operation, queued = enqueue(
             action,
             partial(_prepared, resource, Consent(acting), action, reason=asked.reason, carries=carries),
-            once=f"merge:{resource.pk}:{resource.spec.get('head_sha', '')}:{asked.pk}",
+            once=once,
+            flow=flow,
         )
     if queued:
         ask()
@@ -803,77 +753,6 @@ def request_route_approval(
     )
 
 
-def request_reach_allow(
-    _command: OperationCommand,
-    *,
-    consented: Consented,
-    current_key: str,
-) -> ResourceSaved:
-    """Open the path a reading proved is shut, where the tailnet is what shut it.
-
-    Given a resource, never a policy, so the only change this can produce is
-    one an observation already justified; a person consents to it before it
-    reaches the tailnet.
-    """
-
-    resource = _resource_for_operation(current_key)
-
-    # Which path to open is re-derived from what the controller observed (the
-    # address and port it could not reach), so a caller cannot name one.
-    known = tailnet.devices()
-    watcher = observer(known)
-    if watcher is None:
-        raise PolicyError(
-            "HQ does not know which tailnet device the controller runs on, so there is nothing to allow access from."
-        )
-
-    shut: list[tuple[str, int]] = []
-    for item in (resource.status or {}).get("unreachable_consumers") or []:
-        if not isinstance(item, dict):
-            continue
-        target = device_at(str(item.get("endpoint", "")), known)
-        try:
-            port = int(str(item.get("port", "")) or 0)
-        except ValueError:  # noqa: S112 - a consumer with no port number has no port to open
-            continue
-        if target is None or not port:
-            continue
-        verdict = may_reach(watcher.name, target.name, port, known)
-        if verdict.known and not verdict.allowed:
-            shut.append((target.name, port))
-    if not shut:
-        raise PolicyError(
-            "The tailnet policy blocks none of the places that failed, so allowing more will not fix this."
-        )
-
-    policy = ManagedResource.objects.filter(kind=POLICY_KIND).first()
-    if policy is None:
-        raise PolicyError("The tailnet policy is not managed in HQ.")
-    refuse_while_drifted(policy)
-
-    document = str(policy.spec.get("document", ""))
-    moved: list[str] = []
-    for target_name, port in sorted(set(shut)):
-        amended, summary = policy_allowing(document, source=watcher.name, target=target_name, port=port)
-        if amended:
-            document, _ = amended, moved.append(summary)
-    if not moved:
-        raise PolicyError("The tailnet policy already allows every needed path.")
-
-    # The ordinary write, which puts it in front of a person: the tailnet
-    # policy is a gated kind, so this proposes and somebody else consents.
-    return save_managed_resource(
-        ManagedResourceCommand(
-            key=policy.key,
-            kind=policy.kind,
-            spec={**policy.spec, "document": document},
-            enabled=policy.enabled,
-        ),
-        consented=consented,
-        current_key=policy.key,
-    )
-
-
 def request_certificate_renewal(
     command: OperationCommand,
     *,
@@ -887,21 +766,31 @@ def request_certificate_renewal(
     return _queue_operation(resource, command, consented=consented, action=OperationRequest.Action.RENEW)
 
 
-def follow(operation: OperationRequest) -> None:
+def follow(operation: OperationRequest, *, started: bool = False) -> None:
     """Queue the step the workflow ``operation`` carries follows it with now
     that it ended, however it ended (``sequences.SequenceSpec.follow_ons``),
-    and say on it what was queued or why nothing was."""
+    and say on it what was queued or why nothing was; where ``started``, what
+    it asks for as it starts (``starts``), which its end's result replaces."""
 
     then = (operation.input or {}).get(THEN)
-    step = follow_on(then, operation.action) if isinstance(then, dict) else None
+    step = follow_on(then, operation.action, started=started) if isinstance(then, dict) else None
     if step is None:
         return
     try:
         with transaction.atomic():
             said = step(operation, then)
     except PolicyError as refused:
-        said = {"refused": str(refused)}
+        said = {REFUSED: str(refused)}
     if not said:
         return
     operation.result = {**(operation.result or {}), THEN: said}
     OperationRequest.objects.filter(pk=operation.pk).update(result=operation.result)
+
+
+def refusal(operation: OperationRequest | None) -> Standing | None:
+    """How the step that follows ``operation`` stands where HQ refused to
+    queue it (``follow``): failed, in the refusal's words; None where it did not."""
+
+    then = (operation.result or {}).get(THEN) if operation is not None else None
+    said = str(then.get(REFUSED) or "") if isinstance(then, dict) else ""
+    return Standing(FAILED, said, word="Refused") if said else None

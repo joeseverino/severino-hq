@@ -30,15 +30,11 @@ lazy from hq.platform.application.playbook_reach import reachable
 lazy from hq.platform.application.references import Kind
 lazy from hq.platform.application.routes import reverse
 
+from ..observations import automation as readings
 from ..provider_spec import ProviderModel, ProviderSpec, locked
 
 OPERATION_KIND = "automation.operation"
 SOURCE_KIND = "automation.source"
-
-# What the operation's queued work is called (``OperationRequest.Action.RUN``).
-RUN = "run"
-# What a source's queued work is called (``OperationRequest.Action.SCAN``).
-SCAN = "scan"
 
 
 class OperationSpec(ProviderModel):
@@ -186,3 +182,5 @@ SOURCE = ProviderSpec(
 )
 
 DEFINITIONS = (OPERATION, SOURCE)
+# The readings module's declarations, which admitting this adapter admits.
+OBSERVATIONS = readings.OBSERVATIONS

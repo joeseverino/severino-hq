@@ -7,12 +7,14 @@ from django.utils import timezone
 
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
     CODE_SCANNING,
     DEPENDENCY_RUN_KIND,
+    INSTALLATION_KIND,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
@@ -24,18 +26,22 @@ from hq.domains.control_plane.observations.host import (
     RENDER_STATUS_KIND,
     UNIT_KIND,
     ComposedExtension,
+    HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
+from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
-from hq.platform.application import outbound_work, release_snapshots
+from hq.platform.application import outbound_work, release_snapshots, unit_timers
 from hq.platform.application.adoption import adopt_discovered
 from hq.platform.application.conditions import DEGRADED, READY
+from hq.platform.application.connections.catalog import CONTROLLER_CONNECTIONS
 from hq.platform.application.freshness import cadence
-from hq.platform.application.github_findings import TAKEN
+from hq.platform.application.github_findings import TAKEN, UNREACHED_RULE
 from hq.platform.application.images import ImageRef
+from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
 from hq.platform.application.security import internal_principal
@@ -49,7 +55,7 @@ from .names import (
     CONTAINERS,
     GITHUB,
     HQ_DIGEST,
-    HQ_REVISION,
+    MACHINE,
     NEWER,
     OWNER_NAME,
     SOURCES,
@@ -75,6 +81,8 @@ FAILING = "homelab"
 # and the app its open update moves to the newer release.
 APPS = "homelab"
 UPDATED_APP = "home-automation"
+_APP = Kind.CONNECTION.of(f"{CONTROLLER_CONNECTIONS}:{MACHINE}:{GITHUB}")  # whose installation is left short below
+LEFT_ON_PURPOSE = (("credential-missing-permissions", _APP), (UNREACHED_RULE, _APP, f"example/{APPS}"))
 # The app whose update the apps repository holds open beside it once each app
 # stands in a state of its own: the DNS server every name resolves through.
 RESOLVER_APP = "adguard"
@@ -97,43 +105,86 @@ DESCRIBED = {
     "tailnet-only": ("Every service reachable only over the tailnet.", ["Tailscale"]),
     "restored-backups": ("A backup counts once it has been restored.", ["restic", "Backblaze B2"]),
 }
-# The units deploy/systemd ships: each timer or path and what it starts.
-# When each last started it, and how long until it next does; a path unit
-# starts its service when a file changes, so has no next time.
-STARTERS = (
-    ("severino-hq-backup.timer", "severino-hq-backup.service", timedelta(hours=9), timedelta(hours=15)),
-    ("severino-hq-controller.timer", "severino-hq-controller.service", timedelta(minutes=4), timedelta(minutes=1)),
-    ("severino-hq-controller.path", "severino-hq-controller.service", timedelta(minutes=4), None),
-    ("severino-hq-due.timer", "severino-hq-job@due.service", timedelta(minutes=31), timedelta(minutes=29)),
-    ("severino-hq-glance.path", "severino-hq-glance.service", timedelta(minutes=2), None),
-    ("severino-hq-script-drift.timer", "severino-hq-script-drift.service", timedelta(hours=7), timedelta(hours=17)),
-    ("severino-hq-secrets.timer", "severino-hq-secrets.service", timedelta(minutes=22), timedelta(minutes=38)),
-)
+# How long a starter that waits on a file rather than a clock goes between
+# starts, for spreading its last start.
+_PATH_EVERY = timedelta(hours=1)
 
 
-# What each unit's file under deploy/systemd calls it, as systemd reports it:
-# a template's instance name stands for its %i.
-TITLES = {
-    "run-severino\\x2dhq\\x2dsecrets.mount": "Severino HQ credential tmpfs",
-    "severino-hq-backup.service": "Create and verify a Severino HQ backup",
-    "severino-hq-backup.timer": "Create a nightly verified Severino HQ backup",
-    "severino-hq-controller.path": "Start the Severino HQ controller when HQ has queued work",
-    "severino-hq-controller.service": "Severino HQ infrastructure controller",
-    "severino-hq-controller.timer": "Run Severino HQ infrastructure controller",
-    "severino-hq-due.timer": "Run due Severino HQ work",
-    "severino-hq-glance.path": "Read the Severino HQ dashboard when HQ asks for a refresh",
-    "severino-hq-glance.service": "Severino HQ dashboard glance",
-    "severino-hq-job@due.service": "Severino HQ scheduled work: due",
-    "severino-hq-script-drift.service": "Check the host matches its Severino HQ release",
-    "severino-hq-script-drift.timer": "Daily check for stale root-owned Severino HQ scripts",
-    "severino-hq-secrets.service": "Write Severino HQ secrets from 1Password Connect",
-    "severino-hq-secrets.timer": "Periodically refresh Severino HQ secrets from 1Password",
-    "severino-hq-unit.socket": "Severino HQ's requests to stop, start or restart a container's unit",
-    "severino-hq-web.service": "Severino HQ",
-    "severino-hq-automation.service": "Severino HQ automation worker",
-    "severino-hq-automation.timer": "Run the Severino HQ automation worker",
-    "var-lib-severino\\x2dhq-automation.mount": "Severino HQ automation journal",
-}
+def _declared(name: str) -> dict[str, str]:
+    """Each key the unit file ``name`` under deploy/systemd sets, its first value."""
+
+    found: dict[str, str] = {}
+    for line in (unit_timers.SYSTEMD / name).read_text().splitlines():
+        key, sep, value = line.partition("=")
+        if sep and not key.startswith("#"):
+            found.setdefault(key.strip(), value.strip())
+    return found
+
+
+def _every(name: str, declared: dict[str, str]) -> timedelta | None:
+    """How often the timer ``name`` starts its unit, None for a path unit."""
+
+    if not name.endswith(".timer"):
+        return None
+    if "OnCalendar" in declared:
+        return unit_timers.every(name)
+    key = next(key for key in ("OnUnitActiveSec", "OnUnitInactiveSec") if key in declared)
+    return unit_timers.span(name, key)
+
+
+def _shipped() -> list[dict]:
+    """systemd's word on each unit deploy/systemd ships, each titled by its
+    unit file: a timer or path waiting, the service it starts done when it
+    last started it, any other service running, a socket listening and a
+    mount mounted. A template stands only as the instance a starter names."""
+
+    files = sorted(path.name for path in unit_timers.SYSTEMD.iterdir() if path.is_file() and "@." not in path.name)
+    loaded = {"load": "loaded", "read_at": stamp()}
+    up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
+    found, started = [], {}
+    for name in files:
+        declared = _declared(name)
+        title = declared.get("Description", "")
+        if name.endswith((".timer", ".path")):
+            service = declared.get("Unit") or f"{name.rpartition('.')[0]}.service"
+            every = _every(name, declared)
+            last = share(every or _PATH_EVERY, name)
+            unit = {**loaded, "unit": name, "title": title, "file_state": "enabled", "active": "active"}
+            unit |= {"sub": "waiting", "activates": service}
+            if every is not None:
+                unit |= {"last_trigger_at": stamp(last), "next_elapse_at": stamp(last - every)}
+            found.append(unit)
+            started[service] = min(last, started.get(service, last))
+        elif name.endswith(".socket"):
+            found.append({**up, "unit": name, "title": title, "sub": "listening"})
+        elif name.endswith(".mount"):
+            found.append({**up, "unit": name, "title": title, "sub": "mounted"})
+    for service, last in started.items():
+        base, _, instance = service.partition("@")
+        template = f"{base}@.service" if instance else service
+        title = _declared(template).get("Description", "").replace("%i", instance.removesuffix(".service"))
+        found.append(
+            {
+                **loaded,
+                "unit": service,
+                "title": title,
+                "file_state": "static",
+                "active": "inactive",
+                "sub": "dead",
+                "result": "success",
+                "main_code": 1,
+                "started_at": stamp(last),
+                "ended_at": stamp(last - timedelta(seconds=6)),
+                "condition": "yes",
+                "condition_at": stamp(last),
+            }
+        )
+    found.extend(
+        {**up, "unit": name, "title": _declared(name).get("Description", ""), "sub": "running"}
+        for name in files
+        if name.endswith(".service") and name not in started
+    )
+    return found
 
 
 def repositories():
@@ -148,7 +199,9 @@ def repositories():
     }
 
     def repository(name):
-        head = HQ_REVISION if name == "hq" else hexed("head", name, length=40)
+        # HQ's main has moved past what production runs, to the commit its
+        # deploy waits to take there.
+        head = hexed("release", name, length=40) if name == "hq" else hexed("head", name, length=40)
         record = {
             "connection_ref": GITHUB,
             "repository": f"example/{name}",
@@ -236,7 +289,36 @@ def repositories():
                 "running": 0,
                 "failures": {"License": denied, "Scan": failure},
             }
-            record["runs"] = [scan]
+            # Its composition failed where the public log only points at the
+            # sealed failure logs, which the controller opened.
+            compose = {
+                "name": "Compose",
+                "url": f"https://github.com/example/{name}/actions/runs/202",
+                "status": "completed",
+                "conclusion": "failure",
+                "event": "pull_request",
+                "branch": "renovate/example-uploader-2.x",
+                "sha": hexed("compose", name, length=40),
+                "created_at": iso(timedelta(hours=3)),
+                "jobs": [{"name": "Build HQ", "status": "completed", "conclusion": "failure"}],
+                "failures": {
+                    "Build HQ": {
+                        "step": "Run the composed suite",
+                        "error": "The admitted set does not compose. The reason is in this run's sealed failure logs.",
+                        "withheld": [
+                            {
+                                "name": "composed-suite.log",
+                                "log": [
+                                    "Ran 812 tests in 41.2s",
+                                    "ERROR: test_routes (example.alpha.tests.RouteTests)",
+                                    "FAILED (errors=1)",
+                                ],
+                            }
+                        ],
+                    }
+                },
+            }
+            record["runs"] = [scan, compose]
         if name == APPS:
             record["pull_requests"] = [app_update(name)]
             record["compose"] = [f"compose/{app}/compose.yaml" for app in sorted(HELD_APPS)]
@@ -258,6 +340,20 @@ def repositories():
             "resets_at": iso(-timedelta(minutes=38)),
             "started_at": iso(timedelta(minutes=4)),
             "spent": 37,
+        },
+    )
+    # The App's installation, left without the apps repository its updates
+    # need, and without the deployments write HQ asks of it.
+    store(
+        INSTALLATION_KIND,
+        {
+            "connection_ref": GITHUB,
+            "installation": 41,
+            "account": "example",
+            "app": "example-hq",
+            "url": "https://github.com/settings/installations/41",
+            "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
+            "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
         },
     )
     # This morning's update run of the opted-in repositories, finished cleanly.
@@ -648,9 +744,7 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
         failed=release.failed,
         extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
         measurements=(
-            *release_snapshots.rehearsed(
-                {"pages": [page.model_dump() for page in rehearsals.pages(release)], **rehearsals.held(release)}
-            ),
+            *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
             production(ANONYMOUS, release.memory_mb * 1_048_576),
             production(PEAK, (release.memory_mb + 24) * 1_048_576),
             production(CPU, 0.015 + at % 3 * 0.003),
@@ -664,71 +758,15 @@ def units(*more: dict):
     """systemd's word on each unit HQ ships and on a service it keeps
     restarting, then on ``more``, and the last credentials render."""
 
-    found = [
-        {
-            "unit": "severino-hq-web.service",
-            "load": "loaded",
-            "file_state": "enabled",
-            "active": "active",
-            "sub": "running",
-            "started_at": stamp(timedelta(days=12)),
-            "read_at": stamp(),
-        },
-        # Units that do their work while active: a socket listening for the
-        # next connection, and the tmpfs the credentials are rendered to.
-        *(
-            {
-                "unit": unit,
-                "load": "loaded",
-                "file_state": "enabled",
-                "active": "active",
-                "sub": sub,
-                "started_at": stamp(timedelta(days=12)),
-                "read_at": stamp(),
-            }
-            for unit, sub in (
-                ("severino-hq-unit.socket", "listening"),
-                ("run-severino\\x2dhq\\x2dsecrets.mount", "mounted"),
-            )
-        ),
-    ]
-    started = {}
-    for starter, service, last, after in STARTERS:
-        unit = {
-            "unit": starter,
-            "load": "loaded",
-            "file_state": "enabled",
-            "active": "active",
-            "sub": "waiting",
-            "activates": service,
-            "read_at": stamp(),
-        }
-        if after is not None:
-            unit.update(last_trigger_at=stamp(last), next_elapse_at=stamp(-after))
-        found.append(unit)
-        started[service] = min(last, started.get(service, last))
-    found.extend(
-        {
-            "unit": service,
-            "load": "loaded",
-            "file_state": "static",
-            "active": "inactive",
-            "sub": "dead",
-            "result": "success",
-            "main_code": 1,
-            "started_at": stamp(last),
-            "ended_at": stamp(last - timedelta(seconds=6)),
-            "condition": "yes",
-            "condition_at": stamp(last),
-            "read_at": stamp(),
-        }
-        for service, last in started.items()
-    )
+    # ``more`` stands in for the shipped unit of its name, titled as it is.
+    shipped = _shipped()
+    titles = {unit["unit"]: unit["title"] for unit in shipped}
+    found = [unit for unit in shipped if unit["unit"] not in {each["unit"] for each in more}]
     # The controller's own pass reads the units, so it reads as running: its
     # start is this pass's, its end and result the pass's before.
     controller = next(unit for unit in found if unit["unit"] == CONTROLLER_UNIT)
     controller.update(active="activating", sub="start", started_at=stamp(timedelta(seconds=12)))
-    found.extend(more)
+    found.extend({"title": titles.get(unit["unit"], ""), **unit} for unit in more)
     # A service HQ does not ship that systemd has kept restarting for days,
     # read beside HQ's own units because it restarts.
     looping = {
@@ -747,7 +785,7 @@ def units(*more: dict):
         "foreign": True,
         "read_at": stamp(),
     }
-    store(UNIT_KIND, *({**unit, "title": TITLES[unit["unit"]]} for unit in found), looping)
+    store(UNIT_KIND, *found, looping)
     _take_on_units()
     store(
         RENDER_STATUS_KIND,

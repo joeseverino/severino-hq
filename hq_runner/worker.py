@@ -10,9 +10,20 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from . import tracing
+from . import logins, tracing
 from .bridge import BridgeError
-from .claim import Claimed, Installed, Reach, Refused, Run, bind, capabilities, claimed
+from .claim import (
+    SCAN_ACTION,
+    TRY_LOGINS_ACTION,
+    Claimed,
+    Installed,
+    Reach,
+    Refused,
+    Run,
+    bind,
+    capabilities,
+    claimed,
+)
 from .events import (
     ELSEWHERE,
     LOGIN_REFUSED,
@@ -298,6 +309,22 @@ def scan_claimed(claim: Claimed, scan: Scan, secrets: Collection[str] = ()) -> d
     return report
 
 
+def logins_claimed(claim: Claimed, profile: str, reach: Reach, secrets: Collection[str] = ()) -> dict[str, Any]:
+    """Try ``profile``'s login to each machine ``claim`` names, and answer the
+    report carrying what each did with its key. Nothing runs on a machine, so
+    a try a crash cut short is asked again rather than reported unknown."""
+
+    with tracing.span("try logins"):
+        try:
+            found = logins.tried(logins.machines(claim), profile, reach, secrets)
+        except Refused as refused:
+            return _scanned(claim.generation, message=strike(refused.message, secrets), reason=refused.reason)
+    let_in = sum(1 for record in found if record["outcome"] == logins.REACHED)
+    report = _scanned(claim.generation, message=f"Tried {len(found)} logins: {let_in} let in.")
+    report["logins"] = found
+    return report
+
+
 def work_once(
     bridge: Bridge,
     *,
@@ -367,8 +394,10 @@ def _pass(
     if claim is None:
         journal.clear()
         return None
-    if claim.scans:
+    if claim.action == SCAN_ACTION:
         report = scan_claimed(claim, scan, secrets)
+    elif claim.action == TRY_LOGINS_ACTION:
+        report = logins_claimed(claim, profile, reach, secrets)
     elif entry.operation == claim.operation:
         report = entry.report or _ran(claim.generation, ending(UNKNOWN))
     else:

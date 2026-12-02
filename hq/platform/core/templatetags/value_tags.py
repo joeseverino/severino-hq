@@ -153,8 +153,9 @@ def empty_value():
 
 def dot():
     """The middle dot between two parts of one line of text, after the first
-    part. A no-break space holds it to that part and the line may break only
-    after it, so no line starts with a dot or holds one alone; a reader hears
+    part. A no-break space holds it to that part, the drawn template moves it
+    into the box that part ends on (``held_values.dots_held``), and the line
+    may break only after it, so no line starts with a dot or holds one alone; a reader hears
     the two parts. A run of whole parts that is a list of its own is
     ``{% list kind="dots" %}``; Python joins text as ``labels.dotted`` does."""
     return mark_safe(DOT_MARKUP)  # noqa: S308 - HQ's own literal markup
@@ -789,8 +790,8 @@ slotted(
         rules="""
         A dot between two parts of a line is `{% dot %}` and a link's onward arrow `{% arrow %}`, each
         written after its part. A no-break space joins the mark to that part, the loader takes out any
-        space written before the tag (`held_values`), and a reader never hears it, so no line starts with
-        a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
+        space written before the tag and the drawn template moves a dot into the box its part ends on
+        (`held_values`), and a reader never hears it, so no line starts with a mark or holds one alone. A run of whole parts is `{% list kind="dots" %}`; any other mark is
         the text of an `aria-hidden` element. Text built in Python joins its parts with `dotted(...)`
         (`hq_sdk.ui`), which holds each dot to the part before it, and `breakable` draws that dot as this
         tag does; markup built in Python joins with `dotted_html(...)`.

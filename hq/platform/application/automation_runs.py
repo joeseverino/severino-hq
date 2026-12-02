@@ -50,6 +50,8 @@ lazy from .automation_sources import PLAYBOOKS
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, consent
 lazy from .controller import release_lapsed
+lazy from .finding_flow import FINDING_RUN
+lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
 lazy from .labels import lower_first
 lazy from .moments import Span, moment, since_when
@@ -65,6 +67,7 @@ lazy from .resource_operations import (
     serialize_operation,
 )
 lazy from .run_reads import RUNS
+lazy from .sequences import Flow
 lazy from .ui import agreed, ended
 lazy from .work_runs import RUN, WorkRun, operation_of, run_url
 
@@ -149,7 +152,7 @@ type Hosts = Annotated[
 MACHINES = Field(title="Machines")
 PREVIEW = Field(title="Preview")
 # The longest correlation id a run keeps, and a character of one: printable,
-# no spaces, and no comma, which separates the ids Jobs is filtered by.
+# no spaces, and no comma, which separates the ids Runs is filtered by.
 CORRELATION_LONGEST = 200
 CORRELATION_CHARACTER = r"[!-+\--~]"
 CORRELATION_PATTERN = rf"^{CORRELATION_CHARACTER}*$"
@@ -157,6 +160,16 @@ type Correlation = Annotated[
     StrictStr,
     Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
     Describe("", api="Your own id to find this run by later, kept with the run."),
+    ForAgents(),
+]
+type StartedFrom = Annotated[
+    StrictStr,
+    Field(max_length=CORRELATION_LONGEST, pattern=CORRELATION_PATTERN),
+    Describe(
+        "",
+        api="The key of the finding this run is started from, which must offer it; HQ keeps the run as a step "
+        "of that finding's way.",
+    ),
     ForAgents(),
 ]
 type Reason = Annotated[
@@ -187,6 +200,7 @@ class RunCommand:
     # Each procedure's own input type, which ``command_type`` declares.
     parameters: Any
     correlation: Correlation = ""
+    finding: StartedFrom = ""
     reason: Reason = ""
     # A preview is the run itself in check mode, as AWX's job type and
     # ansible-playbook's ``--check`` are, so it is granted, approved and logged
@@ -257,23 +271,25 @@ def other_profiles(profile: str) -> Q:
     return Q(resource__kind=OPERATION_KIND) & ~Q(resource__spec__privilege="" if profile == READ_PROFILE else profile)
 
 
-def claimant(action: str, privilege: str | None) -> str:
-    """The profile of the worker that claims a scan or a run of a playbook
-    whose privilege is ``privilege``: the read profile's takes the scans."""
+def claimant(privilege: str | None) -> str:
+    """The profile of the worker that claims a scan or a run of a record
+    whose privilege is ``privilege``: the read profile's takes the source's
+    scans, which name none, and each profile's worker the runs of its
+    playbooks and the tries of the logins they play as."""
 
-    return READ_PROFILE if action == OperationRequest.Action.SCAN or not privilege else privilege
+    return privilege or READ_PROFILE
 
 
 def run_profile(operation: OperationRequest) -> str:
     """The profile of the worker that claims ``operation``, a scan or a run."""
 
-    return claimant(operation.action, (operation.resource.spec or {}).get("privilege"))
+    return claimant((operation.resource.spec or {}).get("privilege"))
 
 
 def _playbook_profile(resource: ManagedResource) -> str:
     """The profile of the logins a playbook's runs go through."""
 
-    return claimant(OperationRequest.Action.RUN, (resource.spec or {}).get("privilege"))
+    return claimant((resource.spec or {}).get("privilege"))
 
 
 def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
@@ -291,7 +307,7 @@ def _bound(manifest: OperationManifest, command: RunCommand) -> dict[str, Any]:
     }
 
 
-def run_subject(manifest: OperationManifest, command: RunCommand) -> ApprovalSubject:
+def run_subject(manifest: OperationManifest, command: RunCommand, _target: object = None) -> ApprovalSubject:
     """What a held run is about and measured against: the procedure as the
     catalog adopted now pins it, the parameters as validated and the hosts as
     they resolve now. Read from the catalog rather than the procedure's record,
@@ -386,9 +402,9 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     holding = details["holding"]
     playbook = str(details.get("playbook") or "")
     title = run_title(playbook, automation_adoption.playbook_titles())
-    state = OperationRequest.State(holding["state"])
+    stands = lower_first(str(holding["state_label"]))
     asked_at = moment(holding.get("created_at"))
-    since = f"{lower_first(state.as_job.label)} {since_when(asked_at)}" if asked_at else lower_first(state.as_job.label)
+    since = f"{stands} {since_when(asked_at)}" if asked_at else stands
     machines = [str(host) for host in details.get("machines") or ()]
     shared = [str(host) for host in details.get("shared") or ()]
     if shared:
@@ -418,29 +434,39 @@ def request_run(manifest: OperationManifest, command: RunCommand, *, consented: 
     procedure's one active run refuses the second.
     """
 
-    return queue_run(
-        manifest, _bound(manifest, command), reason=command.reason, consented=consented, check=command.check
-    )
+    flow = None
+    if command.finding:
+        finding_run(capability_name(manifest.id), command.finding, consent(consented).principal)
+        flow = FINDING_RUN.flow(command.finding)
+    bound = _bound(manifest, command)
+    return queue_run(manifest, bound, reason=command.reason, consented=consented, check=command.check, flow=flow)
 
 
 @transaction.atomic
 def queue_run(
-    manifest: OperationManifest, bound: dict[str, Any], *, reason: str, consented: Consented, check: bool = False
+    manifest: OperationManifest,
+    bound: dict[str, Any],
+    *,
+    reason: str,
+    consented: Consented,
+    check: bool = False,
+    flow: Flow | None = None,
 ) -> RunAsked:
     """Queue a bound request through the same machine locks and audit trail,
-    as a preview where ``check`` says so: the one place a run's input is made
-    one, so a run asked any way previews only through this."""
+    as a preview where ``check`` says so and a step of ``flow`` where one is
+    given: the one place a run's input is made one, so a run asked any way
+    previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
     operation, queued = _enqueue_run(
-        partial(adopted_record, manifest), asked, consent(consented).principal, reason=reason
+        partial(adopted_record, manifest), asked, consent(consented).principal, reason=reason, flow=flow
     )
     return operation_asked(operation, queued=queued)
 
 
 @transaction.atomic
 def queue_follow_up(
-    manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str
+    manifest: OperationManifest, bound: dict[str, Any], *, asked: OperationRequest, once: str, flow: Flow
 ) -> OperationRequest:
     """Queue the run another operation carries as its own next step, as that
     operation's requester and its approver, once for ``once``.
@@ -452,7 +478,9 @@ def queue_follow_up(
     acting = acting_for(asked)
     # Its rows are its requester's, under the operation that carried it.
     with own_operation(asked, operation=capability_name(manifest.id), principal=acting):
-        operation, _ = _enqueue_run(partial(adopted_record, manifest), bound, acting, reason=asked.reason, once=once)
+        operation, _ = _enqueue_run(
+            partial(adopted_record, manifest), bound, acting, reason=asked.reason, once=once, flow=flow
+        )
     return operation
 
 
@@ -463,12 +491,13 @@ def _enqueue_run(
     *,
     reason: str,
     once: str = "",
+    flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     def prepare() -> Prepared:
         resource = record()
         # A run no worker will take would wait for nothing: the finding that
         # says so (``automation_findings``) carries how to set one up.
-        untaken = automation_standing(_playbook_profile(resource)).cannot("run", now=timezone.now())
+        untaken = automation_standing(_playbook_profile(resource)).cannot("run")
         if untaken:
             raise PolicyError(untaken)
         if not resource.enabled:
@@ -485,7 +514,7 @@ def _enqueue_run(
             )
         return resource, asked_fields(principal, reason=reason, generation=resource.generation, **bound)
 
-    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once)
+    operation, queued = enqueue(OperationRequest.Action.RUN, prepare, once=once, flow=flow)
     if queued:
         OperationHost.objects.bulk_create(OperationHost(operation=operation, host=host) for host in bound["hosts"])
         # The worker pulls the run over the bridge; the ring only says one

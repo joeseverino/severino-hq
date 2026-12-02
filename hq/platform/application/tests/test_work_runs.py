@@ -76,3 +76,26 @@ class OrderTests(WorkRunsTestCase):
         with mock.patch(titles, return_value={}):
             (row,) = self.listed()
         self.assertIn(RESTART, row.title)
+
+
+class KindFilterTests(WorkRunsTestCase):
+    def test_kinds_called_alike_are_offered_once_and_filter_together(self):
+        """The Run filter offers each title once, and choosing it keeps the
+        work of every kind called so: a job and the work it files, to a reader."""
+
+        from hq.domains.jobs.models import Job
+
+        from ..work_runs import work_kinds
+
+        files, filed = (
+            Job.objects.create(kind=kind, label="Example work", state=Job.State.SUCCEEDED)
+            for kind in ("example.files", "example.filed")
+        )
+        other = Job.objects.create(kind="example.other", label="Other work", state=Job.State.SUCCEEDED)
+
+        offered = [found for found in work_kinds() if found.title == "Example work"]
+        (entry,) = offered
+        kept = {item["id"] for item in self.read(kind=entry.kind)}
+
+        self.assertEqual(kept, {str(files.pk), str(filed.pk)})
+        self.assertNotIn(str(other.pk), kept)

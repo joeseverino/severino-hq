@@ -1,7 +1,8 @@
 """The audit log and one entry in it."""
 
+from collections.abc import Mapping
 from functools import cached_property
-from typing import override
+from typing import Any, override
 
 from django.core.exceptions import ValidationError
 from django.urls import reverse_lazy
@@ -66,9 +67,9 @@ class AuditLogListView(ListPageMixin, TemplateView):
         # own view so there is a way back.
         actions: list[PageAction] = []
         if self._about():
-            actions.append(PageAction("All events", listing))
+            actions.append(PageAction("All entries", listing))
         elif waiting or awaiting:
-            actions.append(PageAction("All events", listing, primary=not awaiting))
+            actions.append(PageAction("All entries", listing, primary=not awaiting))
             actions.append(
                 PageAction(
                     dotted("Waiting for your approval", waiting),
@@ -77,13 +78,13 @@ class AuditLogListView(ListPageMixin, TemplateView):
                 )
             )
         # How the work behind these changes went is recorded there.
-        actions.append(PageAction("Background jobs", reverse("jobs:list")))
+        actions.append(PageAction("Runs", reverse("jobs:list")))
         return tuple(actions)
 
     @override
     def get_page_lede(self) -> str:
         about = self._about_name
-        return f"Events about {about}." if about else self.page_lede
+        return f"Entries about {about}." if about else self.page_lede
 
     @override
     def list_query(self):
@@ -191,6 +192,32 @@ class AuditLogListView(ListPageMixin, TemplateView):
         return self.request.GET.get("awaiting") == "1"
 
 
+# The kind of thing each metadata value names, by its key: its words and page
+# are ``entity_link``'s, never its stored code. No declaration of the metadata
+# keys exists to hold this: each writer names its own keys.
+_NAMES: Mapping[str, Kind] = {
+    "capability": Kind.CAPABILITY,
+    "controller_id": Kind.CONTROLLER,
+    "device": Kind.DEVICE,
+    "provider": Kind.PROVIDER,
+    "reason": Kind.REFUSAL,
+}
+
+
+def metadata_rows(metadata: Mapping[str, Any]) -> dict[str, tuple[str, str]]:
+    """Each metadata fact the rows above leave unsaid, by its label: its value
+    in words, and the page of the thing it names where it names one."""
+
+    rows = {}
+    for key, value in sorted(metadata.items()):
+        if key in _STATED_ABOVE:
+            continue
+        kind = _NAMES.get(key)
+        link = entity_link(kind, value) if kind is not None and isinstance(value, str) and value else None
+        rows[path_words((key,))] = (link.label, link.url) if link is not None else (value_words(value), "")
+    return rows
+
+
 # The metadata an event's page says in rows of their own rather than under
 # "Metadata": who acted, through which door and who approved it are the Who row's.
 # What started it is the chain's, and the record it is about the About row's.
@@ -263,7 +290,7 @@ class AuditLogDetailView(PageMixin, DetailView):
 
     @override
     def get_page_title(self):
-        return "Approval" if self.held_approval is not None else "Audit event"
+        return "Approval" if self.held_approval is not None else "Audit entry"
 
     @override
     def get_page_actions(self):
@@ -290,11 +317,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         if subject := _subject(event):
             context["about"] = (entity_link(Kind.RESOURCE, subject).label, about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
-        context["extra"] = {
-            path_words((key,)): value_words(value)
-            for key, value in sorted(metadata.items())
-            if key not in _STATED_ABOVE
-        }
+        context["extra"] = metadata_rows(metadata)
 
         approval = self.held_approval
         if approval is not None:
@@ -311,11 +334,11 @@ class AuditLogDetailView(PageMixin, DetailView):
                 # Each playbook it changes, with Adopt and Reject while it waits.
                 scan_rows=playbook_table(adopted_procedures(), scan, web_principal(self.request.user), every=False),
             )
-        context["other_events"] = self._other_events(event, with_chain=approval is None)
+        context["other_entries"] = self._other_entries(event, with_chain=approval is None)
         return context
 
-    def _other_events(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
-        """The other events beside this one, one group each, as lines of the
+    def _other_entries(self, event: AuditLog, *, with_chain: bool) -> list[history.HistoryGroup]:
+        """The other entries beside this one, one group each, as lines of the
         history: the chain it is part of, each of its operations a line with
         what it changed beneath it, then everything else to its object, which
         folds away under the first. An approval's card already says what it
@@ -325,7 +348,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         groups = []
         if with_chain and event.trace:
             steps = history.chain(event.trace)
-            groups.append(history.HistoryGroup(steps, history.EVENTS))
+            groups.append(history.HistoryGroup(steps, history.ENTRIES))
             others = others.exclude(trace=event.trace)
         if event.object_type and event.object_id:
             to_object = list(others.filter(object_type=event.object_type, object_id=event.object_id)[:20])

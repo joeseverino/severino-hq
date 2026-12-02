@@ -1,6 +1,7 @@
-"""Readings of GitHub: each repository the App's installation covers, the
-public profile of each account a sign-in names, and how each dependency update
-run ended. What a repository's record holds is docs/Derived-Facts.md#github.
+"""Readings of GitHub: each repository the App's installation covers, each
+installation and what it grants, the public profile of each account a
+sign-in names, and how each dependency update run ended. What a
+repository's record holds is docs/Derived-Facts.md#github.
 
 Which repositories is the installation's own list, so choosing them on GitHub
 is the configuration. Secrets and variables' values are never read, so the
@@ -12,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
+from django.utils.text import get_text_list
 from pydantic import Field, StrictInt
 from pydantic.json_schema import SkipJsonSchema
 
@@ -94,6 +96,8 @@ FAILURES_KEPT = 4
 # The most annotations one failing job's check run says it with, as GitHub
 # lists them, its first page (``github_failures.go``).
 ANNOTATIONS_KEPT = 50
+# The most logs a failed job's sealed failure logs are read for.
+WITHHELD_KEPT = 8
 
 
 # The parts a record counts open alerts of, by their part names.
@@ -180,18 +184,28 @@ class Annotation(ObservationRecord):
     message: str = ""
 
 
+class WithheldLog(ObservationRecord):
+    """One log a failed job withheld from its public log and sealed: its file
+    name and its last lines."""
+
+    name: str = ""
+    log: list[str] = []
+
+
 class JobFailure(ObservationRecord):
     """Why one failing check failed: for a workflow's job, the step it failed
     at, the error GitHub's log of that step marks, the step's last lines of
-    output before it, and the annotations its check run carries; for any
-    other check, no step, its output's title as the error and its summary as
-    the log. Each is the check's own words, bounded (``github_failures.go``,
+    output before it, the annotations its check run carries, and what its
+    sealed failure logs say where the controller holds their identity; for
+    any other check, no step, its output's title as the error and its summary
+    as the log. Each is the check's own words, bounded (``github_failures.go``,
     ``github_checks.go``)."""
 
     step: str = ""
     error: str = ""
     log: list[str] = []
     annotations: list[Annotation] = Field(default=[], max_length=ANNOTATIONS_KEPT)
+    withheld: list[WithheldLog] = Field(default=[], max_length=WITHHELD_KEPT)
     # The job's id, 0 for a check no workflow owns: a job that ended never
     # changes, so a later read takes its failure from HQ's plan by this id.
     job: int = 0
@@ -226,6 +240,17 @@ class CodeScanningAlert(ObservationRecord):
     """One code scanning alert as its event says it stands, in GitHub's words,
     with its page."""
 
+    state: str = ""
+    url: str = ""
+
+
+class DeploymentStatus(ObservationRecord):
+    """One deployment's newest status as its event says it, in GitHub's
+    words: the environment it went to, the run its payload names, its state
+    and the page of its log."""
+
+    environment: str = ""
+    run: str = ""
     state: str = ""
     url: str = ""
 
@@ -542,6 +567,46 @@ def app_settings(record: Mapping[str, Any]) -> str:
     return f"https://github.com/settings/apps/{app}"
 
 
+INSTALLATION_KIND = "github.installation"
+# The most repositories a record keeps: every page the controller follows.
+INSTALLED_KEPT = 10000
+
+
+class InstallationRecord(ObservationRecord):
+    """One installation of the App: the account it is on, the repositories it
+    lets the App reach, from ``GET /installation/repositories``, and the
+    permissions it grants, from ``GET /app/installations``."""
+
+    connection_ref: str
+    installation: int
+    account: str
+    # The App's slug, and the installation's settings page on GitHub, where
+    # its repositories are chosen and new permissions accepted.
+    app: str = ""
+    url: str = ""
+    # "all" where the installation covers every repository of the account.
+    selection: Literal["all", "selected"] = "selected"
+    repositories: list[str] = Field(default=[], max_length=INSTALLED_KEPT)
+    # Each permission granted, by GitHub's name, and its level.
+    permissions: dict[str, str] = {}
+
+
+def _installed(record: Mapping[str, Any]) -> str:
+    """An installation as one line: "6 repositories · actions write, contents write"."""
+
+    repositories = record.get("repositories") or ()
+    shown = get_text_list([str(name).partition("/")[2] or str(name) for name in repositories], "and")
+    granted = get_text_list(
+        [f"{name} {level}" for name, level in sorted((record.get("permissions") or {}).items())], "and"
+    )
+    reach = (
+        "All repositories"
+        if record.get("selection") == "all"
+        else counted(len(repositories), "repository", "repositories")
+    )
+    return " · ".join(said for said in (f"{reach}: {shown}" if shown else reach, granted) if said)
+
+
 def _installation(record: Mapping[str, Any]) -> tuple[str, str]:
     return str(record.get("connection_ref", "")), str(record.get("installation", ""))
 
@@ -703,5 +768,18 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
         title=lambda record: str(record.get("app", "")),
         relation="Webhook of",
         console=app_settings,
+    ),
+    ObservationSpec(
+        INSTALLATION_KIND,
+        PROVIDER,
+        "GitHub App installation",
+        InstallationRecord,
+        # The installations are the App's own to list; their repositories are
+        # listed under a token that reads metadata alone.
+        requires=(GitHub.METADATA_READ,),
+        title=lambda record: str(record.get("account", "")),
+        describe=_installed,
+        relation="Installation of",
+        console=lambda record: str(record.get("url", "")),
     ),
 )

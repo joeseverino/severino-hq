@@ -102,6 +102,13 @@ class ApproveUpdateTests(TestCase):
     def applies(self):
         return self.runs().exclude(input__has_key="check")
 
+    def started(self):
+        """The run the worker claims next, once its claim committed and what it asks as it starts ran."""
+
+        with self.captureOnCommitCallbacks(execute=True):
+            claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
+        return OperationRequest.objects.get(pk=claimed["operation"]["id"])
+
     def worked(self, *, success=True, events=(), stated=None):
         """The worker's report of the run it claims next, and what its playbook
         ``stated``; one that failed names its failed task, as a worker does."""
@@ -148,7 +155,7 @@ class ApproveUpdateTests(TestCase):
             live=step.live,
             url=said.url,
             words=f"{step.title} {step.line}",
-            taken=state.at_work,
+            taken=state.flow.at_work,
         )
 
     def container_page(self, name="app"):
@@ -184,6 +191,12 @@ class ApproveUpdateTests(TestCase):
         steps = {step["title"]: step["standing"] for step in way["steps"]}
         self.assertEqual((steps["Checks"]["state"], steps["Approve"]["state"]), ("done", "done"))
         self.assertEqual(steps["Preview"]["url"], run_url(str(preview.pk)))
+        # The run's own page draws the update it is a step of.
+        from hq.platform.core.testing import operator
+
+        operator(self.client)
+        page = self.client.get(run_url(str(preview.pk)))
+        self.assertEqual(page.context["sequence"].at.title, "Preview")
 
     def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
         from ..app_update_approval import approval_of
@@ -237,7 +250,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(merge.input["then"]["operation"], APPLY)
         self.assertEqual(merge.input["then"]["hosts"], [APP])
         self.assertEqual(merge.requested_actor, PERSON.actor)
-        self.assertEqual(merge.input["correlation"], preview.input["correlation"])
+        self.assertEqual(set(merge.flows.values_list("key")), set(preview.flows.values_list("key")))
         self.assertEqual(preview.result["then"], {"merge": str(merge.pk)})
         self.assertEqual((self.standing().title, self.standing().live), ("Merge", True))
 
@@ -417,7 +430,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(run.requested_actor, PERSON.actor)
         # Who asked, as every page reads it: from the row that wrote it.
         self.assertEqual(serialize_operation(run)["requested_actor"], PERSON.actor)
-        self.assertEqual(run.input["correlation"], merge.input["correlation"])
+        self.assertEqual(set(run.flows.values_list("key")), set(merge.flows.values_list("key")))
         self.assertEqual(merge.result["then"], {"run": str(run.pk)})
         # The update links the run, and the run's chain holds the merge of the pull request it applies.
         from hq.platform.core.testing import operator
@@ -427,7 +440,7 @@ class ApproveUpdateTests(TestCase):
         self.assertEqual(self.standing().url, run_url(str(run.pk)))
         self.assertTrue(self.standing().live)
         operator(self.client)
-        (steps,) = self.client.get(run_url(str(run.pk))).context["events"]
+        (steps,) = self.client.get(run_url(str(run.pk))).context["entries"]
         merging = [step for step in steps.lines if step.page.operation_id == str(merge.pk)]
         self.assertEqual([step.url for step in merging], [merge.resource.get_absolute_url()])
 
@@ -553,7 +566,114 @@ class ApproveUpdateTests(TestCase):
         # A closed update that applied offers nothing more on the container's page.
         self.merged_on_main()
         container = self.container_page().context["container"]
-        self.assertEqual((container["state"].at_work, container["act"]), (True, None))
+        self.assertEqual((container["state"].flow.at_work, container["act"]), (True, None))
+
+    def test_an_apply_is_one_deployment_on_github_whose_event_its_step_reads(self):
+        from django.utils import timezone
+
+        from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ManagedResource
+        from hq.domains.control_plane.provider_adapters import INBOUND
+
+        from ..app_updates import merged_of, update_state
+        from ..resource_operations import follow
+
+        self.merged()
+        run = str(self.started().pk)
+
+        # Its start asks GitHub for a deployment of the commit to the machine, as the person who approved.
+        (deployment,) = ManagedResource.objects.filter(kind="github.deployment")
+        asked = {name: deployment.spec[name] for name in ("repository", "environment", "sha", "run", "state")}
+        self.assertEqual(
+            asked,
+            {"repository": "example/alpha", "environment": APP, "sha": MERGED, "run": run, "state": "in_progress"},
+        )
+        asks = OperationRequest.objects.filter(resource=deployment, action=OperationRequest.Action.RECONCILE)
+        self.assertEqual([each.requested_actor for each in asks], [PERSON.actor])
+        made = claim_next_operation(CONTROLLER, capabilities=(("github.deployment", "reconcile"),))["operation"]
+        generation = asks.get().input["generation"]
+        report_operation(
+            made["id"], ControllerReport(success=True, observed_generation=generation), controller_id=CONTROLLER
+        )
+        # Its end asks the same deployment for how it ended, once however often its end is told.
+        run_ended(run, WORKER, ending="task_failed", task="Start the pull unit", host=APP)
+        follow(OperationRequest.objects.get(pk=run))
+        deployment.refresh_from_db()
+        self.assertEqual((deployment.spec["run"], deployment.spec["state"], asks.all().count()), (run, "failure", 2))
+
+        # What GitHub's event says of it is what the apply step reads.
+        status = INBOUND["github_app"].facts["deployment_status"]
+        told = {**status.read(status.example)["fact"], "environment": APP, "run": run, "state": "failure"}
+        for about, fact in ((MERGED, {**told, "run": "0" * 36}), (MERGED, told)):
+            InboundEvent.objects.create(
+                provider="github_app",
+                event="deployment_status.created",
+                subject="example/alpha",
+                delivery_id=fact["run"],
+                source=InboundSource.WORKER,
+                received_at=timezone.now(),
+                outcome=InboundOutcome.APPLIED,
+                about=about,
+                said_at=timezone.now(),
+                fact=fact,
+            )
+        self.merged_on_main()
+        steps = {step.title: step for step in update_state(merged_of("example/alpha", "app")[0]).flow.steps}
+        (part,) = steps["Apply"].parts
+        self.assertEqual((part.title, part.standing.state, part.told), (APP, "failed", True))
+        self.assertEqual(part.standing.url, f"https://github.com/example/alpha/deployments/{APP}")
+
+    def test_an_apply_s_deployment_reads_its_own_ask_after_a_later_apply_asks_on_its_machine(self):
+        from django.utils import timezone
+
+        from ..app_update_deployments import asked, deployed
+
+        self.merged()
+        first = self.started()
+        done = {"state": OperationRequest.State.SUCCEEDED, "completed_at": timezone.now()}
+        OperationRequest.objects.filter(action=OperationRequest.Action.RECONCILE).update(**done)
+        # A later apply on the same machine asks for its own deployment, which waits.
+        later = OperationRequest.objects.create(
+            **done,
+            resource=first.resource,
+            action=OperationRequest.Action.RUN,
+            requested_actor=first.requested_actor,
+            requested_interface=first.requested_interface,
+            idempotency_key="example-later-apply",
+            input={**first.input, "parameters": {"revision": "d" * 40}},
+        )
+        asked(later, "success")
+
+        self.assertEqual([(part.title, part.standing.state) for part in deployed(first)], [(APP, "done")])
+
+    def test_a_deployment_hq_refuses_to_ask_for_as_its_apply_starts_is_said_on_the_apply(self):
+        from django.test import override_settings
+
+        from ..app_update_deployments import deployed
+
+        self.merged()
+        # A run page no deployment's log may link, so GitHub is asked for none.
+        with override_settings(SEVERINO_SITE_HOST="example.com/" + "x" * 2000):
+            run = self.started()
+
+        said = "HQ cannot name the apply's deployment on GitHub."
+        self.assertEqual(
+            [(part.title, part.standing.state, part.standing.note) for part in deployed(run)], [(APP, "failed", said)]
+        )
+
+    def test_a_run_its_asker_correlates_with_an_update_is_never_one_of_its_steps(self):
+        from ..app_updates import app_updates, update_state
+        from .procedures import RESTART_RUN
+
+        self.merged()
+        self.worked(stated=receipt(apps=[{"project": "app", "result": "ok", "changed": True}]))
+        self.supply(applies(), manifest(hosts=(APP,)))
+        identity = update_state(app_updates()[0].containers[0]).identity
+
+        payload = {"hosts": [APP], "parameters": {"service": "example"}, "correlation": identity}
+        asked = run_capability(RESTART_RUN, payload, principal=PERSON, idempotency_key="example-correlated").answer
+
+        self.assertTrue(asked["ok"], asked)
+        self.assertEqual(self.standing().title, "Health check")
 
     def test_an_apply_that_fails_asks_its_containers_read_and_keeps_its_failure_beside_what_it_left(self):
         from hq.domains.control_plane.models import ReadRequest

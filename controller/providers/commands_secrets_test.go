@@ -16,8 +16,9 @@ import (
 )
 
 // A child that prints a secret it was handed, by its environment, its input
-// or its arguments, in any of the forms it may print it, fails without the
-// secret reaching the controller's log or the error it reports.
+// or its arguments, in any of the forms it may print it, fails with its last
+// line in the controller's log, the error it reports and the step it records,
+// and the secret struck from each.
 func TestAChildsStderrNeverCarriesItsSecret(t *testing.T) {
 	sentinel := `sentinel "child" token/0123+&`
 	held := runtime.NewConnections(connections.Connection{Ref: "example", Provider: "example", ServiceAccount: &connections.ServiceAccount{APIToken: secret.New(sentinel)}})
@@ -42,10 +43,10 @@ func TestAChildsStderrNeverCarriesItsSecret(t *testing.T) {
 			if err == nil {
 				t.Fatal("a child that exited 1 did not fail")
 			}
-			if !strings.Contains(log.String(), "error:") {
-				t.Fatalf("the child's last line was not logged: %s", log.String())
-			}
-			for where, text := range map[string]string{"log": log.String(), "report": runtime.ReportText(err.Error())} {
+			for where, text := range map[string]string{"log": log.String(), "report": runtime.ReportText(err.Error()), "step": commands.StepFailures()[0].Reason} {
+				if !strings.Contains(text, "error:") {
+					t.Errorf("the %s does not carry the child's last line: %s", where, text)
+				}
 				if strings.Contains(text, said[1]) {
 					t.Errorf("the %s carries the sentinel: %s", where, text)
 				}

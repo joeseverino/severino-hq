@@ -22,13 +22,14 @@ lazy from hq.domains.projects.models import Project
 lazy from hq.platform.core.network import split_host_port
 
 from .absence import Absent, Unreadable
+from .card_items import Kpi
 from .entity_links import EntityLink, entity_link, kind_label
 from .moments import Span, when
 from .published_sites import projects_by_hostname
 from .tables import Cell, DataTable, Row, TableColumn
 from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
-lazy from . import history, machines
+lazy from . import history, machines, worker_sections
 lazy from .action_links import command_url
 lazy from .automation_runs import listed_with_actions
 lazy from .containers.running import standings_on
@@ -45,7 +46,6 @@ lazy from .records.timeline import record_timeline
 lazy from .request.path import request_path
 lazy from .security import Capability, Principal
 lazy from .service_facets import CERTIFICATE_FACET
-lazy from .services import served_here
 lazy from .work_runs import WorkRun
 
 if TYPE_CHECKING:
@@ -61,18 +61,20 @@ ROW_COLUMNS = 4
 
 @dataclass(frozen=True, slots=True)
 class ServiceSection:
-    """One band under a service: a heading, columns, and rows of cells.
+    """One band under a service: a heading, columns, and rows of cells, or
+    the facts about one thing, each label beside its value.
 
-    A table rather than a list because that is what the rest of HQ shows and
-    what everything else this will hold turns out to be: workflow runs, deploys
-    and changes are all a few named columns and a row each.
+    A table where it lists things, since workflow runs, deploys and changes
+    are all a few named columns and a row each.
     """
 
     id: str
     label: str
     # Each column's heading, or the column whole where it says more (its kind, its hover).
-    columns: tuple[str | TableColumn, ...]
-    records: tuple[tuple[Cell, ...], ...]
+    columns: tuple[str | TableColumn, ...] = ()
+    records: tuple[tuple[Cell, ...], ...] = ()
+    # Drawn in place of ``records`` as a list of facts (``{% facts items= %}``).
+    facts: tuple[Kpi, ...] = ()
     # ``(label, text)`` shown read-only under a disclosure, for raw readouts.
     readouts: tuple[tuple[str, str], ...] = ()
     # The reading kinds whose records it lists, so a page leaves those out of
@@ -106,7 +108,15 @@ class ServiceSection:
     def things(self) -> tuple[Any, ...]:
         """What its rows show, which its heading counts."""
 
+        if self.facts:
+            return self.facts
         return self.groups[0].things if self.history else self.records
+
+    @property
+    def counts(self) -> tuple[Any, ...] | None:
+        """What its heading counts: its rows; the facts about one thing count nothing."""
+
+        return None if self.facts else self.things
 
     @property
     def groups(self) -> tuple[HistoryGroup, ...]:
@@ -201,8 +211,8 @@ def recent_work(
 ) -> ServiceSection | None:
     """The latest ``runs`` as a section, each state in its word and tone; None when there are none.
 
-    Who asked and the evidence are Jobs' to show, so only a ``principal`` who
-    may open Jobs reads them here.
+    Who asked and the evidence are Runs' to show, so only a ``principal`` who
+    may open Runs reads them here.
     """
 
     shows = principal is not None and principal_opens(principal, urls.resolve(reverse("jobs:list")).func)
@@ -690,7 +700,17 @@ def _access(service, project) -> ServiceSection | None:
     return access(service, project)
 
 
+def _worker(service, project) -> ServiceSection | None:
+    return worker_sections.worker(service, project)
+
+
+def _deployments(service, project) -> ServiceSection | None:
+    return worker_sections.deployments(service, project)
+
+
 SECTIONS: tuple[Callable[[object, object], ServiceSection | None], ...] = (
+    _worker,
+    _deployments,
     _access,
     _activity,
 )
@@ -716,7 +736,7 @@ def missing_facets(service: Any) -> list[Any]:
 
     # A name served somewhere HQ does not reach is routed and certified there,
     # so nothing HQ could add for those parts would be the one it is served by.
-    elsewhere = not served_here(service.origin)
+    elsewhere = not service.served_here
     return [
         facet
         for facet in service.facets

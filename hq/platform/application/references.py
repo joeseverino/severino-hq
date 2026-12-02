@@ -69,6 +69,12 @@ class Kind(StrEnum):
     # A message sent through the site's contact form, and a run of a playbook or a scan.
     MESSAGE = "message"
     RUN = "run"
+    # What a record stores by its code that names a thing of HQ's own: a
+    # command, an agent's tailnet device, a provider, and a refusal's code.
+    CAPABILITY = "capability"
+    DEVICE = "device"
+    PROVIDER = "provider"
+    REFUSAL = "refusal"
 
     def of(self, identity: str) -> str:
         """The reference to the thing of this kind named ``identity``."""

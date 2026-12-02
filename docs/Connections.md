@@ -102,7 +102,7 @@ Store it as a Login item:
 
 ## Cloudflare API
 
-Your site's visits and contact-form messages, its tunnels, Access apps and Pages projects.
+Your site's visits and contact-form messages, its tunnels, Access apps and Workers.
 
 A custom API token in the Cloudflare dashboard, under My Profile, API Tokens. [Setup page](https://dash.cloudflare.com/profile/api-tokens)
 
@@ -113,7 +113,6 @@ Permissions, and no others:
 - `Access: Service Tokens Read (account)`
 - `Account Analytics Read (account)`
 - `Account Settings Read (account)`
-- `Cloudflare Pages Read (account; API: Pages Read)`
 - `Cloudflare Tunnel Read (account)`
 - `D1 Edit (account; API: D1 Write)`
 - `D1 Read (account)`
@@ -176,6 +175,7 @@ Permissions, and no others:
 - `Contents: Read & write`
 - `Contents: Read-only`
 - `Dependabot alerts: Read-only (API: vulnerability_alerts)`
+- `Deployments: Read & write`
 - `Deployments: Read-only`
 - `Issues: Read & write`
 - `Issues: Read-only`
@@ -195,6 +195,7 @@ Store it as an item of any type:
 | `projection` | `github_app` | The shape HQ reads the item as. |
 | `env_prefix` | `GITHUB_APP` | Says which service it is for. |
 | `app_id` | yours | A field labeled app_id. |
+| `failure_log_identity` | the secret | A field labeled failure_log_identity. Optional. |
 | `signing_key` | yours | A field labeled signing_key. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 

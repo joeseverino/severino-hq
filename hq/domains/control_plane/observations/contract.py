@@ -94,8 +94,10 @@ def _nowhere(_record: Mapping[str, Any], _hostname: str) -> str:
 ReadingFacet = Literal[ServiceFacet, "registration", "network"]
 READING_FACETS: tuple[str, ...] = get_args(ReadingFacet)
 # Who takes a reading: a controller through a connection credential, HQ itself
-# from a keyless public registry, or HQ from the requests it serves.
-Reader = Literal["controller", "hq", "request"]
+# from a keyless public registry, HQ from the requests it serves, HQ's
+# playbook worker through the logins it alone holds, when HQ asks, or a run of
+# an adopted playbook, which states it of each machine it ran on.
+Reader = Literal["controller", "hq", "request", "runner", "run"]
 READERS: tuple[str, ...] = get_args(Reader)
 
 
@@ -127,7 +129,7 @@ class ObservationSpec:
     title: Callable[[Mapping[str, Any]], str] = lambda _record: ""
     describe: Callable[[Mapping[str, Any]], str] = _blank
     # What a record is to the subject it joins, as a short present-tense
-    # phrase shown beside its title: "Served by Pages project".
+    # phrase shown beside its title: "Runs on Worker".
     relation: str = ""
     # The phrase when the join was through ``addresses``, through
     # ``containers``, as the container says it, or through ``keys``, as the
@@ -152,7 +154,7 @@ class ObservationSpec:
     at: Callable[[Mapping[str, Any]], str] = _blank
     issuer: Callable[[Mapping[str, Any]], str] = _blank
     read_by: Reader = "controller"
-    # How often HQ reads it itself; for a controller's, a clock of its own,
+    # How often HQ reads it itself, or a run is expected to state it; for a controller's, a clock of its own,
     # slower than the sweep's, for a reading whose provider rations calls: read
     # when it is this old or somebody asks, and carried by every sweep between.
     # None for a controller's reads on every sweep.
@@ -169,6 +171,11 @@ class ObservationSpec:
     # proxied Cloudflare record. A zone subject is not narrowed. Blank: the
     # hostname key alone joins.
     fronted_by: str = ""
+    # A resource kind whose proxied record each of a record's hostnames is
+    # served as: its provider keeps the name's DNS and certificate and answers
+    # it at its edge, so the name is a route that ends there, fronted as that
+    # kind's record fronts. A Worker's custom domains and workers.dev address.
+    fronted_as: str = ""
     # Whether a record's hostnames are names something answers at, so each
     # is a service even where nothing declares it.
     names_services: bool = False
@@ -203,8 +210,10 @@ class ObservationSpec:
     def __post_init__(self) -> None:
         if self.every is not None and self.read_by == "request":
             raise ValueError(f"{self.kind!r}: a request's reading keeps no clock.")
-        if self.every is None and self.read_by == "hq":
-            raise ValueError(f"{self.kind!r}: a reading HQ takes itself declares how often.")
+        if self.every is None and self.read_by in ("hq", "runner", "run"):
+            raise ValueError(
+                f"{self.kind!r}: a reading HQ asks for on its own clock, or a run states, declares how often."
+            )
         if self.on_open and self.every is None:
             raise ValueError(f"{self.kind!r}: a reading taken when a page opens declares how old it may get.")
         if self.connects is not None and self.containers is _none:

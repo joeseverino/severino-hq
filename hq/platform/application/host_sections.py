@@ -130,7 +130,8 @@ NAVIGATION_GROUPS = {
     "Business": "The company ledger: expenses, receipts, assets and the reports drawn from them.",
     "Infrastructure": "What HQ expects of the live systems and keeps them to, and the machines, services and connections "
     "they run on.",
-    "System": "HQ's own machinery: its audit log, its agents, this API and HQ itself.",
+    "System": "HQ's own machinery: its runs, the events it is told of, its controller, its audit log, its agents, "
+    "this API and HQ itself.",
 }
 
 HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
@@ -592,23 +593,33 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.events",
         label="Events",
         description="What providers and HQ's host told HQ happened, and the readings each made due.",
-        # Beside the connections and the controller: an event is a provider
-        # saying what to read again through them.
-        navigation=(NavigationItem("Events", "control_plane:events", "control_plane", 133, "Infrastructure"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.inbound_reads:resources")),
+        # HQ's own machinery after Runs and before the controller: an event
+        # is a provider saying what the controller should read again.
+        navigation=(
+            NavigationItem("Events", "control_plane:events", "control_plane", HOST_ORDER_MACHINERY - 2, "System"),
+        ),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.inbound_reads:resources"),
+            sequences=_provider("hq.platform.application.inbound_flow:sequences"),
+        ),
     ),
     DomainDescriptor(
         id="hq.controller",
         label="Controller",
         description="The controller on the server: whether it arrives, what it last read, and the changes waiting "
         "for it.",
-        navigation=(NavigationItem("Controller", "control_plane:controller", "control_plane", 133, "Infrastructure"),),
+        navigation=(
+            NavigationItem(
+                "Controller", "control_plane:controller", "control_plane", HOST_ORDER_MACHINERY - 1, "System"
+            ),
+        ),
     ),
     DomainDescriptor(
         id="hq.jobs",
-        label="Jobs",
-        description="HQ's background jobs and their runs.",
-        navigation=(NavigationItem("Background jobs", "jobs:list", "jobs", 132, "Infrastructure"),),
+        label="Runs",
+        description="Every piece of work HQ runs: its own jobs and each operation it queued.",
+        # First of HQ's own machinery: the work it does, of every kind.
+        navigation=(NavigationItem("Runs", "jobs:list", "jobs", HOST_ORDER_MACHINERY - 3, "System"),),
         # A scan HQ asks for is listed with the rest of its runner's work,
         # and Adopt makes a scan result the adopted playbooks.
         integration=PluginIntegration(
@@ -624,7 +635,7 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         id="hq.procedures",
         label="Playbooks",
         description="The playbooks HQ can run, and the scans of your repository you adopt them from.",
-        # Beside the jobs that run them: the work a playbook is, before it runs.
+        # Beside the machines they run on: the work a playbook is, before it runs.
         navigation=(NavigationItem("Playbooks", "control_plane:playbooks", "control_plane", 132, "Infrastructure"),),
         integration=PluginIntegration(resources=_provider("hq.platform.application.playbook_reads:resources")),
     ),

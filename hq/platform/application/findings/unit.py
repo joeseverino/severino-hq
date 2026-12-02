@@ -1,5 +1,6 @@
 """Findings about the systemd units a machine runs for HQ: failed, not
-installed or enabled, not started, restarting, or unread.
+installed or enabled, not started, restarting, or unread; and a unit failed
+on a machine no controller reads, as the host health reading names it.
 
 A failed unit stays failed in its journal and nothing else notices. The rules
 name no unit, so one added to ``deploy/systemd`` is covered once installed.
@@ -16,17 +17,16 @@ from django.utils.text import capfirst, get_text_list
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
-from ..asks import FAILED as FAILED_STATE
 from ..moments import Span, moment, when
 from ..quoted import Quoted
-from ..reading_facts import OnEachMachine, ReadingRow, stated, unjudged
+from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
 from ..security import Capability
-from ..sequences import STALLED
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted, ended
-from ..unit_flow import OVERDUE_AFTER, SCHEDULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
+from ..unit_flow import OVERDUE_AFTER, STALLED_RULE, STARTING_TOO_LONG, UNIT_WAY, UnitWay
 from . import render_status as render_status_findings
+from .health import HostHealth
 from .model import (
     Finding,
     FindingEstate,
@@ -274,7 +274,7 @@ def stopped_reporting(
         claim=claim,
         severity=severity,
         explanation=explanation,
-        evidence=(("Last seen", when(seen_at, now=estate.now)),),
+        evidence=(("Last seen", when(seen_at)),),
         fixes=on_unit("infrastructure.resource.start", unit, (start,), intent="Start the worker"),
         primary=primary,
         follows=unit_causes(estate, unit),
@@ -289,8 +289,8 @@ def _ended(unit: UnitState) -> str:
     return f"{result}, status {unit.main_status}" if unit.main_status else result
 
 
-def _failed_when(machine: str, unit: UnitState, now: datetime) -> str:
-    return when(unit.ended_at, now) if unit.ended_at else f"before {machine} last started"
+def _failed_when(machine: str, unit: UnitState) -> str:
+    return when(unit.ended_at) if unit.ended_at else f"before {machine} last started"
 
 
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -333,7 +333,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                         ("Job", unit.unit.said),
                         ("How it ended", _ended(unit)),
                         *((("Why", _why(unit)),) if unit.status and len(failed) > 1 else ()),
-                        ("Failed", _failed_when(node.label, unit, estate.now)),
+                        ("Failed", _failed_when(node.label, unit)),
                     )
                 ),
                 fixes=tuple(
@@ -358,6 +358,38 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
             )
         )
     return tuple(found)
+
+
+# A unit systemd holds as failed on a machine as a run of the host health
+# playbook read it: names alone, so whether something starts it again is not known.
+_failed_by_name = OnEachMachine(
+    rule=FAILED,
+    row=HostHealth,
+    picked=lambda row: bool(row.failed),
+    severity=lambda _rows: Tone.SERIOUS,
+    claim=lambda rows: (
+        f"{rows[0].failed[0].said} failed"
+        if len(rows[0].failed) == 1
+        else f"{counted(len(rows[0].failed), 'unit')} failed"
+    ),
+    explanation=lambda rows: agreed(len(rows[0].failed), "It has not run since.", "None has run since."),
+    evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
+    fixes=lambda node, row: tuple(
+        step
+        for unit in row.failed
+        for step in ByHand.on(
+            node.label, f"Start {unit.said} again", f"systemctl restart {shlex.quote(unit)}", Why.NOT_GRANTED
+        )
+    ),
+)
+
+
+def _any_failed(estate: FindingEstate) -> tuple[Finding, ...]:
+    """A failed unit, from the controller's unit reading where it reads the
+    machine, else from the host health reading's names."""
+
+    read_units = {found.node.id for found in read(estate, UnitState)}
+    return (*_failed(estate), *(each for each in _failed_by_name(estate) if each.subject not in read_units))
 
 
 def _why(unit: UnitState) -> Quoted:
@@ -470,15 +502,8 @@ def _stall(way: UnitWay) -> str:
     (``unit_flow``): the step it stands failed at, or "". A unit that failed
     says nothing here, since its failure is ``unit-failed``'s."""
 
-    at = UNIT_WAY.of(way).at
-    if at is None or at.standing.state != FAILED_STATE:
-        return ""
-    if at.standing.word != STALLED:
-        return at.standing.note
-    if at.title == SCHEDULE.title:
-        return f"It was more than {Span(OVERDUE_AFTER)} overdue when HQ last read it"
-    named = way.ran.named if way.ran else way.unit.named
-    return f"{named} had been starting for more than {Span(STARTING_TOO_LONG)}"
+    lines = UNIT_WAY.lines(way)
+    return lines.explanation if lines is not None and lines.failed and lines.finds == STALLED_RULE else ""
 
 
 def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -504,7 +529,7 @@ def _stalled(estate: FindingEstate) -> tuple[Finding, ...]:
         if not stalled:
             continue
         timers = tuple(timer for timer, _why in stalled)
-        found.append(_stalled_finding(node, stalled, timers, estate.now))
+        found.append(_stalled_finding(node, stalled, timers))
     return tuple(found)
 
 
@@ -512,10 +537,9 @@ def _stalled_finding(
     node: TopologyNode,
     stalled: tuple[tuple[UnitState, str], ...],
     timers: tuple[UnitState, ...],
-    now: datetime,
 ) -> Finding:
     return Finding(
-        rule="timer-stalled",
+        rule=STALLED_RULE,
         subject=node.id,
         scope=UNIT_KIND,
         claim=f"{timers[0].named} is not starting its job"
@@ -530,7 +554,7 @@ def _stalled_finding(
             for item in (
                 ("Timer", timer.unit.said),
                 *((("Why", why),) if len(stalled) > 1 else ()),
-                ("Last ran", when(timer.last_trigger_at, now)),
+                ("Last ran", when(timer.last_trigger_at)),
             )
         ),
         no_help_reason=cannot_run_commands(node.label),
@@ -620,14 +644,14 @@ CANNOT_CHECK = "HQ cannot check its units"
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
         FAILED,
-        "HQ unit failed",
+        "Unit failed",
         Tone.SERIOUS,
-        _failed,
+        _any_failed,
         gathered=True,
         operator_action="Read the job's log on the machine, fix what it names, then start it again.",
         no_help_reason=cannot_run_commands(),
         bars={
-            Tone.SERIOUS: "a job nothing starts again on its own has failed",
+            Tone.SERIOUS: "a job failed that nothing is known to start again on its own",
             Tone.ATTENTION: "a scheduled job failed, which its timer runs again",
         },
     ),
@@ -642,7 +666,7 @@ RULES: tuple[FindingRule, ...] = (
         bars={Tone.SERIOUS: "a job HQ needs is not installed or not turned on"},
     ),
     FindingRule(
-        "timer-stalled",
+        STALLED_RULE,
         "Scheduled job not running",
         Tone.SERIOUS,
         _stalled,

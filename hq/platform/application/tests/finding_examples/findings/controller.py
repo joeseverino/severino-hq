@@ -9,6 +9,7 @@ from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
 from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, on, stored
+from ..certificate_renewal import NAMED, expiring
 
 REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine"
 DEGRADED = [{"type": "Degraded", "status": True, "reason": "Failed", "message": "The provider refused it."}]
@@ -24,6 +25,9 @@ DELIVERED = {
 }
 UNCONFIRMED = "example.alpha: aaaaaaa is live, not yet confirmed on GitHub"
 REPORTS_ITSELF = [{"type": "Degraded", "status": True, "reason": "Reported", "message": f"{UNCONFIRMED}."}]
+# What a certificate's own read says: one its renewal explains, and one it does not.
+EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
+UNREACHABLE = ("ConsumerUnreachable", "Could not be read: shop.example.com")
 
 
 def held(key: str, kind: str = REWRITE, *, seen: Ago | None = NOW, spec=None, status=None, **row):
@@ -89,6 +93,17 @@ HEALTHY = estate(held("fine"), held("also-fine"))
 STALE = ago(days=3)
 # A certificate found as declared, on a reading older than its kind's cadence allows.
 OUT_OF_DATE = estate(held("wildcard", "tls.certificate", seen=ago(days=14), spec={"domains": ["*.example.com"]}))
+# What the controller's write to a 1Password item said when it failed.
+NOT_SAVED = "1Password write for example-vault: exit 1: [ERROR] invalid JSON provided"
+
+
+def published(*facts: dict):
+    """The certificate HQ installs, with where its last pass wrote its facts."""
+
+    spec = {"domains": ["*.example.com"]}
+    return held("wildcard", "tls.certificate", spec=spec, status={"published_facts": list(facts)})
+
+
 SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
 
@@ -210,9 +225,18 @@ EXAMPLES = (
                     ),
                 ),
             ),
+            # A fault its renewal does not explain, while the renewal waits for its window.
+            replace(expiring(60, UNREACHABLE), raises=offering(on(NAMED, "Could not be read"))),
         ),
         # A deploy on its way, or waiting on a reviewer, is not one, nor is a change waiting to apply.
-        quiet=(HEALTHY, delivery_findings.RUNNING, delivery_findings.WAITING, estate(held("pending", generation=2))),
+        # Nor is a fault a renewal explains while its own finding says it.
+        quiet=(
+            HEALTHY,
+            delivery_findings.RUNNING,
+            delivery_findings.WAITING,
+            estate(held("pending", generation=2)),
+            expiring(5, EXPIRING),
+        ),
     ),
     Examples(
         "reconciled-but-still-wrong",
@@ -237,6 +261,26 @@ EXAMPLES = (
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),
+    ),
+    Examples(
+        "fact-not-saved",
+        fires=(
+            estate(
+                published({"target": "example-vault", "written": False, "detail": NOT_SAVED}),
+                raises=(
+                    Raised(
+                        on("*.example.com", "Not saved to example-vault"),
+                        explanation=f"{NOT_SAVED}.",
+                        presses=(RECONCILE,),
+                    ),
+                ),
+            ),
+        ),
+        # Written, or already current.
+        quiet=(
+            estate(published({"target": "example-vault", "written": True, "fields": ["Fingerprint"]})),
+            estate(published({"target": "example-vault", "written": False, "fields": [], "material": "current"})),
+        ),
     ),
     Examples(
         "never-observed",

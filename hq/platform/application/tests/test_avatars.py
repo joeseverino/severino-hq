@@ -16,6 +16,7 @@ from hq.platform.core.testing import operator
 
 from .. import avatars
 from ..avatars import MAX_BYTES, SESSION_KEY, fetch_picture, picture_allowed, remember_avatar
+from ..derivation_testing import frozen
 
 ISSUER = "https://sso.example.test"
 PICTURE = f"{ISSUER}/api/users/1/profile-picture.png"
@@ -103,8 +104,8 @@ class RememberAvatarTests(TestCase):
         self.user = operator(username="op")
 
     def _remember(self, url=PICTURE, *, fetched=("image/png", PNG), now=None):
-        with mock.patch.object(avatars, "fetch_picture", return_value=fetched) as fetch:
-            digest = remember_avatar(self.user, url, issuer=ISSUER, access_token="t", now=now)
+        with frozen(now), mock.patch.object(avatars, "fetch_picture", return_value=fetched) as fetch:
+            digest = remember_avatar(self.user, url, issuer=ISSUER, access_token="t")
         return digest, fetch
 
     def test_the_picture_is_kept_and_recorded_once(self):

@@ -23,6 +23,18 @@ actions:
         enum:
           - read
           - write
+  # What an installation grants is read whole, every permission GitHub names
+  # and not only those a token request sends, so HQ can compare it with what
+  # the App is registered with.
+  - target: $.components.schemas.installation.properties.permissions
+    remove: true
+  - target: $.components.schemas.installation.properties
+    update:
+      permissions:
+        type: object
+        description: Each permission the installation grants, by name, and its level.
+        additionalProperties:
+          type: string
   # The update body's anyOf only restates the same rule, and the union it
   # generates marshals every field, an empty conclusion included.
   - target: $.paths['/repos/{owner}/{repo}/check-runs/{check_run_id}'].patch.requestBody.content['application/json'].schema.anyOf
@@ -37,6 +49,24 @@ actions:
       x-go-type: json.RawMessage
       x-go-type-import:
         path: encoding/json
+  # HQ creates a deployment with a payload of its own, and the defaults it
+  # must override travel only when sent: GitHub merges the default branch into
+  # the ref unless auto_merge is false, and verifies every status context
+  # unless required_contexts is an empty list, so each is a pointer an empty
+  # value of which is still sent.
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.payload.oneOf
+    remove: true
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.payload
+    update:
+      x-go-type: json.RawMessage
+      x-go-type-import:
+        path: encoding/json
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.auto_merge
+    update:
+      x-go-type-skip-optional-pointer: false
+  - target: $.paths['/repos/{owner}/{repo}/deployments'].post.requestBody.content['application/json'].schema.properties.required_contexts
+    update:
+      x-go-type-skip-optional-pointer: false
   # An alert's dependency is an inline object the slice cannot narrow; its
   # enums go, since nothing reads them and they generate bare package-level names.
   - target: $.components.schemas['dependabot-alert'].properties.dependency.properties.scope

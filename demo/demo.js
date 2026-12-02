@@ -76,17 +76,21 @@
   // A control that asks for a reading again (ask.js: a row's Refresh, a
   // dashboard panel's, a page's readings as it opens) is answered as HQ
   // answers it, with the page it was asked on: the saved copy, each control
-  // of that ask, found by its id, drawn idle and saying why (`data-ask-said`).
+  // of that ask, found by its id, drawn as saved; each one pressed says why
+  // (`data-ask-said`), and one nobody pressed (a page's on opening) says
+  // nothing, as its own answer would. The build saves no work under way
+  // (first_glance.py), so a control drawn as saved is idle.
   // Its address may be a region's own too (a panel's Refresh posts to the
   // strip), whose saved copy is no answer to an ask. The copy is marked as
   // text: only fragment.js may parse markup (its Trusted Types policy).
   const READ_AGAIN = "The demo can't read it again: this is as it was saved.";
-  const asksAt = (url) => [...document.querySelectorAll("[data-ask][id]")].filter((control) =>
-    [...control.querySelectorAll("[data-ask-button], form[data-ask-auto]")]
-      .some((asker) => (asker.formAction || asker.action) === url.href));
+  const asking = (control, url, askers) =>
+    [...control.querySelectorAll(askers)].some((asker) => (asker.formAction || asker.action) === url.href);
+  const asksAt = (url) => [...document.querySelectorAll("[data-ask][id]")]
+    .filter((control) => asking(control, url, "[data-ask-button], form[data-ask-auto]"));
   const readAgain = async (url) => {
     let page = await (await plainFetch(demo.served)).text();
-    asksAt(url).forEach((control) => {
+    asksAt(url).filter((control) => asking(control, url, "[data-ask-button]")).forEach((control) => {
       page = page.replace(` id="${control.id}"`, ` id="${control.id}" data-ask-said="${READ_AGAIN}"`);
     });
     return new Response(page, { headers: { "Content-Type": "text/html" } });

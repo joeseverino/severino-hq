@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/joeseverino/severino-hq/controller/internal/mask"
+	"github.com/joeseverino/severino-hq/controller/internal/secret"
 	"github.com/joeseverino/severino-hq/controller/providers/githubapi"
 	"github.com/joeseverino/severino-hq/controller/runtime"
 )
@@ -44,10 +45,12 @@ const (
 )
 
 // githubConnection is one GitHub App connection: the ref its signing key is
-// rendered under and the app it signs for.
+// rendered under, the app it signs for, and the identity that opens a failed
+// run's sealed failure logs, where the connection holds one.
 type githubConnection struct {
-	ref   string
-	appID string
+	ref         string
+	appID       string
+	failureLogs secret.Value
 }
 
 func (r *Registry) admitGitHub() {
@@ -55,9 +58,11 @@ func (r *Registry) admitGitHub() {
 	r.githubPassReaders()
 	r.reader(runtime.ResourceKindGitHubDelivery, r.githubDeliveryInventory)
 	r.reader(runtime.ResourceKindGitHubWebhook, r.githubWebhook)
+	r.reader(runtime.ResourceKindGitHubInstallation, r.githubInstalled)
 	r.tally(runtime.ResourceKindGitHubAllowance, r.githubAllowances)
 	act(r, runtime.ResourceKindGitHubDelivery, "reconcile", r.githubDeliveryReconcile)
 	act(r, runtime.ResourceKindGitHubPullRequest, "merge", r.githubMerge)
+	act(r, runtime.ResourceKindGitHubDeployment, "reconcile", r.githubDeploy)
 }
 
 func (r *Registry) githubConnection(ref string) (githubConnection, error) {
@@ -72,7 +77,7 @@ func (r *Registry) githubConnection(ref string) (githubConnection, error) {
 	if _, err := strconv.ParseUint(app.AppID, 10, 64); err != nil {
 		return githubConnection{}, &ProviderError{Message: "GitHub App app_id is not a number"}
 	}
-	return githubConnection{ref: connection.Ref, appID: app.AppID}, nil
+	return githubConnection{ref: connection.Ref, appID: app.AppID, failureLogs: app.FailureLogIdentity}, nil
 }
 
 // signingKey is the path a connection's key is rendered at, reachable only
@@ -320,22 +325,32 @@ func (r *Registry) githubToken(ctx context.Context, c githubConnection, reposito
 	return token, err
 }
 
-// githubInstallationRepositories is every repository the app's installations
-// cover, as owner/name: choosing repositories on GitHub decides what HQ reads.
-// Each installation is listed under a token that can read metadata only, and
-// the installation found for each repository is kept for the sweep.
-func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubConnection) ([]string, error) {
-	raw, err := cached(ctx, "github_app.repositories|"+c.ref, func() (json.RawMessage, error) {
+// githubCover is one installation of the app and the repositories it lets
+// the app reach, as owner/name.
+type githubCover struct {
+	installation githubapi.Installation
+	account      string
+	repositories []string
+}
+
+// githubCovers is each installation of the app with the repositories it
+// covers, listed once per sweep: choosing repositories on GitHub decides what
+// HQ reads. Each installation is listed under a token that can read metadata
+// only, and the installation found for each repository is kept for the sweep.
+func (r *Registry) githubCovers(ctx context.Context, c githubConnection) ([]githubCover, error) {
+	return cached(ctx, "github_app.covers|"+c.ref, func() ([]githubCover, error) {
 		installations, err := r.githubInstallations(ctx, c)
 		if err != nil {
 			return nil, err
 		}
-		found := []string{}
+		covers := []githubCover{}
 		for _, installation := range installations {
 			if installation.ID == 0 {
 				continue
 			}
+			cover := githubCover{installation: installation, repositories: []string{}}
 			if account, err := installation.Account.AsSimpleUser(); err == nil {
+				cover.account = account.Login
 				r.githubSpend().named(installation.ID, account.Login)
 			}
 			token, err := r.githubMint(ctx, c, installation.ID, nil, githubapi.AppPermissions{Metadata: githubapi.AppPermissionsMetadataRead})
@@ -359,19 +374,58 @@ func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubC
 				if err != nil {
 					continue
 				}
-				found = append(found, name)
+				cover.repositories = append(cover.repositories, name)
 				id := installation.ID
 				_, _ = cached(ctx, installationKey(c, owner, repo), func() (json.RawMessage, error) { return json.Marshal(id) })
 			}
+			slices.Sort(cover.repositories)
+			covers = append(covers, cover)
 		}
-		return json.Marshal(slices.Compact(slices.Sorted(slices.Values(found))))
+		return covers, nil
 	})
+}
+
+// githubInstallationRepositories is every repository the app's installations
+// cover, as owner/name.
+func (r *Registry) githubInstallationRepositories(ctx context.Context, c githubConnection) ([]string, error) {
+	covers, err := r.githubCovers(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	err = json.Unmarshal(raw, &names)
-	return names, err
+	found := []string{}
+	for _, cover := range covers {
+		found = append(found, cover.repositories...)
+	}
+	return slices.Compact(slices.Sorted(slices.Values(found))), nil
+}
+
+// githubInstalled is each installation of the app: the account it is on, the
+// repositories it lets the app reach and the permissions it grants. Every
+// call is one the repository read already makes, so a sweep reading both
+// lists each installation once.
+func (r *Registry) githubInstalled(ctx context.Context) ([]any, error) {
+	c, err := r.githubConnection("")
+	if err != nil {
+		return nil, err
+	}
+	covers, err := r.githubCovers(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]any, len(covers))
+	for i, cover := range covers {
+		records[i] = runtime.GitHubInstallationRecord{
+			ConnectionRef: c.ref,
+			Installation:  cover.installation.ID,
+			Account:       cover.account,
+			App:           cover.installation.AppSlug,
+			URL:           cover.installation.HTMLURL,
+			Selection:     runtime.GitHubInstallationRecordSelection(cover.installation.RepositorySelection),
+			Repositories:  cover.repositories,
+			Permissions:   cover.installation.Permissions,
+		}
+	}
+	return records, nil
 }
 
 // githubInstallations is every installation of the connection's app.

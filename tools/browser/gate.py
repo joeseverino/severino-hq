@@ -153,6 +153,18 @@ _REPORT_REFUSALS = """document.addEventListener('securitypolicyviolation', (even
 _FAILED_ANSWER = "Failed to load resource: the server responded with a status of"
 
 
+# What a page's policy says of the ``<style>`` Playwright adds and removes in
+# WebKit at each shot to sync its animations, whatever its caret option
+# (``inPagePrepareForScreenshots``, ``WKPage.shouldToggleStyleSheetToSyncAnimations``
+# in its driver): refused as one of the page's own would be, by its console
+# line, its violation event and the report the browser sends HQ.
+_SHOT_SHEET = re.compile(
+    r"console error: Refused to apply a stylesheet"
+    r"|the policy's style-src(?:-elem)? refused inline(?: at |$)"
+    r"|was sent style-src(?:-elem)? refusing inline$"
+)
+
+
 # What Playwright's driver logs while the stall watch is on (its DEBUG and
 # DEBUG_FILE, read once when the driver starts): the browser's launch, with its
 # arguments and its own output, and every call with its steps, a navigation's
@@ -379,16 +391,15 @@ class BrowserGate(SimpleTestCase):
         self.uncaught = Uncaught(self.page, self.where_and_width)
 
     def shot_by(self, screenshot):
-        """``screenshot``, with what the policy refuses while it is taken
-        dropped: WebKit's adds a ``<style>`` of Playwright's own, which a
-        page's policy refuses as it would one of the page's."""
+        """``screenshot``, with the policy's refusal of the shot's own sheet
+        (``_SHOT_SHEET``) dropped, and any other refusal while it is taken kept."""
 
         def shot(*args, **options):
             kept = len(self.refusals)
             try:
                 return screenshot(*args, **options)
             finally:
-                del self.refusals[kept:]
+                self.refusals[kept:] = [said for said in self.refusals[kept:] if not _SHOT_SHEET.search(said)]
 
         return shot
 

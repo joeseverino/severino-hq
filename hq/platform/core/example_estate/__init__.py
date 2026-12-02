@@ -11,15 +11,28 @@ from django.utils import timezone
 
 from hq.platform.application import cadence, first_seen, freshness, pins, problems, roles
 from hq.platform.application.linked_accounts import GITHUB, record_claimed_accounts
+from hq.platform.application.references import Kind
+from hq.platform.application.worker_findings import ON_WORKERS_DEV
 from hq.platform.core.network import SOCKET_PEER
 
 from . import agents, automation, docker, events, failures, history, infra, network, records, rehearsals, web, work
-from .names import HQ, LAPTOP, OWNER, OWNER_NAME, OWNER_USERNAME, PROXY, SSO
+from .names import HQ, LAPTOP, OWNER, OWNER_NAME, OWNER_USERNAME, PROXY, SSO, ZONE
+
+# What the estate leaves to point out once it is settled, each as its
+# finding is keyed (its rule, its subject and the one thing on it), declared
+# beside the records that raise it; the site's Worker, still answering on
+# workers.dev, is ``network.zone``'s.
+LEFT_ON_PURPOSE = (
+    *docker.LEFT_ON_PURPOSE,
+    *infra.LEFT_ON_PURPOSE,
+    *work.LEFT_ON_PURPOSE,
+    (ON_WORKERS_DEV, Kind.SERVICE.of(f"site.{ZONE}"), "example-site"),
+)
 
 # The services the operator starred, to keep at the top of the list.
 FAVORITES = (HQ, "photos.example.com")
 
-__all__ = ("REQUEST", "SSO", "build", "example_owner", "seed")
+__all__ = ("LEFT_ON_PURPOSE", "REQUEST", "SSO", "build", "example_owner", "seed")
 
 # A reader's browser on the laptop, forwarded by the proxy, over HTTPS, as the
 # forwarded-header middleware hands it on: the caller resolved, the proxy kept

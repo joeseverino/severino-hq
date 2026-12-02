@@ -6,12 +6,13 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource
+from hq.domains.control_plane.models import InboundEvent, InboundOutcome, InboundSource, ProviderInventory
 from hq.domains.control_plane.observations.cloudflare import ALERT_KIND, EDGE_CERTIFICATE_KIND
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, REPOSITORY_KIND
 from hq.domains.control_plane.observations.host import UNIT_FAILED, UNIT_KIND
 from hq.platform.application import readings
 from hq.platform.application.inbound_events import channel
+from hq.platform.application.read_requests import read_request_lifetime
 
 from . import doors
 
@@ -28,8 +29,24 @@ EVENTS = (
     ),
     (InboundSource.WORKER, GITHUB, "pull_request", "example/site", timedelta(hours=3), (REPOSITORY_KIND,)),
     (InboundSource.WORKER, GITHUB, "star", "example/hq", timedelta(hours=7), ()),
-    (InboundSource.HOST, "host", UNIT_FAILED, "example-upload.service", timedelta(days=2), (UNIT_KIND,)),
+    # Only a unit HQ ships tells of its own failure (its OnFailure=).
+    (InboundSource.HOST, "host", UNIT_FAILED, "severino-hq-backup.service", timedelta(days=2), (UNIT_KIND,)),
 )
+
+
+def _store(number: int, source, provider: str, event: str, subject: str, age: timedelta, reads) -> None:
+    now = timezone.now()
+    InboundEvent.objects.create(
+        provider=provider,
+        event=event,
+        subject=subject,
+        delivery_id=f"00000000-0000-4000-8000-{number:012d}",
+        source=source,
+        received_at=now - age,
+        applied_at=now - age,
+        outcome=InboundOutcome.APPLIED if reads else InboundOutcome.IGNORED,
+        reads=list(reads),
+    )
 
 
 def told() -> None:
@@ -39,18 +56,29 @@ def told() -> None:
 
     now = timezone.now()
     with doors.controller("events"):
-        for number, (source, provider, event, subject, age, reads) in enumerate(EVENTS, start=1):
-            InboundEvent.objects.create(
-                provider=provider,
-                event=event,
-                subject=subject,
-                delivery_id=f"00000000-0000-4000-8000-{number:012d}",
-                source=source,
-                received_at=now - age,
-                applied_at=now - age,
-                outcome=InboundOutcome.APPLIED if reads else InboundOutcome.IGNORED,
-                reads=list(reads),
-            )
+        for number, each in enumerate(EVENTS, start=1):
+            _store(number, *each)
     readings.record(readings.heartbeat(channel(InboundSource.WORKER)), {})
     host = min(age for source, *_, age, _reads in EVENTS if source == InboundSource.HOST)
     readings.record(readings.heartbeat(channel(InboundSource.HOST)), {}, observed_at=now - host)
+
+
+def unread() -> None:
+    """A push told a moment ago, and a unit's failure told longer ago than
+    its ask forces a read, neither kind read since: so an event's way stands
+    waiting on its read, and one stands not read."""
+
+    lapsed = read_request_lifetime() + timedelta(minutes=1)
+    with doors.controller("events"):
+        _store(len(EVENTS) + 1, InboundSource.WORKER, GITHUB, "push", "example/site", timedelta(0), (REPOSITORY_KIND,))
+        _store(
+            len(EVENTS) + 2,
+            InboundSource.HOST,
+            "host",
+            UNIT_FAILED,
+            "severino-hq-secrets.service",
+            lapsed,
+            (UNIT_KIND,),
+        )
+    before = timezone.now() - lapsed - timedelta(minutes=1)
+    ProviderInventory.objects.filter(kind__in=(REPOSITORY_KIND, UNIT_KIND)).update(read_at=before)

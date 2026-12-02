@@ -33,6 +33,7 @@ lazy from hq.platform.application.expiry import days_until
 lazy from hq.platform.application.moments import moment
 lazy from hq.platform.application.references import Kind
 
+from .credential_spec import Grants, Minter
 from .glance_shapes import GlanceObservation
 from .names import in_zone
 from .observations.contract import ReadingPart, ServiceFacet
@@ -81,7 +82,7 @@ class Setting:
 
     Exactly one of ``item_field`` (a built-in field's stable id), ``label`` (a
     custom field's label) and ``url`` (the item's URL at that index) says
-    where.
+    where. ``concealed`` marks a custom field that holds a key.
     """
 
     name: str
@@ -89,13 +90,13 @@ class Setting:
     label: str = ""
     url: int | None = None
     optional: bool = False
+    concealed: bool = False
 
     @property
     def secret(self) -> bool:
-        """A value no log, report or page may carry: what an item's own
-        credential or password field holds."""
+        """A value no log, report or page may carry: a credential, password or concealed field's."""
 
-        return self.item_field in {"credential", "password"}
+        return self.concealed or self.item_field in {"credential", "password"}
 
     def __post_init__(self) -> None:
         if not re.fullmatch(SETTING_NAME, self.name):
@@ -130,30 +131,6 @@ class ConnectionShape:
 
 # What every connection states about itself, whatever its shape.
 ENVELOPE_SETTINGS = frozenset({"CONNECTION_REF", "MANAGES", "PROVIDER"})
-
-
-@dataclass(frozen=True, slots=True)
-class Minter:
-    """How an observer credential for one provider is minted and stored.
-
-    ``task`` is the mise task that mints it. ``stores`` pairs each ``--store``
-    flag with the projection variable whose field it fills, the secret first.
-    ``bootstrap`` pairs each environment variable the task reads with the
-    projection variable whose field on the bootstrap item holds it, so a
-    bootstrap item is shaped like the connection.
-    """
-
-    task: str
-    stores: tuple[tuple[str, str], ...]
-    bootstrap: tuple[tuple[str, str], ...]
-    # The flag naming the account, when the credential is minted for one.
-    account_flag: str = ""
-
-    @property
-    def invocation(self) -> tuple[str, str, str]:
-        """The words that run the task, from the checkout."""
-
-        return ("mise", "run", self.task)
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,6 +180,8 @@ class ConnectionKind:
     logs_in: bool = False
     # How a replacement credential is minted, where a task mints one.
     minter: Minter | None = None
+    # What the credential is granted, where it is granted rather than minted.
+    grants: Grants | None = None
     # What it is carried for beside the kinds it reconciles.
     observes: tuple[Observes, ...] = ()
 

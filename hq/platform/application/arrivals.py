@@ -22,7 +22,7 @@ from hq.platform.core.write_bounds import Bound
 lazy from hq.domains.control_plane.models import ProviderInventory
 lazy from hq.platform.core.network import client_ip
 
-from .derivations import passed, present
+from .derivations import passed
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .inventory import record_inventory
@@ -144,12 +144,12 @@ def _write(due: list[tuple[dict[str, Any], int]]) -> None:
     kept = {
         _key(item): item
         for item in (stored.records if stored is not None else ())
-        if isinstance(item, dict) and _current(item, now)
+        if isinstance(item, dict) and _current(item)
     }
     for fresh, count in due:
         key = _key(fresh)
         previous = kept.get(key) or {}
-        restart = not _current({"last_seen": previous.get("window_start")}, now)
+        restart = not _current({"last_seen": previous.get("window_start")})
         kept[key] = {
             **fresh,
             "first_seen": previous.get("first_seen") or now.isoformat(),
@@ -180,9 +180,9 @@ def _key(item: dict[str, Any]) -> str:
     return str(item.get("device") or item.get("address") or "")
 
 
-def _current(item: dict[str, Any], now: datetime) -> bool:
+def _current(item: dict[str, Any]) -> bool:
     seen = moment(str(item.get("last_seen") or ""))
-    return seen is not None and not passed(seen + WINDOW, now=now)
+    return seen is not None and not passed(seen + WINDOW)
 
 
 # ----- Reading it back -----------------------------------------------------------
@@ -230,11 +230,10 @@ class Arrival:
 def arrivals(snapshots=()) -> dict[str, Arrival]:
     """Each current arrival by its device name, else its address."""
 
-    now = present()
     found: dict[str, Arrival] = {}
     for snapshot in snapshots:
         for item in snapshot.records or ():
-            if not isinstance(item, dict) or not _current(item, now):
+            if not isinstance(item, dict) or not _current(item):
                 continue
             found[_key(item)] = Arrival(
                 address=str(item.get("address", "")),

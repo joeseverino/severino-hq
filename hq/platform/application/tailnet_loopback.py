@@ -85,9 +85,9 @@ def _as_written(grant: dict, written: tuple[dict, ...]) -> dict:
     return next((item for item in written if same(item)), grant)
 
 
-def moved_tests(grants: tuple[LoopbackGrant, ...]) -> tuple[tuple[dict, tuple[str, ...]], ...]:
-    """Each policy test accepting one of the ports, with every one of them it
-    accepts moved to deny, and those it moved.
+def moved_tests(grants: tuple[LoopbackGrant, ...], tests: list) -> dict[int, dict]:
+    """Each of ``tests`` accepting one of the ports, by its place, with every
+    one of them it accepts moved to deny.
 
     One per test whatever number of grants it crosses, so no replacement undoes
     another. Tailscale rejects a policy file whose test fails, so a test
@@ -100,11 +100,11 @@ def moved_tests(grants: tuple[LoopbackGrant, ...]) -> tuple[tuple[dict, tuple[st
         for name in item.grant.get("dst") or ()
         for port in item.ports
     }
-    moved = (_moved_test(test, wanted) for test in policy().tests)
-    return tuple(found for found in moved if found[1])
+    moved = (_moved_test(test, wanted) for test in tests)
+    return {index: test for index, test in enumerate(moved) if test is not None}
 
 
-def _moved_test(test: dict, wanted: set[tuple[str, str]]) -> tuple[dict, tuple[str, ...]]:
+def _moved_test(test: dict, wanted: set[tuple[str, str]]) -> dict | None:
     proto = str(test.get("proto", "") or "")
     accept = [str(entry) for entry in test.get("accept") or ()]
     leaving = tuple(
@@ -113,9 +113,9 @@ def _moved_test(test: dict, wanted: set[tuple[str, str]]) -> tuple[dict, tuple[s
         if any(entry == target and (not proto or held in ("", proto)) for target, held in wanted)
     )
     if not leaving:
-        return test, ()
+        return None
     kept = {key: value for key, value in test.items() if key not in ("accept", "deny")}
     if staying := [entry for entry in accept if entry not in leaving]:
         kept["accept"] = staying
     kept["deny"] = [*(str(entry) for entry in test.get("deny") or ()), *leaving]
-    return kept, leaving
+    return kept

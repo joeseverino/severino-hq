@@ -10,6 +10,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from hq.domains.control_plane.models import OperationRequest
 
+from ..record_errors import PolicyError, RecordNotFound
 from .model import LookInto
 from .steps import Press
 lazy from .. import automation_runs
@@ -20,20 +21,23 @@ if TYPE_CHECKING:
     from ..security import Principal
 
 
-def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any] | None:
+def finding_run(capability: str, key: str, principal: Principal) -> dict[str, Any]:
     """The values a finding's fix or investigation fills its playbook's form
-    with, only while this reader's finding offers that command."""
+    with, only while this reader's finding offers that command: a key that
+    names no finding the reader sees is a missing record, and a finding that
+    does not offer the run refuses it as it stands."""
 
-    if not automation_runs.runs_procedure(capability) or rule_for(rule := rule_of(key)) is None:
-        return None
-    for finding in estate_findings(principal=principal, rule=rule):
-        if finding_key(finding) != key:
-            continue
+    rule = rule_of(key)
+    standing = estate_findings(principal=principal, rule=rule) if rule_for(rule) is not None else ()
+    finding = next((each for each in standing if finding_key(each) == key), None)
+    if finding is None:
+        raise RecordNotFound("No finding you can see has that key.")
+    if automation_runs.runs_procedure(capability):
         for link in (*finding.offers, *(step.link for step in finding.steps if isinstance(step, Press))):
             query = parse_qs(urlsplit(link.url).query)
             if link.capability == capability and not link.refusal and query.get("finding") == [key]:
                 return _investigation_fields(capability, query["hosts"], finding.look_into)
-    return None
+    raise PolicyError("That finding does not offer this run now, so nothing ran.")
 
 
 def run_again(capability: str, run_id: str) -> dict[str, Any]:

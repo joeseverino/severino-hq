@@ -41,11 +41,11 @@ class ExampleRecord(ObservationRecord):
 
 
 EXAMPLE = ObservationSpec(
-    "example.pages_project",
+    "example.account_setting",
     "cloudflare_api",
-    "Pages project",
+    "Account setting",
     ExampleRecord,
-    requires=(Cloudflare.PAGES_READ,),
+    requires=(Cloudflare.ACCOUNT_SETTINGS_READ,),
 )
 
 
@@ -217,7 +217,10 @@ class PerConnectionSightTests(TestCase):
     def test_each_connection_counts_only_what_was_read_through_it(self):
         connected, _ = sight_by_connection()
 
-        self.assertEqual(self.labels(connected["edge"]), {"host.perimeter": 1, "host.edge_reboot": 1, "caddy.route": 3})
+        self.assertEqual(
+            self.labels(connected["edge"]),
+            {"host.perimeter": 1, "host.edge_reboot": 1, "caddy.route": 3, "automation.login": 0},
+        )
         seen = self.labels(connected["shared-host"])
         self.assertNotIn("host.perimeter", seen)
         self.assertNotIn("host.edge_reboot", seen)

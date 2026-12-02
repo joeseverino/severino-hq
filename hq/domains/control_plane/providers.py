@@ -267,9 +267,10 @@ def keyless_reads() -> Mapping[str, tuple[Read, ...]]:
     )
 
 
-# Kinds a controller reports as readings rather than as resources; see
-# control_plane.observations.
-OBSERVATION_KINDS = frozenset(OBSERVATIONS)
+# Every kind HQ stores a controller's snapshot of, as a resource or a
+# reading. A snapshot of any other kind is from a reading since removed, and
+# the sweep deletes it (``inventory.record_inventory``).
+STORED_KINDS = frozenset({*PROVIDERS, *OBSERVATIONS})
 # Every kind read by logging in to a machine (``attribution.logging_in``).
 LOGGING_IN = logging_in(OBSERVATIONS, PROVIDERS.values())
 

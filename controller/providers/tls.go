@@ -314,7 +314,7 @@ func (r *Registry) publishTLSFacts(ctx context.Context, spec TLSCertificateSpec,
 	status.PublishedFacts = published
 	unfiled := []string{}
 	for _, item := range published {
-		if !item.Written {
+		if item.Detail != "" {
 			unfiled = append(unfiled, item.Target)
 		}
 	}

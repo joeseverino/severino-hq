@@ -41,39 +41,6 @@ func (r *Registry) cloudflareAccessAppList(ctx context.Context, ref string) ([]c
 	})
 }
 
-func (r *Registry) cloudflarePagesProjects(ctx context.Context) ([]any, error) {
-	found := []any{}
-	for _, ref := range r.cloudflareAPIRefs() {
-		account, err := r.cloudflareAccount(ctx, ref)
-		if err != nil {
-			return nil, err
-		}
-		projects, err := cloudflareAccountItems[cfapi.PagesProject](ctx, r, ref, "Pages project", cloudflarePagesPerPage, func(client *cfapi.ClientWithResponses, account string, page int) (vendorReply, error) {
-			return client.PagesProjectGetProjectsWithResponse(ctx, account, &cfapi.PagesProjectGetProjectsParams{Page: new(page), PerPage: new(cloudflarePagesPerPage)})
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, project := range projects {
-			deployment := project.CanonicalDeployment
-			commit := []rune(deployment.DeploymentTrigger.Metadata.CommitHash)
-			if len(commit) > 7 {
-				commit = commit[:7]
-			}
-			domains := project.Domains
-			if domains == nil {
-				domains = []string{}
-			}
-			found = append(found, CloudflarePagesProjectRecord{
-				ConnectionRef: ref, AccountID: account, Name: project.Name, Subdomain: project.Subdomain,
-				Domains: domains, ProductionBranch: project.ProductionBranch, DeploymentID: deployment.ID,
-				DeploymentCommit: string(commit), DeploymentCreatedOn: deployment.CreatedOn,
-			})
-		}
-	}
-	return found, nil
-}
-
 // cloudflareD1Databases reads each database once more: the list omits file_size.
 func (r *Registry) cloudflareD1Databases(ctx context.Context) ([]any, error) {
 	found := []any{}
@@ -276,7 +243,7 @@ func (r *Registry) cloudflareEdgeCertificates(ctx context.Context) ([]any, error
 		for _, zone := range named {
 			name := hostname(zone.Name)
 			packs, err := cloudflarePages[cfapi.TLSCertificatesAndHostnamesCertificatePack]("certificate pack", cloudflareAccountPerPage, func(page int) (vendorReply, error) {
-				return client.CertificatePacksListCertificatePacksWithResponse(ctx, zone.ID, &cfapi.CertificatePacksListCertificatePacksParams{Page: new(float32(page)), PerPage: new(float32(cloudflareAccountPerPage)), Status: new(cfapi.CertificatePacksListCertificatePacksParamsStatusAll)})
+				return client.CertificatePacksListCertificatePacksWithResponse(ctx, zone.ID, &cfapi.CertificatePacksListCertificatePacksParams{Page: new(float32(page)), PerPage: new(float32(cloudflareAccountPerPage)), Status: new(cfapi.All)})
 			})
 			if err != nil {
 				refused = append(refused, err)

@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
 
@@ -209,11 +210,13 @@ def _gated_paths(record, hostname: str) -> tuple[str, ...]:
 
 
 def public_name(route: Route) -> bool:
-    """Whether the route starts at a record anyone on the internet can resolve."""
+    """Whether the route starts at a record anyone on the internet can resolve:
+    one of a public kind, or a reading's that is served as one (``fronted_as``)."""
 
     first = route.hops[0] if route.hops else None
     kind = first.source.kind if first is not None and first.source is not None else ""
-    provider = PROVIDERS.get(kind)
+    reading = OBSERVATIONS.get(kind)
+    provider = PROVIDERS.get(reading.fronted_as if reading is not None else kind)
     return bool(provider is not None and provider.public_effect)
 
 

@@ -2,7 +2,7 @@
 
 HQ holds no credential, so it only plans: ``plan`` tells the controller each
 repository a project opts in to (``project.dependency_updates.set``), by owner, and
-whether a run is due, once a day and on ``request_run``. Open PR asks a run of
+whether a run is due, once a day and on ``request_run``. Create PR asks a run of
 one repository instead, with the branch Renovate is to open in it
 (``request_open``). The controller runs it
 (``controller/providers/github_dependency_run.go``), and the hand-off and the
@@ -15,8 +15,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from django.utils import timezone
-
 from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
@@ -24,6 +22,7 @@ from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
 
 from .asks import AskedAnswer, asked_read
+from .derivations import reached
 from .freshness import RETRY_AFTER, freshness
 from .github_public import repository_key
 from .projection import iso, read_once
@@ -191,12 +190,12 @@ def asked_at(repository: str = "") -> datetime | None:
     return next((at for subject, at in _asked() if subject == "" or (key and _subject(subject)[0] == key)), None)
 
 
-def plan(now: datetime | None = None) -> dict[str, Any]:
+def plan() -> dict[str, Any]:
     """Which repositories the run covers, by owner, and whether to run now.
 
     Due when somebody asked, or when the oldest repository's latest run is a
     day old. A hand-off that failed was an attempt, so it is not made again on
-    every sweep. Open PR's ask is a run of its one repository, with the
+    every sweep. Create PR's ask is a run of its one repository, with the
     branches asked of it, one repository an owner (``_scoped``).
     ``last_started_at`` is the latest run: a result the controller reads is
     news only when it started after it.
@@ -214,20 +213,19 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
     asked = [subject for subject, _at in _asked()]
     if scoped := _scoped(covered, asked):
         return {**found, "owners": scoped, "due": True}
-    now = now or timezone.now()
     if "" in asked:
         due = True
-    elif snapshot is not None and not snapshot.reachable and now - snapshot.read_at < RETRY_AFTER:
+    elif snapshot is not None and not snapshot.reachable and not reached(snapshot.read_at + RETRY_AFTER):
         due = False
     else:
         runs = _last_runs()
         started = [runs[name].started_at if name in runs else None for names in covered.values() for name in names]
-        due = freshness(KIND, None if None in started else min(filter(None, started)), now).due
+        due = freshness(KIND, None if None in started else min(filter(None, started))).due
     return {**found, "due": due}
 
 
 def _scoped(covered: dict[str, list[str]], asked: list[str]) -> list[dict[str, Any]]:
-    """Each owner's run Open PR asked, oldest ask first: one opted-in
+    """Each owner's run Create PR asked, oldest ask first: one opted-in
     repository and the branches asked of it, since Renovate checks a branch
     by name in every repository it is given."""
 

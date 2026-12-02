@@ -39,6 +39,49 @@
   {
     "path": "/github",
     "event_header": "X-GitHub-Event",
+    "event": "deployment_status",
+    "body": {
+      "action": "created",
+      "deployment_status": {
+        "id": 3,
+        "state": "success",
+        "description": "",
+        "environment": "web-01",
+        "target_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",
+        "log_url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/",
+        "created_at": "2026-01-15T12:01:05Z",
+        "updated_at": "2026-01-15T12:01:05Z"
+      },
+      "deployment": {
+        "id": 2,
+        "sha": "0123456789abcdef0123456789abcdef01234567",
+        "ref": "0123456789abcdef0123456789abcdef01234567",
+        "task": "deploy",
+        "payload": {
+          "run": "00000000-0000-4000-8000-000000000001"
+        },
+        "environment": "web-01",
+        "created_at": "2026-01-15T12:00:00Z",
+        "updated_at": "2026-01-15T12:01:05Z"
+      },
+      "repository": {
+        "full_name": "example/app"
+      }
+    },
+    "told": {
+      "about": "0123456789abcdef0123456789abcdef01234567",
+      "said_at": "2026-01-15T12:01:05Z",
+      "fact": {
+        "environment": "web-01",
+        "run": "00000000-0000-4000-8000-000000000001",
+        "state": "success",
+        "url": "https://hq.example.com/automation/runs/00000000-0000-4000-8000-000000000001/"
+      }
+    }
+  },
+  {
+    "path": "/github",
+    "event_header": "X-GitHub-Event",
     "event": "workflow_job",
     "body": {
       "action": "completed",

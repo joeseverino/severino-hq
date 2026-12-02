@@ -1,5 +1,6 @@
 """A claim, read from the bridge's answer, and what it binds the worker to: a
-run of one procedure, or a scan of their source.
+run of one procedure, a try of the logins its runs play as, or a scan of
+their source.
 
 What runs is decided here alone, from the worker's own configuration and the
 procedure's record; nothing in a claim names a module, a callback, a connection
@@ -17,6 +18,8 @@ from .connections import PROFILE, READ_PROFILE, ConnectionsError, Target, profil
 
 RUN_KIND = "automation.operation"
 RUN_ACTION = "run"
+# A try of the logins a procedure's runs play as, asked on its record.
+TRY_LOGINS_ACTION = "try-logins"
 # A scan reads which procedures the worker's own repository offers at the tip
 # of its default branch (``catalog``); it names nothing of the repository.
 SCAN_KIND = "automation.source"
@@ -25,12 +28,13 @@ _REVISION = re.compile(r"[0-9a-f]{40}")
 
 
 def capabilities(profile: str) -> tuple[str, ...]:
-    """What a worker lent ``profile``'s logins claims: its runs, and only the
-    read profile's worker the scans, which need no login and report every
-    worker's (``connections.runner_targets``)."""
+    """What a worker lent ``profile``'s logins claims: its runs and the tries
+    of its logins, and only the read profile's worker the source's scans,
+    which need no login and report every worker's
+    (``connections.runner_targets``)."""
 
-    runs = (f"{RUN_KIND}:{RUN_ACTION}",)
-    return (*runs, f"{SCAN_KIND}:{SCAN_ACTION}") if profile == READ_PROFILE else runs
+    own = (f"{RUN_KIND}:{RUN_ACTION}", f"{RUN_KIND}:{TRY_LOGINS_ACTION}")
+    return (*own, f"{SCAN_KIND}:{SCAN_ACTION}") if profile == READ_PROFILE else own
 
 
 class Refused(Exception):
@@ -96,12 +100,10 @@ class Claimed:
     pending: Mapping[str, Any]
 
     @property
-    def scans(self) -> bool:
-        """Whether this is a scan of the source rather than a run."""
+    def action(self) -> str:
+        """What the claimed work is: ``RUN_ACTION``, ``TRY_LOGINS_ACTION`` or ``SCAN_ACTION``."""
 
-        resource = self.pending.get("resource")
-        kind = resource.get("kind") if isinstance(resource, Mapping) else None
-        return kind == SCAN_KIND and self.pending["operation"].get("action") == SCAN_ACTION
+        return _text(self.pending["operation"].get("action"))
 
 
 def claimed(pending: Mapping[str, Any]) -> Claimed | None:

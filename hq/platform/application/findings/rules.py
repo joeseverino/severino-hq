@@ -15,6 +15,7 @@ lazy from hq.platform.application.freshness import unswept
 
 from .. import (
     automation_findings,
+    automation_logins,
     certificate_expiry,
     certificate_renewal,
     deploy_flow,
@@ -26,6 +27,7 @@ from .. import (
     release_findings,
     tailnet_device_findings,
     tailnet_findings,
+    worker_findings,
 )
 from ..absence import NotRead
 from ..connections import credential_findings, findings as connection_findings
@@ -39,6 +41,7 @@ from . import (
     controller as controller_findings,
     dns as dns_findings,
     filesystem as filesystem_findings,
+    health as health_findings,
     perimeter as perimeter_findings,
     proxy as proxy_findings,
     reboot as reboot_findings,
@@ -74,6 +77,7 @@ RULE_MODULES = (
     unit_findings,
     filesystem_findings,
     reboot_findings,
+    health_findings,
     certificate_expiry,
     certificate_renewal,
     registration_findings,
@@ -87,6 +91,7 @@ RULE_MODULES = (
     proxy_findings,
     posture,
     automation_findings,
+    automation_logins,
     backup_findings,
     inbound_findings,
     deploy_flow,
@@ -94,6 +99,7 @@ RULE_MODULES = (
     machine_findings,
     record_findings,
     repository_findings,
+    worker_findings,
 )
 
 

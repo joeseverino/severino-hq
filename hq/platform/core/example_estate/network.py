@@ -46,6 +46,8 @@ POLICY = {
     "grants": [{"src": ["group:admins"], "dst": ["tag:server"], "ip": ["tcp:443"]}],
     "tests": [{"src": OWNER, "accept": ["tag:server:443"]}],
 }
+# The policy as HQ keeps it, in the seeds that declare it.
+POLICY_KEY = "tailnet-policy"
 SETTINGS = {
     "devicesApprovalOn": True,
     "usersApprovalOn": True,
@@ -180,18 +182,40 @@ def zone():
             "expires_on": (now() + timedelta(days=71)).isoformat(),
         },
     )
-    # The events Worker, deployed before HQ's routes last changed.
+    # The events Worker, deployed before HQ's routes last changed, answering
+    # on workers.dev alone.
     store(
         "cloudflare.worker",
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
             "name": "hq-events",
-            "deployment_id": "example-deployment",
-            "deployed_at": iso(timedelta(days=6)),
-            "versions": [{"id": "example-version", "number": 14, "percentage": 100, "tag": ""}],
-            "requests": 1_284,
+            "deployments": [
+                {
+                    "id": "example-deployment",
+                    "created_on": iso(timedelta(days=6)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [{"id": "example-version", "number": 14, "percentage": 100, "tag": ""}],
+                },
+                {
+                    "id": "example-deployment-before",
+                    "created_on": iso(timedelta(days=20)),
+                    "source": "workersci",
+                    "versions": [{"id": "example-version-before", "number": 13, "percentage": 100, "tag": ""}],
+                },
+            ],
+            "on_workers_dev": True,
+            "subdomain": "example",
+            "bindings": [
+                {"type": "durable_object_namespace", "name": "HUB"},
+                {"type": "analytics_engine", "name": "ANSWERS"},
+                {"type": "secret_text", "name": "GITHUB_WEBHOOK_SECRET"},
+            ],
+            "logs": True,
+            "requests": 41_284,
             "errors": 3,
+            "cpu_time_us": 33_521_000,
             "cpu_time_p50_us": 812.0,
             "cpu_time_p99_us": 4_210.0,
             # Tailscale signs with a secret the Worker no longer holds, so
@@ -204,6 +228,35 @@ def zone():
                 {"route": "/cloudflare", "status": 202, "requests": 2, "last_hour": 1},
                 {"route": "/socket", "status": 101, "requests": 6, "last_hour": 0},
             ],
+        },
+        # The zone's site, on its custom domain and still on workers.dev.
+        {
+            "connection_ref": CLOUDFLARE,
+            "account_id": "0123abcd",
+            "name": "example-site",
+            "deployments": [
+                {
+                    "id": "example-site-deployment",
+                    "created_on": iso(timedelta(days=2)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [
+                        {"id": "example-site-version", "number": 32, "percentage": 100, "tag": "6b9ef537d7a0"}
+                    ],
+                },
+            ],
+            "domains": [f"site.{ZONE}"],
+            "on_workers_dev": True,
+            "previews": True,
+            "subdomain": "example",
+            "bindings": [{"type": "assets", "name": "ASSETS"}, {"type": "d1", "name": "DB"}],
+            "logs": True,
+            "traces": True,
+            "requests": 9_310,
+            "errors": 0,
+            "cpu_time_us": 50_270_000,
+            "cpu_time_p50_us": 5_430.0,
+            "cpu_time_p99_us": 10_149.0,
         },
     )
     # The edge certificate's renewal, as the alert history keeps it.
@@ -221,9 +274,8 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
-    # The rest of the account: nothing on Pages, D1, Access or tunnels.
+    # The rest of the account: nothing on D1, Access or tunnels.
     for kind in (
-        "cloudflare.pages_project",
         "cloudflare.d1_database",
         "cloudflare.access_app",
         "cloudflare.access_service_token",
@@ -380,7 +432,8 @@ def loopback_granted():
     """The grant and its test opening the proxy's admin port too, which the
     sweep answers for and the proxy binds, and is read on, only at loopback:
     the machine's page and the policy page draw a granted port beside one
-    that reaches nothing, and the finding about it raises."""
+    that reaches nothing, and the finding about it raises, offering the
+    amendment of the policy HQ keeps."""
 
     admin = f"tcp:{ADMIN_PORT}"
     policy = {
@@ -414,6 +467,9 @@ def loopback_granted():
         return {**record, "port_bindings": [{**item, "host_ip": "127.0.0.1"} for item in record["port_bindings"]]}
 
     edit("tailscale.policy", granted)
+    ManagedResource.objects.create(
+        key=POLICY_KEY, kind="tailscale.policy", spec={"document": json.dumps(policy, indent=2)}
+    )
     edit("tailscale.device", answered)
     edit(RUNTIME_KIND, bound)
     # Its admin read the way a proxy bound to loopback is, from the machine itself.

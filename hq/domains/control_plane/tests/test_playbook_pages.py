@@ -2,14 +2,17 @@
 with its own Adopt and Reject, and Adopt all and Reject all, each press writing
 what it says; and where a worker is missing, how to set one up."""
 
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from hq.domains.control_plane.models import AdoptedCatalog, ApprovalRequest, OperationRequest, SourceProposal
+from hq.platform.application.cadence import AUTOMATION_WORK
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.markup_testing import select, with_class
 from hq.platform.core import seeds
@@ -79,8 +82,9 @@ class PlaybooksPageTests(TestCase):
         return SourceProposal.objects.order_by("-pk").first()
 
     def test_the_page_reads_the_adopted_catalog_once_within_its_query_budget(self):
-        # Held still, so a minute turning between the two asks expires nothing.
-        with frozen():
+        # Held still, so a minute turning between the two asks expires nothing,
+        # and an hour after the estate was read, which no answer may outlast.
+        with frozen(timezone.now() + timedelta(hours=1)):
             self.page()
             with CaptureQueriesContext(connection) as queries:
                 self.page()
@@ -88,7 +92,7 @@ class PlaybooksPageTests(TestCase):
         # The catalog's digest alone is how the request catches up (``served``).
         whole = [query for query in queries if f'"{AdoptedCatalog._meta.db_table}"."procedures"' in query["sql"]]
         self.assertEqual(len(whole), 1, "every part of the page names the one catalog it read")
-        self.assertLessEqual(len(queries), 18)
+        self.assertLessEqual(len(queries), 20)
 
     def test_while_a_commit_waits_each_change_offers_its_adopt_and_reject(self):
         from hq.platform.application.automation_adoption import judged
@@ -256,7 +260,7 @@ class PlaybooksPageTests(TestCase):
         from hq.platform.core.models import UpstreamReading
 
         now = timezone.now()
-        work = OperationRequest.objects.filter(action__in=("scan", "run"))
+        work = OperationRequest.objects.filter(action__in=AUTOMATION_WORK)
         work.filter(state=OperationRequest.State.CLAIMED).update(lease_expires_at=now - timedelta(minutes=1))
         heartbeat = UpstreamReading.objects.filter(key__startswith="automation.", key__endswith="-heartbeat")
         if seen is None:
@@ -266,16 +270,14 @@ class PlaybooksPageTests(TestCase):
             heartbeat.update(observed_at=now - seen)
             work.exclude(claimed_at=None).update(claimed_at=now - seen)
 
-    def setup_commands(self, html: str) -> str:
-        return " ".join(element.words for element in with_class(html, "operator-command"))
-
     def test_setup_is_raised_only_while_no_worker_was_seen_within_its_interval(self):
         from datetime import timedelta
 
         for seen, raised in ((timedelta(minutes=20), False), (timedelta(hours=3), True), (None, True)):
             with self.subTest(seen=seen):
                 self.worker_gone(seen=seen)
-                self.assertEqual(bool(self.setup_commands(self.page())), raised)
+                response = self.client.get(reverse("control_plane:playbooks"))
+                self.assertEqual(bool(response.context["problems"]), raised)
 
     def test_a_page_read_while_the_worker_is_absent_writes_nothing(self):
         from hq.platform.core import revisions

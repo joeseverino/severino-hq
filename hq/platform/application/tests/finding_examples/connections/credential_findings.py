@@ -1,20 +1,24 @@
 from datetime import timedelta
 
+from hq.domains.control_plane.credential_reads import credential_permissions
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
+from hq.domains.control_plane.provider_adapters.github import granting
 from hq.platform.core.testing import connection
 
+from ....findings.steps import Do
+from ....inventory import record_inventory
 from ....tone import Tone
 from .. import AT, Example, Examples, Raised, Says, on, stored
 
-PAGES = "cloudflare.pages_project"
-READ = {PAGES: ({"name": "example", "account_id": "0123abcd"},)}
+ALERTS = "cloudflare.alert"
+READ = {ALERTS: ({"id": "example-alert", "account_id": "0123abcd"},)}
 REFUSED = stored(reachable=False, refusal=CREDENTIAL_REFUSAL, error="Authentication error")
-# Pages read, and every other account reading refused: a token that works,
+# Alerts read, and every other account reading refused: a token that works,
 # missing what the others need. An older controller marked each refusal as
 # the credential's.
 SOME_REFUSED = READ | {
-    kind: REFUSED for kind, spec in OBSERVATIONS.items() if spec.provider == "cloudflare_api" and kind != PAGES
+    kind: REFUSED for kind, spec in OBSERVATIONS.items() if spec.provider == "cloudflare_api" and kind != ALERTS
 }
 STORE = {"vault": "Example Vault", "item": "exampleitem01", "bootstrap": "op://Operator Vault/Cloudflare bootstrap"}
 
@@ -30,12 +34,62 @@ def connected(readings=READ, raises: tuple[Says, ...] = (), expires_in: int | No
     )
 
 
+def installed(*grants: dict[str, str], raises: tuple[Says, ...] = ()) -> Example:
+    """A GitHub App installed once for each of ``grants``, on accounts
+    example, other and so on, each granting what HQ asks of the App, with its
+    grant over that; a permission it grants "" it lacks."""
+
+    asked = granting(credential_permissions("github_app"))
+
+    def given() -> None:
+        connection("github_app", "example-app")
+        records = [
+            {
+                "connection_ref": "example-app",
+                "installation": index,
+                "account": account,
+                "permissions": {key: level for key, level in {**asked, **grant}.items() if level},
+            }
+            for index, (account, grant) in enumerate(zip(("example", "other"), grants, strict=False))
+        ]
+        record_inventory({"github.installation": {"ok": True, "records": records}})
+
+    return Example(given=given, raises=raises)
+
+
+APP = "GitHub App"
+ACCEPT = "the App's new permissions in its installation's settings on example."
+
 EXAMPLES = (
     Examples(
         "credential-missing-permissions",
-        fires=(connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 12 permissions"),)),),
+        fires=(
+            connected(SOME_REFUSED, raises=(on("Cloudflare API", "Its token is missing 11 permissions"),)),
+            # The App's registration holds it, as the other installation shows,
+            # and the example account's owner has not accepted it.
+            installed(
+                {"security_events": ""},
+                {},
+                raises=(Raised(on(APP, "Its token is missing 1 permission"), steps=(Do(f"Accept {ACCEPT}"),)),),
+            ),
+            # No installation grants it, so the App's registration lacks it.
+            installed(
+                {"deployments": "read"},
+                raises=(
+                    Raised(
+                        on(APP, "Its token is missing 1 permission"),
+                        evidence=(("Missing", "Deployments: Read & write"),),
+                        steps=(
+                            Do(
+                                f"Give the App Deployments: Read & write under Permissions and events in its settings, then accept {ACCEPT}"
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
         # Refused outright is a credential refused, said by connection-not-answering.
-        quiet=(connected(), connected({PAGES: REFUSED})),
+        quiet=(connected(), connected({ALERTS: REFUSED}), installed({"administration": "write"})),
     ),
     Examples(
         "credential-expiring",

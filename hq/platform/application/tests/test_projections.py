@@ -746,7 +746,7 @@ class OperationProjectionTests(TestCase):
         self.assertEqual(result["headline"], "One consumer serves the previous certificate.")
         self.assertEqual(result["condition"]["reason"], "VerificationFailed")
         self.assertEqual(result["affected"][0]["domain"], "hq.example.com")
-        self.assertTrue(result["automatic"])
+        self.assertEqual(result["requested_interface"], "controller")
         json.dumps(get_managed_resource("certificate"))
 
 

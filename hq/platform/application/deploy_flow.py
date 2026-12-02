@@ -22,24 +22,23 @@ from hq.domains.control_plane.observations.host import (
     REHEARSAL_FAILED,
     REHEARSAL_KIND,
     REHEARSAL_RUNNING,
+    HostRehearsalRecord,
 )
 from hq.domains.control_plane.provider_adapters.github import KIND
 
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, held_since
-from .github_estate import WAITING_SERIOUS_AFTER, Repository, repositories
+from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
-lazy from .facts import stored_snapshots
+lazy from .facts import kept_by
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
 # The controller's stage of an extension behind production (github_delivery.go, stage).
 _STARTING, _RUNNING, _WAITING = "not_started", "running", "waiting"
-# A deployment's states once it ended, where its deploy reported no outcome.
-_ENDED = {"success": DONE, "failure": FAILED, "error": FAILED, "inactive": FAILED}
 WAITING = Read(Standing(IDLE))
 _REVIEWED = "Waiting on a reviewer"
 
@@ -109,13 +108,11 @@ class Deploy:
         )
 
     @cached_property
-    def rehearsal(self) -> Mapping[str, Any] | None:
+    def rehearsal(self) -> HostRehearsalRecord | None:
         """The host's record of the rehearsal of the image ``release`` deploys."""
 
-        image = (self.release or {}).get("image")
-        stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
-        records = (stored.records or ()) if stored is not None and image else ()
-        return next((each for each in records if isinstance(each, Mapping) and each.get("image") == image), None)
+        image = str((self.release or {}).get("image") or "")
+        return kept_by(REHEARSAL_KIND, "image", HostRehearsalRecord).get(image) if image else None
 
     @property
     def reviewed(self) -> bool:
@@ -198,26 +195,18 @@ def _checks(deploy: Deploy) -> Read | None:
     return Read(Standing(FAILED if failed else DONE, word="Failed" if failed else "Passed"), parts)
 
 
-def _ended(release: Mapping[str, Any]) -> bool:
-    return deploy_outcomes.outcome(release) is not None or str(release.get("state") or "") in _ENDED
-
-
 def _rehearse(deploy: Deploy) -> Read | None:
     release = deploy.release
     if release is None:
         return WAITING if deploy.going else None
     if (rehearsal := deploy.rehearsal) is None:
         # Read on the host's next pass; a deploy that ended without one never rehearsed.
-        return None if _ended(release) else WAITING
+        return None if deploy_outcomes.ended(release) else WAITING
     parts = tuple(
-        Step(
-            str(each.get("name", "")),
-            Standing(DONE if each.get("held") else FAILED, word=str(each.get("outcome", ""))),
-            by=HOST,
-        )
-        for each in rehearsal.get("checks") or ()
+        Step(each.name, Standing(DONE if each.held else FAILED, word=each.outcome), by=HOST)
+        for each in rehearsal.checks
     )
-    result = rehearsal.get("result")
+    result = rehearsal.result
     if result == REHEARSAL_RUNNING:
         return Read(Standing(RUNNING, since=moment(release.get("created_at")), word="Rehearsing"), parts)
     if result == REHEARSAL_FAILED:
@@ -231,11 +220,9 @@ def _deploy(deploy: Deploy) -> Read | None:
     if release is None:
         return WAITING if deploy.going else None
     url = str(release.get("url") or "")
-    if deploy_outcomes.outcome(release) is not None:
+    if deploy_outcomes.ended(release):
         word, _tone = deploy_outcomes.said(release)
         return Read(Standing(DONE if deploy_outcomes.went_live(release) else FAILED, word=word, url=url))
-    if (ended := _ENDED.get(str(release.get("state") or ""))) is not None:
-        return Read(Standing(ended, word=deploy_outcomes.said(release)[0], url=url))
     stage = deploy.stage or {}
     if stage.get("stage_state") == "failed":
         return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
@@ -252,13 +239,15 @@ def _about(_deploy: Deploy) -> str:
     return "Deploy"
 
 
-def _subject(key: str) -> Deploy:
-    record = ManagedResource.objects.get(key=key, kind=KIND)
+def _subject(record: ManagedResource) -> Deploy:
     return Deploy(record, repositories().get(str((record.spec or {}).get("repository", ""))))
 
 
-def _subjects() -> tuple[str, ...]:
-    return tuple(ManagedResource.objects.filter(kind=KIND, enabled=True).values_list("key", flat=True))
+def _carried(deploy: Deploy) -> str:
+    """What is on its way, by its commits: each extension's admitted one, else the run's."""
+
+    shas = [str(item.get("admitted")) for item in deploy.behind]
+    return " ".join(shas) or str((deploy.held or deploy.release or {}).get("sha") or deploy.record.key)
 
 
 ON_ITS_WAY = Finds(
@@ -269,25 +258,21 @@ ON_ITS_WAY = Finds(
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
     failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",
-    notice=True,
-)
-REVIEWER = Finds(
-    "github-waiting",
-    "Deployments awaiting approval",
-    operator_action="Approve or reject the run on GitHub, as one of its required reviewers.",
-    no_help_reason="Only a required reviewer can approve a deployment.",
-    clears="a reviewer approves or rejects the run",
-    under_way="a run waits on a reviewer",
-    failed=f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
+    notice=_carried,
 )
 
 MERGED = StepSpec("Merged", _merged, GITHUB)
 COMPOSE = StepSpec("Compose", _compose, GITHUB, stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 APPROVAL = StepSpec(
-    "Approval", _approval, GITHUB, waiting="After it composes", stalls_after=WAITING_SERIOUS_AFTER.value, finds=REVIEWER
+    "Approval",
+    _approval,
+    GITHUB,
+    waiting="After it composes",
+    stalls_after=WAITING_SERIOUS_AFTER.value,
+    finds=WAITING_RULE,
 )
-CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval")
-REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER)
+CHECKS = StepSpec("Checks", _checks, GITHUB, waiting="After approval", finds=ON_ITS_WAY)
+REHEARSE = StepSpec("Rehearse", _rehearse, HOST, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 DEPLOY = StepSpec("Deploy", _deploy, GITHUB, waiting="After approval", stalls_after=STALLED_AFTER, finds=ON_ITS_WAY)
 PRODUCTION = StepSpec("Production", _production, GITHUB)
 
@@ -298,9 +283,10 @@ DEPLOYS = SequenceSpec(
     "deploy",
     (MERGED, COMPOSE, APPROVAL, CHECKS, REHEARSE, DEPLOY, PRODUCTION),
     about=_about,
-    subject=_subject,
-    subjects=_subjects,
     record=KIND,
+    subject=_subject,
+    finds=ON_ITS_WAY,
+    explains=frozenset({"NotDelivered"}),
     examples={
         "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),

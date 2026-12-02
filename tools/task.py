@@ -149,20 +149,22 @@ class Records(Protocol):
         delete form."""
 
 
-def is_estate(name: str) -> bool:
-    return name == ESTATE or name.startswith(f"{ESTATE}/")
+def is_estate(name: str, prefix: str = ESTATE) -> bool:
+    return name == prefix or name.startswith(f"{prefix}/")
 
 
-def estate_name(address: str) -> str:
-    """An estate page's name, as a shot and a report call it."""
+def estate_name(address: str, prefix: str = ESTATE) -> str:
+    """An estate page's name, as a shot and a report call it: the page at
+    ``address`` under ``prefix``, a set of pages served whole (the estate, the
+    saved demo)."""
 
-    return "/".join(filter(None, (ESTATE, address.strip("/"))))
+    return "/".join(filter(None, (prefix, address.strip("/"))))
 
 
-def estate_path(name: str) -> str:
+def estate_path(name: str, prefix: str = ESTATE) -> str:
     """The address an estate page is asked by: its path ends in a slash, and its query, if any, follows untouched."""
 
-    path, _, query = name.removeprefix(ESTATE).partition("?")
+    path, _, query = name.removeprefix(prefix).partition("?")
     rest = path.strip("/")
     return (f"/{rest}/" if rest else "/") + (f"?{query}" if query else "")
 

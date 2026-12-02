@@ -455,9 +455,10 @@ class DerivationTests(TestCase):
 
 class ClockTests(SimpleTestCase):
     def _held(self, ask, now=MOMENT):
-        frame = derivations._Frame(frozenset())
-        with derivations._FRAME.set(frame), frozen(now):
-            return ask(), frame.until
+        with frozen(now):
+            frame = derivations._Frame(frozenset())
+            with derivations._FRAME.set(frame):
+                return ask(), frame.until
 
     def test_a_threshold_holds_until_it_is_crossed(self):
         later = MOMENT + timedelta(hours=1)

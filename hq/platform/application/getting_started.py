@@ -10,8 +10,10 @@ from dataclasses import dataclass
 
 from .projection import read_once
 from .routes import reverse
+from .security import Principal
 lazy from . import cadence
-lazy from .connections.rows import connection_rows
+lazy from .connections.catalog import connection_total
+lazy from .estate import estate_reading
 lazy from .glance import dashboard_machines
 
 
@@ -26,18 +28,21 @@ class SetupStep:
     icon: str = ""
 
 
-def steps() -> tuple[SetupStep, ...]:
-    """Every step, done or not; ``remaining`` is what a page shows."""
+def steps(principal: Principal) -> tuple[SetupStep, ...]:
+    """Every step offered, done or not; ``remaining`` is what a page shows.
+    A step is offered once what it needs exists, and done by the fact the
+    figure it leads to counts."""
 
-    return read_once("getting_started.steps", _steps)
-
-
-def remaining() -> tuple[SetupStep, ...]:
-    return tuple(step for step in steps() if not step.done)
+    return read_once("getting_started.steps", lambda: _steps(principal))
 
 
-def _steps() -> tuple[SetupStep, ...]:
-    return (
+def remaining(principal: Principal) -> tuple[SetupStep, ...]:
+    return tuple(step for step in steps(principal) if not step.done)
+
+
+def _steps(principal: Principal) -> tuple[SetupStep, ...]:
+    machines = bool(estate_reading().machines)
+    found = (
         SetupStep(
             "controller",
             "Start the controller",
@@ -51,7 +56,7 @@ def _steps() -> tuple[SetupStep, ...]:
             "Add a connection",
             "Cloudflare, Tailscale, Portainer or your proxy: whatever HQ should read.",
             reverse("control_plane:connections"),
-            bool(connection_rows()),
+            bool(connection_total(principal=principal).added),
             icon="link",
         ),
         SetupStep(
@@ -61,5 +66,8 @@ def _steps() -> tuple[SetupStep, ...]:
             reverse("control_plane:machines"),
             bool(dashboard_machines()),
             icon="server",
-        ),
+        )
+        if machines
+        else None,
     )
+    return tuple(step for step in found if step is not None)
