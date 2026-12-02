@@ -23,6 +23,7 @@ from hq.platform.application.projection import projection_scope
 from hq.platform.application.resource_operations import ACTION_CAPABILITY, ASKED_ACTION
 from hq.platform.application.security import Capability, Principal
 from hq.platform.application.work_runs import asked_operation
+from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import connection, declare, managing_everything, operator
 
 LIFECYCLE = (OperationRequest.Action.RESTART, OperationRequest.Action.START, OperationRequest.Action.STOP)
@@ -84,15 +85,42 @@ class ReadBackTests(Estate):
                 self.assertTrue(OperationRequest.objects.filter(action=action).exists())
                 self.assertEqual(asked(), {CONTAINER_KIND})
 
-    def test_how_a_press_stands_is_read_from_its_operations_alone(self):
-        self.press(OperationRequest.Action.STOP)
+    def test_how_a_press_stands_is_read_from_its_operations_and_once_why_it_waits(self):
+        """Nothing but its operations while none waits; while one is queued,
+        why no claim takes it, read once: the pause switch and one statement."""
 
+        self.press(OperationRequest.Action.STOP)
+        queued, waiting = self.stands()
+        now = timezone.now()
+        OperationRequest.objects.update(
+            state=OperationRequest.State.CLAIMED, claimed_by="example", claimed_at=now, lease_expires_at=now
+        )
+        under_way = self.stands()[1]
+
+        self.assertEqual(queued.state, QUEUED)
+        self.assertEqual(self.tables(under_way), {OperationRequest._meta.db_table})
+        self.assertEqual(len(waiting), len(under_way) + 2)
+
+    def test_a_press_no_claim_takes_says_why(self):
+        self.press(OperationRequest.Action.STOP)
+        # Asked by an agent while agents are paused.
+        OperationRequest.objects.update(requested_interface="mcp")
+        AgentAccess.objects.update_or_create(pk=1, defaults={"paused": True})
+
+        standing, _read = self.stands()
+
+        self.assertEqual(standing.state, QUEUED)
+        self.assertEqual(standing.note, "Held while its asker is paused or blocked.")
+
+    @staticmethod
+    def stands():
         with projection_scope(), CaptureQueriesContext(db_connection) as read:
             stop = asked_operation("example-web", OperationRequest.Action.STOP)
+        return stop.standing, read.captured_queries
 
-        self.assertEqual(stop.standing.state, QUEUED)
-        tables = {table for query in read.captured_queries for table in re.findall(r'FROM "(\w+)"', query["sql"])}
-        self.assertEqual(tables, {OperationRequest._meta.db_table})
+    @staticmethod
+    def tables(queries):
+        return {table for query in queries for table in re.findall(r'FROM "(\w+)"', query["sql"])}
 
     def test_a_refused_request_asks_for_nothing(self):
         self.web.enabled = False

@@ -9,7 +9,7 @@ from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, Value, When
+from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
 lazy from django.conf import settings
 
@@ -164,17 +164,15 @@ def release_lapsed(now) -> None:
     )
 
 
-def _compatible_operations(operations, capabilities: tuple[tuple[str, str], ...]):
+def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
     """The operations one of ``capabilities`` performs. A caller naming none
     is offered none: a claim says what it can do, so a worker never takes
     work only another worker has a handler for."""
 
-    if not capabilities:
-        return operations.none()
-    predicate = Q()
+    predicate = Q(pk__isnull=True)
     for kind, action in capabilities:
         predicate |= Q(resource__kind=kind, action=action)
-    return operations.filter(predicate)
+    return predicate
 
 
 def _verification(operation: OperationRequest) -> dict[str, int] | None:
@@ -371,13 +369,35 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
         .filter(state=OperationRequest.State.QUEUED)
         .order_by("created_at")
     )
-    # The pause and a block stop what an agent already asked for, not only
-    # what it asks next. Left queued, so lifting the brake resumes it.
-    operations = operations.exclude(agent_access.held_askers()).exclude(_awaiting_read())
-    operations = _compatible_operations(operations, capabilities)
+    for hold, _said in _holds(capabilities):
+        operations = operations.exclude(hold)
     if profile is not None:
         operations = operations.exclude(other_profiles(profile))
     return operations
+
+
+def held(operations: QuerySet[OperationRequest]) -> dict[str, str]:
+    """Why each of ``operations`` that is queued is offered to no
+    controller's claim, by id; one a claim takes is absent."""
+
+    said = Case(
+        *(When(hold, then=Value(words)) for hold, words in _holds(enabled_controller_actions())), default=Value("")
+    )
+    queued = operations.filter(state=OperationRequest.State.QUEUED).annotate(held=said).exclude(held="")
+    return {str(pk): words for pk, words in queued.values_list("pk", "held")}
+
+
+def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ...]:
+    """What keeps queued work from a claim naming ``capabilities``, each
+    with what a page says of the work it holds."""
+
+    return (
+        # The pause and a block stop what an agent already asked for, not only
+        # what it asks next. Left queued, so lifting the brake resumes it.
+        (agent_access.held_askers(), "Held while its asker is paused or blocked."),
+        (_awaiting_read(), "Waits for a read of its record."),
+        (~_performs(capabilities), "No controller does this work."),
+    )
 
 
 def _awaiting_read() -> Q:

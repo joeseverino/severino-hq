@@ -38,6 +38,7 @@ lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
 lazy from .cadence import AUTOMATION_WORK, automation_standing, swept
+lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
 lazy from .labels import dotted
@@ -549,6 +550,23 @@ def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) 
     return said[profile]
 
 
+def _held(operation: OperationRequest, seen: JobState, said: dict[str, str]) -> str:
+    """Why queued work a controller does is offered to no claim
+    (``controller.held``), "" for any other. ``said`` keeps every held one's,
+    so a list asks once."""
+
+    if seen != JobState.QUEUED or operation.action in AUTOMATION_WORK:
+        return ""
+    if _HELD not in said:
+        said[_HELD] = ""
+        said.update(held(OperationRequest.objects.exclude(action__in=AUTOMATION_WORK)))
+    return said.get(str(operation.pk), "")
+
+
+# Where ``said`` notes that ``_held`` has asked.
+_HELD = "controller.held"
+
+
 def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[WorkRun]:
     """Operations read through ``seen_as_runs`` as the row every list of work
     draws, who asked for each read in one query."""
@@ -565,6 +583,7 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
             now,
             who.get(str(operation.pk), NOBODY),
             untaken=_untaken(operation, JobState(operation.seen), said),
+            held=_held(operation, JobState(operation.seen), said),
         )
         for operation in found
     ]
@@ -572,7 +591,8 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
 
 def controllers_waiting(limit: int = 50) -> list[WorkRun]:
     """The operations the controller has to take or is taking, oldest first:
-    every action but a run or a scan, which HQ's playbook worker takes."""
+    every action but a run or a scan, which HQ's playbook worker takes. One
+    no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
     return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
@@ -649,9 +669,9 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
         if source == JOB:
             built.append(job_run(jobs[pk], title, by))
         else:
-            built.append(
-                _run_row(runs[pk], JobState(seen), title, now, by, untaken=_untaken(runs[pk], JobState(seen), said))
-            )
+            run, stands = runs[pk], JobState(seen)
+            untaken, held_by = _untaken(run, stands, said), _held(run, stands, said)
+            built.append(_run_row(run, stands, title, now, by, untaken=untaken, held=held_by))
     return built
 
 
@@ -719,9 +739,11 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
     found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
     seen = found.select_related("resource").annotate(seen=run_seen_state(now)).order_by("created_at")
     newest = {(operation.resource.key, operation.action): operation for operation in seen}
+    said: dict[str, str] = {}
     return {
-        key: (_run_row(operation, JobState(operation.seen), "", now, NOBODY), operation)
+        key: (_run_row(operation, stands, "", now, NOBODY, held=_held(operation, stands, said)), operation)
         for key, operation in newest.items()
+        for stands in (JobState(operation.seen),)
     }
 
 
@@ -755,10 +777,18 @@ def standing_word(state: str) -> str:
 
 
 def _run_row(
-    operation: OperationRequest, seen: JobState, title: str, now: datetime, by: Attribution, *, untaken: str = ""
+    operation: OperationRequest,
+    seen: JobState,
+    title: str,
+    now: datetime,
+    by: Attribution,
+    *,
+    untaken: str = "",
+    held: str = "",
 ) -> WorkRun:
     """One operation as the row every list of work draws; one that waits
-    while no worker will take it (``untaken``) says it has not started, and why."""
+    while no worker will take it (``untaken``) says it has not started, and
+    why, and one no claim is offered yet (``held``) says why."""
 
     asked = operation.input or {}
     result = operation.result or {}
@@ -799,7 +829,7 @@ def _run_row(
         if stuck
         else STOPPED_REPORTING
         if lapsed
-        else ""
+        else held
         if operation.state in UNENDED
         else _said(operation, problem, evidence),
         by=by,

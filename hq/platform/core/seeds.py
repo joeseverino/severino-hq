@@ -322,6 +322,13 @@ def _refreshes_asked(owner) -> None:
     example_estate.infra.refreshes_asked()
 
 
+def _stop_held(owner) -> None:
+    """The example estate with a container stop an agent queued, held from
+    the controller because the owner then paused every agent."""
+
+    example_estate.agents.stop_held_by_the_pause(owner)
+
+
 def _policy_change(owner) -> None:
     """The example estate with an agent's change to the tailnet policy held,
     one that opens a port and drops the test that kept it shut, so the
@@ -496,6 +503,7 @@ SEEDS: dict[str, Seed] = {
     "glance-asked": _on_estate(_glance_asked),
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
+    "stop-held": _on_estate(_stop_held),
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (

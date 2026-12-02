@@ -25,7 +25,7 @@ from hq.platform.application import (
     roles,
     tailnet,
 )
-from hq.platform.application.agent_access import SET_AGENT_BLOCK
+from hq.platform.application.agent_access import SET_AGENT_ACCESS, SET_AGENT_BLOCK
 from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE, BLOCK_AGENT_DEVICE
 from hq.platform.application.agent_limits import Slot
 from hq.platform.application.approvals import is_held
@@ -171,6 +171,28 @@ def asks_to_remove_loopback_ports():
             idempotency_key="example-loopback-ports",
         ).answer
     _expect(asked, is_held(asked), "held for the operator")
+
+
+def stop_held_by_the_pause(owner):
+    """The agent stopping the streaming server, which its rule lets it do
+    without asking, and the owner pausing every agent before the controller
+    took it, so the stop waits and says why."""
+
+    agent = _from(token_principal(CLAIMS, MCP_INTERFACE), MACHINE)
+    with doors.mcp():
+        stop = run_capability(
+            "infrastructure.resource.stop",
+            {"reason": ""},
+            principal=agent,
+            target="jellyfin-container",
+            idempotency_key="example-agent-stop",
+        ).answer
+    _expect(stop, stop.get("ok") is True and not is_held(stop), "queued for the controller")
+    with doors.page("agent_access"):
+        paused = run_capability(
+            SET_AGENT_ACCESS, {"paused": True}, principal=web_principal(owner), idempotency_key="example-pause"
+        ).answer
+    _expect(paused, paused.get("paused") is True, "paused")
 
 
 def lately(owner=None):

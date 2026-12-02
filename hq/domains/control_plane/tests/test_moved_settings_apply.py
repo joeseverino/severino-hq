@@ -28,6 +28,7 @@ from hq.platform.application.security import cli_principal
 from hq.platform.application.sweep_verdict import SweepStep, begin
 from hq.platform.application.tests.consent import consented
 from hq.platform.application.tests.test_certificates import SEAL_PUBLIC_KEY, a_certificate
+from hq.platform.application.work_runs import CONTROLLER_DUE, controllers_waiting, standing_of
 from hq.platform.core.testing import declare, managing_everything
 
 from ..models import ManagedResource, OperationRequest, ProviderConnection, ReadRequest
@@ -344,6 +345,9 @@ class APassThatFindsNothingLeavesNothingDueTests(_Estate):
         else:
             self.fail("Every pass found work.")
         self.assertEqual(cadence.pass_due(), "")
+        # What the controller page lists as waiting on it, it would take.
+        for row in controllers_waiting():
+            self.assertNotEqual(standing_of(row).note, CONTROLLER_DUE, row.title)
 
     def controller_pass(self):
         """A pass as the controller asks HQ for it (``runtime.Worker.Run``):
