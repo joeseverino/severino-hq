@@ -1252,6 +1252,11 @@ applying pass of ten calls about 40 ms.
 `hq/domains/control_plane/tests/test_bridge_live.py` reproduce it. A budget in
 each fails if a call comes to cost a process again.
 
+Each pass ends with one line in its unit's journal, `event=host.controller.pass`:
+why it ran (`pass-due`'s reason, or the grant whose token is due) and what each
+of root's phases took, the container's whole run among them. An idle applying
+pass's own output line splits the container's time (`phases`, in milliseconds).
+
 - **One listener, one application.**
   `hq/domains/control_plane/bridge_application.py` is an ASGI application of its
   own, served by a second listener in the web process

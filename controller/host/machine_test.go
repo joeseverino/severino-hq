@@ -36,8 +36,10 @@ type fakeHost struct {
 	failSays string
 	active   []string
 	running  string
-	out      bytes.Buffer
-	machine  *Machine
+	// source is the source label of the image HQ runs.
+	source  string
+	out     bytes.Buffer
+	machine *Machine
 	// boot is what starting the web unit does to the host, as an image's
 	// entrypoint would.
 	boot func()
@@ -107,8 +109,8 @@ func (f *fakeHost) program(ctx context.Context, name string, args ...string) *ex
 		return answer(f.sudoRules, 0)
 	case strings.HasPrefix(call, "docker run") && strings.Contains(call, "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json"):
 		return answer(`{"plays": [], "stats": {}}`, 0)
-	case strings.HasPrefix(call, "docker inspect --format {{.Config.Image}}"):
-		return answer(f.running+"\n", 0)
+	case strings.HasPrefix(call, "docker inspect --format {{println .Config.Image}}"):
+		return answer(f.running+"\n"+f.source, 0)
 	case strings.HasPrefix(call, "docker inspect --format {{.Image}}"):
 		return answer(imageID+"\n", 0)
 	case strings.HasPrefix(call, "docker create"):

@@ -115,7 +115,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, euid in
 			fmt.Fprintln(stderr, usage)
 			return 2
 		}
-		err = controller(stdout, stderr).Run(ctx, pass)
+		err = controller(stdout, stderr, log).Run(ctx, pass)
 	case "events":
 		if len(args) != 1 {
 			fmt.Fprintln(stderr, usage)
@@ -380,7 +380,7 @@ func machine(stdout io.Writer) *host.Machine {
 // cosign is root's own verifier, outside the tree a deploy replaces.
 const cosign = "/usr/local/lib/severino-hq-verifier/cosign"
 
-func controller(stdout, stderr io.Writer) *host.Controller {
+func controller(stdout, stderr io.Writer, log *slog.Logger) *host.Controller {
 	return &host.Controller{
 		Machine:        machine(stdout),
 		SecretDir:      hostcore.SecretDir,
@@ -398,7 +398,7 @@ func controller(stdout, stderr io.Writer) *host.Controller {
 		Lock:           host.IdentityLock.Shared,
 		LookPath:       exec.LookPath,
 		Now:            time.Now,
-		Stdout:         stdout, Stderr: stderr,
+		Stdout:         stdout, Stderr: stderr, Log: log,
 	}
 }
 

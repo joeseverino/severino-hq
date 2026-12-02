@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"time"
 )
 
 const ApplyLimit = 5
@@ -63,33 +64,20 @@ func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
 	if !apply {
 		return w.plan(ctx)
 	}
-	defer func() {
-		failures := w.Providers.StepFailures()
-		if failures == nil {
-			failures = []StepFailure{}
-		}
-		w.post("steps", w.Bridge.Steps(ctx, w.ID, failures))
-	}()
-	q := w.queue()
-	q.drain(ctx)
-	stop := q.listen(ctx)
-	sweepErr := w.sweep(ctx, q)
-	if sweepErr == nil {
-		sweepErr = w.Bridge.Schedule(ctx, w.ID)
+	var phases PassPhases
+	took := lap()
+	q, err := w.apply(ctx, &phases, took)
+	failures := w.Providers.StepFailures()
+	if failures == nil {
+		failures = []StepFailure{}
 	}
-	stop()
-	if q.err != nil {
-		return 1, q.err
-	}
-	if sweepErr != nil {
-		return 1, sweepErr
-	}
-	q.drain(ctx)
-	if q.err != nil {
-		return 1, q.err
+	w.post("steps", w.Bridge.Steps(ctx, w.ID, failures))
+	phases.Steps = took()
+	if err != nil {
+		return 1, err
 	}
 	if q.applied == 0 && !q.stopped {
-		if err := w.emit(IdlePassOutput{OK: true, Mode: PassModeApply}); err != nil {
+		if err := w.emit(IdlePassOutput{OK: true, Mode: PassModeApply, Phases: phases}); err != nil {
 			return 1, err
 		}
 	}
@@ -97,6 +85,42 @@ func (w *Worker) Run(ctx context.Context, apply bool) (int, error) {
 		return 1, nil
 	}
 	return 0, nil
+}
+
+// apply claims, sweeps, schedules and claims again, recording into phases
+// what each took, so the pass's own line says where its time went.
+func (w *Worker) apply(ctx context.Context, phases *PassPhases, took func() int64) (*queue, error) {
+	q := w.queue()
+	q.drain(ctx)
+	phases.Drain = took()
+	stop := q.listen(ctx)
+	sweepErr := w.sweep(ctx, q)
+	phases.Sweep = took()
+	if sweepErr == nil {
+		sweepErr = w.Bridge.Schedule(ctx, w.ID)
+		phases.Schedule = took()
+	}
+	stop()
+	if q.err != nil {
+		return q, q.err
+	}
+	if sweepErr != nil {
+		return q, sweepErr
+	}
+	q.drain(ctx)
+	phases.Claim = took()
+	return q, q.err
+}
+
+// lap answers the milliseconds since it was made or last called.
+func lap() func() int64 {
+	last := time.Now()
+	return func() int64 {
+		now := time.Now()
+		elapsed := now.Sub(last).Milliseconds()
+		last = now
+		return elapsed
+	}
 }
 
 // GlanceLimit bounds the readings one glance pass takes.

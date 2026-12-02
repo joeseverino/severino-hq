@@ -524,7 +524,7 @@ func TestPassOutputKeysAreTheContracts(t *testing.T) {
 		value any
 		want  []string
 	}{
-		"idle":    {IdlePassOutput{OK: true, Mode: PassModeApply}, []string{"claimed", "mode", "ok"}},
+		"idle":    {IdlePassOutput{OK: true, Mode: PassModeApply}, []string{"claimed", "mode", "ok", "phases"}},
 		"plan":    {PlanPassOutput{Connections: []ConnectionRecord{}, Warnings: []string{}}, []string{"claimed", "connections", "mode", "ok", "plan", "warnings"}},
 		"applied": {AppliedOperationOutput{}, []string{"changed", "ok", "operation", "resource"}},
 		"refused": {RefusedOperationOutput{}, []string{"message", "ok", "operation", "resource"}},

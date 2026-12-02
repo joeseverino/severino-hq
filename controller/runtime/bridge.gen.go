@@ -3184,6 +3184,9 @@ type IdlePassOutput struct {
 	// Mode Whether a pass only looked (plan) or claimed and executed work (apply).
 	Mode PassMode `json:"mode"`
 	OK   bool     `json:"ok"`
+
+	// Phases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
+	Phases PassPhases `json:"phases"`
 }
 
 // InboundArrival One event by its names: the provider's event, and its action after a dot; what it is about; the sender's delivery ID, which a repeat keeps; when it arrived; and, for an event its declaration gives one, its fact: the text at each of the declaration's pointers into the signed body, never the body.
@@ -3366,6 +3369,15 @@ type PassDue struct {
 
 // PassMode Whether a pass only looked (plan) or claimed and executed work (apply).
 type PassMode string
+
+// PassPhases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
+type PassPhases struct {
+	Claim    int64 `json:"claim"`
+	Drain    int64 `json:"drain"`
+	Schedule int64 `json:"schedule"`
+	Steps    int64 `json:"steps"`
+	Sweep    int64 `json:"sweep"`
+}
 
 // Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.
 type Pending struct {

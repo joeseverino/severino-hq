@@ -2404,12 +2404,50 @@
           },
           "claimed": {
             "type": "boolean"
+          },
+          "phases": {
+            "$ref": "#/components/schemas/PassPhases"
           }
         },
         "required": [
           "ok",
           "mode",
-          "claimed"
+          "claimed",
+          "phases"
+        ],
+        "additionalProperties": false
+      },
+      "PassPhases": {
+        "type": "object",
+        "description": "The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.",
+        "properties": {
+          "drain": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sweep": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "schedule": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "claim": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "steps": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "drain",
+          "sweep",
+          "schedule",
+          "claim",
+          "steps"
         ],
         "additionalProperties": false
       },
