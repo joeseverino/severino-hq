@@ -7,7 +7,7 @@ from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.platform.application.markup_testing import text
 from hq.platform.core import append_only
 from hq.platform.core.bindings import operation_context
@@ -60,14 +60,10 @@ class ConditionTests(TestCase):
         self.assertIsNone(held_since(ready, "Drifted"))
 
     def test_a_reconcile_is_keyed_on_the_problems_that_hold(self):
-        from types import SimpleNamespace
-
         from ..controller import _automatic_reconcile
 
         def keyed(*conditions):
-            resource = SimpleNamespace(
-                kind="example", status={}, generation=1, observed_generation=1, conditions=list(conditions)
-            )
+            resource = ManagedResource(kind="example", generation=1, observed_generation=1, conditions=list(conditions))
             return _automatic_reconcile(resource)[2]
 
         drifted = {"type": "Drifted", "status": True, "message": "Port is 8080."}

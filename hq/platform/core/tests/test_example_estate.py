@@ -13,7 +13,13 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import OperationRequest, OperationState, ProviderInventory, SourceProposal
+from hq.domains.control_plane.models import (
+    ManagedResource,
+    OperationRequest,
+    OperationState,
+    ProviderInventory,
+    SourceProposal,
+)
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
@@ -74,6 +80,22 @@ class ExampleEstateTests(TestCase):
         held = set(ProviderInventory.objects.values_list("kind", flat=True))
 
         self.assertEqual(sorted(set(OBSERVATIONS) - held), [])
+
+    def test_the_map_says_a_change_waits_to_apply_exactly_where_the_api_does(self):
+        """And says nothing of applying a record of a kind HQ applies nothing to."""
+
+        from hq.platform.application.infrastructure import serialize_resource
+        from hq.platform.application.resource_capabilities import kind_converges
+
+        held = {record.id: record for node in derive_topology(principal=cli_principal()).nodes for record in node.held}
+        for resource in ManagedResource.objects.all():
+            if (record := held.get(f"resource:{resource.key}")) is None:
+                continue
+            with self.subTest(record=resource.key):
+                if kind_converges(resource.kind) is None:
+                    self.assertIsNone(record.applied)
+                behind = record.applied == "Your last change is not applied yet"
+                self.assertEqual(behind, not serialize_resource(resource)["in_sync"])
 
     def test_the_contact_inbox_is_read_and_holds_mail(self):
         current = inbox.current()

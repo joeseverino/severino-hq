@@ -14,7 +14,7 @@ from django.utils import timezone
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
-from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
 from hq.domains.control_plane.providers import (
@@ -227,7 +227,7 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
     not_after = resource.status.get("not_after")
     if resource.kind == CERTIFICATE_KIND and not_after and certificate_expiry(resource.status) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
-    if resource.generation != resource.observed_generation:
+    if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", "generation"
     problems = holding(resource.conditions, *PROBLEMS)
     if problems:

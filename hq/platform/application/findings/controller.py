@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 
+from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
 from hq.domains.control_plane.providers import PROVIDERS, unswept
@@ -482,17 +483,15 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for held, claim, explanation in _faults(
-            estate, ("Reports an error", "Your last change to it is not applied yet.")
-        )
-        if (node := held.record).declared_revision != node.observed_revision or _reports_itself(node)
+        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
+        if (node := held.record).applied is not Applied.CHECKED or _reports_itself(node)
     )
 
 
 def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
     """Converged on paper, disagreeing in practice.
 
-    The two revisions match, so everything that asks "has anything changed?"
+    Its last change is applied, so everything that asks "has anything changed?"
     answers no and nothing is queued, while the status says otherwise. That
     combination means the reconcile already ran against this exact declaration
     and the world still disagrees, so running it again will not help. This is
@@ -521,9 +520,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
         for held, claim, explanation in _faults(
             estate, ("Still differs after HQ applied it", "Applying again will not help.")
         )
-        if (node := held.record).declared_revision == node.observed_revision
-        and node.declared_revision > 0
-        and not _reports_itself(node)
+        if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
 
 

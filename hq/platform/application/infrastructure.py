@@ -11,7 +11,7 @@ from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFu
 lazy from django.utils.text import capfirst, slugify
 
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND
 from hq.domains.control_plane.provider_adapters.declarations import (
     DELIVERY_TARGET_KIND,
@@ -268,7 +268,7 @@ def serialize_resource(resource: ManagedResource) -> ManagedResourceItem:
     return row(
         resource,
         ManagedResourceItem,
-        in_sync=not waiting_to_apply(resource),
+        in_sync=resource.applied is not Applied.BEHIND,
         health=resource_health(resource),
         public_effect=provider.public_effect if provider else False,
         spec=shown_spec(resource.kind, resource.spec),
@@ -330,13 +330,6 @@ class RecordState(Toned):
 DRIFT_LABEL = "Changed outside HQ"
 
 
-def waiting_to_apply(resource: ManagedResource) -> bool:
-    """Whether HQ's latest copy waits for the controller to apply it: never for
-    a kind it applies nothing of, whose generations nothing confirms."""
-
-    return kind_converges(resource.kind) is not None and resource.observed_generation != resource.generation
-
-
 def resource_health(resource: ManagedResource) -> HealthPart:
     """What HQ last found of a record, judged by how old that reading is: a
     record switched off is checked by nothing, and one found as declared is
@@ -360,7 +353,7 @@ def resource_health(resource: ManagedResource) -> HealthPart:
         fault = next((each for each in faults if each.get("reason") not in explained), faults[0])
         return _health(ResourceState.DEGRADED, "Has a problem", fault.get("reason", ""), fault.get("message", ""))
     # The normal state of a resource between being declared and being applied, not a fault.
-    if waiting_to_apply(resource):
+    if resource.applied is Applied.BEHIND:
         return _health(ResourceState.PENDING, "Change waiting to apply")
     read_at = resource.last_observed_at
     if behind(read_at, kinds_read().get(resource.kind)):

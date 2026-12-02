@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from hq.domains.jobs.models import JobState
 from hq.platform.application.routes import reverse
-from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.tone import Tone, Toned, TonedChoices
 from hq.platform.application.url_query import with_query
 from hq.platform.core.attribution import queued_chain
 from hq.platform.core.lapses import Lapse
@@ -28,6 +28,7 @@ lazy from hq.platform.application.automation_adoption import adopted_procedures
 lazy from hq.platform.application.automation_runs import CHECK, run_title
 lazy from hq.platform.application.capabilities import capability_title
 lazy from hq.platform.application.glance_refresh import _panel_names
+lazy from hq.platform.application.resource_capabilities import kind_converges
 lazy from hq.platform.application.security import subject_parts
 
 lazy from .observations.contract import stored_records
@@ -63,6 +64,13 @@ def _named(key: str) -> models.Expression:
 # every kind that has them: the domain a record is in, and the connection a
 # record is read and changed through.
 REFERENCE_COLUMNS = ("zone", "connection_ref")
+
+
+class Applied(Toned):
+    """Whether a record's last change is applied, said of a kind HQ applies its config to."""
+
+    CHECKED = "Applied and checked", Tone.GOOD
+    BEHIND = "Your last change is not applied yet", Tone.ATTENTION
 
 
 class ManagedResource(TimestampedModel):
@@ -149,6 +157,21 @@ class ManagedResource(TimestampedModel):
     @property
     def kind_label(self) -> str:
         return registry_label(self.kind)
+
+    @property
+    def applied(self) -> Applied | None:
+        """Whether its last change is applied: the one rule every page,
+        finding, API answer and the controller's schedule reads."""
+
+        return self.applied_at(self.observed_generation)
+
+    def applied_at(self, generation: int) -> Applied | None:
+        """Whether applying ``generation`` leaves its last change applied; None
+        for a kind nothing applies, whose generations nothing confirms."""
+
+        if kind_converges(self.kind) is None:
+            return None
+        return Applied.CHECKED if generation == self.generation else Applied.BEHIND
 
 
 class ProviderInventory(TimestampedModel):

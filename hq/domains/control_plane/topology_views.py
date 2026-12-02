@@ -35,7 +35,6 @@ from hq.platform.application.topology_lenses import (
 from hq.platform.application.topology_model import (
     NODE_KIND_ORDER,
     RELATIONS,
-    Applied,
     TopologyRecord,
     TopologyTrace,
     edge_state,
@@ -45,6 +44,7 @@ from hq.platform.application.topology_model import (
 from hq.platform.application.ui import counted
 from hq.platform.application.url_query import with_query
 
+from .models import Applied
 from .providers import PROVIDERS
 
 # What a lane of the map is called, and what one card in it is counted as,
