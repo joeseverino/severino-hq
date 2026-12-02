@@ -29,9 +29,9 @@ cleanup() {
     rm -rf "${work}"
 }
 trap cleanup EXIT
-# Run under lint:shell, this suite is inside that task's turn, which every
-# mise it starts would inherit and so never wait, and inside its measured run,
-# which every run would take as its own.
+# Run under lint:shell, this suite is inside that task's share of the turn,
+# which every mise it starts would inherit and so never wait, and inside its
+# measured run, which every run would take as its own.
 unset MISE_TASK_LOCKS MISE_TASK_LOCK_TIMEOUT HQ_MEASURED HQ_TURN_SHARE
 # Empty keeps each run on this machine, whose turn the suite holds.
 export HQ_GATE_REMOTE=""

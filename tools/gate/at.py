@@ -563,15 +563,17 @@ def stop(signum: int, _frame: object) -> None:
 
 
 def weight(typed: Typed) -> int:
-    """The tokens of the share the run takes. Go's tests under the race detector and the shell suites need
-    the whole machine, as test:controller and lint:shell do. A run of tests takes what tools/gate/turn.py
+    """The tokens of the share the run takes. Go's tests under the race detector need the whole machine, as
+    test:controller does, and the shell suites one token, as lint:shell takes. A run of tests takes what tools/gate/turn.py
     weighs this tree's run of its labels at: TEST's own options, then the developer's arguments. At a ref
     it is the same: the worktree it builds is files, and the ref's run of those labels, and the run again
     with a support file kept, each start one at a time and load no more tests than this tree has."""
 
     try:
-        if typed.go or shell_run(typed):
+        if typed.go:
             return CAPACITY
+        if shell_run(typed):
+            return ONE
     except ValueError:
         # main refuses it before any run.
         return ONE

@@ -876,7 +876,8 @@ cores (a module of many classes, the suite) takes every token. The decision
 weighs the arguments the run passes: a task hands it its run's own options
 before the labels (`test_arguments`).
 `test --at` takes what its labels weigh here, since the ref's runs of them
-come one at a time; `test --go` and the shell suites take every token.
+come one at a time; `test --go` takes every token, and the shell suites one,
+as `lint:shell` does.
 fast's tests and its `heavy` gates take one share: what the tests weigh, one
 token for each such gate, and every token beside a gate that takes the lock.
 `dev:look` declares its share (`turn_share`): a browser's two tokens for each
