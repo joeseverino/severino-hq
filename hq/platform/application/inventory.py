@@ -50,7 +50,7 @@ from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
 lazy from .entity_links import entity_link, record_name
-lazy from .facts import inventory_records
+lazy from .facts import every_snapshot, inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso
 lazy from .references import Kind
@@ -861,7 +861,7 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
 
     found = []
     # A kind no connection could read is not a reading of zero.
-    for snapshot in ProviderInventory.objects.filter(connected=True):
+    for snapshot in (row for row in every_snapshot() if row.connected):
         seen = standing(snapshot.kind, snapshot)
         found.append(
             {

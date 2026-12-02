@@ -16,12 +16,13 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
 
 lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
+lazy from .facts import kinds_tried
 lazy from .projection import read_once
 lazy from .sweep_verdict import SweepStep, step_tried
 
@@ -93,11 +94,10 @@ class ReadMoments:
 
     @classmethod
     def now(cls) -> ReadMoments:
-        found = ProviderInventory.objects.values_list("kind", "read_at")
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))
-        return cls(dict(found), probed, step_tried(SweepStep.CONNECTIONS))
+        return cls(kinds_tried(), probed, step_tried(SweepStep.CONNECTIONS))
 
     def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
         """Whether a read of ``kinds`` (None: every kind a sweep reads), and

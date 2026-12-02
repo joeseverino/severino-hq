@@ -59,7 +59,7 @@ from .release_measures import (
 )
 from .titled import Titled
 lazy from . import hq_self
-lazy from .facts import kept_by, stored_snapshots
+lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
 lazy from .hq_context.release_part import release
 
@@ -152,7 +152,7 @@ def _settling() -> _Settling | None:
     if ReleaseSnapshot.objects.filter(commit=commit).exists():
         return None
     since = moment(production.get("ended_at")) or moment(production.get("created_at"))
-    units = next(iter(stored_snapshots().get(UNIT_KIND, ())), None)
+    units = stored_snapshot(UNIT_KIND)
     runtime = (container.runtime or {}) if container is not None else {}
     started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
     read_after = (read, units.observed_at if units is not None else None)
@@ -227,7 +227,7 @@ def _rehearsal(revision: str, asked_at: datetime) -> HostRehearsalRecord | str |
 
     if (found := kept_by(REHEARSAL_KIND, "revision", HostRehearsalRecord).get(revision)) is not None:
         return found
-    stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
+    stored = stored_snapshot(REHEARSAL_KIND)
     if stored is None or stored.read_at <= asked_at:
         return None
     return f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"

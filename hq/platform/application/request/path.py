@@ -32,7 +32,7 @@ from .connection import Connection, connection
 from .headers import HEADERS_READ, RESPONSE_CHECKS, Header, ResponseCheck, headers_of, redacted
 from .standard import ADDRESS_HOST, PROXY_HEADERS, owned_by
 lazy from .. import machines
-lazy from ..connections.security import request_readings
+lazy from ..connections.security import estate_readings
 lazy from ..dashboard import finding_rows
 lazy from ..derived_reads import serialize_hop
 lazy from ..facts import Subject, readings
@@ -625,7 +625,7 @@ class RequestPath:
 def request_path(request, principal=None) -> RequestPath:
     """How ``request`` reached HQ, read once per projection, for ``principal`` when a token made it."""
 
-    edge, firewall = request_readings(request.get_host())
+    edge, firewall = estate_readings(request.get_host())
     found = connection(request, edge=edge, firewall=firewall, principal=principal)
     path = hq_path(request, found=found) or joined(None, request, found)
     return RequestPath(

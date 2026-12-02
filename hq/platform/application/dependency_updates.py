@@ -13,9 +13,8 @@ docs/Derived-Facts.md#dependency-updates.
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
 from hq.domains.jobs.models import JobState
@@ -32,8 +31,12 @@ from .security import Principal
 from .tone import Tone
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
+lazy from .facts import stored_snapshot
 lazy from .moments import moment
 lazy from .read_requests import forced_reads
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ProviderInventory
 
 RUN_NOW = "project.dependency_updates.run"
 # Each outcome a run reports, as the job state every page words and tones.
@@ -63,7 +66,7 @@ def owners() -> dict[str, list[str]]:
 
 
 def _snapshot() -> ProviderInventory | None:
-    return ProviderInventory.objects.filter(kind=KIND).first()
+    return stored_snapshot(KIND)
 
 
 def last_started(snapshot: ProviderInventory | None) -> datetime | None:
@@ -148,7 +151,8 @@ def last_run(repository: str) -> Run | None:
 
 def _last_runs() -> dict[str, Run]:
     found: dict[str, Run] = {}
-    records = ProviderInventory.objects.filter(kind=KIND).values_list("records", flat=True).first()
+    snapshot = _snapshot()
+    records = snapshot.records if snapshot is not None else ()
     for record in (stored_record(KIND, each, DependencyRunRecord) for each in records or ()):
         started = record.started_at
         if started is None:

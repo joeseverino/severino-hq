@@ -42,6 +42,7 @@ from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.platform.application.facts import every_snapshot
 
 VENDORS = (
     "Example Hosting",
@@ -91,9 +92,7 @@ def unchanged_sweep() -> None:
     """
 
     by_name = {action.name: action for action in ACTIONS}
-    inventory = {
-        row.kind: {"ok": True, "connected": True, "records": row.records} for row in ProviderInventory.objects.all()
-    }
+    inventory = {row.kind: {"ok": True, "connected": True, "records": row.records} for row in every_snapshot()}
     connections = [
         {
             "connection_ref": row.connection_ref,

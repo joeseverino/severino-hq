@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.providers import PROVIDERS, operator_label, registry_label, resource_home, service_facets
@@ -20,7 +20,7 @@ from .containers.running import Running, container_watchers
 from .derivations import derivation
 from .derived_inputs import ESTATE_READS, estate_variant
 from .entity_links import EntityLink, entity_link
-from .facts import Joined, Readings, Subject, readings as stored_readings
+from .facts import Joined, Readings, Subject, readings as stored_readings, stored_snapshots
 from .infrastructure import enabled_resources
 from .labels import lower_first, plural
 from .locate import host_of, split_endpoint
@@ -243,7 +243,7 @@ def _certificates_in_use() -> dict[str, dict[str, Any]]:
 
     readers = {kind: spec.served_certificate for kind, spec in PROVIDERS.items() if spec.served_certificate is not None}
     found: dict[str, dict[str, Any]] = {}
-    for snapshot in ProviderInventory.objects.filter(kind__in=tuple(readers)):
+    for snapshot in (row for kind in sorted(readers) for row in stored_snapshots().get(kind, ())):
         for record in snapshot.records:
             served = readers[snapshot.kind](record) if isinstance(record, dict) else None
             if served is None or served.unread:
@@ -476,7 +476,7 @@ class _ContainersRunning:
     def on(self, host: str, name: str) -> tuple[dict[str, Any], Any] | None:
         if self._found is None:
             self._found = {}
-            for snapshot in ProviderInventory.objects.filter(kind=CONTAINER_KIND):
+            for snapshot in stored_snapshots().get(CONTAINER_KIND, ()):
                 for record in snapshot.records:
                     key = (record.get("host"), record.get("name"))
                     if all(isinstance(part, str) for part in key):

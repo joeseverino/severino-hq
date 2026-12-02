@@ -3,7 +3,6 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.names import in_zone
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import NameContext
@@ -13,10 +12,9 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 from .absence import NOT_SET_UP, Absent
 from .containers.running import Running
 from .entity_links import EntityLink, entity_link, kind_label, provider_label
-from .facts import Joined
+from .facts import Joined, stored_snapshots
 from .labels import dotted, lower_first
 from .moments import moment
-from .projection import read_once
 from .service_declarations import Claim
 from .tone import Phrase, Tone
 lazy from .connections.rows import connection_rows
@@ -232,12 +230,9 @@ def zone_holding(hostname: str, zones) -> str:
 
 
 def connected_kinds() -> frozenset[str]:
-    """Inventory kinds a connected credential reads, once per projection."""
+    """Inventory kinds a connected credential reads."""
 
-    return read_once(
-        "services.connected_kinds",
-        lambda: frozenset(ProviderInventory.objects.filter(connected=True).values_list("kind", flat=True)),
-    )
+    return frozenset(kind for kind, rows in stored_snapshots().items() if any(row.connected for row in rows))
 
 
 RUNTIME_FACET = "runtime"

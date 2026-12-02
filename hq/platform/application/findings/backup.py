@@ -24,7 +24,7 @@ from .steps import Do
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import passed
 lazy from ..entity_links import entity_link
-lazy from ..facts import stored_snapshots
+lazy from ..facts import stored_snapshot
 lazy from .unit import unit_causes, unit_machine
 
 RULE = "offsite-backup-late"
@@ -79,7 +79,7 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
 
 
 def _copies() -> tuple[OffSiteCopy, ...]:
-    snapshot = next(iter(stored_snapshots().get(BACKUP_KIND, ())), None)
+    snapshot = stored_snapshot(BACKUP_KIND)
     records = {str(record.get("connection_ref", "")): record for record in (snapshot.records if snapshot else ())}
     found: dict[str, OffSiteCopy] = {}
     for row in connection_rows():

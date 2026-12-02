@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.host import PROVIDER as HOST, UNIT_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
@@ -101,7 +101,7 @@ def held_failed(unit: str) -> bool:
     """Whether the stored ``host.unit`` reading holds ``unit`` failed: the one
     state a job of it that ended done changes, since a read then clears it."""
 
-    row = _held(ProviderInventory.objects.filter(kind=UNIT_KIND)).get(unit)
+    row = _rows().get(unit)
     return row is not None and row.failed
 
 

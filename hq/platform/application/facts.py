@@ -602,6 +602,18 @@ def stored_snapshots() -> Mapping[str, tuple[Any, ...]]:
     return _stored()
 
 
+def stored_snapshot(kind: str) -> ProviderInventory | None:
+    """The stored snapshot of ``kind``, connected or not, from the same read."""
+
+    return next(iter(_stored().get(kind, ())), None)
+
+
+def kinds_tried() -> dict[str, datetime]:
+    """When each stored kind's provider was last asked, answered or not, from the same read."""
+
+    return {row.kind: row.read_at for rows in _stored().values() for row in rows}
+
+
 def kinds_read() -> dict[str, datetime]:
     """When each kind was last read with an answer, from its stored snapshots.
 

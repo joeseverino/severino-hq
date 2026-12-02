@@ -33,7 +33,7 @@ from .tone import Phrase, Tone
 lazy from .cadence import WorkerStanding, WorkerState
 lazy from .connections.credential_sight import standing
 lazy from .connections.setup import docs_url
-lazy from .facts import stored_snapshots
+lazy from .facts import stored_snapshot
 
 if TYPE_CHECKING:
     from .connections.credential_sight import Standing
@@ -247,7 +247,7 @@ def events_worker() -> EventsWorker:
 
 
 def _events_worker() -> EventsWorker:
-    row = next(iter(stored_snapshots().get(WORKER_KIND, ())), None)
+    row = stored_snapshot(WORKER_KIND)
     spec = OBSERVATIONS[WORKER_KIND]
     found = standing(WORKER_KIND, row, label=spec.label, permissions=tuple(spec.requires))
     record = workers.named(inbound_worker.SETTINGS["name"])

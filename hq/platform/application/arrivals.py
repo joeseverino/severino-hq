@@ -19,12 +19,12 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 from hq.platform.core.write_bounds import Bound
-lazy from hq.domains.control_plane.models import ProviderInventory
 lazy from hq.platform.core.network import client_ip
 
 from .derivations import passed
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
+lazy from .facts import stored_snapshot
 lazy from .inventory import record_inventory
 lazy from .moments import moment, when
 lazy from .request.channel import forwarding_of
@@ -140,7 +140,7 @@ def _write(due: list[tuple[dict[str, Any], int]]) -> None:
         return
 
     now = timezone.now()
-    stored = ProviderInventory.objects.filter(kind=ARRIVAL_KIND).first()
+    stored = stored_snapshot(ARRIVAL_KIND)
     kept = {
         _key(item): item
         for item in (stored.records if stored is not None else ())

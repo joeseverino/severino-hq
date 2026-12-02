@@ -24,7 +24,6 @@ from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_
 from hq.domains.control_plane.providers import PROVIDERS, operator_label
 from hq.platform.application.labels import dotted
 from hq.platform.core.network import split_host_port
-lazy from hq.domains.control_plane.models import ProviderInventory
 
 from ..absence import NotRead
 from ..freshness import OUT_OF_DATE, never_read
@@ -176,21 +175,8 @@ def _firewall_reading(snapshot) -> Reading:
     return Reading.met(f"Required on {interface}", detail=detail)
 
 
-def request_readings(hostname: str) -> tuple[Reading, Reading]:
-    """The proxy's and the host firewall's readings for a request, in one query.
-
-    One query rather than one per kind: the panel's cost is asserted, and it is
-    asserted because the failure it guards against is a page that reads an
-    inventory once per device, per address, per layer or per header.
-    """
-
-    kinds = (*ingress_kinds(), FIREWALL_KIND)
-    snapshots = {row.kind: row for row in ProviderInventory.objects.filter(kind__in=kinds)}
-    return _edge_reading(hostname, snapshots), _firewall_reading(snapshots.get(FIREWALL_KIND))
-
-
 def estate_readings(hostname: str) -> tuple[Reading, Reading]:
-    """The same two readings, from the one read of every reading the estate's pages share."""
+    """The proxy's and the host firewall's readings for ``hostname``, from the one read of every reading."""
 
     stored = stored_snapshots()
     snapshots = {kind: stored[kind][0] for kind in (*ingress_kinds(), FIREWALL_KIND) if stored.get(kind)}

@@ -15,7 +15,6 @@ from typing import cast
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
@@ -25,6 +24,7 @@ from .moments import Span
 from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
 lazy from . import release_snapshots
+lazy from .facts import kinds_tried
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
 lazy from .inventory import begin_pass
@@ -137,7 +137,7 @@ def _held() -> list[tuple[str, datetime]]:
     """When each kind HQ holds and each step was last tried; a step never
     tried counts from the oldest part, so it joins the next pass due."""
 
-    tried = [*ProviderInventory.objects.values_list("kind", "read_at")]
+    tried = [*kinds_tried().items()]
     tried += [(step, at) for step in SweepStep if (at := step_tried(step))]
     first = oldest_sweep(tried)
     return [*tried, *((step, first) for step in SweepStep if first and step not in dict(tried))]

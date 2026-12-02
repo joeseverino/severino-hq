@@ -23,15 +23,15 @@ from ..standards import Reading, Standing
 # The readings are imported where they are read, so this module imports at a
 # base that names them otherwise (`mise run test --at`).
 def observed_edge(hostname):
-    from ..connections.security import request_readings
+    from ..connections.security import estate_readings
 
-    return request_readings(hostname)[0]
+    return estate_readings(hostname)[0]
 
 
 def observed_firewall():
-    from ..connections.security import request_readings
+    from ..connections.security import estate_readings
 
-    return request_readings("hq.example.test")[1]
+    return estate_readings("hq.example.test")[1]
 
 
 def _posture(groups, request=None):

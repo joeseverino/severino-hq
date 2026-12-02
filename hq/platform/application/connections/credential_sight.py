@@ -9,11 +9,11 @@ two connections of one provider never show each other's readings.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from django.utils.text import capfirst
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
@@ -27,6 +27,9 @@ from ..tone import Tally, Tone, TonedChoices
 lazy from ..facts import records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ProviderInventory
 
 
 class SightState(TonedChoices):

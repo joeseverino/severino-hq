@@ -21,7 +21,7 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+lazy from hq.domains.control_plane.models import ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
@@ -38,6 +38,7 @@ from .ui import button_classes, ended
 lazy from . import cadence
 lazy from .action_links import read_now_payload
 lazy from .cadence import every_sweep
+lazy from .facts import stored_snapshots
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
 lazy from .refusal_status import refusal_of, refusal_response
 lazy from .resource_operations import ASKED_ACTION
@@ -483,11 +484,11 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
                 since=asked,
             )
         return _untried(asked)
-    found = ProviderInventory.objects.defer("records")
     snapshots = [
         snapshot
-        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
-        if wanted or every_sweep(snapshot.kind)
+        for kind, rows in stored_snapshots().items()
+        if (kind in wanted if wanted else every_sweep(kind))
+        for snapshot in rows
     ]
     failed = [snapshot for snapshot in snapshots if not snapshot.reachable]
     if failed:

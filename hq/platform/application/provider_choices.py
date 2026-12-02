@@ -9,7 +9,7 @@ these late-bound, as a domain names its attention provider.
 
 from collections.abc import Set as AbstractSet
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import (
     DNS_RECORD_TYPES,
@@ -33,6 +33,7 @@ from .absence import NOT_MANAGED
 from .connections.lifecycle import WORKING, connection_standing
 from .connections.reachable import connections_for, reachable_through
 from .entity_links import record_name
+lazy from .facts import stored_snapshots
 lazy from .tailnet_presence import observed_addresses
 
 
@@ -102,7 +103,7 @@ def tailnet_device(_context: NameContext) -> dict[str, tuple[tuple[str, str], ..
     """
 
     devices: dict[str, str] = {}
-    for snapshot in ProviderInventory.objects.filter(kind=TAILNET_KIND):
+    for snapshot in stored_snapshots().get(TAILNET_KIND, ()):
         for record in snapshot.records:
             name = str(record.get("name", ""))
             if not name:
@@ -221,7 +222,7 @@ def _known_zones() -> tuple[tuple[str, str], ...]:
     }
     seen = {
         str(record.get("zone", ""))
-        for snapshot in ProviderInventory.objects.filter(kind=ZONE_KIND)
+        for snapshot in stored_snapshots().get(ZONE_KIND, ())
         for record in snapshot.records
         if record.get("zone")
     }

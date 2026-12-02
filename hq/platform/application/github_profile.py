@@ -9,9 +9,8 @@ GitHub rations calls by the hour (its ``every``, ``observations.github``).
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND
 from hq.platform.core.models import LinkedAccount
 
@@ -27,8 +26,12 @@ from .record_errors import RecordNotFound
 from .security import Capability, Principal
 lazy from .cadence import CONTROLLER_REFRESH, ask
 lazy from .capabilities import command_spec
+lazy from .facts import stored_snapshot
 lazy from .moments import moment
 lazy from .read_requests import asked_at
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ProviderInventory
 
 READ_NOW = "github.profile.read"
 
@@ -39,7 +42,7 @@ class ProfileReadCommand:
 
 
 def _snapshot() -> ProviderInventory | None:
-    return ProviderInventory.objects.filter(kind=KIND).first()
+    return stored_snapshot(KIND)
 
 
 def _record(snapshot: ProviderInventory | None, login: str) -> dict[str, Any] | None:
