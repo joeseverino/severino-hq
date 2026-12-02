@@ -70,9 +70,12 @@ class ParallelBrowserGateTests(SimpleTestCase):
         ]
         self.assertEqual(probe.shots, shots)
         parent = CompositionTextResult(io.StringIO(), descriptions=False, verbosity=0)
+        # Buffered, as the runner's result is, and stopped once no test's output is buffered.
+        parent.buffer = True
         for event in (event for event in sent if event[0] == "addFindings"):
             parent.addFindings(probe, *event[2:])
-        parent.stopTestRun()
+        with redirect_stdout(io.TextIOWrapper(io.BytesIO())):
+            parent.stopTestRun()
         ((_, defect),) = parent.failures
         for said in ("data_table", "example/two at 402px", "example/two at 820px"):
             self.assertIn(said, defect)

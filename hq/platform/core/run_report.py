@@ -74,7 +74,10 @@ class FailureRecord:
         said = str(err[1]) if isinstance(err[1], SentException) else traceback.format_exception_only(err[0], err[1])
         exception = "".join(said).partition("\n")[0]
         # unittest has just added the traceback it prints, as this test's last entry.
-        vars(self).setdefault("failed", {}).setdefault(test.id(), FailedTest(test.id(), exception, printed[-1][1]))
+        self._failed(FailedTest(test.id(), exception, printed[-1][1]))
+
+    def _failed(self, failed: FailedTest) -> None:
+        vars(self).setdefault("failed", {}).setdefault(failed.test, failed)
 
 
 def write_failures(result) -> None:
@@ -180,7 +183,11 @@ class Findings:
             if verdict.report:
                 self.stream.write(f"{verdict}\n\n")
             else:
-                self.addFailure(Defect(verdict), (AssertionError, AssertionError(str(verdict)), None))
+                # Its words as they are, never through addFailure, which formats a
+                # test's exception and reads the output buffered while it ran.
+                defect = Defect(verdict)
+                self.failures.append((defect, str(verdict)))
+                self._failed(FailedTest(defect.id(), verdict.head(), str(verdict)))
 
 
 class CompositionTextResult(
