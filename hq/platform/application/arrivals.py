@@ -17,14 +17,14 @@ from typing import Any
 from django.conf import settings
 from django.utils import timezone
 
-from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
+from hq.domains.control_plane.observations.hq import ARRIVAL_KIND, ArrivalRecord
 from hq.platform.core.write_bounds import Bound
 lazy from hq.platform.core.network import client_ip
 
 from .derivations import passed
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
-lazy from .facts import stored_snapshot
+lazy from .facts import loaded, stored_snapshot
 lazy from .inventory import record_inventory
 lazy from .moments import moment, when
 lazy from .request.channel import forwarding_of
@@ -144,12 +144,12 @@ def _write(due: list[tuple[dict[str, Any], int]]) -> None:
     kept = {
         _key(item): item
         for item in (stored.records if stored is not None else ())
-        if isinstance(item, dict) and _current(item)
+        if isinstance(item, dict) and _current(moment(item.get("last_seen")))
     }
     for fresh, count in due:
         key = _key(fresh)
         previous = kept.get(key) or {}
-        restart = not _current({"last_seen": previous.get("window_start")})
+        restart = not _current(moment(previous.get("window_start")))
         kept[key] = {
             **fresh,
             "first_seen": previous.get("first_seen") or now.isoformat(),
@@ -180,8 +180,7 @@ def _key(item: dict[str, Any]) -> str:
     return str(item.get("device") or item.get("address") or "")
 
 
-def _current(item: dict[str, Any]) -> bool:
-    seen = moment(str(item.get("last_seen") or ""))
+def _current(seen: datetime | None) -> bool:
     return seen is not None and not passed(seen + WINDOW)
 
 
@@ -232,16 +231,16 @@ def arrivals(snapshots=()) -> dict[str, Arrival]:
 
     found: dict[str, Arrival] = {}
     for snapshot in snapshots:
-        for item in snapshot.records or ():
-            if not isinstance(item, dict) or not _current(item):
+        for item in loaded(snapshot, ArrivalRecord):
+            if item.last_seen is None or not _current(item.last_seen):
                 continue
-            found[_key(item)] = Arrival(
-                address=str(item.get("address", "")),
-                device=str(item.get("device", "")),
-                channel=str(item.get("channel", "")),
-                carried=str(item.get("carried", "")),
-                forwarded_by=str(item.get("forwarded_by", "")),
-                last_seen=moment(str(item["last_seen"])),
-                count=int(item.get("count") or 0),
+            found[item.device or item.address] = Arrival(
+                address=item.address,
+                device=item.device,
+                channel=item.channel,
+                carried=item.carried,
+                forwarded_by=item.forwarded_by,
+                last_seen=item.last_seen,
+                count=item.count,
             )
     return found

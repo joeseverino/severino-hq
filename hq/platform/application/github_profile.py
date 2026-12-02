@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
-from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND
+from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND, ProfileRecord
 from hq.platform.core.models import LinkedAccount
 
 from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
@@ -26,7 +26,7 @@ from .record_errors import RecordNotFound
 from .security import Capability, Principal
 lazy from .cadence import CONTROLLER_REFRESH, ask
 lazy from .capabilities import command_spec
-lazy from .facts import stored_snapshot
+lazy from .facts import loaded, stored_snapshot
 lazy from .moments import moment
 lazy from .read_requests import asked_at
 
@@ -45,16 +45,9 @@ def _snapshot() -> ProviderInventory | None:
     return stored_snapshot(KIND)
 
 
-def _record(snapshot: ProviderInventory | None, login: str) -> dict[str, Any] | None:
+def _record(snapshot: ProviderInventory | None, login: str) -> ProfileRecord | None:
     wanted = login.lower()
-    return next(
-        (
-            record
-            for record in (snapshot.records if snapshot is not None else ())
-            if str(record.get("login", "")).lower() == wanted
-        ),
-        None,
-    )
+    return next((record for record in loaded(snapshot, ProfileRecord) if record.login.lower() == wanted), None)
 
 
 def profile(login: str) -> dict[str, Any] | None:
@@ -87,19 +80,22 @@ def profile(login: str) -> dict[str, Any] | None:
                 for item in repo.get("advisories") or ()
             ],
         }
-        for repo in value.get("watched", [])
+        for repo in value.watched
     ]
     # The page lists the newest stars, so the newest leads whatever order a reading held.
     watched.sort(key=lambda repo: repo["starred"] or datetime.min.replace(tzinfo=UTC), reverse=True)
-    since = moment(value["created_at"]) if value.get("created_at") else None
-    return {**value, "watched": watched, "since": since, "reading": freshness(KIND, snapshot.observed_at)}
+    return {
+        **dict(value),
+        "watched": watched,
+        "since": value.created_at,
+        "reading": freshness(KIND, snapshot.observed_at),
+    }
 
 
 def profiles() -> tuple[str, ...]:
     """The logins a profile is held for."""
 
-    snapshot = _snapshot()
-    return tuple(str(record.get("login", "")) for record in (snapshot.records if snapshot is not None else ()))
+    return tuple(record.login for record in loaded(_snapshot(), ProfileRecord))
 
 
 def accounts() -> tuple[str, ...]:
