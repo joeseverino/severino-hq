@@ -6,7 +6,7 @@ much work has run.
 """
 
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
@@ -31,6 +31,7 @@ from .doors import NOBODY, Attribution
 from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
+from .run_readings import Reading, StatedKind, worded
 from .tone import Tally, Tone, Toned
 from .ui import counted
 lazy from . import automation_adoption
@@ -123,33 +124,6 @@ RECENT = 10
 _RUN_KIND = tuple(capability_name("\0").split("\0"))
 
 
-@dataclass(frozen=True, slots=True)
-class StatedKind:
-    """What the records of a reading only a playbook states mean, in the
-    shape a swept reading's ``ObservationSpec`` declares it: what the reading
-    is called, each record's name, what it says and the tone of what it
-    says."""
-
-    label: str
-    title: Callable[[Mapping[str, Any]], str]
-    describe: Callable[[Mapping[str, Any]], str]
-    tone: Callable[[Mapping[str, Any]], Tone]
-
-
-@dataclass(frozen=True, slots=True)
-class Reading:
-    """One reading a run stated, in words: its kind and what it is called
-    ("" where HQ declares nothing of it), its machine, each record's name,
-    what it says and its tone ("" where its kind declares none), and how many
-    records it holds."""
-
-    kind: str
-    label: str
-    host: str
-    records: tuple[tuple[str, str, str], ...]
-    count: int
-
-
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
 
@@ -161,15 +135,6 @@ def wording(kind: str) -> ObservationSpec | StatedKind | None:
     spec, or a playbook's own (``_stated_kinds``)."""
 
     return OBSERVATIONS.get(kind) or _stated_kinds().get(kind)
-
-
-def _worded(kind: str, host: str, records: Sequence[Mapping[str, Any]]) -> Reading:
-    declared = wording(kind)
-    if declared is None:
-        return Reading(kind, "", host, (), len(records))
-    toned = declared.tone if isinstance(declared, StatedKind) else lambda _record: ""
-    worded = tuple((declared.title(record), declared.describe(record), toned(record)) for record in records)
-    return Reading(kind, declared.label, host, worded, len(records))
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +182,10 @@ class RunEvidence:
         kind HQ declares none for is named and counted, its records left to
         ``raw_readings``."""
 
-        return tuple(_worded(str(each["kind"]), str(each["host"]), each["records"]) for each in self.stated)
+        return tuple(
+            worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
+            for each in self.stated
+        )
 
     def _toned(self, *tones: Tone) -> tuple[tuple[str, Tone], ...]:
         return tuple(

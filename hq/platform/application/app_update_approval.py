@@ -32,10 +32,10 @@ from .integration_specs import CapabilitySpec
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
+from .run_readings import StatedKind
 from .security import Capability, PolicyDenied
 from .tone import Tone
 from .ui import counted, ended
-from .work_runs import StatedKind
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
