@@ -113,18 +113,7 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
             {% data_table hop.evidence_table %}
           {% endif %}
           {% if hop.checks %}
-            {% check_ladder %}
-              {% for result in hop.checks %}
-                {% check_rung state=result.reading.standing evidence=result.reading.evidence data_connection_layer=result.check.id %}
-                  {{ result.check.label }}
-                {% body %}
-                  {% if result.reading.detail %}{% muted element="p" title=result.reading.cause %}{{ result.reading.detail }}{% endmuted %}{% endif %}
-                  {% if result.reading.rules %}
-                    {% list %}{% for rule in result.reading.rules %}<li><code>{{ rule }}</code></li>{% endfor %}{% endlist %}
-                  {% endif %}
-                {% endcheck_rung %}
-              {% endfor %}
-            {% endcheck_ladder %}
+            {% check_ladder %}{% for result in hop.checks %}{% check_rung result=result data_connection_layer=result.check.id %}{% endfor %}{% endcheck_ladder %}
           {% endif %}
         {% endcheck_rung %}
       {% endfor %}
@@ -177,16 +166,9 @@ when opened (visit_refresh.PAGES) fill it in place wherever it is shown.
 </div>
 {% comment %}
 HQ's standard (application.posture), in a section, given its ``posture``
-(a standards.Measurement) and the ``guide`` that says how to enforce it. Each check
-is its own statement, so nothing above the list restates it: a met check's
-sentence is its tooltip, and how to enforce the standard is in the docs the
-heading links to. An unread check says what would read it.
+(a standards.Measurement) and the ``guide`` that says how to enforce it, each
+check a rung that opens to why it stands so.
 {% endcomment %}{% partialdef posture %}{% section posture.enforced|yesno:"Advanced HQ posture,HQ's standard" id="posture" %}
-  {% steps %}
-    {% for result in posture.results %}
-      {% step icon=result.icon tone=result.tone title=result.met|then:result.check.holds %}
-        <strong>{{ result.check.label }}</strong> {% muted %}{% if result.reading.evidence %}{% if result.reading.fix %}{{ result.reading.evidence }}: {% if result.reading.fix_url %}<a href="{{ result.reading.fix_url }}">{{ result.reading.fix }}.</a>{% else %}{{ result.reading.fix }}.{% endif %}{% else %}{{ result.reading.evidence }}.{% endif %} {% endif %}Stops {{ result.check.why }}.{% endmuted %}{% endstep %}
-    {% endfor %}
-  {% endsteps %}
+  {% check_ladder %}{% for result in posture.results %}{% check_rung result=result %}{% endfor %}{% endcheck_ladder %}
 {% aside %}{{ posture.count_line }}{% if guide %}{% dot %}{% entity guide|outside label="Checks guide" %}{% endif %}
 {% endsection %}{% endpartialdef %}

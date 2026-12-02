@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
-from django.utils.text import capfirst
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_POLICY_KIND
@@ -18,8 +17,7 @@ lazy from hq.domains.control_plane.providers import registry_label
 from .action_links import ActionLink
 from .findings.model import opens
 from .findings.standard import Measured, Per, Standard
-from .labels import dotted
-from .standards import Check, Measurement, Reading, Standing, measure
+from .standards import Check, Counted, Measurement, Reading, Standing, measure, tallied
 from .tone import Tone
 from .ui import counted
 lazy from . import cadence, page_reads, tailnet
@@ -103,7 +101,6 @@ SIGN_IN = Check(
     "a guessed or reused password",
     "Turn password sign-in off in HQ's settings once single sign-on works.",
     unmet="Password sign-in is installed",
-    holds="Every session starts with single sign-on.",
     boundary="Human identity",
     mechanism="HQ's sign-in settings",
     # Changes to the request standard's kept request (``request.standard``),
@@ -152,21 +149,21 @@ def _scope(inputs) -> Reading:
     def having(*found: str) -> tuple:
         return tuple(pair for pair in pairs if any(state.evidence in found for state in pair[1].abilities))
 
-    def named(found: tuple) -> str:
-        return ", ".join(sorted({connection.instance.label for _group, connection in found}))
+    def named(said: str, found) -> Counted:
+        return Counted(said, tuple(sorted({connection.instance.label for _group, connection in found})), "connection")
 
     missing = having("missing")
     broad = tuple(pair for pair in having("coarse") if pair[1].instance.kind in scoped)
     if missing or broad:
+        found = (named("missing a permission", missing), named("with full account access", broad))
+        counts = tuple(each for each in found if each.names)
         return Reading.unmet(
-            dotted(
-                f"Permission missing: {named(missing)}" if missing else "",
-                f"Full account access: {named(broad)}" if broad else "",
-            ),
+            tallied(counts),
             read_capabilities=_gates_of(group for group, _connection in (*missing, *broad)),
             detail="A credential lacks a permission HQ needs."
             if missing
             else "A credential has full account access where its service offers a scoped token.",
+            counts=counts,
         )
     if not pairs:
         return Reading.unavailable(
@@ -174,25 +171,26 @@ def _scope(inputs) -> Reading:
         )
     # Each connection counted once, by what its own row says of its
     # credential (``ConnectionView.authority``), so the parts add up to them.
+    # What was not read comes first, then what passed with a limit, then what passed.
     by: dict[str, list] = {}
     for pair in pairs:
         by.setdefault("keyless" if pair[1].keyless_use else pair[1].authority, []).append(pair)
-    whole = tuple(by.get("whole_account", ()))
-    unchecked, unknown = len(by.get("undeclared", ())), len(by.get("unknown", ()))
-    said = capfirst(
-        dotted(
-            f"{len(by['proven'])} checked" if by.get("proven") else "",
-            f"{len(by['keyless'])} need no key" if by.get("keyless") else "",
-            f"nothing narrower offered for {named(whole)}" if whole else "",
-            f"{unchecked} not checked" if unchecked else "",
-            f"{unknown} not reported" if unknown else "",
+    unread = (named("not checked", by.get("undeclared", ())), named("not reported", by.get("unknown", ())))
+    whole = named("with nothing narrower offered", by.get("whole_account", ()))
+    passed = (named("checked", by.get("proven", ())), named("need no key", by.get("keyless", ())))
+    counts = tuple(each for each in (*unread, whole, *passed) if each.names)
+    if any(each.names for each in unread):
+        return Reading.unavailable(
+            tallied(counts), detail="HQ cannot confirm these credentials are limited to what it needs.", counts=counts
         )
-    )
-    if unchecked or unknown:
-        return Reading.unavailable(said, detail="HQ cannot confirm these credentials are limited to what it needs.")
-    if whole:
-        return Reading.met(said, limited=True, detail="These services offer nothing narrower than full account access.")
-    return Reading.met(said, detail="Each service confirmed the permissions HQ needs.")
+    if whole.names:
+        return Reading.met(
+            tallied(counts),
+            limited=True,
+            detail="These services offer nothing narrower than full account access.",
+            counts=counts,
+        )
+    return Reading.met(tallied(counts), detail="Each service confirmed the permissions HQ needs.", counts=counts)
 
 
 def _gates_of(groups) -> tuple[str, ...]:
@@ -222,7 +220,6 @@ EDGE = Check(
     "Give HQ's proxy host an access list that allows the two tailnet ranges and denies everything else.",
     applies=lambda subject: subject.edge is not None,
     unmet="The proxy lets in more than the tailnet",
-    holds="The proxy refuses any address outside the tailnet.",
     hop="ingress",
     boundary="Reverse proxy edge",
     mechanism="The proxy's access list",
@@ -236,7 +233,6 @@ FIREWALL = Check(
     "Accept HQ's port only on the tailnet interface in the host firewall.",
     applies=lambda subject: subject.firewall is not None,
     unmet="The firewall accepts HQ's port by address alone",
-    holds="The firewall drops a tailnet address that arrives on any other interface.",
     hop="machine",
     boundary="Network",
     mechanism="The host firewall's rule for HQ's port",
@@ -250,7 +246,6 @@ SCOPE = Check(
     "a stolen token reaching the whole account",
     "Give the connection a scoped token holding the permissions it lists.",
     unmet="A token lacks a permission or reaches further than it must",
-    holds="Each token holds what HQ uses, so a stolen one reaches only that.",
     boundary="Credentials",
     mechanism="Each connection's permission check",
     # Changes to the connections standard's kept connection (``connections.security``).
@@ -274,7 +269,6 @@ STANDARD: tuple[Check, ...] = (
         "any device on the tailnet opening HQ",
         "Replace the allow-all rule with grants that name who reaches HQ.",
         unmet="The tailnet policy lets every device reach every device",
-        holds="A device on the tailnet can open only what the policy allows it.",
         boundary="Zero trust policy",
         mechanism="The tailnet policy",
     ),
@@ -285,7 +279,6 @@ STANDARD: tuple[Check, ...] = (
         "a device added to your tailnet without your key",
         "Turn on tailnet lock, with signing keys on devices you hold.",
         unmet="Tailnet lock is off",
-        holds="A device added to your tailnet without your key is refused by tailnet lock.",
         boundary="Device identity",
         mechanism="Tailnet lock, read by the host's own daemon",
     ),
@@ -298,7 +291,6 @@ STANDARD: tuple[Check, ...] = (
         "a merge reaching production before you see it",
         "Add yourself as a required reviewer on the repository's production environment.",
         unmet="Deploys do not wait for approval",
-        holds="Nothing reaches production until you approve it.",
         boundary="Release",
         mechanism="The production environment's reviewers, read by the GitHub App",
     ),

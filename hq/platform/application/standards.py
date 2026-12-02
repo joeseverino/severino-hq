@@ -32,8 +32,22 @@ class Standing(Toned):
 # A result, not a standing: a check failed on purpose, for a declared reason.
 INTENDED = "intended"
 
-# The word a page answers a check's statement with, by its result's state.
-ANSWER = {Standing.MET: "Yes", Standing.UNMET: "No", Standing.UNAVAILABLE: "Unknown", INTENDED: "By design"}
+
+@dataclass(frozen=True, slots=True)
+class Counted:
+    """Some of the things a check read, by what holds of them ("not checked"):
+    its count is said beside the check, and its names when the check opens,
+    each a link to its page as ``of`` (``entity_of``) names it."""
+
+    said: str
+    names: tuple[str, ...]
+    of: str
+
+
+def tallied(counts: Iterable[Counted]) -> str:
+    """Each of ``counts`` as its count, the ones that name nothing left out."""
+
+    return dotted(*(f"{len(each.names)} {each.said}" for each in counts if each.names))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,10 +71,20 @@ class Reading:
     detail: str = ""
     # The rules behind it, where what decided it had rules.
     rules: tuple[str, ...] = ()
+    # What it read, by what holds of each, where its evidence counts them.
+    counts: tuple[Counted, ...] = ()
 
     @classmethod
-    def met(cls, evidence: str = "", *, limited: bool = False, detail: str = "", rules: tuple[str, ...] = ()) -> Self:
-        return cls(standing=Standing.MET, evidence=evidence, limited=limited, detail=detail, rules=rules)
+    def met(
+        cls,
+        evidence: str = "",
+        *,
+        limited: bool = False,
+        detail: str = "",
+        rules: tuple[str, ...] = (),
+        counts: tuple[Counted, ...] = (),
+    ) -> Self:
+        return cls(standing=Standing.MET, evidence=evidence, limited=limited, detail=detail, rules=rules, counts=counts)
 
     @classmethod
     def unmet(
@@ -70,14 +94,24 @@ class Reading:
         read_capabilities: tuple[str, ...] = (),
         detail: str = "",
         rules: tuple[str, ...] = (),
+        counts: tuple[Counted, ...] = (),
     ) -> Self:
         return cls(
-            standing=Standing.UNMET, evidence=evidence, read_capabilities=read_capabilities, detail=detail, rules=rules
+            standing=Standing.UNMET,
+            evidence=evidence,
+            read_capabilities=read_capabilities,
+            detail=detail,
+            rules=rules,
+            counts=counts,
         )
 
     @classmethod
-    def unavailable(cls, cause: str, *, fix: str = "", fix_url: str = "", detail: str = "") -> Self:
-        return cls(standing=Standing.UNAVAILABLE, evidence=cause, fix=fix, fix_url=fix_url, detail=detail)
+    def unavailable(
+        cls, cause: str, *, fix: str = "", fix_url: str = "", detail: str = "", counts: tuple[Counted, ...] = ()
+    ) -> Self:
+        return cls(
+            standing=Standing.UNAVAILABLE, evidence=cause, fix=fix, fix_url=fix_url, detail=detail, counts=counts
+        )
 
     @classmethod
     def judged(cls, holds: bool, evidence: str = "", *, detail: str = "", rules: tuple[str, ...] = ()) -> Self:
@@ -114,8 +148,6 @@ class Check:
     # What is wrong when it fails, in a clause a list of failures reads as
     # ("vulnerability alerts are off"); the label says what passing is.
     unmet: str = field(kw_only=True)
-    # What is true when it is met, as a sentence: a met check's tooltip.
-    holds: str = field(default="", kw_only=True)
     # The step of a request's path it is decided at (``path_model.Hop.step``),
     # for a check a request is measured against; HQ's own hop when the path
     # has no such step.
@@ -198,10 +230,6 @@ class CheckResult:
         return self.reading.standing is Standing.MET
 
     @property
-    def answer(self) -> str:
-        return ANSWER[self.state]
-
-    @property
     def group(self) -> str:
         """The checks it is drawn among in a meter: those of its scope."""
 
@@ -214,17 +242,6 @@ class CheckResult:
         if self.state == Standing.UNMET and self.enforced:
             return Tone.SERIOUS if self.check.serious else Tone.ATTENTION
         return Tone.NEUTRAL
-
-    @property
-    def icon(self) -> str:
-        """A tick for met, a cross for a fault, a clock for not read yet: an
-        unread check is waiting on a reading, not failing."""
-
-        if self.met:
-            return "check-circle"
-        if self.reading.standing is Standing.UNAVAILABLE:
-            return "clock"
-        return "x-circle" if self.tone in {Tone.SERIOUS, Tone.ATTENTION} else "circle"
 
 
 @dataclass(frozen=True, slots=True)

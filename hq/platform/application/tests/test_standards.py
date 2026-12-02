@@ -192,7 +192,7 @@ class ExamplesTests(TestCase):
                     unread = [result for result in found.results if result.state == Standing.UNAVAILABLE]
                     self.assertEqual(found.unmet, ())
                     self.assertTrue(unread)
-                    self.assertTrue(all((result.tone, result.icon) == (Tone.NEUTRAL, "clock") for result in unread))
+                    self.assertTrue(all(result.tone == Tone.NEUTRAL for result in unread))
             for check in examples.checks:
                 for broken in check.breaks or ():
                     change, also = (broken.change, broken.also) if isinstance(broken, Break) else (broken, ())

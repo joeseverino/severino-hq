@@ -385,11 +385,14 @@ the whole as `more_label` and `more_url`, the section's quiet link. An empty pre
 ### check_ladder (host only)
 
 **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
-check_rung %}`. A rung holds its tick for how it stands (`state`: met, unmet, or unavailable when
-not read), its `kind`, the statement with the `evidence` it was read from, and a `more` part
-saying what opening it shows. Its `body` part is what it opens to. `route=True` draws the rungs as
-the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body draws
-its checks as rows of it.
+check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
+tick and tone are the result's, its summary says the check and the evidence it was read from, a
+few words, and it opens to why it stands so, what each count names, the rules behind it and what
+would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
+it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
+part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
+as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
+draws its checks as rows of it.
 
 **A route reads in one direction.** A route is one surface, each stop on one line with its mark
 on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
@@ -1816,8 +1819,8 @@ written as a class.
 ### steps (host only)
 
 A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
-no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says; `tone` colors the
-icon (a numbered step's number) by how a check stands, `done` draws a finished step quiet, and `title` is its tooltip. Steps
+no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
+draws a finished step quiet. A check's result is a `{% check_rung %}`, never a step. Steps
 done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
 its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
 `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never

@@ -242,7 +242,6 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "a compromised web process leaking keys",
         "Name the store that keeps each connection's secret on its item.",
         unmet="A key is kept outside a vault",
-        holds="HQ keeps no secret itself.",
         # Each connection says where its secret is kept, or that it needs none.
         breaks=(),
         keeps=({"keyless": True},),
@@ -255,7 +254,6 @@ CONNECTIONS_STANDARD: tuple[Check, ...] = (
         "a page showing a connection HQ never read",
         "Start the controller, or press Refresh on the connection.",
         unmet="A connection has no current reading",
-        holds="Every connection has a current reading.",
         breaks=({"observed_at": None}, {"lifecycle": Lifecycle.STALE}),
     ),
 )

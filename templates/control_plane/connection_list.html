@@ -17,15 +17,7 @@
 {% comment %}The connections standard: how each connection's credential is kept and scoped.{% endcomment %}
 {% with checks=connections.estate_posture.checks %}
 {% section "Security checks" fold=True %}
-  {% layout %}
-    {% for result in checks.results %}
-      {% section result.check.label data_connection_control=result.check.id %}
-        {% if result.reading.evidence %}<p><strong>{{ result.reading.evidence }}</strong></p>{% endif %}
-        {% if result.reading.detail %}{% muted element="p" title=result.reading.cause %}{{ result.reading.detail }}{% endmuted %}{% endif %}
-      {% aside %}{% status result.answer tone=result.tone %}
-      {% endsection %}
-    {% endfor %}
-  {% endlayout %}
+  {% check_ladder %}{% for result in checks.results %}{% check_rung result=result data_connection_control=result.check.id %}{% endfor %}{% endcheck_ladder %}
 {% aside %}{% muted %}{{ checks.count_line }}{% endmuted %}
 {% endsection %}
 {% endwith %}
