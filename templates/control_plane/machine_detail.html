@@ -162,9 +162,7 @@ last done to it is read before its parts.
           {% if peering.path == "direct" %}
             <small><code>{{ peering.direct_endpoint }}</code></small>{% if peering.relay %}<small>Fallback relay <code>{{ peering.relay }}</code></small>{% endif %}
           {% elif peering.path == "relayed" %}
-            <small>Through <code>{{ peering.relay }}</code></small><small>No direct path was found, and it is still encrypted end to end</small>
-          {% else %}
-            <small>One is set up when traffic starts</small>
+            <small>Through <code>{{ peering.relay }}</code></small>
           {% endif %}
         {% endfact %}
         {% fact "Traffic" %}{{ peering.rx_bytes|bytes }} in{% dot %}{{ peering.tx_bytes|bytes }} out{% endfact %}

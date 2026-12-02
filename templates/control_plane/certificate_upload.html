@@ -16,16 +16,10 @@
   Refused rather than degraded. Storing a private key in the clear because a
   setting was missing is the one outcome nobody would have chosen.
   {% endcomment %}
-  {% notice tone="error" %}
-    Sealing is unavailable: HQ has not been given the controller's sealing
-    key, so it cannot accept a private key. A release of HQ's host makes it.
+  {% notice tone="error" title="Can't take a private key" %}
+    HQ has no sealing key from its controller. A release of HQ's host gives it one.
   {% endnotice %}
 {% else %}
   {% include "partials/_form.html" with form=form verb="Upload" cancel_url=resource.get_absolute_url %}
-
-  {% muted element="p" %}
-    HQ checks that the certificate and key match and have not expired. The key
-    is sealed so that only the controller that installs it can read it.
-  {% endmuted %}
 {% endif %}
 {% endblock %}
