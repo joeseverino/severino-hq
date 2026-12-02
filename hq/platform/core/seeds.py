@@ -608,9 +608,10 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
 def built(name: str) -> Iterator[Any]:
     """The named set in this database, owned by the example owner it yields,
     with its settings in force: a page rendered in the block is the one a
-    server on that set answers."""
+    server on that set answers. The clock ticks only as the build and the
+    block read it, as in ``each_built``."""
 
-    with override_settings(**get(name).settings):
+    with clock_at(timezone.now(), ticking=True), override_settings(**get(name).settings):
         owner = example_estate.example_owner()
         plant(name, owner)
         yield owner
