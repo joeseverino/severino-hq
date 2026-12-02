@@ -195,8 +195,8 @@ Store it as an item of any type:
 | `projection` | `github_app` | The shape HQ reads the item as. |
 | `env_prefix` | `GITHUB_APP` | Says which service it is for. |
 | `app_id` | yours | A field labeled app_id. |
-| `failure_log_identity` | the secret | A field labeled failure_log_identity. Optional. |
-| `signing_key` | yours | A field labeled signing_key. |
+| `failure_log_identity` | the secret | The age identity that opens a failed run's sealed failure logs, and nothing else. Optional. |
+| `signing_key` | yours | The ID or title of the SSH key item holding the app's private key, never the key itself. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |
 
 ## SSH
@@ -216,10 +216,10 @@ Store it as an item of any type:
 | `env_prefix` | `SSH` | Says which service it is for. |
 | `host` | yours | A field labeled host. |
 | `host_key` | yours | A field labeled host_key. |
-| `identity` | yours | A field labeled identity. |
-| `machine` | yours | A field labeled machine. Optional. |
+| `identity` | yours | The ID or title of the SSH key item to sign in with, never the key itself. |
+| `machine` | yours | The machine a runner transport reaches, by its name in HQ. Optional. |
 | `port` | yours | A field labeled port. |
-| `profile` | yours | A field labeled profile. Optional. |
+| `profile` | yours | The privilege profile a runner transport's login is: read, or a procedure's privilege. Optional. |
 | `role` | yours | A field labeled role. Optional. |
 | `user` | yours | A field labeled user. |
 | `manages` | `1` | Optional. Lets HQ make changes through it, not only read. |

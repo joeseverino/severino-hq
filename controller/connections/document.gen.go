@@ -60,9 +60,13 @@ type Document struct {
 
 // GitHubApp The settings a connection of the github_app shape arrives with.
 type GitHubApp struct {
-	AppID              string       `json:"app_id" setting:"APP_ID"`
+	AppID string `json:"app_id" setting:"APP_ID"`
+
+	// FailureLogIdentity The age identity that opens a failed run's sealed failure logs, and nothing else.
 	FailureLogIdentity secret.Value `json:"failure_log_identity,omitempty" setting:"FAILURE_LOG_IDENTITY"`
-	SigningKey         string       `json:"signing_key" setting:"SIGNING_KEY"`
+
+	// SigningKey The ID or title of the SSH key item holding the app's private key, never the key itself.
+	SigningKey string `json:"signing_key" setting:"SIGNING_KEY"`
 }
 
 // Login The settings a connection of the login shape arrives with.
@@ -88,14 +92,20 @@ type S3Bucket struct {
 
 // SSHTransport The settings a connection of the ssh_transport shape arrives with.
 type SSHTransport struct {
-	Host     string `json:"host" setting:"HOST"`
-	HostKey  string `json:"host_key" setting:"HOST_KEY"`
+	Host    string `json:"host" setting:"HOST"`
+	HostKey string `json:"host_key" setting:"HOST_KEY"`
+
+	// Identity The ID or title of the SSH key item to sign in with, never the key itself.
 	Identity string `json:"identity" setting:"IDENTITY"`
-	Machine  string `json:"machine,omitempty" setting:"MACHINE"`
-	Port     string `json:"port" setting:"PORT"`
-	Profile  string `json:"profile,omitempty" setting:"PROFILE"`
-	Role     string `json:"role,omitempty" setting:"ROLE"`
-	User     string `json:"user" setting:"USER"`
+
+	// Machine The machine a runner transport reaches, by its name in HQ.
+	Machine string `json:"machine,omitempty" setting:"MACHINE"`
+	Port    string `json:"port" setting:"PORT"`
+
+	// Profile The privilege profile a runner transport's login is: read, or a procedure's privilege.
+	Profile string `json:"profile,omitempty" setting:"PROFILE"`
+	Role    string `json:"role,omitempty" setting:"ROLE"`
+	User    string `json:"user" setting:"USER"`
 }
 
 // ServiceAccount The settings a connection of the service_account shape arrives with.

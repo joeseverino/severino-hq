@@ -36,12 +36,20 @@ GITHUB_APP: ConnectionShape = ConnectionShape(
     "github_app",
     (
         Setting("APP_ID", label="app_id"),
-        # The age identity that opens a failed run's sealed failure logs, the
-        # one the pipeline seals to beside the operator's own
-        # (tools/pipeline/seal-failure-logs.sh). It opens nothing else.
-        Setting("FAILURE_LOG_IDENTITY", label="failure_log_identity", optional=True, concealed=True),
-        # The name of the key item, never the key.
-        Setting("SIGNING_KEY", label="signing_key"),
+        # The pipeline seals to it beside the operator's own identity
+        # (tools/pipeline/seal-failure-logs.sh).
+        Setting(
+            "FAILURE_LOG_IDENTITY",
+            label="failure_log_identity",
+            optional=True,
+            concealed=True,
+            holds="The age identity that opens a failed run's sealed failure logs, and nothing else.",
+        ),
+        Setting(
+            "SIGNING_KEY",
+            label="signing_key",
+            holds="The ID or title of the SSH key item holding the app's private key, never the key itself.",
+        ),
     ),
     # HQ reads GitHub through one App, whatever its item's env_prefix.
     default_provider="github_app",
@@ -81,14 +89,26 @@ SSH_TRANSPORT: ConnectionShape = ConnectionShape(
     (
         Setting("HOST", label="host"),
         Setting("HOST_KEY", label="host_key"),
-        # The name of the identity item, never the key.
-        Setting("IDENTITY", label="identity"),
-        # A runner transport's machine, by its name in HQ, and the privilege
-        # profile its login is: ``read``, or a procedure's privilege. Its ref
-        # is the identity's file name, so a machine's logins each have their own.
-        Setting("MACHINE", label="machine", optional=True),
+        Setting(
+            "IDENTITY",
+            label="identity",
+            holds="The ID or title of the SSH key item to sign in with, never the key itself.",
+        ),
+        # A runner transport's ref is its identity's file name, so each of a
+        # machine's logins is a transport of its own.
+        Setting(
+            "MACHINE",
+            label="machine",
+            optional=True,
+            holds="The machine a runner transport reaches, by its name in HQ.",
+        ),
         Setting("PORT", label="port"),
-        Setting("PROFILE", label="profile", optional=True),
+        Setting(
+            "PROFILE",
+            label="profile",
+            optional=True,
+            holds="The privilege profile a runner transport's login is: read, or a procedure's privilege.",
+        ),
         Setting("ROLE", label="role", optional=True),
         Setting("USER", label="user"),
     ),
