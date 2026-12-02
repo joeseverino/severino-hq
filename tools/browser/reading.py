@@ -37,17 +37,22 @@ def _in_one_trip(sources):
     what each returned or threw and the milliseconds it took in the page:
     ``[[true, value, ms] | [false, error, ms], ...]``. A round trip to the
     page costs milliseconds, a probe often less, so a probe's cost is read
-    where it runs, for the run's ledger (``BrowserGate.spent``)."""
+    where it runs, for the run's ledger (``BrowserGate.spent``). Each probe
+    leaves the view where it found it: one that adds and removes markup can
+    move the scroll as the page reflows, and every probe after it would read
+    another part of the page."""
 
     probes = ",\n".join(f"({source})" for source in sources)
     return f"""async (args) => {{
   const probes = [{probes}];
   const out = [];
+  const [x, y] = [scrollX, scrollY];
   for (let at = 0; at < probes.length; at += 1) {{
     const began = performance.now();
     try {{ out.push([true, await probes[at](args[at])]); }}
     catch (error) {{ out.push([false, String(error)]); }}
     out[at].push(performance.now() - began);
+    if (scrollX !== x || scrollY !== y) scrollTo(x, y);
   }}
   return out;
 }}"""
