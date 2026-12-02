@@ -7,22 +7,20 @@ due?"; the controller pulls and executes, so the web process holds no provider
 credential and a compromise of it reaches no provider and opens no shell.
 """
 
-import math
 import os
 import tempfile
-import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.text import get_text_list
@@ -138,26 +136,38 @@ def _path(name: str, filename: str) -> Path:
     return Path(settings.DATABASES["default"]["NAME"]).parent / filename
 
 
+# What a person's use of HQ and the controller's arrival are noted as
+# (``readings.note``): rows, so every process on the database sees them, a
+# command line's and a second web process's during a handoff alike.
+_IN_USE = "activity"
+_CONTROLLER = "controller"
+# A worker claims until nothing waits, so one pass claims several times, and
+# a write a minute says all an age is worded in.
+_NOTED_EVERY = timedelta(minutes=1)
+
+
+def _active_window() -> timedelta:
+    return timedelta(seconds=_seconds("SEVERINO_ACTIVE_WINDOW_SECONDS"))
+
+
 def note_activity() -> None:
     """Record that somebody is using HQ, cheaply enough to do on every request.
 
-    A file's mtime rather than a column, rewritten at most once per interval,
-    so the common case is a stat. Best effort: nothing an operator asked for
-    may fail because a hint about scheduling could not be written.
+    Rewritten at most once per interval, so the common case is one read. Best
+    effort: nothing an operator asked for may fail because a hint about
+    scheduling could not be written.
     """
 
-    marker = _path("SEVERINO_ACTIVITY_MARKER", "hq-activity")
-    try:
-        quiet = time.time() - marker.stat().st_mtime
-    except OSError:
-        quiet = math.inf
-    if quiet < _seconds("SEVERINO_ACTIVITY_THROTTLE_SECONDS"):
+    last = readings.heard(_IN_USE)
+    throttle = timedelta(seconds=_seconds("SEVERINO_ACTIVITY_THROTTLE_SECONDS"))
+    if last is not None and timezone.now() - last < throttle:
         return
     try:
-        _touch(marker)
-    except OSError:
+        with transaction.atomic():
+            noted = readings.note(_IN_USE, every=throttle)
+    except DatabaseError:
         return
-    if quiet > _seconds("SEVERINO_ACTIVE_WINDOW_SECONDS"):
+    if noted and (last is None or passed(last + _active_window())):
         # Somebody arrived after a quiet spell: the sweep's interval shortens.
         wake()
 
@@ -168,29 +178,19 @@ def recently_used() -> bool:
     if asked_ahead():
         # Asked on behalf of the next request, which is itself use.
         return True
-    marker = _path("SEVERINO_ACTIVITY_MARKER", "hq-activity")
-    window = _seconds("SEVERINO_ACTIVE_WINDOW_SECONDS")
-    try:
-        touched = marker.stat().st_mtime
-    except OSError:
-        return False
+    last = readings.heard(_IN_USE)
     # On the derivations' clock, which holds the answer until the window closes.
-    return not passed(datetime.fromtimestamp(touched + window, tz=UTC))
+    return last is not None and not passed(last + _active_window())
 
 
 def note_controller() -> None:
     """Record that the controller reached HQ, on the call every real run makes.
 
-    A file's mtime, like the activity marker, written once a pass. It shows
-    what no sweep record can: a controller that stopped arriving, which
-    otherwise looks like a quiet estate. Best effort, so the controller's work
-    never fails because of it.
+    It shows what no sweep record can: a controller that stopped arriving,
+    which otherwise looks like a quiet estate.
     """
 
-    try:
-        _touch(_path("SEVERINO_CONTROLLER_HEARTBEAT", "controller-heartbeat"))
-    except OSError:
-        return
+    readings.note(_CONTROLLER, every=_NOTED_EVERY)
 
 
 # The host also starts a pass this long after the last one ended, to catch a
@@ -227,8 +227,9 @@ class WorkerStanding:
 
     seen_at: datetime | None
     silent: bool
-    # Seen by its heartbeat, written only as it reaches this HQ, rather than
-    # by readings that may have come with a database copied from elsewhere.
+    # Seen by its heartbeat, which only its own calls to HQ write, rather than
+    # by readings alone. A database copied from elsewhere carries both, and
+    # its heartbeat goes silent on its own.
     here: bool = False
     named: Sentence = worded(CONTROLLER_NAMED)
     # What never heard from means of it.
@@ -296,11 +297,8 @@ def controller_standing() -> WorkerStanding:
     Never seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    marker = _path("SEVERINO_CONTROLLER_HEARTBEAT", "controller-heartbeat")
-    seen_at: datetime | None
-    try:
-        seen_at, here = datetime.fromtimestamp(marker.stat().st_mtime, tz=timezone.get_current_timezone()), True
-    except OSError:
+    seen_at, here = readings.heard(_CONTROLLER), True
+    if seen_at is None:
         seen_at, here = newest_reading(), False
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False)
@@ -319,9 +317,6 @@ AUTOMATION_FLOOR = unit_timers.span("severino-hq-automation.timer", "OnUnitInact
 # A worker that arrives arrives at least once per floor; the second floor
 # allows for one that started late. One holding a run renews its lease instead.
 AUTOMATION_SILENT_AFTER = 2 * AUTOMATION_FLOOR
-# A worker claims until nothing waits, so one pass claims several times, and
-# a write a minute says all an age is worded in.
-_AUTOMATION_NOTED_EVERY = timedelta(minutes=1)
 # The work only HQ's playbook workers claim, each with a page of its own: a
 # playbook's runs and the tries of its logins, and the source's scans. The
 # controller takes the rest.
@@ -349,7 +344,7 @@ def note_automation(profile: str) -> None:
     page. It holds a moment and nothing else, so it names no secret.
     """
 
-    readings.note(_automation(profile), every=_AUTOMATION_NOTED_EVERY)
+    readings.note(_automation(profile), every=_NOTED_EVERY)
 
 
 def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:

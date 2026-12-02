@@ -9,6 +9,7 @@ from django.test import Client, TestCase
 
 from hq.domains.control_plane.models import ProviderInventory, ReadRequest
 from hq.domains.jobs.models import Job
+from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.host_only import host_only
 from hq.platform.core import page_costs
@@ -17,7 +18,6 @@ from hq.platform.core.management.commands.bench_pages import (
     ACTIONS,
     UNSAFE,
     _actions,
-    _controller_arriving,
     _held_outside,
     _post,
 )
@@ -36,7 +36,8 @@ class ActionBudgetTests(TestCase):
         client.force_login(seeded.user)
         exercised, _left = _actions(seeded)
         costs = {}
-        with host_only(), _held_outside(), _controller_arriving():
+        controller_arrived()
+        with host_only(), _held_outside():
             for name, url, action in exercised:
                 if name not in BUDGETED:
                     continue
@@ -70,7 +71,7 @@ class AnswersBeforeTheWorkTests(TestCase):
         self.held.__enter__()
         self.addCleanup(self.held.__exit__, None, None, None)
         # A controller of this HQ's, so a read asked of it waits on it.
-        self.enterContext(_controller_arriving())
+        controller_arrived()
 
     def post(self, name: str):
         url, action = self.exercised[name]

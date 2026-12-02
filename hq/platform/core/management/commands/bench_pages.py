@@ -34,6 +34,7 @@ from jwt.algorithms import RSAAlgorithm
 
 from hq.domains.projects.services import REFRESH
 from hq.platform.application.automation_runs import capability_name
+from hq.platform.application.cadence import note_controller
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.outbound_work import SUBJECT_FIELD
 from hq.platform.application.resources import describe_resources
@@ -279,37 +280,15 @@ def _actions(seeded: Seeded) -> tuple[list[tuple[str, str, PostedAction]], list[
 
 @contextmanager
 def _held_outside() -> Iterator[None]:
-    """Hold what an action does outside the database: the markers it writes
-    (the doorbell, the controller's heartbeat, the activity marker) land in a
-    throwaway directory, and a job's work is recorded, not run."""
+    """Hold what an action does outside the database: the doorbells it rings
+    are in a throwaway directory, and a job's work is recorded, not run."""
 
-    with tempfile.TemporaryDirectory(prefix="severino-bench-") as directory:
-        markers = Path(directory)
-        with (
-            override_settings(
-                SEVERINO_CONTROLLER_DOORBELL=str(markers / "controller-doorbell"),
-                SEVERINO_CONTROLLER_HEARTBEAT=str(markers / "controller-heartbeat"),
-                SEVERINO_ACTIVITY_MARKER=str(markers / "hq-activity"),
-            ),
-            held_jobs(),
-        ):
-            yield
-
-
-@contextmanager
-def _controller_arriving() -> Iterator[None]:
-    """A controller that arrived a moment ago, as on any estate being read.
-
-    Whether one is arriving is a file's mtime, not a row, so the seed cannot
-    say it. Without one an open page asks for nothing, and its cost is the
-    cost of declining.
-    """
-
-    with tempfile.TemporaryDirectory(prefix="severino-bench-") as directory:
-        heartbeat = Path(directory) / "controller-heartbeat"
-        heartbeat.touch()
-        with override_settings(SEVERINO_CONTROLLER_HEARTBEAT=str(heartbeat)):
-            yield
+    with (
+        tempfile.TemporaryDirectory(prefix="severino-bench-") as directory,
+        override_settings(SEVERINO_CONTROLLER_DOORBELL=str(Path(directory) / "controller-doorbell")),
+        held_jobs(),
+    ):
+        yield
 
 
 def _post(client: Client, url: str, action: PostedAction, seeded: Seeded):
@@ -559,7 +538,10 @@ class Command(BaseCommand):
                         client, url, options["rounds"], headers, ahead=not options["no_ahead"]
                     ).items():
                         setattr(result, name, value)
-            with _held_outside(), _controller_arriving():
+            # A controller that arrived a moment ago, as on any estate being
+            # read: without one an open page asks for nothing.
+            note_controller()
+            with _held_outside():
                 results += [
                     self._said(options, *_measure_action(client, name, url, action, seeded, options["rounds"]))
                     for name, url, action in actions

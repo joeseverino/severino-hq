@@ -1,13 +1,11 @@
 """A page a person loads is answered from what is stored, sweeps or not."""
 
-import tempfile
-from pathlib import Path
-
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.urls import reverse
 
 from hq.domains.control_plane.models import ManagedResource, ProviderInventory
 from hq.platform.application import derivations
+from hq.platform.application.cadence import note_activity
 from hq.platform.application.dashboard import waiting
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.derivations import counting, derive_ahead
@@ -16,16 +14,6 @@ from hq.platform.application.security import web_principal
 from hq.platform.core import ahead
 from hq.platform.core.attribution import from_the_shell
 from hq.platform.core.bench import seed, unchanged_sweep
-
-
-def markers(directory: Path):
-    """The marker files HQ and its controller touch, kept in ``directory``."""
-
-    return override_settings(
-        SEVERINO_ACTIVITY_MARKER=str(directory / "hq-activity"),
-        SEVERINO_CONTROLLER_HEARTBEAT=str(directory / "controller-heartbeat"),
-        SEVERINO_CONTROLLER_DOORBELL=str(directory / "controller-doorbell"),
-    )
 
 
 class SweepTests(TestCase):
@@ -43,19 +31,17 @@ class SweepTests(TestCase):
         # The first sweep of a seeded estate adopts what it finds; every one
         # after it changes nothing but when it was read. Run from the shell's
         # door, as a bench command runs it.
-        with tempfile.TemporaryDirectory() as kept, markers(Path(kept)), from_the_shell("manage.bench_pages"):
+        with from_the_shell("manage.bench_pages"):
             unchanged_sweep()
 
     def setUp(self):
         derivations.forget()
         self.addCleanup(derivations.forget)
         self.client.force_login(self.seeded.user)
-        # A marker of its own, fresh: whether HQ is in use is part of what an
-        # estate answer is keyed on, and asked ahead it is always in use. Left
-        # to whatever an earlier test wrote, a request here would ask as idle.
-        kept = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (kept / "hq-activity").touch()
-        self.enterContext(markers(kept))
+        # In use: whether HQ is in use is part of what an estate answer is
+        # keyed on, and asked ahead it is always in use, so a request here
+        # asks as one in use does.
+        note_activity()
 
     def _load(self) -> None:
         for name in self.PAGES:

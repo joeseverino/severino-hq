@@ -4,12 +4,10 @@ Two properties. Applying queued work must not wait for a polling interval, and
 sweeping must not cost a provider call a minute for records that change monthly.
 """
 
-import os
 import tempfile
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from django.conf import settings
@@ -25,6 +23,7 @@ from hq.domains.control_plane.models import (
     ReadRequest,
 )
 from hq.platform.application.tests.consent import consented
+from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import channel_heard, connection, declare, operator
 
@@ -49,10 +48,7 @@ from ..sweep_verdict import sweep_due
 
 def markers():
     directory = Path(tempfile.mkdtemp())
-    return override_settings(
-        SEVERINO_CONTROLLER_DOORBELL=str(directory / "doorbell"),
-        SEVERINO_ACTIVITY_MARKER=str(directory / "activity"),
-    ), directory
+    return override_settings(SEVERINO_CONTROLLER_DOORBELL=str(directory / "doorbell")), directory
 
 
 def swept(age_seconds, kind="adguard.rewrite", tried_seconds=None):
@@ -134,13 +130,6 @@ class SweepPolicyTests(TestCase):
         self.assertIn("1\xa0hour", reason)
         self.assertIn("every 5\xa0minutes", reason)
         self.assertNotRegex(reason, r"\d+s\b")
-
-    @override_settings(SEVERINO_ACTIVE_WINDOW_SECONDS=0)
-    def test_use_stops_counting_once_the_window_passes(self):
-        note_activity()
-
-        with frozen(timezone.now() + timedelta(seconds=5)):
-            self.assertFalse(recently_used())
 
     def test_nobody_having_used_it_is_not_an_error(self):
         self.assertFalse(recently_used())
@@ -262,9 +251,6 @@ class DoorbellTests(TestCase):
 
 class ActivityTests(TestCase):
     def setUp(self):
-        self.settings_override, self.directory = markers()
-        self.settings_override.enable()
-        self.addCleanup(self.settings_override.disable)
         self.user = operator(self.client)
 
     def test_opening_a_page_counts_as_using_hq(self):
@@ -272,29 +258,15 @@ class ActivityTests(TestCase):
 
         self.assertTrue(recently_used())
 
-    @override_settings(SEVERINO_ACTIVITY_THROTTLE_SECONDS=3600)
-    def test_it_is_not_rewritten_on_every_request(self):
-        """Every request checks the marker; only the first in each interval
-        writes one, because this runs on the path that serves every page."""
-
-        self.client.get(reverse("control_plane:services"))
-        first = (self.directory / "activity").stat().st_mtime_ns
-        self.client.get(reverse("control_plane:services"))
-
-        self.assertEqual((self.directory / "activity").stat().st_mtime_ns, first)
-
 
 class ProbesAreNotPresenceTests(TestCase):
     """A health probe must not count as somebody using HQ.
 
     The container polls readiness every thirty seconds. If that refreshes the
-    activity marker the short interval never lapses, so the long one is
-    unreachable and the controller sweeps continuously for as long as the
-    container is healthy.
+    activity the short interval never lapses, so the long one is unreachable
+    and the controller sweeps continuously for as long as the container is
+    healthy.
     """
-
-    def setUp(self):
-        self.marker = Path(tempfile.mkdtemp()) / "hq-activity"
 
     def _get(self, path):
         from hq.platform.core.middleware import RequestContextMiddleware
@@ -303,25 +275,17 @@ class ProbesAreNotPresenceTests(TestCase):
         RequestContextMiddleware(lambda _r: HttpResponse("ok"))(request)
 
     def test_a_health_probe_does_not_mark_hq_as_used(self):
-        with self.settings(SEVERINO_ACTIVITY_MARKER=str(self.marker)):
-            self._get("/health/ready/")
-            self.assertFalse(self.marker.exists())
-            self.assertFalse(recently_used())
+        self._get("/health/ready/")
+        self.assertFalse(recently_used())
 
     def test_an_ordinary_request_still_does(self):
-        with self.settings(SEVERINO_ACTIVITY_MARKER=str(self.marker)):
-            self._get("/")
-            self.assertTrue(self.marker.exists())
-            self.assertTrue(recently_used())
+        self._get("/")
+        self.assertTrue(recently_used())
 
     def test_repeated_probes_never_reach_the_short_interval(self):
-        with self.settings(SEVERINO_ACTIVITY_MARKER=str(self.marker)):
-            for _ in range(5):
-                self._get("/health/live/")
-            self.assertEqual(
-                sweep_interval(),
-                timedelta(seconds=settings.SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS),
-            )
+        for _ in range(5):
+            self._get("/health/live/")
+        self.assertEqual(sweep_interval(), timedelta(seconds=settings.SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS))
 
 
 class CarriedConnectionPolicyTests(TestCase):
@@ -492,10 +456,6 @@ class BootTests(TestCase):
 class WorkerStandingTests(TestCase):
     """Whether the controller is still arriving, which no record of a sweep can say."""
 
-    def setUp(self):
-        self.marker = Path(tempfile.mkdtemp()) / "controller-heartbeat"
-        self.enterContext(override_settings(SEVERINO_CONTROLLER_HEARTBEAT=str(self.marker)))
-
     def test_an_installation_the_controller_never_reached_is_unknown_not_silent(self):
         standing = cadence.controller_standing()
 
@@ -543,11 +503,6 @@ class WorkerStandingTests(TestCase):
 
         self.assertIsNone(bridge_client.call("claim", controller_id="test")["operation"])
         self.assertTrue(cadence.controller_standing().known)
-
-    def test_a_marker_that_cannot_be_written_does_not_fail_the_controller(self):
-        with override_settings(SEVERINO_CONTROLLER_HEARTBEAT="/nonexistent/dir/heartbeat"):
-            cadence.note_controller()
-            self.assertFalse(cadence.controller_standing().known)
 
 
 class PassDueTests(TestCase):
@@ -657,34 +612,27 @@ class ControllerTimerTests(SimpleTestCase):
 
 
 class DefaultCadenceTests(TestCase):
-    """With the shipped cadence settings: a quarter hour of use, a marker rewritten once a minute."""
+    """With the shipped cadence settings, on HQ's clock: a quarter hour of use, noted once a minute at most."""
 
-    def setUp(self):
-        self.directory = Path(tempfile.mkdtemp())
-        self.enterContext(override_settings(SEVERINO_ACTIVITY_MARKER=str(self.directory / "activity")))
+    def test_use_counts_for_a_quarter_hour_from_when_it_was_last_noted(self):
+        with clock_still() as clock, mock.patch.object(cadence, "wake") as wake:
+            note_activity()
+            self.assertTrue(wake.called, "the first use after none wakes the doorbell")
+            wake.reset_mock()
+            clock.shift(timedelta(seconds=59))
+            note_activity()
+            clock.shift(timedelta(seconds=1))
+            note_activity()
+            self.assertFalse(wake.called)
 
-    def test_use_counts_for_a_quarter_hour(self):
-        note_activity()
-        touched = (self.directory / "activity").stat().st_mtime
-
-        with frozen(datetime.fromtimestamp(touched + 15 * 60, tz=UTC)):
+            # Noted again at the minute, and never at 59 seconds.
+            clock.shift(timedelta(minutes=15))
             self.assertTrue(recently_used())
-        with frozen(datetime.fromtimestamp(touched + 15 * 60 + 1, tz=UTC)):
+            clock.shift(timedelta(seconds=1))
             self.assertFalse(recently_used())
 
-    def test_the_marker_is_rewritten_once_a_minute_at_most_and_a_quiet_spell_ended_wakes_the_doorbell(self):
-        marker = self.directory / "activity"
-        marker.touch()
-        long_ago = 1_000_000_000
-        for age, rewritten, woken in ((59, False, False), (60, True, False), (15 * 60 + 1, True, True)):
-            with self.subTest(age=age):
-                os.utime(marker, (long_ago, long_ago))
-                with (
-                    mock.patch.object(cadence, "time", SimpleNamespace(time=lambda age=age: long_ago + age)),
-                    mock.patch.object(cadence, "wake") as wake,
-                ):
-                    note_activity()
-                self.assertEqual((marker.stat().st_mtime != long_ago, wake.called), (rewritten, woken))
+            note_activity()
+            self.assertTrue(wake.called, "use after a quiet spell wakes the doorbell")
 
 
 @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600)
@@ -740,9 +688,7 @@ class AnsweredReadTests(TestCase):
 
     def setUp(self):
         self.start = timezone.now()
-        settings_override, directory = markers()
-        self.enterContext(settings_override)
-        self.enterContext(override_settings(SEVERINO_CONTROLLER_HEARTBEAT=str(directory / "controller-heartbeat")))
+        self.enterContext(markers()[0])
 
     @contextmanager
     def at(self, seconds):
@@ -833,10 +779,6 @@ class AnsweredReadTests(TestCase):
 
 
 class ControllerSilenceTests(TestCase):
-    def setUp(self):
-        self.marker = Path(tempfile.mkdtemp()) / "not" / "yet" / "controller-heartbeat"
-        self.enterContext(override_settings(SEVERINO_CONTROLLER_HEARTBEAT=str(self.marker)))
-
     def test_a_controller_unseen_for_half_an_hour_is_silent(self):
         cadence.note_controller()
         seen = cadence.controller_standing().seen_at

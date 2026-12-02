@@ -23,12 +23,9 @@ PEAK = 118 * 1_048_576
 def as_production():
     """The settings and host facts a production request is answered under."""
 
-    # The estate's controller reports to this HQ, so its pages ask for their
-    # readings as production's do (cadence.WorkerStanding.here).
-    heartbeat = Path(tempfile.mkdtemp()) / "controller-heartbeat"
-    heartbeat.touch()
     # Its own cgroup, as its container shows it: the most it held since it started.
-    (heartbeat.parent / "memory.peak").write_text(f"{PEAK}\n")
+    cgroup = Path(tempfile.mkdtemp())
+    (cgroup / "memory.peak").write_text(f"{PEAK}\n")
     with ExitStack() as stack:
         stack.enter_context(
             override_settings(
@@ -40,8 +37,7 @@ def as_production():
                 SESSION_COOKIE_NAME="__Host-sessionid",
                 SECURE_SSL_REDIRECT=True,
                 SECURE_SSL_HOST=HQ,
-                SEVERINO_CONTROLLER_HEARTBEAT=str(heartbeat),
-                SEVERINO_CGROUP_DIR=str(heartbeat.parent),
+                SEVERINO_CGROUP_DIR=str(cgroup),
                 # The commit this build says it is, and where it came from.
                 SEVERINO_HQ_REVISION=HQ_REVISION,
                 SEVERINO_HQ_SOURCE=HQ_SOURCE,

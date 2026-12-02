@@ -1,7 +1,7 @@
 """HQ's standard: each check read from what decides it, shown always, raised
 under Advanced HQ posture (``standards.Standard``, held in test_standards)."""
 
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 
 from hq.domains.control_plane.models import ProviderInventory
@@ -32,7 +32,6 @@ class ReadingTests(TestCase):
         self.assertFalse(standing("tailnet-policy").met)
 
     # No heartbeat: only the readings say whether a controller has run.
-    @override_settings(SEVERINO_CONTROLLER_HEARTBEAT="/nonexistent/example-heartbeat")
     def test_an_unread_check_says_which_cause_holds_it(self):
         connection("tailscale", "example-tailnet")
         cases = {

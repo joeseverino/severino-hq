@@ -809,13 +809,11 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_WATCH_CLIENT` | development | the identity provider client `mise run watch` signs in as, a person's own device |
 | `XDG_STATE_HOME` | development | where `mise run watch` keeps the device's tokens, under `hq-watch`; `~/.local/state` when unset |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | development | the OTLP/HTTP collector spans are sent to ([Tracing](Development.md#tracing)); unset, as in every image, nothing is traced |
-| `SEVERINO_CONTROLLER_HEARTBEAT` | development | where HQ records that the controller reached it; beside the database when unset |
-| `SEVERINO_ACTIVITY_MARKER` | development | where HQ marks itself in use; beside the database when unset |
 | `SEVERINO_TEST_RUN` | development | a test run's own temporary directory, which it names to every process it starts as `TMPDIR` and removes when it ends; set by the process that starts the run, and a process started with it joins that run |
 | `SEVERINO_SANDBOX` | development | `1` with no `SEVERINO_DATABASE_PATH`: a process makes a run folder of its own as a test run does, with a new empty database in it, named to every process it starts and removed when it ends; set by mise.toml's gate templates |
 | `SEVERINO_TEST_DATABASE_PATH` | development | the suite's database file; in the run's own temporary directory by default |
 | `MISE_TASK_NAME` | development | the task a browser run keeps its failure shots under, in `var/browser-failures/`; `test` when unset; set by mise |
-| `SEVERINO_TEST_MARKERS` | development | the directory a test run keeps the controller's markers in |
+| `SEVERINO_TEST_MARKERS` | development | the directory a test run keeps the controller's doorbells in |
 | `SEVERINO_TEST_BUILDS` | development | the directory a test run builds programs into |
 | `SEVERINO_TEST_LEAK_LEDGER` | development | the file parallel test workers record leaked resources in |
 | `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off; a measured run of tests with no progress for twice it is stopped |

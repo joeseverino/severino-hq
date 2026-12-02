@@ -54,7 +54,6 @@ class _Estate(TestCase):
         self.enterContext(
             override_settings(
                 SEVERINO_CONTROLLER_DOORBELL=str(self.doorbell),
-                SEVERINO_ACTIVITY_MARKER=str(directory / "activity"),
                 SEVERINO_SEAL_PUBLIC_KEY=SEAL_PUBLIC_KEY,
             )
         )

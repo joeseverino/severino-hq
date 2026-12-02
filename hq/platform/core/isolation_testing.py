@@ -17,7 +17,7 @@ from unittest import mock
 from django.conf import settings
 lazy import jwt
 
-from hq.config.sandbox import MARKERS
+from hq.config.sandbox import DOORBELL
 lazy from hq.platform.application import agent_limits, automation_adoption, derivations, plugins, process_caches
 
 if TYPE_CHECKING:
@@ -141,19 +141,18 @@ _markers: tuple[int, Path] | None = None
 
 
 def own_markers() -> Path:
-    """This process's directory of the controller's markers, with their
-    settings pointed into it.
+    """This process's directory of the doorbells, with their setting pointed
+    into it.
 
-    The run's own directory is every worker's, so a heartbeat one worker's
-    test wrote would decide another's controller standing as it ran. Keyed by
-    process, since a forked worker inherits its parent's.
+    The run's own directory is every worker's, so a doorbell one worker's
+    test rang would be found rung by another's. Keyed by process, since a
+    forked worker inherits its parent's.
     """
 
     global _markers
     if _markers is None or _markers[0] != os.getpid():
         directory = Path(tempfile.mkdtemp(prefix="markers-"))
-        for setting, name in MARKERS:
-            setattr(settings, setting, str(directory / name))
+        setattr(settings, DOORBELL[0], str(directory / DOORBELL[1]))
         _markers = (os.getpid(), directory)
     return _markers[1]
 
@@ -263,7 +262,7 @@ class CompositionIsolation:
     The limits, markers and clock are isolated as ``setUpTestData`` rows are:
     each class sets up on a fresh process (``fresh``), and each of its tests
     gets a copy of what that setup left, so a stream an estate opens, a
-    heartbeat it writes or a lease it grants in ``setUpClass`` reaches every
+    doorbell it rings or a lease it grants in ``setUpClass`` reaches every
     test of the class as it stood the moment setup ended, and nothing one test
     takes, writes or waits reaches the next.
     """

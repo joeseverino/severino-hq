@@ -768,7 +768,7 @@ SEVERINO_ACTIVE_WINDOW_SECONDS = 900
 # Days routine machine audit events (core.audit.ROUTINE_EVENTS) are kept.
 # Everything else in the audit log is kept indefinitely.
 SEVERINO_AUDIT_ROUTINE_DAYS = 30
-# How often the in-use marker is rewritten. Every request checks it; only the
+# How often the in-use heartbeat is rewritten. Every request reads it; only the
 # first in each interval writes.
 SEVERINO_ACTIVITY_THROTTLE_SECONDS = 60
 # How often each source's SSH reachability is probed.
@@ -780,11 +780,9 @@ SEVERINO_READ_REQUEST_SECONDS = 15 * 60
 # test, so no test's query count depends on which request came first; the
 # tests of arrivals set their own.
 SEVERINO_REQUEST_PATH_SECONDS = 0 if RUNNING_TESTS else 300
-# Where HQ leaves each marker. The doorbell has to be somewhere the host can
-# watch; the others are read only by HQ and default beside the database.
+# Where HQ rings the controller, somewhere the host can watch; beside the
+# database when unset.
 SEVERINO_CONTROLLER_DOORBELL = env_str("SEVERINO_CONTROLLER_DOORBELL")
-SEVERINO_CONTROLLER_HEARTBEAT = env_str("SEVERINO_CONTROLLER_HEARTBEAT")
-SEVERINO_ACTIVITY_MARKER = env_str("SEVERINO_ACTIVITY_MARKER")
 # The Unix socket the controller bridge is served on, in a directory only this
 # account can enter. Unset, the process serves no bridge; set, it serves one or
 # does not start.

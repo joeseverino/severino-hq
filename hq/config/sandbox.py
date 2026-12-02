@@ -107,13 +107,10 @@ def _directory(variable: str, kind: str, run: Path) -> str:
     return os.environ[variable]
 
 
-# The controller's markers, each by the setting that moves it. The test
-# runner gives each process and each test its own (``isolation_testing.own_markers``).
-MARKERS = (
-    ("SEVERINO_CONTROLLER_HEARTBEAT", "controller-heartbeat"),
-    ("SEVERINO_CONTROLLER_DOORBELL", "controller-doorbell"),
-    ("SEVERINO_ACTIVITY_MARKER", "hq-activity"),
-)
+# The controller's doorbell, which HQ rings the others beside, by the setting
+# that moves it. The test runner gives each process and each test its own
+# directory of them (``isolation_testing.own_markers``).
+DOORBELL = ("SEVERINO_CONTROLLER_DOORBELL", "controller-doorbell")
 
 
 def isolate(database: str = "") -> str:
@@ -127,12 +124,10 @@ def isolate(database: str = "") -> str:
     # this run's, so no build outlives it or is mistaken for a later one's.
     _directory("SEVERINO_TEST_BUILDS", "builds", run)
     _directory("SEVERINO_EXPORTS_ROOT", "exports", run)
-    # The controller's markers otherwise sit beside the test database, where a
-    # heartbeat one run wrote would decide whether the next run's controller
-    # is arriving.
+    # The doorbells otherwise sit beside the test database, where one a run
+    # rang would start the next run's pass.
     markers = Path(_directory("SEVERINO_TEST_MARKERS", "markers", run))
-    for variable, marker in MARKERS:
-        os.environ.setdefault(variable, str(markers / marker))
+    os.environ.setdefault(DOORBELL[0], str(markers / DOORBELL[1]))
     # A repository a test makes gets none of git's template (sample hooks, a
     # description, info/exclude), which no test reads: an empty template
     # directory is git's own way to copy nothing (git-init, TEMPLATE DIRECTORY).
