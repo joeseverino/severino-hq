@@ -13,6 +13,7 @@ import shlex
 import sys
 from importlib import import_module
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
@@ -493,7 +494,7 @@ if RUNNING_TESTS or env_str(sandbox.RUN) or (not _DATABASE_PATH and env_bool("SE
 if not _DATABASE_PATH:
     raise ImproperlyConfigured(f"SEVERINO_DATABASE_PATH is not set; the image sets it. {_STARTED_WRONG}")
 
-DATABASES = {
+DATABASES: dict[str, dict[str, Any]] = {
     "default": {
         "ENGINE": "hq.platform.core.sqlite",
         "NAME": _DATABASE_PATH,

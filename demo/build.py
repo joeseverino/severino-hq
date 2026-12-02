@@ -530,7 +530,9 @@ class DemoBuild(TestCase):
         if response.status_code != 200 or not kind.startswith("image/"):
             return found.group(0)
         target = address.rstrip("/") + (mimetypes.guess_extension(kind) or "")
-        _write(target, b"".join(response.streaming_content) if response.streaming else response.content, page=False)
+        # django-stubs types every test client response as non-streaming.
+        streamed = response.streaming_content if response.streaming else (response.content,)  # type: ignore[attr-defined]
+        _write(target, b"".join(streamed), page=False)
         return f"{found.group(1)}{target}{found.group(3)}"
 
     def _save_fragments(self, client: Client, address: str, page: str, fragments: dict[str, str]) -> list[str]:
@@ -696,7 +698,8 @@ class DemoBuild(TestCase):
 
         # By the collected name: only content-named copies are kept.
         for icon in _ROOT_ICONS:
-            shutil.copyfile(OUT / "static" / staticfiles_storage.stored_name(f"img/{icon}"), OUT / icon)
+            # django-stubs types the storage as the base Storage; HQ configures ManifestStaticFilesStorage.
+            shutil.copyfile(OUT / "static" / staticfiles_storage.stored_name(f"img/{icon}"), OUT / icon)  # type: ignore[attr-defined]
         # The API docs page loads this. HQ names no server, so Scalar offers
         # the page's own origin, which in the demo is GitHub Pages: it is
         # named as the example HQ the pages were saved from instead.

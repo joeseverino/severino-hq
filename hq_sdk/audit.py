@@ -11,6 +11,8 @@ from hq.platform.core.audit import (
     record_event,
     record_operation,
     register_audit,
+    say_on_delete,
+    say_on_save,
 )
 
 # Typed metadata, exported so an extension records "12 updated, 1 failed" in
@@ -36,5 +38,7 @@ __all__ = [
     "record_event",
     "record_operation",
     "register_audit",
+    "say_on_delete",
+    "say_on_save",
     "seeded_by_hand",
 ]

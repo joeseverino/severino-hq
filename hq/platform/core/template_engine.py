@@ -12,7 +12,7 @@ literal a filter refuses (``template_literals``), fails as it loads.
 
 import os
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from django.template import TemplateSyntaxError
 from django.template.backends.django import DjangoTemplates
@@ -72,8 +72,9 @@ def ours() -> tuple[str, ...]:
 
     # A manifest may name an app by its module or by its AppConfig.
     extensions = {apps.get_containing_app_config(app).name for app in installed_plugin_apps()}
+    backends: list[dict[str, Any]] = settings.TEMPLATES
     directories = [
-        *(directory for backend in settings.TEMPLATES for directory in backend.get("DIRS", ())),
+        *(directory for backend in backends for directory in backend.get("DIRS", ())),
         *(
             Path(config.path) / "templates"
             for config in apps.get_app_configs()

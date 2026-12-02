@@ -15,6 +15,7 @@ from django.utils.text import get_text_list
 from hq.domains.control_plane.models import CapabilityRule
 from hq.platform.core.models import AgentIdentity
 lazy from hq.domains.control_plane.providers import PROVIDERS
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .approvals import is_destructive, no_rule_allows, waits
 from .command_fields import Describe
@@ -132,14 +133,14 @@ def set_rule(
             return False
         said = f"From {_name(before)} to {_name(rule)}"
         if rule is None:
-            existing.audit_gone = said
+            say_on_delete(existing, said)
             existing.delete()
         else:
             row = existing or CapabilityRule(subject=subject, capability=spec.name)
             row.rule = rule
             row.changed_by = user
             row.changed_at = timezone.now()
-            row.audit_said = said
+            say_on_save(row, said)
             row.save()
     return True
 

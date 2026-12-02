@@ -33,7 +33,7 @@ from hq.domains.control_plane.providers import (
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
-from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event
+from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
 from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -472,7 +472,7 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
         return False
     operations.delete()
-    resource.audit_gone = f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}"
+    say_on_delete(resource, f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}")
     resource.delete()
     return True
 

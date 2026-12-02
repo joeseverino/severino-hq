@@ -42,7 +42,7 @@ class AdmittedRequest(ASGIRequest):
 
     @override
     def get_host(self) -> str:
-        host = self._get_raw_host()
+        host = self._get_raw_host()  # type: ignore[attr-defined]  # private, left out of django-stubs
         if strict_host(host) in self.admitted_hosts:
             return host
         raise DisallowedHost(f"Invalid HTTP_HOST header for this boundary: {host!r}.")

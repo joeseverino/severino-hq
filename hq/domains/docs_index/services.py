@@ -7,7 +7,7 @@ from functools import partial
 from typing import Annotated, Any, Literal, NotRequired, Required, TypeAliasType, TypedDict, final
 
 from django.db.models import Count, QuerySet
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, with_config
 
 from hq.domains.docs_index import frontmatter_schema
 from hq.domains.docs_index.importer import (
@@ -241,8 +241,7 @@ def _entry_shape(name: str, doc: str, *, word: str, doc_type: Any, doc_id: Any, 
             shape[field] = NotRequired[typed | None]
     entry: Any = TypedDict(name, shape)  # type: ignore[misc]  # built from the frontmatter schema
     entry.__doc__ = doc
-    entry.__pydantic_config__ = ConfigDict(extra="allow")
-    return entry
+    return with_config(ConfigDict(extra="allow"))(entry)
 
 
 type ManifestDocType = Annotated[one_of(sorted(frontmatter_schema.DOC_TYPES - {CONTENT_DOC_TYPE})), _DOC_TYPE_SAID]

@@ -55,11 +55,10 @@ from .ui import counted, ended
 lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
-lazy from .containers.running import Running
 lazy from .entity_links import record_name
 lazy from .history import Acts, asking, who_did_each
 lazy from .integration_specs import requested
-lazy from .machines import Machine, container_context
+lazy from .machines import container_context
 lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
@@ -630,9 +629,9 @@ def supervision(resource: ManagedResource) -> Supervision | None:
     spec = resource.spec or {}
     context = container_context(str(spec.get("host", "")), str(spec.get("name", "")))
     running, machine = context.get("running"), context.get("machine")
-    if not isinstance(running, Running) or not running.unit:
+    if running is None or not running.unit:
         return None
-    return Supervision(unit=running.unit, reachable=isinstance(machine, Machine) and machine.runs_hq)
+    return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)
 
 
 def unit_gap(resource: ManagedResource) -> Sentence:

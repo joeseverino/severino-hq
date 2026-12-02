@@ -418,6 +418,12 @@ class Addressed(Protocol):
         """The address of the record's own page."""
 
 
+def page_of(row: object) -> str:
+    """The address of a record's own page, or "" for a model that declares none, as Django leaves each to."""
+
+    return str(row.get_absolute_url()) if hasattr(row, "get_absolute_url") else ""
+
+
 def record_link(row: Addressed, section: str = "") -> EntityLink:
     """A record by its own page, the address its model declares, so no page
     spells the record's route and key. ``section`` is the part of the page

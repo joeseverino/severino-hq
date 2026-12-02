@@ -15,6 +15,7 @@ from hq.platform.application.calendar import CHOOSE_SOURCE, calendar_day, calend
 from hq.platform.application.capabilities import capability_title
 from hq.platform.application.card_items import ListRow, RowTitle
 from hq.platform.application.entity_links import web_url
+from hq.platform.application.forms import mark
 from hq.platform.application.moments import stamp_day, when, when_day, when_range
 from hq.platform.application.pages import PageAction, PageMixin, RecordPageMixin
 from hq.platform.application.references import reference_of
@@ -208,9 +209,9 @@ class EntryFormPage(EntryWrite, CommandFormPage, EntryPage, CapabilityFormMixin)
         # What the entry is and what to remember about it take the whole row.
         # The days it runs read across as one row, and the times as the next.
         for name in ("title", "notes"):
-            form.fields[name].wide = True
+            mark(form.fields[name], wide=True)
         for name in ("starts_on", "starts_at"):
-            form.fields[name].starts_pair = True
+            mark(form.fields[name], starts_pair=True)
         form.fields["title"].widget.attrs.update(autofocus=True, placeholder="What is it?")
         return form
 

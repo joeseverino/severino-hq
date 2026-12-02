@@ -3,6 +3,7 @@ first glance promises; what it does and why is in ``demo/README.md``."""
 
 from collections import Counter
 from datetime import timedelta
+from typing import Literal
 
 from django.utils import timezone
 
@@ -292,7 +293,13 @@ def _file_dropped_receipts(person) -> None:
         if expense is None:
             continue
         details = serialize_receipt(receipt)
-        fields = ("vendor", "date", "amount", "notes", "related_asset")
+        fields: tuple[Literal["vendor", "date", "amount", "notes", "related_asset"], ...] = (
+            "vendor",
+            "date",
+            "amount",
+            "notes",
+            "related_asset",
+        )
         with doors.page("receipts:match", pk=receipt.pk):
             answer = run_capability(
                 RECEIPT_UPDATE,

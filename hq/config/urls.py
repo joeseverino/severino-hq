@@ -1,5 +1,7 @@
 """Root URL configuration for Severino HQ."""
 
+from importlib import import_module
+
 from django.conf import settings
 from django.contrib.auth.decorators import login_not_required
 from django.urls import URLPattern, include, path  # noqa: TID251 - the one module that mounts what each declares
@@ -60,12 +62,12 @@ def public(urlconf: str, first: Bound, *rest: Bound):
     about the whole mount rather than one view.
     """
 
-    included = include(urlconf)
-    for pattern in included[0].urlpatterns:
+    module = import_module(urlconf)
+    for pattern in module.urlpatterns:
         if not isinstance(pattern, URLPattern):
             raise TypeError(f"{urlconf} nests an include; mark its views instead.")
         writes(first, *rest)(login_not_required(pattern.callback))
-    return included
+    return include(module)
 
 
 urlpatterns = [

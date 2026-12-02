@@ -37,6 +37,7 @@ from hq.platform.application.resource_operations import queue_reconcile
 from hq.platform.application.ui import ended
 lazy from hq.platform.application.asks import APPLIES_SHORTLY
 lazy from hq.platform.application.capabilities import Consented, consent
+lazy from hq.platform.core.audit import say_on_save
 
 REVIEW = "contact.submission.review"
 DELETE = "contact.submission.delete"
@@ -164,7 +165,7 @@ def _declare(spec: dict[str, Any], *, consented: Consented, said: str) -> None:
         resource.kind, validated, enabled=True, resource_key=resource.key
     )
     resource.full_clean()
-    resource.audit_said = said
+    say_on_save(resource, said)
     resource.save()
     queue_reconcile(resource, consented=consented, reason="A contact message was changed.")
     ask(reads=(inbox.READING,))

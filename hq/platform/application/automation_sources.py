@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from .asks import Standing
     from .automation_adoption import PlaybookChange
     from .pages import PageAction
+    from .work_runs import SeenRun
 
 # HQ's own act of asking for a scan, as its audit rows name it.
 SCAN = Titled("automation.source.scan", "Asked for a scan of the playbooks")
@@ -296,10 +297,10 @@ class SourceStanding:
     """Where the automation source stands: its newest scan and how it went,
     the newest proposal reviewed, and the catalog adopted now."""
 
-    scan: OperationRequest | None
+    scan: SeenRun | None
     # The newest scan that ended, and how it went: whether HQ's worker
     # reached the repository.
-    reached: OperationRequest | None
+    reached: SeenRun | None
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None

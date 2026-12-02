@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ManagedResource, SealedSecret
 from hq.platform.core import secrets
+lazy from hq.platform.core.audit import say_on_save
 
 from .security import Principal
 lazy from .entity_links import record_name
@@ -31,8 +32,8 @@ def set_secret(resource: ManagedResource, slot: str, plaintext: str, principal: 
     row.version += 1
     row.set_at = timezone.now()
     row.set_by = principal.actor
-    row.audit_said = (
-        f"{slot} {change} on {record_name(resource.kind, resource.spec, resource.key)} (version {row.version})"
+    say_on_save(
+        row, f"{slot} {change} on {record_name(resource.kind, resource.spec, resource.key)} (version {row.version})"
     )
     row.save()
     return row

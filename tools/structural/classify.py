@@ -81,7 +81,9 @@ def constructor_bindings(root, tree, path, *, follow=True):
             and all(isinstance(base, ast.Name) and base.id in bound for base in node.bases)
         ):
             methods = {item.name for item in node.body if isinstance(item, ast.FunctionDef)}
-            bound[node.name] = frozenset().union(*(bound[base.id] for base in node.bases)) - methods
+            bound[node.name] = (
+                frozenset().union(*(bound[base.id] for base in node.bases if isinstance(base, ast.Name))) - methods
+            )
             defined.add(id(node))
     if any(rebinds(node, bound) for node in ast.walk(tree) if id(node) not in defined):
         return {}

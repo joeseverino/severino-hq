@@ -19,6 +19,7 @@ from django.utils import timezone
 from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
+lazy from hq.platform.core.audit import say_on_delete
 
 lazy from . import entity_links
 lazy from .cadence import every_sweep, swept
@@ -182,7 +183,7 @@ def settle_read_requests() -> int:
     settled = [request for request in every if (request.connection_ref, request.kind, request.subject) not in pending]
     for request in settled:
         named = " ".join(filter(None, (request.connection_ref or request.kind or "every connection", request.subject)))
-        request.audit_gone = f"Read of {named} answered"
+        say_on_delete(request, f"Read of {named} answered")
         with continuing(request.traceparent):
             request.delete()
     return len(settled)

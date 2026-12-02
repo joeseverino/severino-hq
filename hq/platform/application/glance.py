@@ -20,6 +20,7 @@ from hq.domains.control_plane.models import (
 from hq.domains.control_plane.observations.glance import MACHINE_KIND, NWS, WEATHER_KIND, MachineReading, WeatherReading
 from hq.platform.application.url_query import with_query
 lazy from hq.platform.application.routes import reverse
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .absence import UNREPORTED
 from .answer_fields import CallMessage
@@ -261,11 +262,11 @@ def select_dashboard_machine(
     if command.selected:
         last = DashboardMachine.objects.aggregate(value=Max("position"))["value"]
         placement = DashboardMachine(machine=resource, position=(last + 1) if last is not None else 0)
-        placement.audit_said = f"{record_name(resource.kind, resource.spec, resource.key)} shown on the dashboard"
+        say_on_save(placement, f"{record_name(resource.kind, resource.spec, resource.key)} shown on the dashboard")
         placement.save()
     else:
         placement = DashboardMachine.objects.select_related("machine").get(machine=resource)
-        placement.audit_gone = f"{record_name(resource.kind, resource.spec, resource.key)} taken off the dashboard"
+        say_on_delete(placement, f"{record_name(resource.kind, resource.spec, resource.key)} taken off the dashboard")
         placement.delete()
     return {"ok": True, "machine": resource.key if command.selected else ""}
 
@@ -338,7 +339,7 @@ def save_dashboard_settings(command: DashboardSettingsCommand, *, principal: Pri
     configuration.weather_point = _as_point(command.weather_point)
     configuration.weather_label = command.weather_label.strip() or "Weather"
     configuration.infrastructure_label = command.infrastructure_label.strip() or "Homelab"
-    configuration.audit_said = "Dashboard settings saved"
+    say_on_save(configuration, "Dashboard settings saved")
     configuration.save()
     return {"ok": True, "message": "Dashboard settings saved."}
 

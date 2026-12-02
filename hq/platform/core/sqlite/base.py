@@ -20,6 +20,7 @@ server error log keeps.
 import json
 import os
 import re
+import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -75,7 +76,7 @@ class DatabaseSchemaEditor(schema.DatabaseSchemaEditor):
         # nullable field with no default. Remaking the table, as Django does for
         # every column ALTER TABLE cannot add, computes the column for each row.
         if field.generated and field.db_persist:
-            self._remake_table(model, create_field=field)
+            self._remake_table(model, create_field=field)  # type: ignore[attr-defined]  # private, left out of django-stubs
         else:
             super().add_field(model, field)
 
@@ -146,13 +147,13 @@ class DatabaseWrapper(base.DatabaseWrapper):
         upgrades = self.reading and writes(query)
         try:
             ran = execute(query, *args)
-        except base.Database.OperationalError as exc:
+        except sqlite3.OperationalError as exc:
             if upgrades and (exc.sqlite_errorcode == BUSY_SNAPSHOT or (exc.sqlite_errorcode == BUSY and self._waits())):
                 self.stale = True
                 raise Stale("This transaction read what another has since changed.") from exc
             if str(exc) != LOCKED:
                 raise
-            raise base.Database.OperationalError(f"{LOCKED}: {_holder(self.settings_dict['NAME'])}") from exc
+            raise sqlite3.OperationalError(f"{LOCKED}: {_holder(self.settings_dict['NAME'])}") from exc
         if upgrades:
             self.reading = False
             _note_holder(self.settings_dict["NAME"])

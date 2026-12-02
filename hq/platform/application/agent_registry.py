@@ -20,6 +20,7 @@ from django.utils import timezone
 from hq.platform.core import bindings
 from hq.platform.core.attribution import bound
 from hq.platform.core.models import AgentIdentity, AgentSignIn
+lazy from hq.platform.core.audit import say_on_save
 
 from . import agent_devices
 from .doors import Attribution
@@ -121,9 +122,10 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
         first = AgentIdentity(
             **keyed, interfaces=[principal.interface], granted=granted, signs_in=signs_in, person=person, last_seen=now
         )
-        first.audit_said = (
+        say_on_save(
+            first,
             f"First seen: {Attribution(str(first), principal.interface).asker}, "
-            f"granted {counted(len(granted), 'permission')}"
+            f"granted {counted(len(granted), 'permission')}",
         )
         try:
             with transaction.atomic():
@@ -156,7 +158,7 @@ def _observe(principal: Principal) -> tuple[AgentIdentity, object]:
         tools_changed(lambda listening: agent_subject(listening) == subject)
     if changed or now - row.last_seen >= TOUCH_INTERVAL:
         row.last_seen = now
-        row.audit_said = "; ".join(said)
+        say_on_save(row, "; ".join(said))
         row.save(update_fields=[*changed, "last_seen"])
     return row, person
 

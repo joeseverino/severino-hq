@@ -330,6 +330,21 @@ class ReadAt(forms.CharField):
         super().__init__(required=False, widget=forms.HiddenInput())
 
 
+def mark(
+    field: forms.Field,
+    *,
+    wide: bool = False,
+    starts_pair: bool = False,
+    confirms: bool = False,
+    change_effect: str = "",
+) -> None:
+    """What templates/django/forms/field.html draws a field with beyond Django's own: a whole row,
+    a range's start, the callout confirming the submission, or what changing it does."""
+
+    marks = {"wide": wide, "starts_pair": starts_pair, "confirms": confirms, "change_effect": change_effect}
+    vars(field).update({name: value for name, value in marks.items() if value})
+
+
 def file_as_sent(upload: Any) -> dict[str, str]:
     """An uploaded file as a command takes one in JSON: its name, its media
     type, and its bytes base64-encoded (``command_fields.Upload``)."""

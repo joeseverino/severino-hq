@@ -21,7 +21,7 @@ from .certificates import UploadCertificateCommand
 from .command_forms import command_fields, holding, schema_fields
 from .command_targets import CommandTargetOption
 from .describe import meanings
-from .forms import ListWidget, ReadAt
+from .forms import ListWidget, ReadAt, mark
 from .infrastructure import ManagedResourceCommand
 from .plugins import import_reference
 
@@ -170,7 +170,7 @@ def spec_form_class(
     fields = schema_fields(schema, offered=live, said=meanings(provider.spec_type))
     for name, effect in provider.change_effects:
         if name in fields:
-            fields[name].change_effect = effect
+            mark(fields[name], change_effect=effect)
 
     # Which of the values already in a list field HQ can see for itself. Same
     # late resolution and same swallow as the live choices above: a form that

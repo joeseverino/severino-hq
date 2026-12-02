@@ -38,7 +38,7 @@ from .models import AuditLog
 
 logger = getLogger("severino.audit")
 
-_AUDITED_MODELS: dict[type, str] = {}
+_AUDITED_MODELS: dict[type[Model], str] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,11 +51,11 @@ class Subject:
     kind: str
 
 
-_SUBJECTS: dict[type, Subject] = {}
+_SUBJECTS: dict[type[Model], Subject] = {}
 # What a person calls an instance of a registered model, where its str() is a key.
-_NAMES: dict[type, Callable[[Any], str]] = {}
+_NAMES: dict[type[Model], Callable[[Any], str]] = {}
 # The connection a registered model's rows went through, where it names one.
-_CONNECTIONS: dict[type, Callable[[Any], str]] = {}
+_CONNECTIONS: dict[type[Model], Callable[[Any], str]] = {}
 _connection_context: ContextVar[str] = ContextVar("hq_audit_connection", default="")
 # A seed's say in the rows it causes: when each happened and who did it.
 type Stamp = Callable[[Model | None, str, str], dict[str, Any] | None]
@@ -129,7 +129,7 @@ def _inner_changes(before, after) -> dict[str, list[str]]:
 # Types whose values cannot change in place. Holding one is the same as
 # holding what it looked like, so its conversion waits for a save. Matched on
 # the exact type: a subclass may carry state of its own.
-_IMMUTABLE: frozenset[type] = frozenset(
+_IMMUTABLE: frozenset[type[Model]] = frozenset(
     {type(None), bool, int, float, str, Decimal, date, datetime, time, timedelta, UUID}
 )
 
@@ -243,20 +243,20 @@ def stamped(stamp: Stamp) -> Iterator[None]:
         yield
 
 
-def audited_labels() -> dict[type, str]:
+def audited_labels() -> dict[type[Model], str]:
     """Each registered model and the label its audit rows are stored under."""
 
     return dict(_AUDITED_MODELS)
 
 
-def audited_subjects() -> frozenset[type]:
+def audited_subjects() -> frozenset[type[Model]]:
     """The registered models whose rows name the record they are about (``subject``)."""
 
     return frozenset(_SUBJECTS)
 
 
 @contextmanager
-def withdrawn(*models: type[Model]) -> Iterator[dict[type, str]]:
+def withdrawn(*models: type[Model]) -> Iterator[dict[type[Model], str]]:
     """Take `models` out of audit for the block, yielding each one's label.
 
     For a test that audits a model its own way: inside the block the model has
@@ -291,6 +291,18 @@ def withdrawn(*models: type[Model]) -> Iterator[dict[type, str]]:
             with signal.lock:
                 signal.receivers = kept
                 signal.sender_receivers_cache.clear()
+
+
+def say_on_save(instance: Model, said: str) -> None:
+    """What a registered row's next save means, the sentence its event carries in place of what it moved."""
+
+    instance.__dict__["audit_said"] = said
+
+
+def say_on_delete(instance: Model, said: str) -> None:
+    """What a registered row's deletion means, the sentence its event carries in place of "Deleted"."""
+
+    instance.__dict__["audit_gone"] = said
 
 
 def register_audit(
@@ -387,7 +399,7 @@ def register_audit(
             action=AuditLog.Action.DELETED,
             obj=instance,
             type_label=type_label,
-            message=str(getattr(instance, "audit_gone", "") or ""),
+            message=str(instance.__dict__.get("audit_gone", "") or ""),
             connection=_connection_of(connection, instance),
             required=required,
         )

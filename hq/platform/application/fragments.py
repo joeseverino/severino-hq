@@ -151,6 +151,9 @@ def render(
 class FragmentMixin:
     """A template view that answers the page, or the part of it a request names."""
 
+    # The view it is mixed into sets it as it dispatches.
+    request: HttpRequest
+
     def get_template_names(self) -> list[str]:
         return template_names(self.request, super().get_template_names())
 

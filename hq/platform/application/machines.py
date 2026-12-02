@@ -10,7 +10,7 @@ printer and the offline CA, which nothing will ever sweep.
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, TypedDict
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
@@ -564,7 +564,13 @@ def _held_through(spec: dict[str, Any], provider: Any) -> str:
     return next(iter(refs)) if len(refs) == 1 else ""
 
 
-def container_context(host: str, name: str) -> dict[str, object]:
+class ContainerContext(TypedDict):
+    machine: Machine | None
+    running: Running | None
+    serves: tuple[str, ...]
+
+
+def container_context(host: str, name: str) -> ContainerContext:
     """What else a declared container is tied to, and what it is doing.
 
     The services are the inverse of the runtime claim: a service page resolves

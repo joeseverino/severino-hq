@@ -34,7 +34,7 @@ from .search_contracts import SearchDefinition
 from .security import Capability
 lazy from .entity_links import link_url
 
-IntegrationSpec = CapabilitySpec | ResourceSpec | ConnectionSpec
+type IntegrationSpec = CapabilitySpec | ResourceSpec | ConnectionSpec
 
 # The API's names (docs/API.md#names): a capability is
 # <area>[.<noun>...].<verb>, a resource [<owner>.]<noun>, each in dotted

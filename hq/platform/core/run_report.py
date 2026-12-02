@@ -47,7 +47,7 @@ class FailedTest:
     traceback: str
 
 
-class FailureRecord:
+class FailureRecord(unittest.TestResult):
     """Each failed test as the result is told of it, a parallel worker's
     replayed in the parent with its traceback (tblib). A test whose subtests
     fail is recorded once, by its first."""
@@ -67,17 +67,20 @@ class FailureRecord:
 
     def addUnexpectedSuccess(self, test):
         super().addUnexpectedSuccess(test)
-        vars(self).setdefault("failed", {}).setdefault(test.id(), FailedTest(test.id(), "unexpected success", ""))
+        _failed(self, FailedTest(test.id(), "unexpected success", ""))
 
     def _record(self, test, err, printed) -> None:
         # A worker's exception sent as text reads as the exception it stands in for.
         said = str(err[1]) if isinstance(err[1], SentException) else traceback.format_exception_only(err[0], err[1])
         exception = "".join(said).partition("\n")[0]
         # unittest has just added the traceback it prints, as this test's last entry.
-        self._failed(FailedTest(test.id(), exception, printed[-1][1]))
+        _failed(self, FailedTest(test.id(), exception, printed[-1][1]))
 
-    def _failed(self, failed: FailedTest) -> None:
-        vars(self).setdefault("failed", {}).setdefault(failed.test, failed)
+
+def _failed(result: unittest.TestResult, failed: FailedTest) -> None:
+    """Keep a failed test for ``write_failures``, by its first failure."""
+
+    vars(result).setdefault("failed", {}).setdefault(failed.test, failed)
 
 
 def write_failures(result) -> None:
@@ -162,7 +165,7 @@ class Defect(unittest.TestCase):
         return None
 
 
-class Findings:
+class Findings(unittest.TextTestResult):
     """Each finding the run's browser tests recorded, failed once per defect
     as the run stops (``verdicts``), before its failures are printed, and
     each report listed, failing nothing; a share of a split run writes them
@@ -187,7 +190,7 @@ class Findings:
                 # test's exception and reads the output buffered while it ran.
                 defect = Defect(verdict)
                 self.failures.append((defect, str(verdict)))
-                self._failed(FailedTest(defect.id(), verdict.head(), str(verdict)))
+                _failed(self, FailedTest(defect.id(), verdict.head(), str(verdict)))
 
 
 class CompositionTextResult(

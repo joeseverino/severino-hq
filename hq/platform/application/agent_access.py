@@ -21,6 +21,7 @@ from hq.platform.application.security import (
     subject_of,
 )
 from hq.platform.core.models import AgentAccess, AgentIdentity
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from . import agent_devices
 from .agent_devices import DeviceStanding
@@ -210,7 +211,7 @@ def set_agents_paused(command: AgentAccessCommand, *, principal: Principal) -> A
         row.paused = paused
         row.changed_by = user
         row.changed_at = timezone.now()
-        row.audit_said = "Agents paused" if paused else "Agents resumed"
+        say_on_save(row, "Agents paused" if paused else "Agents resumed")
         row.save()
     return {"ok": True, "paused": paused}
 
@@ -245,7 +246,7 @@ def set_agent_blocked(command: AgentBlockCommand, *, principal: Principal, curre
             return answer
         row.blocked_at = timezone.now() if blocking else None
         row.blocked_by = user if blocking else None
-        row.audit_said = f"{'Blocked' if blocking else 'Allowed'} {row}"
+        say_on_save(row, f"{'Blocked' if blocking else 'Allowed'} {row}")
         row.save(update_fields=["blocked_at", "blocked_by"])
     return answer
 
@@ -282,7 +283,7 @@ def remove_agent(_command: AgentRemoveCommand, *, principal: Principal, current_
             raise PolicyError("Allow this agent before you remove it. A blocked agent stays listed so its block holds.")
         rules, _ = CapabilityRule.objects.filter(subject=subject_of(row.client_id, row.person_key)).delete()
         devices = row.devices.count()
-        row.audit_gone = f"Removed {row}"
+        say_on_delete(row, f"Removed {row}")
         row.delete()
     return {"ok": True, "client_id": row.client_id, "subject": current_key, "devices": devices, "rules": rules}
 

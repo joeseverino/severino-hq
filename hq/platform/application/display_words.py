@@ -202,11 +202,11 @@ def _texts(value: Any) -> Iterator[str]:
 
 
 @dataclass_transform(frozen_default=True)
-def display[T](cls: type[T] | None = None, /, *, kw_only: bool = False) -> Any:
+def display(cls: type[Any] | None = None, /, *, kw_only: bool = False) -> Any:
     """A frozen dataclass whose values are said in words: slotted, or
     keyword-only for a base whose subclasses add required fields."""
 
-    def make(cls: type[T]) -> type[T]:
+    def make(cls: type[Any]) -> type[Any]:
         own = cls.__dict__.get("__post_init__")
         # A subclass of a display type inherits its check.
         if own is not None or not hasattr(cls, "__post_init__"):

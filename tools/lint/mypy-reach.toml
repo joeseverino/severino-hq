@@ -1,10 +1,13 @@
-# mypy's second pass, over every source module of hq and hq_sdk: code the
+# mypy's second pass, over every source module outside the tests: code the
 # types already rule out (a branch that never runs, a test that is always true
-# or always false, an isinstance the declaration settles) is an error. Every
-# body is checked, annotated or not, and nothing demands an annotation; the
-# strict seams stay pyproject.toml's.
+# or always false, an isinstance the declaration settles) is an error, and so
+# is a name no module or class defines, a `lazy from` import's among them,
+# which loads cleanly and fails only in the code that reaches it. A test
+# module's are resolved as the test runner loads it. Every body is checked,
+# annotated or not, and nothing demands an annotation; the strict seams stay
+# pyproject.toml's.
 [tool.mypy]
-files = ["hq", "hq_sdk"]
+files = ["hq", "hq_sdk", "hq_runner", "tools", "demo", "manage.py"]
 exclude = "(^|/)(tests/|tests\\.py|test_[^/]*\\.py|migrations/)"
 follow_imports = "silent"
 # The seams pass's plugin; a path here is read from this file's directory.
@@ -22,7 +25,6 @@ enable_error_code = ["redundant-expr", "truthy-bool"]
 disable_error_code = [
     "arg-type",
     "assignment",
-    "attr-defined",
     "call-arg",
     "call-overload",
     "dict-item",
@@ -66,3 +68,10 @@ module = [
     "hq.platform.application.resource_refusals",
 ]
 enable_error_code = ["return-value", "assignment"]
+
+# Playwright, ansible-runner and ansible-core are in optional groups, which
+# lint:mypy does not install; each reads as Any, as in the seams pass.
+[[tool.mypy.overrides]]
+module = ["playwright.*", "ansible_runner.*", "ansible.*"]
+follow_imports = "skip"
+ignore_missing_imports = true

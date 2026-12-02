@@ -226,6 +226,8 @@ def _lines(markup: str) -> list[str]:
 
 class DemoSiteTests(unittest.TestCase):
     maxDiff = None
+    # Where the saved demo is served for the class, from setUpClass.
+    origin: str
 
     @classmethod
     def setUpClass(cls):

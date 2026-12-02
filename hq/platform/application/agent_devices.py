@@ -15,6 +15,7 @@ from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
 from hq.platform.core.models import AgentDevice, AgentIdentity
+lazy from hq.platform.core.audit import say_on_save
 
 from . import tailnet, tailscaled
 from .command_fields import Describe
@@ -89,7 +90,7 @@ def observe(identity: AgentIdentity, person, device: tailnet.Device) -> None:
             owner=device.user,
             last_seen=now,
         )
-        row.audit_said = f"First seen: {identity.client_id} from {device.label}, awaiting approval"
+        say_on_save(row, f"First seen: {identity.client_id} from {device.label}, awaiting approval")
         with contextlib.suppress(IntegrityError), transaction.atomic():
             row.save()
         return
@@ -249,7 +250,7 @@ def set_device_approved(
             return {"ok": True, "device": str(row.pk), "approved": approving}
         row.approved_at = timezone.now() if approving else None
         row.approved_by = user if approving else None
-        row.audit_said = f"{'Approved' if approving else 'Withdrew approval of'} {row}"
+        say_on_save(row, f"{'Approved' if approving else 'Withdrew approval of'} {row}")
         row.save(update_fields=["approved_at", "approved_by"])
     return {"ok": True, "device": str(row.pk), "approved": approving}
 
@@ -267,7 +268,7 @@ def set_device_blocked(
             return {"ok": True, "device": str(row.pk), "blocked": blocking}
         row.blocked_at = timezone.now() if blocking else None
         row.blocked_by = user if blocking else None
-        row.audit_said = f"{'Blocked' if blocking else 'Allowed'} {row}"
+        say_on_save(row, f"{'Blocked' if blocking else 'Allowed'} {row}")
         row.save(update_fields=["blocked_at", "blocked_by"])
     return {"ok": True, "device": str(row.pk), "blocked": blocking}
 

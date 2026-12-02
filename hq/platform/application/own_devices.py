@@ -9,6 +9,7 @@ from typing import Annotated, Literal, TypedDict
 from django.db import DatabaseError, transaction
 
 from hq.platform.core.models import OwnDevice
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .command_fields import Describe
 from .integration_specs import REGISTERED_CLIENT_ID
@@ -83,9 +84,9 @@ def set_own_device(command: OwnDeviceCommand, *, principal: Principal, current_c
             if not linked_login(user, SIGN_IN):
                 raise PolicyError("You have not signed in through Pocket ID, so no device's token can name you yet.")
             row = OwnDevice(user=user, client_id=client)
-            row.audit_said = f"{client} added to your own devices"
+            say_on_save(row, f"{client} added to your own devices")
             row.save()
         else:
-            held.audit_gone = f"{client} removed from your own devices"
+            say_on_delete(held, f"{client} removed from your own devices")
             held.delete()
     return {"ok": True, "client_id": client, "registered": command.registered}

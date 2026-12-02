@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, Union
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler
+from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
 lazy from django.utils.text import capfirst, slugify
 
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
@@ -104,8 +104,7 @@ def _declarations() -> TypeAdapter[Any]:
             total=False,
         )
         # The branch says only what its kind's spec is; the command says the rest.
-        branch.__pydantic_config__ = ConfigDict(extra="allow")
-        branches.append(branch)
+        branches.append(with_config(ConfigDict(extra="allow"))(branch))
     return TypeAdapter(Union[tuple(branches)])  # noqa: UP007 - built from a tuple of types
 
 

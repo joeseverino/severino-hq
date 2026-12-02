@@ -83,7 +83,8 @@ class ModulesInCycles(Contract):
     @override
     def check(self, graph: grimp.ImportGraph, verbose: bool) -> ContractCheck:
         found = sum(map(len, cycles(served(graph, self.packages))))
-        return ContractCheck(kept=found == self.modules, metadata={"found": found})
+        # import-linter types a field as its declaration, not as the int it reads.
+        return ContractCheck(kept=found == self.modules, metadata={"found": found})  # type: ignore[comparison-overlap]
 
     @override
     def render_broken_contract(self, check: ContractCheck) -> None:

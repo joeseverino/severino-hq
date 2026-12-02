@@ -97,6 +97,13 @@ class RoutedView:
         return "/" + "".join(str(mount.pattern) for mount in self.mounts) + str(self.pattern.pattern)
 
     @property
+    def captures(self) -> bool:
+        """Whether its address takes a value: a converter in a mount's pattern or its own."""
+
+        parts: tuple[URLResolver | URLPattern, ...] = (*self.mounts, self.pattern)
+        return any(part.pattern.regex.groups for part in parts)
+
+    @property
     def view(self) -> Any:
         """Its class, or a function view itself."""
 

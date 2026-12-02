@@ -43,6 +43,7 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, registry_label
 lazy from hq.platform.core.attribution import queued_in
+lazy from hq.platform.core.audit import say_on_save
 
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
@@ -726,7 +727,7 @@ def ask(
         for panel_id, said in panels.items():
             request = asked.get(panel_id) or DashboardRefreshRequest(panel_id=panel_id)
             request.requested_at, request.completed_at, request.awaited = now, None, activity
-            request.audit_said = said
+            say_on_save(request, said)
             request.save()
     if kinds or connection or every or panels or not read_here:
         _ring_on_commit(doorbell)

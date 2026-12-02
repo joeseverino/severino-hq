@@ -70,7 +70,7 @@ def reproject(progress: Callable[..., None] | None = None) -> dict[str, int]:
     """
 
     definitions = resource_search_definitions()
-    total = sum(definition.model.objects.count() for definition in definitions)
+    total = sum(definition.model._default_manager.count() for definition in definitions)
     counts = {"seen": 0, "created": 0, "updated": 0, "deleted": 0}
     for definition in definitions:
         held: set[str] = set()
@@ -92,7 +92,7 @@ def _draw(definition: SearchDefinition, after: Any) -> tuple[dict[str, int], tup
     """The batch of records after primary key ``after``, stored: what was
     written, their object ids and the last key; None past the last."""
 
-    records = definition.model.objects.order_by("pk")
+    records = definition.model._default_manager.order_by("pk")
     instances = list((records.filter(pk__gt=after) if after is not None else records)[:BATCH])
     if not instances:
         return None
@@ -113,7 +113,7 @@ def _remove_gone(definition: SearchDefinition, held: set[str]) -> int:
     ]
 
     def delete(chunk: tuple[str, ...]) -> int:
-        present = definition.model.objects.filter(**{f"{definition.identifier_field}__in": chunk})
+        present = definition.model._default_manager.filter(**{f"{definition.identifier_field}__in": chunk})
         kept = {str(each) for each in present.values_list(definition.identifier_field, flat=True)}
         return SearchDocument.objects.filter(scope=definition.scope, object_id__in=set(chunk) - kept).delete()[0]
 

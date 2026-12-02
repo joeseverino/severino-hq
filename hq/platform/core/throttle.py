@@ -8,6 +8,7 @@ come apart.
 """
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.conf import settings
 from django.utils import timezone
@@ -33,7 +34,7 @@ class Lockout:
 # and a counter table beside it could disagree, the throttle silent because its
 # rows were pruned while the audit log showed an attack the whole time.
 def _recent_failures(username: str, ip: str):
-    window_start = timezone.now() - timezone.timedelta(seconds=settings.SEVERINO_LOGIN_WINDOW_SECONDS)
+    window_start = timezone.now() - timedelta(seconds=settings.SEVERINO_LOGIN_WINDOW_SECONDS)
     failures = AuditLog.objects.filter(action=AuditLog.Action.LOGIN_FAILED, created_at__gte=window_start)
     # Counted per account *and* per source, not per pair. Keying on the two
     # together would leave both halves open: an attacker rotating usernames

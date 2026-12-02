@@ -280,7 +280,7 @@ def _running_verbs(resource: ManagedResource) -> tuple[str, ...]:
             ),
             (),
         )
-    running = (container_context(spec.get("host", ""), spec.get("name", "")) or {}).get("running")
+    running = container_context(spec.get("host", ""), spec.get("name", ""))["running"]
     return tuple(running.verbs) if running else ()
 
 

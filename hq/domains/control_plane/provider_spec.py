@@ -567,7 +567,7 @@ class ProviderSpec:
     # read by people: "adguard.rewrite" is the identifier, not the name, and a
     # page that offers it as a choice has to say what choosing it means.
     summary: str
-    spec_type: type
+    spec_type: type[ProviderModel]
     resolved_type: type | None = None
     resolver: Callable[[dict[str, Any], ProviderResolutionContext], dict[str, Any]] | None = None
     destructive: bool = False
@@ -868,7 +868,7 @@ class ProviderSpec:
             raise ValueError(f"{self.kind!r} supplies {self.facet!r} but says no way to read its spec's hostnames.")
         # The form prints each effect under the field it names, and a name no
         # field has prints nowhere.
-        fields = self.spec_type.model_fields if issubclass(self.spec_type, BaseModel) else {}
+        fields = self.spec_type.model_fields
         if unknown := [name for name, _ in self.change_effects if name not in fields]:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
 

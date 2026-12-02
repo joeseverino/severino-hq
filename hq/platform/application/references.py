@@ -417,7 +417,7 @@ def _found(references: Iterable[Reference], *, principal: Principal) -> dict[Ref
                 if kind in NODE_KINDS
                 else entity_links.EntityLink(
                     label=target.name_of(row),
-                    url=row.get_absolute_url(),
+                    url=entity_links.page_of(row),
                     kind=kind,
                     kind_label=target.noun.capitalize(),
                     identity=identity,
@@ -554,8 +554,9 @@ def leave_off_unoffered(form: forms.BaseForm, pickers: Iterable[str]) -> None:
     sent without stays, so its emptiness is said rather than hidden.
     """
 
-    for name in [name for name in pickers if not form.fields[name].required]:
-        if not any(_option_values(form.fields[name].choices)):
+    for name in list(pickers):
+        field = form.fields[name]
+        if isinstance(field, forms.ChoiceField) and not field.required and not any(_option_values(field.choices)):
             del form.fields[name]
 
 
@@ -706,7 +707,7 @@ def referenced_by(kind: str, identity: str, *, principal: Principal) -> tuple[Me
                     entity_links.EntityLink(
                         # Named as the model names it everywhere else.
                         label=known[field.model].name_of(row) if field.model in known else str(row),
-                        url=row.get_absolute_url(),
+                        url=entity_links.page_of(row),
                         kind=field.model._meta.label_lower,
                         kind_label=str(field.model._meta.verbose_name).capitalize(),
                     ),
@@ -811,7 +812,7 @@ def _dangling(field: ReferenceField, row: models.Model, source: Callable[[models
     name = getattr(row, field.name_attname) or getattr(row, field.attname)
     return Dangling(
         title=f"{source(row)} links to {name}, which HQ does not have",
-        url=row.get_absolute_url(),
+        url=entity_links.page_of(row),
         key=f"reference:{field.model._meta.label_lower}:{row.pk}:{field.attname}",
     )
 

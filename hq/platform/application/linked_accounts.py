@@ -15,6 +15,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from hq.platform.core.models import LinkedAccount
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 GITHUB = "github"
 # The identity provider's own subject for the person: the one claim that names
@@ -54,13 +55,13 @@ def _record(user, provider: str, login: str) -> None:
             return
         if not login:
             if found is not None:
-                found.audit_gone = f"Your sign-in no longer names the {provider} account {found.login}"
+                say_on_delete(found, f"Your sign-in no longer names the {provider} account {found.login}")
                 found.delete()
             return
         account = found or LinkedAccount(user=user, provider=provider)
         account.login = login
         account.updated_at = timezone.now()
-        account.audit_said = f"Your sign-in names the {provider} account {login}"
+        say_on_save(account, f"Your sign-in names the {provider} account {login}")
         try:
             with transaction.atomic():
                 account.save()

@@ -14,6 +14,7 @@ import re
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 PATH = re.compile(r"[A-Za-z0-9._/-]+")
 
@@ -22,7 +23,7 @@ class Refused(Exception):
     """A composition set Compose cannot build; the message is a public annotation."""
 
 
-def given(value: object, fallback: object) -> object:
+def given(value: Any, fallback: Any) -> Any:
     """jq's ``value // fallback``: only null and false fall back."""
     return fallback if value is None or value is False else value
 

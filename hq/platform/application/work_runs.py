@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -48,8 +48,17 @@ lazy from .references import Kind
 lazy from .resource_operations import FOLLOWED
 
 if TYPE_CHECKING:
+    from django_stubs_ext import WithAnnotations
+
     from .entity_links import EntityLink
     from .read_requests import ForcedRead
+
+    class _Seen(TypedDict):
+        seen: str
+        title: str
+
+    # An operation as ``seen_as_runs`` reads it.
+    type SeenRun = WithAnnotations[OperationRequest, _Seen]
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
@@ -580,7 +589,7 @@ def _held(operation: OperationRequest, seen: JobState, said: dict[str, str]) -> 
 _HELD = "controller.held"
 
 
-def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[WorkRun]:
+def run_rows(operations: Iterable[SeenRun], now: datetime | None = None) -> list[WorkRun]:
     """Operations read through ``seen_as_runs`` as the row every list of work
     draws, who asked for each read in one query."""
 

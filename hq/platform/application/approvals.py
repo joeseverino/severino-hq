@@ -22,6 +22,7 @@ from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, Man
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.providers import observed_spec
+lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
@@ -370,7 +371,7 @@ def hold_for_approval(
     )
     with own_operation(held, operation=REQUEST, principal=principal):
         # The audit says it as the card does.
-        held.audit_said = str(asked(held))
+        say_on_save(held, str(asked(held)))
         try:
             with transaction.atomic():
                 held.save(force_insert=True)

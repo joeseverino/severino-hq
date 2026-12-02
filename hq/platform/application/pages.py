@@ -21,6 +21,7 @@ from django.shortcuts import redirect
 from django.urls import NoReverseMatch, Resolver404, get_resolver, get_script_prefix, get_urlconf, resolve
 from django.utils.functional import Promise
 from django.utils.http import url_has_allowed_host_and_scheme
+lazy from django.views import View
 
 from .absence import Absent
 from .asks import Ask, operation_ask
@@ -686,9 +687,10 @@ def unreached_pages() -> tuple[str, ...]:
         for found in routed()
         if isinstance(view := found.view, type)
         and issubclass(view, PageMixin)
+        and issubclass(view, View)
         and "get" in view.http_method_names
         and hasattr(view, "get")
-        and not any(part.pattern.regex.groups for part in (*found.mounts, found.pattern))
+        and not found.captures
         and found.name not in listed
         and not view.page_trail
     )
