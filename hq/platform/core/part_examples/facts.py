@@ -452,6 +452,7 @@ FACTS_STATES = {
         "{% endfacts %}{% endsection %}",
         {"none": None},
     ),
+    # Each kind of value a list holds, the last two a link among words.
     "list-many": Example(
         "{% facts %}"
         '{% fact "Example name" value="example-01" %}'
@@ -464,6 +465,10 @@ FACTS_STATES = {
         "<li>example-three</li>{% endlist %}{% endfact %}"
         '{% fact "Example prose" %}An example value that is a sentence long enough to wrap onto a second '
         "line at the narrower widths, as a reading's note does.{% endfact %}"
+        '{% fact "Example forward" %}<code>192.0.2.10:8080</code> on <a href="/example/host/">example-host-01</a>'
+        "{% endfact %}"
+        '{% fact "Example runs on" %}<a href="/example/host/">example-host-01</a> {% muted %}Example host{% endmuted %}'
+        "{% endfact %}"
         "{% endfacts %}",
         {"none": None},
     ),

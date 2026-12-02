@@ -2,7 +2,7 @@
 {% block page %}
 {% layout %}
 {% card label="Asset" %}{% facts %}
-  {% if thing %}{% fact "This is" %}<span class="prose">{{ thing.kind_label }} {% entity thing %}</span>{% endfact %}{% endif %}
+  {% if thing %}{% fact "This is" %}{{ thing.kind_label }} {% entity thing %}{% endfact %}{% endif %}
   {% if domain %}{% fact "Domain page" %}{% entity domain %}{% endfact %}{% endif %}
   {% if asset.vendor %}{% fact "Vendor" value=asset.vendor %}{% endif %}
   {% fact "Purchased" %}{{ asset.purchase_date|when }}{% endfact %}

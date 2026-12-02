@@ -3,7 +3,8 @@
 
 import re
 from collections.abc import Iterable
-from typing import NamedTuple
+from html.parser import HTMLParser
+from typing import NamedTuple, override
 
 from django import template
 from django.template.base import token_kwargs
@@ -22,24 +23,66 @@ from hq.platform.core.templatetags.icon_tags import drawn
 
 register = template.Library()
 
-# Words around nothing but one link (a value's `prose` span, a detail's
-# `<small>` line): the link alone, which a reader sees as the value or the
-# line, never as a link among words.
-_LONE_LINK = re.compile(
-    r'<(?:(small)|span class="prose")>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</(?(1)small|span)>', re.DOTALL
-)
+# A detail's `<small>` line around nothing but one link: the link alone,
+# which a reader sees as the line, never as a link among words.
+_LONE_LINK = re.compile(r"<small>\s*(<a\b(?:(?!<a\b).)*?</a>)\s*</small>", re.DOTALL)
+
+
+class _LinkAmongWords(HTMLParser):
+    """Whether markup is one run of words holding a link: letters and a link
+    in line, outside every link and drawing. A line of small print already
+    reads as words, and markup holding a block (a list, a paragraph) is
+    never one run."""
+
+    _BLOCKS = frozenset({"ul", "ol", "li", "div", "p", "table", "details", "figure"})
+    _APART = frozenset({"a", "svg", "small", "button"})
+    _VOID = frozenset({"br", "hr", "img", "input", "wbr", "source"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.open: list[str] = []
+        self.link = self.words = self.block = False
+
+    @property
+    def among(self) -> bool:
+        return self.link and self.words and not self.block
+
+    @override
+    def handle_starttag(self, tag, attrs):
+        self.block = self.block or tag in self._BLOCKS
+        self.link = self.link or (tag == "a" and not self._APART.intersection(self.open))
+        if tag not in self._VOID:
+            self.open.append(tag)
+
+    @override
+    def handle_endtag(self, tag):
+        if tag in self.open:
+            del self.open[len(self.open) - 1 - self.open[::-1].index(tag) :]
+
+    @override
+    def handle_data(self, data):
+        self.words = self.words or (bool(_LETTER.search(data)) and not self._APART.intersection(self.open))
+
+
+_LETTER = re.compile(r"[^\W\d_]")
 
 
 @register.filter(is_safe=True)
 def fact_markup(value):
     """A fact's value or detail as the part draws it: a link that is the whole
-    value or a whole line of its detail stands alone, and code a page wrote
+    value or a whole line of its detail stands alone, a link among words is
+    one of them (`prose`, which base.css underlines), and code a page wrote
     bare wraps at its separators."""
 
     drawn = code_breaks(value)
     if not hasattr(drawn, "__html__"):
         return drawn
-    return mark_safe(_LONE_LINK.sub(r"\2", str(drawn)))  # noqa: S308 - a part of markup already drawn
+    markup = _LONE_LINK.sub(r"\1", str(drawn))
+    run = _LinkAmongWords()
+    run.feed(markup)
+    if run.among:
+        markup = f'<span class="prose">{markup}</span>'
+    return mark_safe(markup)  # noqa: S308 - a part of markup already drawn
 
 
 # A value in markup that opens with words in a tone (``{% status %}``, an
@@ -290,9 +333,10 @@ FACT = FactTakes(
     follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is the value's
     ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
     is colored. A fact whose one target is its value's link is that link whole, its label and detail
-    pressed as its value is; one holding another target keeps each its own. A value whose words hold
-    nothing but a link (a `prose` span around it) is that link alone, and so is a detail's line that
-    holds nothing but a link (a `<small>` around it). Given `{% heading %}`,
+    pressed as its value is; one holding another target keeps each its own. A value that sets a link
+    among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+    page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
+    is that link alone. Given `{% heading %}`,
     `{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
     in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
     band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
