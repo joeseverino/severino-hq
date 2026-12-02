@@ -28,6 +28,7 @@ from ..findings.rules import RULE_MODULES, rule_for
 from ..findings.steps import Press
 from ..infrastructure import ResourceState, resource_health
 from ..inventory_testing import store
+from ..plugin_testing import installed
 from ..projection import projection_scope
 from ..security import Capability, Principal
 from ..tone import Tone
@@ -164,6 +165,9 @@ class EveryRuleTests(TestCase):
 
     def setUp(self):
         self.enterContext(clock_still(AT))
+        # An example states its whole estate, so no extension the suite
+        # composes adds to what a rule reads.
+        self.enterContext(installed(alone=True))
 
     def test_every_rule_module_declares_examples_of_each_of_its_rules(self):
         for module in RULE_MODULES:
