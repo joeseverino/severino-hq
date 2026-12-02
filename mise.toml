@@ -71,6 +71,11 @@ UV_LOCKED = "1"
 # Go builds with the release mise installs and never downloads one, here and
 # in the image.
 GOTOOLCHAIN = "local"
+# Every go test runs its tests. Go's test cache rechecks only the files a test
+# opens inside its module (`go help test`), and the controller's tests read
+# hq/config, deploy and the bridge's messages outside it, so a cached pass
+# would stand for a tree whose inputs changed.
+GOFLAGS = "-count=1"
 
 [tools]
 node = "26.13.1"
