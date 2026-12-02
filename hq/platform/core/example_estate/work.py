@@ -722,7 +722,7 @@ def releases() -> None:
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
         # Settled as production would: HQ finds its own container and knows its revision.
         with as_production():
-            if release_snapshots.settle(repository_read=False) is None:
+            if release_snapshots.settle() is None:
                 raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:

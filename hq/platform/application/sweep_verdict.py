@@ -22,8 +22,9 @@ lazy from hq.domains.control_plane.providers import STORED_KINDS
 from . import cadence, readings
 from .derivations import passed
 from .moments import Span
-from .read_requests import ForcedRead, forced_reads
+from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
+lazy from . import release_snapshots
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
 lazy from .inventory import begin_pass
@@ -50,7 +51,7 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
     and only one of them is a fault.
     """
 
-    forced = forced_reads()
+    forced = _forced()
     interval = cadence.sweep_interval()
     held = _held()
     oldest = oldest_sweep(held)
@@ -98,6 +99,18 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         "reason": reason,
         "age_seconds": int(age.total_seconds()),
     }
+
+
+def _forced() -> tuple[ForcedRead, ...]:
+    """The reads asked for and not yet answered, with what a release's
+    snapshot is taken from as though asked for once it settles
+    (``release_snapshots.settles_at``)."""
+
+    at = release_snapshots.settles_at()
+    if at is None or not passed(at):
+        return forced_reads()
+    settling = unanswered(ForcedRead("", kind, at, forced_kinds("", kind)) for kind in release_snapshots.READS)
+    return (*forced_reads(), *settling)
 
 
 def begin(controller_id: str) -> dict[str, object]:

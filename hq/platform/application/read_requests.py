@@ -122,17 +122,11 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
     """Read requests not yet answered and not yet expired, oldest first: of
     ``asked`` where a caller holds every request already, else of all."""
 
-    since = timezone.now() - read_request_lifetime()
     if asked is None:
+        since = timezone.now() - read_request_lifetime()
         # Read once for every caller a page draws, each container's plan among them.
         asked = read_once("read_requests.pending", lambda: tuple(ReadRequest.objects.filter(requested_at__gte=since)))
-    requests = sorted(
-        (request for request in asked if request.requested_at >= since), key=lambda request: request.requested_at
-    )
-    if not requests:
-        return ()
-    moments = ReadMoments.now()
-    reads = (
+    return unanswered(
         ForcedRead(
             request.connection_ref,
             request.kind,
@@ -141,9 +135,19 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
             request.traceparent,
             request.subject,
         )
-        for request in requests
+        for request in asked
     )
-    return tuple(read for read in reads if not moments.answered(read.requested_at, read.kinds, read.connection_ref))
+
+
+def unanswered(reads: Iterable[ForcedRead]) -> tuple[ForcedRead, ...]:
+    """Of ``reads``, those not yet answered and not yet expired, oldest first."""
+
+    since = timezone.now() - read_request_lifetime()
+    pending = sorted((read for read in reads if read.requested_at >= since), key=lambda read: read.requested_at)
+    if not pending:
+        return ()
+    moments = ReadMoments.now()
+    return tuple(read for read in pending if not moments.answered(read.requested_at, read.kinds, read.connection_ref))
 
 
 def askers(kinds: Iterable[str]) -> dict[str, str]:

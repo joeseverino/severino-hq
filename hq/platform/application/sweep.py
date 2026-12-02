@@ -88,7 +88,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     # live with, once the readings are newer than it.
     if {REPOSITORY_KIND, UNIT_KIND, RUNTIME_KIND} & payload.keys():
         with bindings.audit_operation(operation=release_snapshots.TAKE, principal=principal):
-            release_snapshots.settle(repository_read=REPOSITORY_KIND in payload)
+            release_snapshots.settle()
     # An image or a digest the containers just stored name and HQ has not
     # read is read in minutes, not tomorrow.
     if (CONTAINER_KIND in payload or IMAGE_KIND in payload) and registry_due():

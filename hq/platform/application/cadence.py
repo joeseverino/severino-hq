@@ -62,7 +62,7 @@ from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability, Principal
 from .tone import Tone, Toned
-lazy from . import outbound_work
+lazy from . import outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
 lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
@@ -559,16 +559,19 @@ def pass_due() -> str:
 
 def next_due() -> datetime | None:
     """The earliest moment a pass comes due with time alone, None when none
-    can: the next sweep, a controller's lease running out, or a channel going
-    silent, which returns what it kept current to every sweep. What the
+    can: the next sweep, a controller's lease running out, a channel going
+    silent, which returns what it kept current to every sweep, or a release
+    settling (``release_snapshots.settles_at``). What the
     schedule comes due for with time (a renewal window opening, a recheck)
     is queued by the pass the next sweep starts."""
 
-    oldest = oldest_sweep()
+    oldest, now = oldest_sweep(), timezone.now()
+    settles = release_snapshots.settles_at()
     moments = (
         None if oldest is None else oldest + sweep_interval(),
-        OPERATION_LAPSE.next(OperationRequest.objects.all(), timezone.now()),
+        OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
         falls_silent(),
+        settles if settles is not None and settles > now else None,
     )
     return min((moment for moment in moments if moment is not None), default=None)
 
