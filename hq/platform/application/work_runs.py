@@ -24,7 +24,7 @@ from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, QUEUED, RUNNING, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, QUEUED, RUNNING, Standing, read_standing
 from .automation_runs import CHECK, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -356,10 +356,18 @@ class WorkRun:
     resource: str = ""
     # What a read asked of the controller reads, which is no record's key.
     reads: EntityLink | None = None
+    # A run in check mode, which changes nothing (``RunCommand.check``).
+    preview: bool = False
 
     @property
     def tone(self) -> Tone:
         return self.word.tone
+
+    @property
+    def live(self) -> bool:
+        """Whether it has yet to end, so a list showing it reads otherwise later."""
+
+        return self.state in LIVE
 
     @property
     def stopped(self) -> tuple[str, str]:
@@ -945,6 +953,7 @@ def _run_row(
         evidence=evidence,
         effect=str((record.spec or {}).get("effect", "")) if record else "",
         resource=record.key if record else "",
+        preview=asked.get(CHECK) is True,
     )
 
 

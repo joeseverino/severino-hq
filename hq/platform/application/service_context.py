@@ -31,7 +31,7 @@ from .tone import Phrase, Tone, words_and_tone
 from .ui import PAGE_SECTION_ID, counted, ended
 lazy from . import history, machines, worker_sections
 lazy from .action_links import command_url
-lazy from .automation_runs import listed_with_actions
+lazy from .automation_runs import PREVIEW, listed_with_actions
 lazy from .containers.running import standings_on
 lazy from .domains import HOST_TRAFFIC_DAYS, host_traffic
 lazy from .github_estate import last_push, repository_for
@@ -93,6 +93,9 @@ class ServiceSection:
     # draws (``{% history_table %}``), who did each left out where ``hide_who``.
     history: tuple[HistoryLine, ...] = ()
     hide_who: bool = False
+    # The read set (``derived_inputs``) it is drawn again from as a change to
+    # it commits, while what it shows has yet to end; "" for none.
+    follows: str = ""
 
     def __post_init__(self) -> None:
         if not PAGE_SECTION_ID.fullmatch(self.id):
@@ -239,6 +242,7 @@ def recent_work(
         more_url=more_url,
         below=tuple(run.evidence or None for run in runs) if shows else (),
         actions=tuple(run.actions for run in runs),
+        follows=_following(runs),
     )
 
 
@@ -258,7 +262,14 @@ def operation_history(runs: Sequence[WorkRun]) -> ServiceSection | None:
         columns=("Action", "State", "Started", "Duration", "Result", "By"),
         records=tuple((Cell(run.title), *_run_cells(run, shows=True)) for run in runs),
         below=tuple(run.evidence or None for run in runs),
+        follows=_following(runs),
     )
+
+
+def _following(runs: Sequence[WorkRun]) -> str:
+    """The read set a list of ``runs`` is drawn again from while one has yet to end."""
+
+    return "run" if any(run.live for run in runs) else ""
 
 
 def _run_cells(run: WorkRun, *, shows: bool) -> tuple[Cell, ...]:
@@ -282,7 +293,10 @@ def _run_record(run: WorkRun, *, by_machine: bool, opens: bool, shows: bool) -> 
         # Read without the run's page, the playbook leads to the command it is run through.
         return (Cell(run.title, run.url if opens else command_url(run.kind)), *_run_cells(run, shows=shows))
     state, _asked, *rest = _run_cells(run, shows=shows)
-    return (Cell(when(run.created_at), run.url if opens else ""), machines_cell(run.evidence.hosts), state, *rest)
+    # Its playbook is the page's, so a preview is said beside when it was asked.
+    previewed = (Cell(str(PREVIEW.title), dot=True),) if run.preview else ()
+    asked = Cell(when(run.created_at), run.url if opens else "", parts=previewed)
+    return (asked, machines_cell(run.evidence.hosts), state, *rest)
 
 
 def machines_cell(hosts: Sequence[str]) -> Cell:

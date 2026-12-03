@@ -1,5 +1,6 @@
 """A page that lists automation runs shows their evidence only to a reader who
-may open Jobs. Every procedure here is a synthetic ``example.*`` one."""
+may open Jobs, and is drawn again while one of them has yet to end. Every
+procedure here is a synthetic ``example.*`` one."""
 
 from unittest import mock
 
@@ -7,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from hq.platform.application import roles
-from hq.platform.application.markup_testing import all_elements, within
+from hq.platform.application.markup_testing import all_elements, select, within
 from hq.platform.core import seeds
 from hq.platform.core.example_estate.automation import CACHE_FLUSH
 from hq.platform.core.example_estate.names import MACHINE
@@ -79,3 +80,55 @@ class RunEvidencePageTests(TestCase):
                 asker = self.owner.get_username()
                 self.assertNotIn(asker, " ".join(element.words for element in within(refused, "id", "runs")))
                 self.assertIn(asker, " ".join(element.words for element in within(allowed, "id", "runs")))
+
+    def test_a_list_of_runs_is_drawn_again_while_one_it_shows_has_yet_to_end(self):
+        from django.utils import timezone
+
+        from hq.domains.control_plane.models import OperationRequest
+
+        runs = OperationRequest.objects.filter(input__operation=CACHE_FLUSH, input__hosts=[MACHINE])
+        unended = OperationRequest.objects.filter(
+            state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
+        )
+        for page, url in (
+            ("machine", reverse("control_plane:machine", kwargs={"name": MACHINE})),
+            ("procedure", reverse("command", args=[f"automation.{CACHE_FLUSH}.run"])),
+        ):
+            with self.subTest(page=page):
+                unended.update(state=OperationRequest.State.CANCELLED, completed_at=timezone.now())
+                ended = self.page(self.owner, url)
+                self.assertTrue(_states(ended, "runs"))
+                self.assertFalse(
+                    [found for found in select(ended, "id", "runs") if "data-fragment-live" in found.attrs]
+                )
+
+                runs.filter(pk=runs.latest("created_at").pk).update(
+                    state=OperationRequest.State.QUEUED,
+                    completed_at=None,
+                    claimed_by="",
+                    claimed_at=None,
+                    lease_expires_at=None,
+                )
+                waiting = self.page(self.owner, url)
+                (section,) = select(waiting, "id", "runs")
+                self.assertEqual(section.attrs.get("data-fragment-live"), "run")
+
+    def test_a_playbook_s_runs_say_which_were_previews(self):
+        from hq.domains.control_plane.models import OperationRequest
+
+        runs = OperationRequest.objects.filter(input__operation=CACHE_FLUSH).order_by("-created_at", "-id")
+        previewed, ran = runs[:2]
+        for run, check in ((previewed, True), (ran, False)):
+            run.input = {**run.input, "check": check}
+            run.save(update_fields=["input"])
+
+        html = self.page(self.owner, reverse("command", args=[f"automation.{CACHE_FLUSH}.run"]))
+        rows = {
+            element.attrs["href"].rstrip("/").rsplit("/", 1)[-1]: next(
+                row.words for row in reversed(element.ancestors) if row.tag == "tr"
+            )
+            for element in within(html, "id", "runs")
+            if element.tag == "a" and "/runs/" in element.attrs.get("href", "")
+        }
+        self.assertIn("Preview", rows[str(previewed.pk)])
+        self.assertNotIn("Preview", rows[str(ran.pk)])
