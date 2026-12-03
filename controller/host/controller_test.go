@@ -808,11 +808,16 @@ func TestTheListenerReachesOnlyPublicAddressesAndTheEventsBridge(t *testing.T) {
 	}
 }
 
-// With no events connection there is no socket to hold, and no container.
+// With no events connection there is no socket to hold, and no container: the
+// listener stays until it is stopped.
 func TestAListenerWithNoEventsConnectionStartsNothing(t *testing.T) {
 	l := newLaunch(t)
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
 
-	l.run(t, Listen)
+	if err := l.controller.Run(stopped, Listen); err != nil {
+		t.Fatal(err)
+	}
 
 	if l.args != nil {
 		t.Errorf("a listener with nothing to hold started %v", l.args)
