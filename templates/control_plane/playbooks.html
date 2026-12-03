@@ -16,5 +16,5 @@ the catalog's or the scan's.
 {% include "partials/_problems.html" with problems=problems %}
 {% include "control_plane/_unadoptable.html" with scan=sources.pending only %}
 {% data_table rows %}
-{% if workers.rows %}{% data_table workers %}{% endif %}
+{% if workers.rows %}{% section workers.label %}{% data_table workers %}{% endsection %}{% endif %}
 {% endblock %}
