@@ -16,6 +16,7 @@
 /worker/public/404.html linguist-generated
 /worker/public/index.html linguist-generated
 /worker/src/generated/arrival.json linguist-generated
+/worker/src/generated/arrival.ts linguist-generated
 /worker/src/generated/deploy-tag linguist-generated
 /worker/src/generated/routes.json linguist-generated
 /worker/wrangler.jsonc linguist-generated

@@ -34,21 +34,16 @@
 // - A request is logged as its method, path and status alone, never a header
 //   or the body, and counted in Analytics Engine by its path and status alone.
 import routes from "./generated/routes.json";
-import { bearer, Hub, withinContract, type InboundEvent } from "./hub";
+import type { InboundArrival } from "./generated/arrival";
+import { bearer, Hub, withinContract } from "./hub";
 import { sameSecret, verify } from "./verify";
 
 export { Hub };
 
-type Route = (typeof routes.providers)[number];
+// Each route's provider is one the contract takes: both are derived from INBOUND.
+type Route = (typeof routes.providers)[number] & Pick<InboundArrival, "provider">;
 
-/** Where in an event's body its fact is (InboundSpec.facts). */
-interface Fact {
-  values: Record<string, string>;
-  about: string;
-  said_at: string[];
-}
-
-const ROUTES = new Map(routes.providers.map((route): [string, Route] => [route.path, route]));
+const ROUTES = new Map((routes.providers as Route[]).map((route): [string, Route] => [route.path, route]));
 
 /** The value at an RFC 6901 pointer, or undefined where the path ends. */
 function pointer(document: unknown, path: string): unknown {
@@ -70,9 +65,9 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
  * pointer, a value the body leaves empty left out. Nothing for an event with
  * no fact.
  */
-function told(route: Route, name: string, item: unknown): Pick<InboundEvent, "about" | "said_at" | "fact"> {
-  const facts: Record<string, Fact> = route.facts;
-  const fact = facts[name] ?? facts[name.split(".")[0] ?? ""];
+function told(route: Route, name: string, item: unknown): Pick<InboundArrival, "about" | "said_at" | "fact"> {
+  const facts = new Map(Object.entries(route.facts));
+  const fact = facts.get(name) ?? facts.get(name.split(".")[0] ?? "");
   if (!fact) return {};
   const at = (path: string) => text(pointer(item, path));
   return {
@@ -131,7 +126,7 @@ async function webhook(request: Request, env: Env, route: Route): Promise<Respon
   const received_at = new Date().toISOString();
   // Every event a verified request carries is sent, one HQ takes or not, so
   // a provider's test event or a new event type shows in HQ.
-  const events = sent.map((item: unknown, index): InboundEvent => {
+  const events = sent.map((item: unknown, index): InboundArrival => {
     const name = named ?? (text(pointer(item, route.event_pointer)) || route.unnamed_event);
     const action = route.action_pointer ? text(pointer(item, route.action_pointer)) : "";
     const event = action ? `${name}.${action}` : name;

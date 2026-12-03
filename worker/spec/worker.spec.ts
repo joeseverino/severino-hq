@@ -2,8 +2,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import arrival from "../src/generated/arrival.json";
+import type { InboundArrival } from "../src/generated/arrival";
 import routes from "../src/generated/routes.json";
-import { LAST_EVENT_ID, LOG_AGE_MS, LOG_EVENTS, type InboundEvent, type Logged, type Opening } from "../src/hub";
+import { LAST_EVENT_ID, LOG_AGE_MS, LOG_EVENTS, type Logged, type Opening } from "../src/hub";
 import pullRequest from "./fixtures/pull_request.opened.json";
 import ping from "./fixtures/ping.json";
 import push from "./fixtures/push.json";
@@ -22,7 +23,7 @@ interface Listener {
   /** The next event, under its id. */
   logged(): Promise<Logged>;
   /** The next event's names. */
-  next(): Promise<InboundEvent>;
+  next(): Promise<InboundArrival>;
 }
 
 const open: WebSocket[] = [];
@@ -366,9 +367,9 @@ describe("a listener's socket", () => {
 });
 
 /** Sends `event` through `hub` as the Worker does once it has verified it. */
-const broadcast = (event: InboundEvent, hub: HubStub = env.HUB.getByName("hub")) => hub.broadcast(event);
+const broadcast = (event: InboundArrival, hub: HubStub = env.HUB.getByName("hub")) => hub.broadcast(event);
 
-const named = (delivery_id: string, received_at = new Date().toISOString()): InboundEvent => ({
+const named = (delivery_id: string, received_at = new Date().toISOString()): InboundArrival => ({
   provider: "github_app",
   event: "push",
   subject: "example/hq",
