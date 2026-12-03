@@ -123,6 +123,34 @@ def _most_pages() -> int:
 
 # The widths HQ's browser gate reads, and a small phone's.
 _WIDTHS = (390, *WIDTHS)
+# About the demo floats in the bottom left corner, over some of the page at
+# almost every scroll stop; what it promises is to leave none of it there.
+# Read at the page's end: the room below the content, against the room the
+# chip and its inset take (from its top down), and each control still under
+# it. The content is every part of the body in the page's flow but the
+# chip's own footer.
+_ABOUT_AT_THE_END = """() => {
+  scrollTo(0, document.documentElement.scrollHeight);
+  const chip = document.querySelector('.demo-about');
+  const c = chip.getBoundingClientRect();
+  const parts = [...document.body.children].filter((el) =>
+    !el.matches('.demo-foot, dialog, script') && el.checkVisibility()
+    && !['fixed', 'absolute'].includes(getComputedStyle(el).position));
+  const contentEnd = Math.max(...parts.map((el) => el.getBoundingClientRect().bottom));
+  const covered = [...document.querySelectorAll(
+    "a[href], button, summary, select, textarea, input:not([type=hidden]), [tabindex]:not([tabindex='-1'])"
+  )].filter((el) => !chip.contains(el) && !el.closest('dialog') && el.checkVisibility()).filter((el) => {
+    const r = el.getBoundingClientRect();
+    return Math.min(c.right, r.right) - Math.max(c.left, r.left) >= 1
+      && Math.min(c.bottom, r.bottom) - Math.max(c.top, r.top) >= 1;
+  }).map((el) => {
+    const said = (el.textContent || el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+    return `${el.tagName.toLowerCase()} ${said.slice(0, 40)}`;
+  });
+  const room = innerHeight - contentEnd, needed = innerHeight - c.top;
+  scrollTo(0, 0);
+  return {room, needed, covered: covered.slice(0, 10)};
+}"""
 
 
 def sample(site: Path = OUT) -> list[str]:
@@ -595,8 +623,7 @@ class DemoSiteTests(unittest.TestCase):
         # The day it was saved, written the way HQ writes a day.
         self.assertRegex(about.group(0), r'saved <time datetime="[^"]+" title="[^"]+">[^<]+</time>')
 
-    def test_about_this_demo_ends_the_page_and_opens_by_keyboard(self):
-        # In the flow after the content, so it never sits over any of it.
+    def test_about_this_demo_stays_in_the_corner_and_opens_by_keyboard(self):
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as playwright:
@@ -606,11 +633,36 @@ class DemoSiteTests(unittest.TestCase):
                 page.goto(self.origin + "/", wait_until="load")
                 with self.subTest(width=width):
                     control = page.get_by_role("link", name="About the demo")
-                    control.scroll_into_view_if_needed()
-                    box = control.bounding_box()
-                    content = page.locator("#content").bounding_box()
-                    self.assertGreaterEqual(box["y"], content["y"] + content["height"], "it comes after the content")
+                    for stop in (
+                        "0",
+                        "document.documentElement.scrollHeight / 2",
+                        "document.documentElement.scrollHeight",
+                    ):
+                        page.evaluate(f"window.scrollTo(0, {stop})")
+                        self.assertTrue(control.is_visible())
+                        box = control.bounding_box()
+                        self.assertLess(box["x"] + box["width"], width / 2, f"it sits on the left at {stop}")
+                        self.assertGreater(box["y"], 700 / 2, f"it sits at the bottom at {stop}")
+                        self.assertLessEqual(box["y"] + box["height"], 700, f"it is on screen at {stop}")
                     self._assert_opens_and_closes(page, control)
+                page.close()
+            browser.close()
+
+    def test_about_this_demo_leaves_no_control_under_it(self):
+        # Pages with controls along their left edge and at their foot: a
+        # list's tick boxes and pages, the dashboard's calendar.
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as playwright:
+            browser = _engine(playwright).launch()
+            for width in _WIDTHS:
+                page = browser.new_page(viewport={"width": width, "height": 700})
+                for path in ("/", "/infrastructure/containers/", "/action-items/"):
+                    page.goto(self.origin + path, wait_until="load")
+                    with self.subTest(path=path, width=width):
+                        end = page.evaluate(_ABOUT_AT_THE_END)
+                        self.assertGreaterEqual(end["room"], end["needed"], "the page ends with room for it")
+                        self.assertEqual(end["covered"], [], "no control is under it at the page's end")
                 page.close()
             browser.close()
 
