@@ -620,10 +620,14 @@ nothing. `hq-host deploy`:
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
 
-A failure from step 6 on puts back the previous image, tree and units, then
-restarts what was held, what starts a controller pass last. A unit that was not active before the deploy is not
-started by it. A failure of that rollback ends the deploy with a status of its
-own, so its deployment says production's state is unknown.
+A failure from step 6 on puts back the previous image, tree and unit files,
+restarts HQ on them, then applies the previous tree's whole setup: it enables
+and starts every unit that release ships, those the failed setup disabled and
+those stopped with HQ (`PartOf=`) among them, retires each unit the failed
+release added, and starts what starts a controller pass last. When HQ does
+not come back, only what step 6 stopped is started again. A failure of that
+rollback ends the deploy with a status of its own, so its deployment says
+production's state is unknown.
 
 ### After a release
 

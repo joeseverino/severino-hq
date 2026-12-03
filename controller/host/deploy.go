@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,7 +180,8 @@ func (d *Deployer) Deploy(ctx context.Context, image string, credentials io.Read
 // replaces the root-owned tree with the image's and installs the image's web
 // unit before restarting HQ, so HQ comes up as the new release defines it;
 // once HQ is healthy it installs the rest. If any of it fails, the previous
-// image, tree and units are put back and HQ restarted on them.
+// image, tree and units are put back, HQ restarted on them and the host set
+// up as the previous release sets it up.
 func (d *Deployer) Release(ctx context.Context, image string) (err error) {
 	image, err = d.Source.Deployable(image)
 	if err != nil {
@@ -395,11 +397,15 @@ func (d *Deployer) keep(ctx context.Context, image string) (*undo, error) {
 	return &undo{image: image, tree: tree, data: data, units: units}, nil
 }
 
-// rollBack puts the host back as kept recorded it and restarts HQ on it.
+// rollBack puts the host back as kept recorded it, restarts HQ on it, then
+// sets the host up as the kept release does: the failed release's setup may
+// have stopped and disabled units the kept one ships, and HQ's restart stops
+// each unit PartOf it, which nothing else starts again.
 func (d *Deployer) rollBack(kept *undo, held []string) error {
 	ctx := context.Background()
 	fmt.Fprintf(d.Out, "Restoring %s.\n", kept.image)
-	errs := []error{d.Record(kept.image), d.restoreTree(kept.tree), d.putUnits(kept.units), d.run(ctx, "systemctl", "daemon-reload")}
+	restored, err := d.unitsToRestore(kept.units)
+	errs := []error{err, d.Record(kept.image), d.restoreTree(kept.tree), d.putUnits(restored), d.run(ctx, "systemctl", "daemon-reload")}
 	// The previous image knows only the schema it was built with, so the
 	// database goes back first; an error here leaves HQ stopped, not running
 	// on a schema it cannot read.
@@ -408,8 +414,38 @@ func (d *Deployer) rollBack(kept *undo, held []string) error {
 	} else {
 		errs = append(errs, d.run(ctx, "systemctl", "restart", hostcore.WebUnit))
 	}
-	d.restart(held)
-	return errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil {
+		d.restart(held)
+		return err
+	}
+	// The kept setup starts the held units with the rest.
+	runner, err := pinnedRunner(d.Lib)
+	if err == nil {
+		err = d.Setup(ctx, runner, d.Lib)
+	}
+	if err != nil {
+		d.restart(held)
+		return fmt.Errorf("HQ runs the previous release, and its setup failed: %w", err)
+	}
+	return nil
+}
+
+// unitsToRestore is kept with each unit the failed release added, as it is
+// now: the kept release's setup stops, disables and removes it as a unit it
+// does not ship, which removing its file alone would leave running. A drop-in
+// the failed release added goes, since no setup removes one.
+func (d *Deployer) unitsToRestore(kept unitFiles) (unitFiles, error) {
+	now, err := d.installedUnits()
+	if err != nil {
+		return kept, err
+	}
+	restored := maps.Clone(kept)
+	for name, data := range now {
+		if _, ok := restored[name]; !ok && !strings.Contains(name, "/") {
+			restored[name] = data
+		}
+	}
+	return restored, nil
 }
 
 // restoreSchema puts back the database the failed release's release phase
