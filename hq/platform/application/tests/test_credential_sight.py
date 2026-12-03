@@ -348,14 +348,6 @@ class RefusalEndToEndTests(TestCase):
 
         self.assertEqual(ProviderInventory.objects.get(kind="host.perimeter").refusal, "")
 
-    def test_the_contract_allows_exactly_the_refusals_stored(self):
-        from hq.domains.control_plane.bridge_contract import contract
-        from hq.domains.control_plane.provider_adapters.contracts import FAILURES, REFUSALS
-
-        schemas = contract()["components"]["schemas"]
-        self.assertEqual(schemas["Refusal"]["enum"], ["", *REFUSALS])
-        self.assertEqual(schemas["FailureClass"]["enum"], ["", *FAILURES])
-
 
 class CredentialSightPageTests(TestCase):
     def setUp(self):

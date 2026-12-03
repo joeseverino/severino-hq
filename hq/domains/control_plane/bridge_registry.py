@@ -20,18 +20,18 @@ from hq.platform.application.json_schemas import json_schema, json_schemas
 from hq.platform.application.ui import ended
 lazy from hq.domains.jobs.models import ANSWERED_STATES
 lazy from hq.platform.application.cadence import swept
-lazy from hq.platform.application.inbound_events import CHANNEL_EVERY
+lazy from hq.platform.application.inbound_events import CHANNEL_EVERY, INBOUND_PROVIDER
+lazy from hq.platform.application.sweep import READING_PART
 lazy from hq.platform.application.sweep_verdict import SweepStep
 
 from . import connection_shapes, provider_spec
+from .bridge_names import FAILURE_CLASS, REFUSAL, Enumeration
 from .connection_kinds import SHAPES
 from .observations import OBSERVATIONS
 from .observations.contract import schema_nodes
-from .provider_adapters import ADMITTED, CONNECTIONS, INBOUND
-from .provider_adapters.contracts import FAILURES, REFUSALS
+from .provider_adapters import ADMITTED, CONNECTIONS
 from .provider_spec import ConnectionShape, Setting, SharedValue
 from .providers import STORED_KINDS
-from .reading_parts import parts_of
 lazy from .models import InboundSource
 
 REFERENCE = "#/components/schemas/"
@@ -90,6 +90,12 @@ def _enumeration(description: str, values: Iterable[str], prefix: str, *, blank:
     return _enum(description, listed, [(prefix + go_name(value)) if value else blank for value in listed])
 
 
+def _held(enumeration: Enumeration) -> dict[str, Any]:
+    """An enumeration a message's member is held to, as its component."""
+
+    return _enumeration(enumeration.description, enumeration.values(), enumeration.prefix, blank=enumeration.blank)
+
+
 def swept_kinds() -> list[str]:
     """Every kind a controller reads in a sweep (``cadence.swept``)."""
 
@@ -98,7 +104,6 @@ def swept_kinds() -> list[str]:
 
 def _enumerations() -> dict[str, dict[str, Any]]:
     kinds = sorted(STORED_KINDS)
-    parts = sorted({part for kind in kinds for part in parts_of(kind)})
     return {
         "ResourceKind": _enumeration(
             "Every kind of resource or reading HQ's provider registry declares.",
@@ -115,30 +120,14 @@ def _enumerations() -> dict[str, dict[str, Any]]:
             SweepStep,
             "SweepStep",
         ),
-        "Refusal": _enumeration(
-            "Why a provider refused a read: the credential itself, or one permission "
-            "it lacks. Empty when the reason is unclassified.",
-            ("", *REFUSALS),
-            "Refusal",
-            blank="RefusalUnclassified",
-        ),
-        "FailureClass": _enumeration(
-            "Why a read got no usable answer: refused, the wrong service answered, or "
-            "nothing answered. Empty when unclassified.",
-            ("", *FAILURES),
-            "FailureClass",
-            blank="FailureClassUnclassified",
-        ),
+        "Refusal": _held(REFUSAL),
+        "FailureClass": _held(FAILURE_CLASS),
         "ConnectionProvider": _enumeration(
             "A connection provider HQ's registry declares: what a credential is for.",
             sorted(CONNECTIONS),
             "ConnectionProvider",
         ),
-        "InboundProvider": _enumeration(
-            "A provider whose events HQ takes, as an admitted module's INBOUND declares it.",
-            sorted(INBOUND),
-            "InboundProvider",
-        ),
+        "InboundProvider": _held(INBOUND_PROVIDER),
         "InboundSource": _enumeration(
             "Who was told an event happened: the listener on the Worker's socket, or HQ's own host jobs.",
             InboundSource.values,
@@ -149,13 +138,7 @@ def _enumerations() -> dict[str, dict[str, Any]]:
             (state.value for state in ANSWERED_STATES),
             "JobState",
         ),
-        "ReadingPartName": _enumeration(
-            "A part a reading is read in, as HQ's registry declares them; empty for "
-            "the whole reading. HQ stores a refusal only for a part the kind declares.",
-            parts,
-            "Part",
-            blank="PartWhole",
-        ),
+        "ReadingPartName": _held(READING_PART),
     }
 
 

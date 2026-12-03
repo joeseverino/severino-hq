@@ -12,7 +12,7 @@ from typing import Annotated, Any, NotRequired, Required, TypedDict
 
 from pydantic import Field
 
-from hq.domains.control_plane.bridge_names import FailureClass, Refusal, among
+from hq.domains.control_plane.bridge_names import Enumeration, FailureClass, Refusal
 from hq.platform.application.json_schemas import MESSAGE, POINTER
 from hq.platform.core import bindings
 from hq.platform.core.database import serialized
@@ -130,7 +130,14 @@ def _adoptable_kinds() -> tuple[str, ...]:
 
 # Filed under the registry's component of the name, which ``bridge_names``
 # cannot import beneath the registry.
-type ReadingPartName = Annotated[str, among({part for kind in STORED_KINDS for part in parts_of(kind)})]
+READING_PART = Enumeration(
+    "A part a reading is read in, as HQ's registry declares them; empty for the whole reading. HQ stores a "
+    "refusal only for a part the kind declares.",
+    lambda: sorted({part for kind in STORED_KINDS for part in parts_of(kind)}),
+    "Part",
+    blank="PartWhole",
+)
+type ReadingPartName = Annotated[str, READING_PART]
 
 
 @MESSAGE

@@ -13,10 +13,10 @@ from functools import reduce
 from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
-from django.utils.text import capfirst, get_text_list
-from pydantic import AfterValidator, BaseModel, Field, WithJsonSchema, with_config
-from pydantic_core import PydanticCustomError
+from django.utils.text import capfirst
+from pydantic import BaseModel, Field, WithJsonSchema, with_config
 
+from hq.domains.control_plane.bridge_names import Enumeration
 from hq.domains.control_plane.models import InboundEvent, InboundSource, told_fact
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
 lazy from hq.domains.control_plane import inbound_worker
@@ -52,15 +52,13 @@ CHANNEL_EVERY = timedelta(minutes=5)
 SILENT_AFTER = 2 * CHANNEL_EVERY
 
 
-def _inbound(provider: str) -> str:
-    if provider not in INBOUND:
-        expected = get_text_list([f"'{name}'" for name in sorted(INBOUND)], "or")
-        raise PydanticCustomError("enum", "Input should be {expected}", {"expected": expected})
-    return provider
-
-
 # A provider whose events HQ takes, the registry's component of that name.
-type InboundProvider = Annotated[str, AfterValidator(_inbound)]
+INBOUND_PROVIDER = Enumeration(
+    "A provider whose events HQ takes, as an admitted module's INBOUND declares it.",
+    lambda: sorted(INBOUND),
+    "InboundProvider",
+)
+type InboundProvider = Annotated[str, INBOUND_PROVIDER]
 
 
 @with_config(extra="forbid")
@@ -107,7 +105,6 @@ class InboundBatch(TypedDict):
             ),
         ]
     ]
-
 
 
 def unheard(source: InboundSource) -> WorkerState:
