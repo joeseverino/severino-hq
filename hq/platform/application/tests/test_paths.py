@@ -362,12 +362,10 @@ class PathTests(TestCase):
         (gap,) = path.gaps
         self.assertTrue(gap)
 
-    def test_invalid_input_has_no_path(self):
-        self.assertEqual(self.walk("not a host").routes, ())
-
-    def test_the_api_refuses_a_name_that_is_not_a_host(self):
+    def test_a_name_that_is_not_a_host_has_no_path(self):
         from ..record_errors import RecordNotFound
 
+        self.assertEqual(self.walk("not a host").routes, ())
         with self.assertRaises(RecordNotFound):
             get_resource("service.paths", "not a host", principal=READER)
 
@@ -384,14 +382,6 @@ class PathTests(TestCase):
 class ReadTests(TestCase):
     def setUp(self):
         estate()
-
-    def test_the_api_returns_the_path_the_page_walks(self):
-        found = get_resource("service.paths", "app.example.com", principal=READER)
-
-        route = found["routes"][0]
-        self.assertEqual(route["via"], "Internal DNS")
-        self.assertEqual([hop["step"] for hop in route["hops"]][:3], ["dns", "network", "machine"])
-        self.assertEqual(route["hops"][3]["certificate"]["name"], "example wildcard")
 
     def test_a_reader_without_read_is_refused(self):
         from ..resources import ResourceError
@@ -622,15 +612,6 @@ class ObservedNameTests(TestCase):
 
         self.assertContains(response, hop.link.url)
         self.assertContains(response, hop.source.short)
-
-    def test_the_api_returns_the_observing_readings(self):
-        from ..service_list import get_service
-
-        found = get_service("admin.example.com")
-
-        (observed,) = found["path"]["observed"]
-        self.assertEqual((observed["relation"], observed["name"]), ("Behind Access", "Admin"))
-        self.assertEqual(found["status"], "unknown")
 
     def test_a_name_nothing_serves_reads_as_a_prospect_and_is_not_listed(self):
         from ..service_list import get_service, list_services

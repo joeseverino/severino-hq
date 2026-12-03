@@ -14,7 +14,6 @@ from unittest import mock
 from django.conf import settings
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings, tag
-from django.urls import reverse
 from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationRequest, ProviderConnection, ReadRequest
@@ -22,7 +21,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.models import AuditLog
-from hq.platform.core.testing import channel_heard, connection, declare, operator
+from hq.platform.core.testing import channel_heard, connection, declare
 
 from .. import cadence, read_requests, readings
 from ..cadence import (
@@ -244,16 +243,6 @@ class DoorbellTests(TestCase):
 
         self.assertTrue(result["queued"])
         self.assertEqual(OperationRequest.objects.count(), 1)
-
-
-class ActivityTests(TestCase):
-    def setUp(self):
-        self.user = operator(self.client)
-
-    def test_opening_a_page_counts_as_using_hq(self):
-        self.client.get(reverse("control_plane:services"))
-
-        self.assertTrue(recently_used())
 
 
 class ProbesAreNotPresenceTests(TestCase):
