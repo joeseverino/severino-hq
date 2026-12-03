@@ -702,10 +702,12 @@ def runs(
     _asked(first, server, person, timedelta(days=1), _reported(PREVIEWED), approver=approver, check=True)
     if others:
         _asked(others[0], read_on, person, timedelta(hours=5), _reported(REPORTED), approver=approver)
-    # Now: one run working on the server, one waiting.
+    # Now: one run working on the server, one waiting. Both are the operator's
+    # own: a run an agent asked for and a person approved stands on its card
+    # until its outcome has been shown, which a saved copy never ends.
     _asked(first, server, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
     if len(others) > 1:
-        _asked(others[1], waiting_on, agent, timedelta(minutes=1), lambda _run: None, approver=approver)
+        _asked(others[1], waiting_on, person, timedelta(minutes=1), lambda _run: None, approver=approver)
     changes = [manifest for manifest in supplied if manifest.effect.changes]
     if changes:
         _held(changes[-1], server, agent, owner)

@@ -40,7 +40,8 @@ after it is seeded and before a page is saved, through the capabilities and
 controller reports HQ's own pages use. It:
 
 - adopts the commit a later Refresh reads;
-- declines the agent's held requests except its DNS change;
+- declines the agent's held requests except its DNS change, and approves the
+  owner's laptop for the assistant that calls from it;
 - lets the worker finish the run it holds and what waits, and runs again each
   playbook whose newest run did not finish, each run reporting the tasks and
   taking the time its playbook's runs in the estate do (`ENDS_WELL` in
@@ -69,9 +70,9 @@ rule gives it: two image updates, an image run by tag alone, a certificate to
 renew, the site's Worker still on workers.dev, the GitHub App's installation
 without the apps repository and the deployments write, the edge's disabled
 package source and the security upgrades it waits on; and, in
-`first_glance.py`, the agent's held DNS change and the owner's laptop the
-agent waits on. A build whose queue holds anything else, or lacks one of
-these, stops, so a finding the estate raises shows in the demo once its
+`first_glance.py`, the agent's held DNS change, the one request the
+dashboard opens with. A build whose queue holds anything else, or lacks one
+of these, stops, so a finding the estate raises shows in the demo once its
 declaration sits beside its records.
 
 History stays: a failed run is still in Jobs and on its machine. Only the showcase and standard sets
