@@ -26,10 +26,16 @@
         find /etc/systemd/system -mindepth 1 -maxdepth 1 -name '*.d' -type d -empty -delete
       changed_when: true
 
+    # Only what a release makes: the web's containers by name, every other by
+    # the label hq-host gives its runs' (controller/host/runs.go), and the
+    # volumes by their compose project, `severino-hq_`. Docker reads a name
+    # filter as a pattern found anywhere in the name, so it is anchored: the
+    # other drills' containers and volumes run beside this one.
     - name: Remove HQ's containers and volumes
       ansible.builtin.shell: |
-        docker ps --all --quiet --filter name=severino-hq | xargs -r docker rm --force
-        docker volume ls --quiet --filter name=severino-hq | xargs -r docker volume rm --force
+        docker rm --force severino-hq severino-hq-release >/dev/null
+        docker ps --all --quiet --filter label=severino-hq.run | xargs -r docker rm --force
+        docker volume ls --quiet --filter name=^severino-hq_ | xargs -r docker volume rm --force
       changed_when: true
 
     - name: Remove what they wrote
