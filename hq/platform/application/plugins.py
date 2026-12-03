@@ -783,8 +783,9 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
     return tuple(sorted(entries, key=order))
 
 
-def plugin_attention_items() -> tuple[dict[str, Any], ...]:
-    """What every installed extension believes needs a decision now.
+def plugin_attention_items(source_id: str | None = None) -> tuple[dict[str, Any], ...]:
+    """What every installed extension believes needs a decision now, or the
+    one ``source_id`` names, which asks no other extension.
 
     Extensions only: the SDK surface a composing extension renders its siblings
     with; HQ's own dashboard calls ``application.domains.domain_attention_items``.
@@ -800,6 +801,7 @@ def plugin_attention_items() -> tuple[dict[str, Any], ...]:
         for entry in gather_attention(
             (plugin.id, plugin.name, integration.attention, plugin.mcp_read_capabilities)
             for plugin, integration in installed_integrations()
+            if source_id in (None, plugin.id)
         )
         if not entry["finding"].notice
     )

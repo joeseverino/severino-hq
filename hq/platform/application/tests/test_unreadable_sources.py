@@ -89,6 +89,14 @@ class UnreadableSiblingTests(SimpleTestCase):
         self.assertEqual(by_source["example.broken"].severity, "attention")
         self.assertEqual(by_source["example.broken"].said, "Example broken could not be read")
 
+    def test_one_sources_attention_asks_no_other_source(self):
+        self.installed(PluginIntegration(attention=lambda: (GOOD_ITEM,)), PluginIntegration(attention=broken))
+
+        with self.assertNoLogs(LOGGER, "ERROR"):
+            gathered = plugins.plugin_attention_items("example.good")
+
+        self.assertEqual([entry["finding"] for entry in gathered], [GOOD_ITEM])
+
     def test_an_item_with_a_status_outside_the_vocabulary_is_its_sources_failure(self):
         by_source = self.attention(lambda: (SimpleNamespace(status="urgent"),))
 
