@@ -1022,6 +1022,8 @@ panel opens over the page, so nothing on the line moves.
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
 `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
+`until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
+to hear, when the page asks for it again (an ask's `Standing.left`).
 
 ### muted
 
@@ -1074,7 +1076,14 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
-line in the gap beneath the head, as wide as the head, cut there and whole in its title.
+line in the gap beneath the head, as wide as the head, cut there and whole in its title. Beside a
+section's heading (a queue's Refresh) it says it on its button's line, before the button.
+
+**A wait ends.** A read asked of the controller waits as long as a read request lives
+(`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
+itself again then (`data-fragment-until`), and a read nobody answered by it stands failed, saying
+who did not answer, until it is asked again or the controller's next read settles it. A failure whose
+work has a page of its own (`Standing.url`) links its sentence there. Nothing counts up for good.
 
 Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
 the work's capability, stores the ask and answers at once with the page it was pressed on, which

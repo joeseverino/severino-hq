@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
+from math import ceil
 from typing import Annotated, Any, ClassVar, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -65,6 +66,8 @@ SHOW_NEWER = "Show the reading"
 UNSTATED = Quoted("")
 # What a saved change says of when it reaches the live system.
 APPLIES_SHORTLY = "HQ applies it shortly."
+# Where a read nobody took is looked into: the controller's own page.
+CONTROLLER_PAGE = "control_plane:controller"
 
 
 class StandingAnswer(TypedDict):
@@ -112,6 +115,9 @@ class Standing:
     # What its author said of how it ended (a playbook's failed task), as
     # written: beside ``note``, never in it.
     stated: Quoted = UNSTATED
+    # When it stops standing as it does with no change anyone hears of: the
+    # end of a read's wait, past which nobody answering is a failure.
+    until: datetime | None = None
 
     def __post_init__(self) -> None:
         # Every caller says how its work stands through here, so a sentence
@@ -145,6 +151,12 @@ class Standing:
         if self.since is None:
             return 0
         return max(0, int((clock() - self.since).total_seconds()))
+
+    @property
+    def left(self) -> int | None:
+        """Whole seconds until ``until``, where it is set; the page asks again then."""
+
+        return None if self.until is None else max(1, ceil((self.until - clock()).total_seconds()))
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:
@@ -455,11 +467,11 @@ _ASKED = "asks.read_now"
 
 
 def _asked() -> list[tuple[str, str, datetime]]:
-    """Every read a person asked for that may still be answered, read once
-    for every control a page draws."""
+    """Every read a person asked for that the controller's sweep has not
+    settled, read once for every control a page draws: one past its wait
+    stands failed until then, or until it is asked again."""
 
-    since = timezone.now() - read_request_lifetime()
-    found = ReadRequest.objects.filter(subject="", requested_at__gte=since)
+    found = ReadRequest.objects.filter(subject="")
     return list(found.values_list("connection_ref", "kind", "requested_at"))
 
 
@@ -470,11 +482,12 @@ def _untried(asked: datetime) -> Standing:
     elsewhere are no controller of this HQ's (``WorkerStanding.here``)."""
 
     controller = cadence.controller_standing()
+    until = asked + read_request_lifetime()
     if controller.here and controller.seen_at is not None and controller.seen_at > asked:
-        return Standing(RUNNING, REFRESHING, since=asked)
+        return Standing(RUNNING, REFRESHING, since=asked, until=until)
     if untaken := controller.cannot("refresh"):
-        return Standing(FAILED, untaken, since=asked)
-    return Standing(QUEUED, REFRESHING, since=asked)
+        return Standing(FAILED, untaken, since=asked, url=reverse(CONTROLLER_PAGE))
+    return Standing(QUEUED, REFRESHING, since=asked, until=until)
 
 
 def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "") -> Standing:
@@ -491,8 +504,9 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
         if timezone.now() - asked > read_request_lifetime():
             return Standing(
                 FAILED,
-                f"No answer within {Span(read_request_lifetime())}.",
+                f"The controller did not answer within {Span(read_request_lifetime())}.",
                 since=asked,
+                url=reverse(CONTROLLER_PAGE),
             )
         return _untried(asked)
     snapshots = [

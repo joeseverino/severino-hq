@@ -17,6 +17,9 @@
 //   data-fragment-live="<set>" asked again when a change to the read set it
 //                             is drawn from commits, for as long as the
 //                             server keeps drawing the attribute
+//   data-fragment-until="<s>" beside it: asked again too once that many
+//                             seconds pass, when it reads otherwise with no
+//                             change to hear (a read nobody answered)
 //   data-fragment-part="<k>"  inside a region: parts are swapped one by one,
 //                             and only those that changed
 //   data-fragment-links       links and forms inside the region that lead to
@@ -483,6 +486,7 @@ const hqFragment = (() => {
   const announce = (roots) => {
     roots.forEach((root) => {
       if (!root.isConnected) return;
+      expire(root);
       root.dispatchEvent(new CustomEvent("hq:fragment", { bubbles: true }));
     });
     listen();
@@ -711,6 +715,25 @@ const hqFragment = (() => {
     else quiet();
   });
 
+  // A live region that reads otherwise at a moment of its own, with nothing
+  // to hear then, is asked again at that moment, on the one loop.
+  const timed = new WeakSet();
+  const expire = (root) => {
+    within(root, "[data-fragment-live][data-fragment-until]").forEach((region) => {
+      if (timed.has(region)) return;
+      timed.add(region);
+      hqEvery(
+        () => {
+          if (region.isConnected && region.matches("[data-fragment-live]")) {
+            swap(region, { renew: false, gone: true }).catch(() => {});
+          }
+          return false;
+        },
+        { ms: Number(region.dataset.fragmentUntil) * 1000 },
+      );
+    });
+  };
+
   // Placeholders: fetched once, when somebody could be reading them. One
   // inside a closed disclosure or dialog waits for it to open. An empty
   // answer leaves nothing behind.
@@ -913,6 +936,7 @@ const hqFragment = (() => {
   };
 
   reveal(document);
+  expire(document.documentElement);
   listen();
   // Only the page as drawn: an answer to the form is drawn with it again
   // while a reading is still due, and sending it then would ask forever.
