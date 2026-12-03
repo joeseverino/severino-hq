@@ -253,6 +253,14 @@ class WorkerStanding:
 
         return self.here and not self.silent
 
+    @property
+    def absent(self) -> bool:
+        """Whether work asked of it now would wait: ``cannot``'s question,
+        asked without wording how late it is, so it holds until it next
+        changes and never only until the wording does."""
+
+        return self.seen_at is None or not self.takes_reads
+
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
         a refusal says ("Cannot refresh: no controller reports to this HQ."),
@@ -262,12 +270,9 @@ class WorkerStanding:
         reports. The one wording of an absent or late worker, whichever
         worker it is."""
 
-        if self.seen_at is None or not self.here:
-            late = worded("")
-        elif self.silent:
-            late = worded(Span(since(self.seen_at)))
-        else:
+        if not self.absent:
             return worded("")
+        late = worded(Span(since(self.seen_at)) if self.seen_at is not None and self.here else "")
         if not doing:
             return worded(
                 f"Starts when a {self.named} reports; {late} since one last did."
