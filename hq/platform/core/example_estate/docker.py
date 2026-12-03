@@ -244,25 +244,38 @@ def _network():
     )
 
 
+# The letters GitHub draws an advisory's id from.
+_GHSA = "23456789cfghjmpqrvwx"
+
+
+def _ghsa(name):
+    """A stable advisory id for ``name``, in GitHub's form."""
+
+    drawn = "".join(
+        _GHSA[int(pair, 16) % len(_GHSA)] for pair in (hexed("ghsa", name)[i : i + 2] for i in range(0, 24, 2))
+    )
+    return f"GHSA-{drawn[:4]}-{drawn[4:8]}-{drawn[8:]}"
+
+
 def _advisory(name, vulnerable, patched=""):
     return {
-        "id": f"GHSA-example-{name}",
+        "id": _ghsa(name),
         "severity": "high",
-        "summary": f"Example advisory against {name}",
-        "url": f"https://github.com/advisories/GHSA-example-{name}",
+        "summary": f"Denial of service through crafted requests in {name}",
+        "url": f"https://github.com/advisories/{_ghsa(name)}",
         "vulnerabilities": [[vulnerable, patched]],
     }
 
 
 def _package_finding(name, severity, fixed=()):
     return {
-        "id": f"GHSA-example-{name}",
+        "id": _ghsa(name),
         "package": "openssl",
         "installed": "3.3.2-r1",
         "fixed": list(fixed),
         "severity": severity,
-        "summary": f"Example package finding {name}",
-        "url": f"https://github.com/advisories/GHSA-example-{name}",
+        "summary": "Out-of-bounds read in X.509 name checks",
+        "url": f"https://github.com/advisories/{_ghsa(name)}",
     }
 
 

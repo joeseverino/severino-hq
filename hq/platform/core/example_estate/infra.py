@@ -16,12 +16,14 @@ from hq.domains.control_plane.models import (
 )
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.glance import MACHINE_KIND as MACHINE_TELEMETRY, WEATHER_KIND
+from hq.domains.control_plane.observations.public_registry import IMAGE_KIND, UPSTREAM_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
 from hq.domains.control_plane.observations.tailscale import EXIT_ROUTES
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import cadence
 from hq.platform.application.certificate_renewal import DUE as RENEWAL_DUE
 from hq.platform.application.conditions import READY
+from hq.platform.application.images import ImageRef
 from hq.platform.application.inventory import keep, keep_stated
 from hq.platform.application.outbound_work import reader_of
 from hq.platform.application.references import Kind
@@ -61,6 +63,7 @@ from .names import (
     TAILSCALE,
     ZONE,
     container_id,
+    digest,
     iso,
     magic_dns,
     node_id,
@@ -283,6 +286,7 @@ LEFT_ON_PURPOSE = (
 )
 # What the edge machine runs, and the names its Caddy hands to it or answers itself.
 EDGE_CONTAINER = "uptime-kuma"
+EDGE_IMAGE, EDGE_TAG = "louislam/uptime-kuma", "1.23.16"
 EDGE_NAMES = (f"uptime.{ZONE}", f"health.{ZONE}")
 
 
@@ -340,12 +344,38 @@ def edge():
             "host": EDGE,
             "host_address": address,
             "connection_ref": PORTAINER,
-            "image": "louislam/uptime-kuma:1.23.16",
+            "image": f"{EDGE_IMAGE}:{EDGE_TAG}",
             "state": "running",
             "status": "Up 3 days",
             "ports": [3001],
             "network_mode": "bridge",
             "portainer_managed": False,
+        },
+    )
+    # Its image as its registry publishes it, and its source's releases and
+    # advisories, read with the rest.
+    source = "https://github.com/louislam/uptime-kuma"
+    _appended(
+        IMAGE_KIND,
+        {
+            "image": ImageRef.parse(EDGE_IMAGE).name,
+            "tags": [EDGE_TAG],
+            "digests": {EDGE_TAG: digest(EDGE_IMAGE, EDGE_TAG)},
+            "source": source,
+            "version": EDGE_TAG,
+            "read_at": stamp(timedelta(hours=3)),
+        },
+    )
+    _appended(
+        UPSTREAM_KIND,
+        {
+            "repository": source.removeprefix("https://github.com/"),
+            "url": source,
+            "releases": [
+                {"tag": EDGE_TAG, "url": f"{source}/releases/tag/{EDGE_TAG}", "published_at": stamp(timedelta(days=40))}
+            ],
+            "advisories": [],
+            "read_at": stamp(timedelta(hours=3)),
         },
     )
     _appended("adguard.rewrite", *({"connection_ref": ADGUARD, "domain": name, "answer": address} for name in routes))
@@ -354,11 +384,11 @@ def edge():
     stated_health(
         EDGE,
         journal_errors=3,
-        journal_errors_by_unit={"example-agent-update.service": 3},
-        units_failed=["example-agent-update.service"],
+        journal_errors_by_unit={"node-agent-update.service": 3},
+        units_failed=["node-agent-update.service"],
         upgrades_waiting=14,
         security_upgrades=5,
-        sources_disabled=["example-agent.sources.disabled"],
+        sources_disabled=["node-agent.sources.disabled"],
     )
 
 

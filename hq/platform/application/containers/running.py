@@ -376,10 +376,11 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return CURRENT
 
     @property
-    def reading(self) -> Freshness:
-        """Its registry reading's age, judged by how often an image is read."""
+    def reading(self) -> Freshness | None:
+        """Its registry reading's age, judged by how often an image is read;
+        None for an image built on its host, which no registry publishes."""
 
-        return freshness(IMAGE_KIND, self.read_at)
+        return None if self.built_here else freshness(IMAGE_KIND, self.read_at)
 
     @property
     def newest(self) -> bool:

@@ -74,6 +74,8 @@ class ImageStandingWords:
             return ended(f"Critical or high. {self.latest} fixes {them}")
         if self.awaiting_read:
             return self.unread or "HQ has not read its source's advisories yet."
+        if not self.checkable and self.built_here:
+            return "Built on its host, with no package list to check."
         if not self.checkable:
             return "The image does not say where its source is, and its publisher provides no package list."
         if self.unfixed and self.fix_unread:
