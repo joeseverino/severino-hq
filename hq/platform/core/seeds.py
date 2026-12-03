@@ -471,8 +471,11 @@ SEEDS: dict[str, Seed] = {
     "short-named": _on_estate(_short_named),
     "loopback-granted": _on_estate(_loopback_granted),
     "retired": _on_estate(_retired),
-    # The certificate before its renewal window opens, and inside a week of expiry with its renewal not run.
-    **{f"certificate-{at}": _on_estate(_certificate(days)) for at, days in (("waiting", 60), ("overdue", 5))},
+    # The certificate before its renewal window opens, inside a week of expiry with its renewal not run, and past it.
+    **{
+        f"certificate-{at}": _on_estate(_certificate(days))
+        for at, days in (("waiting", 60), ("overdue", 5), ("lapsed", -27))
+    },
     # The certificate's renewal, queued by the controller inside its window,
     # under way, under way with 5 days left, failed or done.
     **{

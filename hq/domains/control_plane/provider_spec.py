@@ -25,7 +25,7 @@ from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import dotted, field_label, plural
-from hq.platform.application.moments import span, when_day
+from hq.platform.application.moments import expiry_words, span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
 lazy from hq.platform.application.entity_links import page_url
@@ -982,7 +982,7 @@ def expiry_phrase(stamp: str | datetime) -> str:
 
     days = days_until(expires)
     if days < 0:
-        return dotted(when_day(expires), "expired")
+        return dotted(when_day(expires), expiry_words(expires))
     return dotted(when_day(expires), span(days))
 
 

@@ -25,7 +25,7 @@ from .facts import Joined, Subject, readings, refusals_about, snapshots_of
 from .infrastructure import enabled_resources
 from .labels import dotted, lower_first
 from .locate import host_of, split_endpoint
-from .moments import Span
+from .moments import Span, expiry_words
 from .path_model import Certificate, Hop, HopSource, Route, ServicePath, dns_label, pointing_at
 from .projection import read_once
 from .reach import NETWORKS, admitted_network, is_documentation, network_of
@@ -712,7 +712,7 @@ def _days_left(stamp: str) -> str:
     if when is None:
         return ""
     days = days_until(when)
-    return "expired" if days < 0 else f"{Span(timedelta(days=days))} left"
+    return expiry_words(when) if days < 0 else f"{Span(timedelta(days=days))} left"
 
 
 def _declared_served(name: str, role: str) -> Certificate | None:
