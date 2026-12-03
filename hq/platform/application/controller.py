@@ -364,6 +364,20 @@ def schedules() -> list[Scheduled]:
     return [each for each in due if each[3] not in answered]
 
 
+def doing_itself(resources: QuerySet[ManagedResource]) -> frozenset[str]:
+    """The keys of ``resources`` whose automatic work is due on the schedule,
+    queued or under way: what HQ is still doing about them itself, which a
+    finding leaves to it until that work has ended."""
+
+    due = _automatic_due(resources, timezone.now())
+    answered = answering((resource, action, key) for resource, action, _reason, key in due)
+    return frozenset(
+        resource.key
+        for resource, _action, _reason, key in due
+        if (work := answered.get(key)) is None or not work.completed_at
+    )
+
+
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []

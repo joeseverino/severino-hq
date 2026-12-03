@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 lazy from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import Applied
+from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
 from hq.domains.control_plane.providers import PROVIDERS, unswept
@@ -40,6 +40,7 @@ from .model import (
 )
 from .steps import ByHand, Does, Fix, Why, read_again
 lazy from ..containers.standard import socket_holders
+lazy from ..controller import doing_itself
 lazy from ..facts import Emptied, emptied_through, inventory_records
 lazy from ..moments import moment
 lazy from ..sequences import spoken_for
@@ -472,9 +473,17 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
     `reconciled-but-still-wrong` covers the case where a reconcile has already
     been tried against this exact declaration. This is the rest: a fault the
     resource is reporting while a change is still outstanding, or one that is
-    its own report, which no config of HQ's differs from.
+    its own report, which no config of HQ's differs from, once HQ's own
+    automatic work on it has ended (``controller.doing_itself``).
     """
 
+    faults = [
+        (held, claim, explanation)
+        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
+        if held.record.applied is not Applied.CHECKED or _reports_itself(held.record)
+    ]
+    reports = {Kind.RESOURCE.identity_in(held.record.id) for held, *_ in faults if _reports_itself(held.record)}
+    doing = doing_itself(ManagedResource.objects.filter(key__in=reports)) if reports else frozenset()
     return tuple(
         Finding(
             rule="reporting-a-fault",
@@ -486,8 +495,8 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
-        if (node := held.record).applied is not Applied.CHECKED or _reports_itself(node)
+        for held, claim, explanation in faults
+        if Kind.RESOURCE.identity_in((node := held.record).id) not in doing
     )
 
 

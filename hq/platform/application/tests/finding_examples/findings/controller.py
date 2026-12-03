@@ -2,9 +2,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
-from hq.domains.control_plane.models import ManagedResource
+from django.utils import timezone
+
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.platform.core.testing import connection, declare
 
+from ....controller import schedule_automatic_operations
 from ....findings.steps import ByHand, Why
 from ....refused_reports import note
 from ...inventory_records import kind_read
@@ -29,6 +32,13 @@ REPORTS_ITSELF = [{"type": "Degraded", "status": True, "reason": "Reported", "me
 # What a certificate's own read says: one its renewal explains, and one it does not.
 EXPIRING = ("ExpiringSoon", "A certificate a site serves expires in 5 days.")
 UNREACHABLE = ("ConsumerUnreachable", "Could not be read: shop.example.com")
+
+
+def reconciled() -> None:
+    """HQ's automatic work on what is declared, queued by its schedule and ended."""
+
+    schedule_automatic_operations("example-controller")
+    OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at=timezone.now())
 
 
 def held(key: str, kind: str = REWRITE, *, seen: Ago | None = NOW, spec=None, status=None, **row):
@@ -268,9 +278,11 @@ EXAMPLES = (
                 held("broken", generation=2, conditions=DEGRADED),
                 raises=offering(on("broken.example.com at 10.0.0.10", "The provider refused it")),
             ),
-            # What it reports of itself, applied or not, which no config of HQ's differs from.
+            # What it reports of itself, applied or not, which no config of HQ's differs from, once HQ's
+            # own reconcile of it has ended.
             estate(
                 held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF),
+                reconciled,
                 raises=(
                     Raised(
                         (f"HQ deploys: {UNCONFIRMED}", UNCONFIRMED),
@@ -282,13 +294,15 @@ EXAMPLES = (
             replace(expiring(60, UNREACHABLE), raises=offering(on(NAMED, "Could not be read"))),
         ),
         # A deploy on its way, or waiting on a reviewer, is not one, nor is a change waiting to apply.
-        # Nor is a fault a renewal explains while its own finding says it.
+        # Nor is a fault a renewal explains while its own finding says it, nor a record's own report
+        # while HQ's reconcile of it is due, queued or under way.
         quiet=(
             HEALTHY,
             delivery_findings.RUNNING,
             delivery_findings.WAITING,
             estate(held("pending", generation=2)),
             expiring(5, EXPIRING),
+            estate(held("delivery", DELIVERY, spec=DELIVERED, conditions=REPORTS_ITSELF)),
         ),
     ),
     Examples(
