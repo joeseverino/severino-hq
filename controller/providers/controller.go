@@ -339,9 +339,9 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 	}
 	// A tally is read with any kind of its group, so a sweep of only some
 	// kinds still says what it did.
-	for tally := range c.tallies {
+	for tally, turn := range c.turns {
 		for _, kind := range read.Kinds {
-			if c.providerOf(tally) == c.providerOf(string(kind)) {
+			if turn == readTally && c.providerOf(tally) == c.providerOf(string(kind)) {
 				wanted[tally] = true
 			}
 		}
@@ -349,15 +349,7 @@ func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (run
 	found := runtime.Inventory{}
 	groups := map[string][]string{}
 	ordered := sortedKeys(c.readers)
-	slices.SortStableFunc(ordered, func(a, b string) int {
-		if c.tallies[a] == c.tallies[b] {
-			return 0
-		}
-		if c.tallies[a] {
-			return 1
-		}
-		return -1
-	})
+	slices.SortStableFunc(ordered, func(a, b string) int { return cmp.Compare(c.turns[a], c.turns[b]) })
 	for _, kind := range ordered {
 		if !read.EveryKind && !wanted[kind] {
 			continue

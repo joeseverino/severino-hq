@@ -85,7 +85,7 @@ func (g *githubRepository) withheld(ctx context.Context, job int) ([]GitHubWithh
 	}
 	address := fmt.Sprintf("%s/repos/%s/%s/actions/artifacts/%d/zip", githubAPI, url.PathEscape(g.owner), url.PathEscape(g.repo), artifact.ID)
 	var zipped []byte
-	_, err = g.r.githubSpending(g.token, true, func() (runtime.Answer, error) {
+	_, err = g.r.githubSpending(ctx, g.token, true, func() (runtime.Answer, error) {
 		return g.r.HTTP.Download(ctx, address, githubHeaders(g.token), githubSealedArtifact+1, func(body io.Reader) error {
 			var err error
 			zipped, err = io.ReadAll(body)

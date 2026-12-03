@@ -22,17 +22,21 @@ import (
 // everything that runs under it: this controller's readings, the deploy
 // pipeline's reports and the dependency update run. The controller spends its
 // share of each through a fuse. It counts every answer GitHub counts against
-// the installation (a 304 and a GraphQL query are not), and once a sweep's
-// count passes githubSweepCeiling, or an answer says the installation has fewer
-// than githubFloor requests left, it reads nothing more under that installation
-// this sweep, and every reading still to come says until when. A request
-// authenticated as the App itself (minting a token, listing installations) is
-// on the App's own allowance and passes untouched; so does a write, which the
-// pipeline's report of a deploy waits on.
+// the installation (a 304 and a GraphQL query are not). Once an answer says
+// the installation has fewer than githubFloor requests left, it reads nothing
+// more under that installation this pass; once a sweep's count passes
+// githubSweepCeiling, the sweep reads nothing more under it, and every reading
+// still to come says until when. An operation's reads pass the ceiling, as
+// Kubernetes' API Priority and Fairness keeps a flood of list calls from
+// starving a controller's writes: an operation is one act, bounded by the
+// queue, and its writes wait on what it reads. A request authenticated as the
+// App itself (minting a token, listing installations) is on the App's own
+// allowance and passes untouched; so does a write.
 
 const (
-	// githubSweepCeiling is the most a round spends; what can wait for a later
-	// round stops at githubWaitsPast, so a round that reaches it is a bug.
+	// githubSweepCeiling is the most a sweep's reads spend. The one reader
+	// that spends what a round leaves (leftover) reads last, and carries what
+	// the ceiling stops to the next round, which reads it first.
 	githubSweepCeiling = 150
 	// githubWaitsPast is what a round spends before it leaves what can wait to
 	// a later one: a repository read only because it is due, and why a job
@@ -57,7 +61,7 @@ type githubLedger struct {
 }
 
 // githubBudget is what this sweep has spent of one installation's allowance,
-// what GitHub last said is left, and why the fuse tripped, if it did.
+// what GitHub last said is left, and why the floor tripped, if it did.
 type githubBudget struct {
 	mu        sync.Mutex
 	spent     int
@@ -140,16 +144,20 @@ func (r *Registry) GitHubSpent() int {
 	return spent
 }
 
-// admit refuses a read once the fuse has tripped.
-func (b *githubBudget) admit() error {
+// admit refuses a read once the floor has tripped, and a sweep's read once
+// the sweep has spent its ceiling.
+func (b *githubBudget) admit(sweeping bool) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.tripped == nil && sweeping && b.spent >= githubSweepCeiling {
+		return &ProviderError{Message: fmt.Sprintf("this round of reads spent %d GitHub requests, the most HQ spends on one: rate limited until the next round, the last reading stands", b.spent), Limited: true}
+	}
 	return b.tripped
 }
 
-// note counts one answer and trips the fuse when it passes a bound. GitHub
-// names the allowance an answer spent in its headers; an answer without them
-// is counted as REST, so a missing header never spends free.
+// note counts one answer and trips the floor when GitHub says it is passed.
+// GitHub names the allowance an answer spent in its headers; an answer
+// without them is counted as REST, so a missing header never spends free.
 func (b *githubBudget) note(header http.Header, err error, now time.Time) {
 	if header == nil {
 		return
@@ -182,14 +190,8 @@ func (b *githubBudget) left(core githubapi.RateLimit, now time.Time) {
 }
 
 func (b *githubBudget) check(now time.Time) {
-	if b.tripped != nil {
-		return
-	}
-	switch {
-	case b.known && b.remaining < githubFloor:
+	if b.tripped == nil && b.known && b.remaining < githubFloor {
 		b.tripped = githubLimited(fmt.Sprintf("GitHub allows the app's installation %d more requests, under the %d HQ leaves its other users", b.remaining, githubFloor), b.resets, now)
-	case b.spent >= githubSweepCeiling:
-		b.tripped = &ProviderError{Message: fmt.Sprintf("this round of reads spent %d GitHub requests, the most HQ spends on one: rate limited until the next round, the last reading stands", b.spent), Limited: true}
 	}
 }
 
@@ -261,7 +263,7 @@ func githubRefusal(header http.Header, err error, now time.Time) error {
 // answer is counted there; a refusal for a limit is named as one either way.
 func (r *Registry) githubExchange(token string) func(context.Context, string, string, map[string]string, any) (runtime.Answer, error) {
 	return func(ctx context.Context, address, method string, headers map[string]string, payload any) (runtime.Answer, error) {
-		return r.githubSpending(token, method == http.MethodGet || address == githubAPI+githubGraphQL, func() (runtime.Answer, error) {
+		return r.githubSpending(ctx, token, method == http.MethodGet || address == githubAPI+githubGraphQL, func() (runtime.Answer, error) {
 			return r.HTTP.Exchange(ctx, address, method, headers, payload)
 		})
 	}
@@ -269,12 +271,12 @@ func (r *Registry) githubExchange(token string) func(context.Context, string, st
 
 // githubSpending is one call to GitHub's API under token: a read passes the
 // installation's fuse first, and its answer is counted there.
-func (r *Registry) githubSpending(token string, reads bool, call func() (runtime.Answer, error)) (runtime.Answer, error) {
+func (r *Registry) githubSpending(ctx context.Context, token string, reads bool, call func() (runtime.Answer, error)) (runtime.Answer, error) {
 	var budget *githubBudget
 	if token != "" {
 		budget = r.githubSpend().of(token)
 		if reads {
-			if err := budget.admit(); err != nil {
+			if err := budget.admit(sweeping(ctx)); err != nil {
 				return runtime.Answer{}, err
 			}
 		}
@@ -307,7 +309,7 @@ func (r *Registry) githubAllowance(ctx context.Context, token string) error {
 	}
 	budget := r.githubSpend().of(token)
 	budget.left(limit.Resources.Core, r.Now())
-	return budget.admit()
+	return budget.admit(sweeping(ctx))
 }
 
 // githubAllowances is each installation's hour as this sweep found it and

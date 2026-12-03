@@ -1026,9 +1026,13 @@ follow, each held by `controller/providers/github_spend_test.go`:
   half its ceiling, so no read of one repository nears it.
 - A fuse caps each installation's spend
   (`controller/providers/github_limit.go`). It counts each answer GitHub
-  counts, and stops reads under that installation for the rest of the sweep at
-  a ceiling per sweep, or when GitHub says the installation has fewer requests
-  left than a floor. What is still to read is carried where HQ holds it.
+  counts, and stops the sweep's reads under that installation at a ceiling
+  per sweep, and every read, an operation's too, when GitHub says the
+  installation has fewer requests left than a floor. What is still to read is
+  carried where HQ holds it. The repositories' read spends what a round
+  leaves (`Registry.leftover`), so it comes after every other kind of its
+  provider, and it reads what moved in HQ's plan order, read longest ago
+  first: what the ceiling stopped leads the next round.
 - A read refused for an allowance names it, with when it lifts ("rate limited
   until 18:06 UTC, the last reading stands"), never as a permission to grant.
 

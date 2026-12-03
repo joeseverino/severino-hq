@@ -281,13 +281,14 @@ func TestEveryStopForAnAllowanceIsMarkedLimited(t *testing.T) {
 		refusal, ok := errors.AsType[*ProviderError](err)
 		return ok && refusal.Limited
 	}
-	for name, budget := range map[string]*githubBudget{
-		"the sweep's ceiling":      {spent: githubSweepCeiling},
-		"the floor left to others": {known: true, remaining: githubFloor - 1},
+	floor := &githubBudget{known: true, remaining: githubFloor - 1}
+	floor.check(now)
+	for name, refusal := range map[string]error{
+		"the sweep's ceiling":      (&githubBudget{spent: githubSweepCeiling}).admit(true),
+		"the floor left to others": floor.admit(false),
 	} {
-		budget.check(now)
-		if !limited(budget.tripped) {
-			t.Errorf("%s: %#v", name, budget.tripped)
+		if !limited(refusal) {
+			t.Errorf("%s: %#v", name, refusal)
 		}
 	}
 	secondary := githubRefusal(http.Header{"Retry-After": {"60"}}, &ProviderError{HTTPStatus: http.StatusTooManyRequests}, now)

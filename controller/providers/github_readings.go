@@ -264,7 +264,7 @@ type githubPass struct {
 // refused for every kind, and a part for the kind whose records it fills.
 func (r *Registry) githubPassReaders() {
 	share := func(kind runtime.ResourceKind, records func(githubPass) []any, owns func(runtime.ReadingPartName) bool) {
-		r.reader(kind, func(ctx context.Context) ([]any, error) {
+		r.leftover(kind, func(ctx context.Context) ([]any, error) {
 			pass, _ := cached(ctx, "github.pass", func() (githubPass, error) { return r.githubRepositories(ctx), nil })
 			if ledger, _ := ctx.Value(refusalKey{}).(*refusals); ledger != nil {
 				ledger.mu.Lock()
@@ -347,30 +347,46 @@ func (r *Registry) githubRead(ctx context.Context) githubPass {
 		found.record.Fingerprint, found.record.ReadAt = fingerprints[names[i]], readAt
 		records[i], failures[i] = &found, err
 	}
-	var group errgroup.Group
-	group.SetLimit(githubReadConcurrency)
-	due := []int{}
+	moved, due := []int{}, []int{}
 	for i, name := range names {
 		if told {
 			if reads(name) {
-				group.Go(func() error { read(i, false); return nil })
+				moved = append(moved, i)
 			}
 			continue
 		}
 		standing, isHeld := held[name]
 		if fingerprint := fingerprints[name]; !isHeld || fingerprint == "" || fingerprint != standing.Fingerprint {
-			group.Go(func() error { read(i, false); return nil })
+			moved = append(moved, i)
 			continue
 		}
 		if standing.Due {
 			due = append(due, i)
 		}
 	}
+	// Each is read in the plan's order, which is read longest ago first, and
+	// one HQ holds no record of before any: what the ceiling stopped last
+	// round is still moved, and now leads, so no repository waits behind the
+	// same busy ones round after round.
+	byPlan := func(a, b int) int {
+		rank := func(i int) int {
+			if at, isHeld := order[names[i]]; isHeld {
+				return at
+			}
+			return -1
+		}
+		return cmp.Compare(rank(a), rank(b))
+	}
+	slices.SortStableFunc(moved, byPlan)
+	var group errgroup.Group
+	group.SetLimit(githubReadConcurrency)
+	for _, i := range moved {
+		group.Go(func() error { read(i, false); return nil })
+	}
 	_ = group.Wait()
-	// One unchanged but due is read after what moved, one at a time in the
-	// plan's order, while the round has spent under half its ceiling; the rest
-	// stay carried and due, leaving room for the reconciles after the sweep.
-	slices.SortFunc(due, func(a, b int) int { return cmp.Compare(order[names[a]], order[names[b]]) })
+	// One unchanged but due is read after what moved, one at a time, while the
+	// round has spent under half its ceiling; the rest stay carried and due.
+	slices.SortFunc(due, byPlan)
 	for _, i := range due {
 		if r.GitHubSpent() >= githubWaitsPast {
 			break
