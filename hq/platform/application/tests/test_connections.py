@@ -595,7 +595,7 @@ class AdoptionSafetyTests(SignedInTestCase):
         # Restart leads by what it is for, never the destructive Stop.
         from hq.platform.core.templatetags.action_tags import head_actions
 
-        (lead, *_), _copies, _rest = head_actions(response.context["page"].actions)
+        lead = head_actions(response.context["page"].actions)[0][0]
         self.assertIn("/a-docker-host-probe/restart/", lead.url)
 
 
