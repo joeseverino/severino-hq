@@ -1,4 +1,4 @@
-"""The zone and DNS resource pages: what they show, what they cost, and the verbs they offer."""
+"""The zone and DNS resource pages: what they show and the verbs they offer."""
 
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -8,7 +8,6 @@ from hq.platform.application.markup_testing import hrefs
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.application.tests.consent import consented
 from hq.platform.core.testing import declare, managing_everything, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
 from ..security import cli_principal
 from .zone_records import DNS_CONNECTIONS, RECORD_KIND, ZONE_KIND, record, sweep
@@ -34,47 +33,6 @@ class ZonePageTests(TestCase):
         response = self.client.get(reverse("control_plane:detail", kwargs={"key": "a-domain"}))
 
         self.assertRedirects(response, reverse("zones:detail", args=["example.com"]), fetch_redirect_response=False)
-
-
-@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
-class DomainPageCostTests(TestCase):
-    """The page must not cost more as a zone grows.
-
-    A domain view is built from three reads (the declarations, the last sweep,
-    and the unmanaged diff between them) and then sliced. Anything that scales
-    with the number of records means a per-row query hiding in a property,
-    which is invisible until a zone is large.
-    """
-
-    def setUp(self):
-        managing_everything(*DNS_CONNECTIONS)
-
-    def _zone_with(self, count):
-        sweep(records=[record(f"h{i}.example.com", "A", "203.0.113.1", rid=f"r{i}") for i in range(count)])
-        ManagedResource.objects.get_or_create(
-            key="example-com",
-            kind=ZONE_KIND,
-            defaults={
-                "spec": {"zone": "example.com", "connection_ref": "cf-example"},
-                "enabled": True,
-            },
-        )
-
-    def arrange(self, count):
-        ManagedResource.objects.filter(kind=RECORD_KIND).delete()
-        self._zone_with(count)
-
-    def draw(self, _count):
-        response = self.client.get(reverse("zones:detail", kwargs={"zone": "example.com"}))
-        self.assertEqual(response.status_code, 200)
-        return response
-
-    def test_the_page_does_not_cost_more_per_record(self):
-        operator(self.client)
-
-        assert_cost_does_not_grow(
-            self, sizes=(5, 60), arrange=self.arrange, draw=self.draw, rows=distinct(r"\bh\d+\.example\.com")
-        )
 
 
 class PublicDnsOffTests(TestCase):

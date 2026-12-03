@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import counting, forget
@@ -40,6 +40,8 @@ STORED_PAGES = (
 READERS = 2
 
 
+# Public DNS changes on, so the domain page draws every control its records offer.
+@override_settings(SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS=True)
 class StoredPageBudgetTests(TestCase):
     """What a reader pays for a page, its whole response, is the same at any
     size, on the visit that derives and between two changes of the estate,

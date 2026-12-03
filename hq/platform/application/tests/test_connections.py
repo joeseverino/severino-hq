@@ -22,7 +22,6 @@ from hq.platform.application.inventory_testing import store
 from hq.platform.application.markup_testing import all_elements, hrefs, text
 from hq.platform.application.plugin_testing import form_keyed
 from hq.platform.core.testing import SignedInTestCase, declare, operator
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 
 from ..connections.catalog import AUTHORITY_LABELS, CONTROLLER_CONNECTIONS, connection_catalog
 from ..connections.lifecycle import Lifecycle
@@ -339,28 +338,6 @@ class ConnectionPageTests(SentinelMixin, TestCase):
         unlabeled = list(response.context["connections"].unlabeled)
         self.assertEqual(unlabeled, ["a-portainer"])
         self.assertContains(response, "a-portainer")
-
-    def test_the_workspace_query_cost_does_not_grow_with_connections(self):
-        # One constant inventory read derives Tailscale policy and NPM edge proof.
-        # Installed extensions may contribute their own constant connection
-        # reads, so the invariant is growth rather than one host-only absolute.
-        # It never probes a provider and twenty more rows cost no more queries
-        # than one. No connection at all skips the activity read entirely.
-        def arrange(count):
-            sweep(
-                *(
-                    {**A_PORTAINER, "connection_ref": f"portainer-{index}", "reaches": [f"host-{index}"]}
-                    for index in range(count)
-                )
-            )
-
-        assert_cost_does_not_grow(
-            self,
-            sizes=(1, 20),
-            arrange=arrange,
-            draw=lambda _count: self.client.get(reverse("control_plane:connections")),
-            rows=distinct(r"\bportainer-\d+\b"),
-        )
 
     def test_a_second_visit_derives_nothing(self):
         sweep(A_PORTAINER, A_DNS_TOKEN)
