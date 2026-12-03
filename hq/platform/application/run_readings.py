@@ -30,26 +30,31 @@ class StatedKind:
     """What the records of a reading only a playbook states mean, in the
     shape a swept reading's ``ObservationSpec`` declares it: what the reading
     is called, each record's name, what it says and the tone of what it
-    says."""
+    says, and what it says as a clause of its run's one-line result
+    ("Released example-app 1.2, healthy"), "" for one only the run's detail
+    shows."""
 
     label: str
     title: Callable[[Mapping[str, Any]], str]
     describe: Callable[[Mapping[str, Any]], str]
     tone: Callable[[Mapping[str, Any]], Tone]
+    said: Callable[[Mapping[str, Any]], str]
 
 
 @dataclass(frozen=True, slots=True)
 class Reading:
     """One reading a run stated, in words: its kind and what it is called
     ("" where HQ declares nothing of it), its machine, each record's name,
-    what it says and its tone ("" where its kind declares none), and how many
-    records it holds."""
+    what it says and its tone ("" where its kind declares none), how many
+    records it holds, and each clause of the run's result its kind words for
+    a record, with that record's tone."""
 
     kind: str
     label: str
     host: str
     records: tuple[tuple[str, str, str], ...]
     count: int
+    told: tuple[tuple[str, str], ...] = ()
 
 
 def worded(kind: str, host: str, records: Sequence[Mapping[str, Any]], declared: Declared | None) -> Reading:
@@ -58,6 +63,9 @@ def worded(kind: str, host: str, records: Sequence[Mapping[str, Any]], declared:
 
     if declared is None:
         return Reading(kind, "", host, (), len(records))
-    toned = declared.tone if isinstance(declared, StatedKind) else lambda _record: ""
-    worded = tuple((declared.title(record), declared.describe(record), toned(record)) for record in records)
-    return Reading(kind, declared.label, host, worded, len(records))
+    if not isinstance(declared, StatedKind):
+        worded = tuple((declared.title(record), declared.describe(record), "") for record in records)
+        return Reading(kind, declared.label, host, worded, len(records))
+    worded = tuple((declared.title(record), declared.describe(record), declared.tone(record)) for record in records)
+    told = tuple((said, declared.tone(record)) for record in records if (said := declared.said(record)))
+    return Reading(kind, declared.label, host, worded, len(records), told)

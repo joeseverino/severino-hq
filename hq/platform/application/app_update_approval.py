@@ -613,32 +613,38 @@ def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Mo
         return None
 
 
-# Each result in its words and the tone a record of it is said in; one that
-# released an app it did not change is said as left alone.
+# Each result as a clause of a run's result, the app in place of ``{}``, and
+# the tone a record of it is said in; one that released an app it did not
+# change is said as left alone. Beside its app's name, the clause less the app.
 _RESULTS = {
-    RELEASED: ("Released", Tone.GOOD),
-    "refused": ("Refused; its trial failed, so it runs as before", Tone.ATTENTION),
-    "rolled_back": ("Rolled back", Tone.ATTENTION),
-    "failed": ("Failed", Tone.SERIOUS),
+    RELEASED: ("Released {}", Tone.GOOD),
+    "refused": ("Refused {}; its trial failed, so it runs as before", Tone.ATTENTION),
+    "rolled_back": ("Rolled back {}", Tone.ATTENTION),
+    "failed": ("Failed to release {}", Tone.SERIOUS),
 }
-UNCHANGED = ("Unchanged", Tone.NEUTRAL)
+UNCHANGED = ("Left {} as it was", Tone.NEUTRAL)
 
 
 def _result(result: str, *, changed: bool = True) -> tuple[str, Tone]:
     if result == RELEASED and not changed:
         return UNCHANGED
-    return _RESULTS.get(result, (capfirst(result), Tone.NEUTRAL))
+    return _RESULTS.get(result, (f"{capfirst(result)}: {{}}", Tone.NEUTRAL))
 
 
-def _released(record: Mapping[str, Any]) -> tuple[str, Tone]:
-    """What the applier did with one app and its tone, or why a record not of its shape says nothing."""
+def _released(record: Mapping[str, Any], app: str = "") -> tuple[str, Tone]:
+    """What the applier did with one app, said of ``app`` (none: beside its
+    name), and its tone, or why a record not of its shape says nothing."""
 
     release = _read(AppRelease, record)
-    return (
-        _result(release.result, changed=release.changed)
-        if release
-        else (Unreadable("not an app release").words, Tone.NEUTRAL)
-    )
+    if release is None:
+        return Unreadable("not an app release").words, Tone.NEUTRAL
+    clause, tone = _result(release.result, changed=release.changed)
+    return (clause.format(app) if app else clause.replace(" {}", "").removesuffix(": {}")), tone
+
+
+def _version(release: AppRelease) -> str:
+    image = ImageRef.parse(release.image)
+    return image.said if image else ""
 
 
 def _pulled(record: Mapping[str, Any]) -> str:
@@ -647,8 +653,18 @@ def _pulled(record: Mapping[str, Any]) -> str:
     release = _read(AppRelease, record)
     if release is None:
         return _released(record)[0]
-    image = ImageRef.parse(release.image)
-    return dotted(_released(record)[0], image.said if image else "", release.health)
+    return dotted(_released(record)[0], _version(release), release.health)
+
+
+def _pulled_said(record: Mapping[str, Any]) -> str:
+    """The same as one clause of the run's result: "Released example-app 1.2, healthy"."""
+
+    release = _read(AppRelease, record)
+    if release is None:
+        return _released(record)[0]
+    service = release.service if release.service != release.project else ""
+    said = _released(record, " ".join(filter(None, (release.project, service, _version(release)))))[0]
+    return f"{said}, {release.health}" if release.health else said
 
 
 def _release_title(record: Mapping[str, Any]) -> str:
@@ -663,6 +679,7 @@ PULLED_KIND = StatedKind(
     title=_release_title,
     describe=_pulled,
     tone=lambda record: _released(record)[1],
+    said=_pulled_said,
 )
 
 
@@ -692,6 +709,8 @@ RECEIPT_KIND = StatedKind(
     title=lambda record: str(record.get("revision") or "")[:12],
     describe=lambda record: _receipt_said(record)[0],
     tone=lambda record: _receipt_said(record)[1],
+    # A pull that applied is said by what it released; its revision is the run's detail.
+    said=lambda record: "" if _receipt_said(record)[1] == Tone.GOOD else _receipt_said(record)[0],
 )
 
 

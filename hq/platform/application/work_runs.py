@@ -33,7 +33,7 @@ from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
 from .run_readings import Reading, StatedKind, worded
 from .tone import Tally, Tone, Toned
-from .ui import counted
+from .ui import agreed, counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
@@ -41,7 +41,7 @@ lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standi
 lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .labels import dotted
+lazy from .labels import dotted, lower_first
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
@@ -202,16 +202,11 @@ class RunEvidence:
         )
 
     def _toned(self, *tones: Tone) -> tuple[tuple[str, Tone], ...]:
-        return tuple(
-            (dotted(title, said), Tone(tone))
-            for reading in self.readings
-            for title, said, tone in reading.records
-            if tone in tones
-        )
+        return tuple((said, Tone(tone)) for reading in self.readings for said, tone in reading.told if tone in tones)
 
     @property
     def amiss(self) -> tuple[tuple[str, Tone], ...]:
-        """Each record of its readings whose kind says it in a tone to act on, with that tone."""
+        """Each clause its readings' kinds word in a tone to act on, with that tone."""
 
         return self._toned(Tone.ATTENTION, Tone.SERIOUS)
 
@@ -228,24 +223,32 @@ class RunEvidence:
 
     @property
     def told(self) -> str:
-        """What its readings say it did, in a line: each record to act on,
-        else each its kind says in a good tone; "" where none says either.
-        A task's warnings stand beside the task, never in what the run did."""
+        """What its readings say it did, in a sentence: each clause to act
+        on, else each its kind says in a good tone; "" where none says either.
+        What each record is (a revision, a digest) is the run's detail. A
+        task's warnings stand beside the task, never in what the run did."""
 
-        return "; ".join(line for line, _tone in self.amiss or self._toned(Tone.GOOD))
+        said = [line for line, _tone in self.amiss or self._toned(Tone.GOOD)]
+        return "; ".join(said[:1] + [lower_first(line) for line in said[1:]])
 
     @property
     def tallied(self) -> str:
-        """How its tasks ended, counted by outcome ("4 tasks: 2 ok and 2
-        skipped"); "" with none ended."""
+        """How many of its tasks ended and what they did, in words ("8 tasks;
+        2 changed something", "3 tasks; none changed anything and 1 failed");
+        "" with none ended. Each task's outcome is the run's detail."""
 
         tally = Tally(str(event.get("outcome") or "") for event in self.events)
-        ended = tally.drawn(each for each in TaskOutcome if each != TaskOutcome.STARTED)
-        if len(ended) == 1:
-            ((count, outcome),) = ended
-            return f"{counted(count, 'task')} {outcome}"
-        said = get_text_list([f"{count} {outcome}" for count, outcome in ended], "and")
-        return f"{counted(sum(count for count, _outcome in ended), 'task')}: {said}" if ended else ""
+        ended = sum(tally[each] for each in TaskOutcome if each != TaskOutcome.STARTED)
+        if not ended:
+            return ""
+        changed = tally[TaskOutcome.CHANGED]
+        did = (
+            f"{agreed(ended, 'it', str(changed))} changed something"
+            if changed
+            else agreed(ended, "it changed nothing", "none changed anything")
+        )
+        amiss = (f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS)
+        return f"{counted(ended, 'task')}; {get_text_list([did, *amiss], 'and')}"
 
     @property
     def raw_readings(self) -> str:
@@ -924,7 +927,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
         case Ending.SUCCEEDED:
-            said = evidence.told or message or evidence.tallied
+            said = evidence.told or message or (f"Ran {evidence.tallied}" if evidence.tallied else "")
         case Ending.TASK_FAILED:
             said = f"{task} failed on {host}"
         case Ending.UNREACHABLE:
