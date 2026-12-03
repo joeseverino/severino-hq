@@ -26,24 +26,14 @@ RECORD = {"tests": ["", "example.tests.test_page"], "bodies": {"example.page": {
 REPOSITORY = 1240
 
 
-def listed(name: str, run: int, head_repository: int = REPOSITORY) -> dict:
-    """GitHub's answer to listing the artifacts named ``name``, as its REST schema shapes one."""
+def listed(run: int, head_repository: int = REPOSITORY) -> dict:
+    """GitHub's answer to listing an artifact by name, as its REST schema shapes one, in the members fetch reads."""
 
     return {
-        "total_count": 1,
         "artifacts": [
             {
-                "id": 7,
-                "name": name,
-                "size_in_bytes": 512,
                 "expired": False,
-                "workflow_run": {
-                    "id": run,
-                    "repository_id": REPOSITORY,
-                    "head_repository_id": head_repository,
-                    "head_branch": "main",
-                    "head_sha": "0" * 40,
-                },
+                "workflow_run": {"id": run, "repository_id": REPOSITORY, "head_repository_id": head_repository},
             }
         ],
     }
@@ -76,7 +66,7 @@ class CiRecordTests(SimpleTestCase):
 
     def kept_by_ci(self, tree: str, run: int, head_repository: int = REPOSITORY) -> None:
         name = f"test-record-{tree}"
-        (self.github / f"{name}.json").write_text(json.dumps(listed(name, run, head_repository)))
+        (self.github / f"{name}.json").write_text(json.dumps(listed(run, head_repository)))
         (self.github / f"{run}.record").write_text(json.dumps(RECORD))
 
     def test_the_record_ci_kept_of_the_nearest_commit_is_fetched_once_for_every_worktree(self):
