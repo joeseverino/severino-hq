@@ -35,7 +35,7 @@ from django.db.models.functions import RowNumber
 from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
-lazy from hq.domains.control_plane.models import ApprovalRequest, OperationRequest, ReadRequest
+lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
 lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_kind
 lazy from hq.platform.core.audit_words import words_of
 lazy from hq.platform.core.models import AuditLog, object_type_label, object_type_plural
@@ -48,6 +48,7 @@ from .labels import lower_first, plural
 from .moments import Span, epoch, moment
 from .projection import read_once
 from .quoted import Quoted
+from .references import Kind
 from .routes import reverse
 from .tables import Cell, DataTable, Group, Row, TableColumn
 from .ui import counted
@@ -608,7 +609,7 @@ def _chain(
     if len(lines) == 1 and not steps_alone:
         return lines[0]
     ordered = tuple(
-        replace(line, opens=opens.get(line.page.operation_id) or _record_page(line))
+        replace(line, opens=opens.get(line.page.operation_id, ""))
         for line in sorted(lines, key=lambda line: (line.events[-1].created_at, line.events[-1].pk))
     )
     ordered = (ordered[0], *(replace(line, began=ordered[0].at) for line in ordered[1:]))
@@ -676,7 +677,30 @@ def _step_pages(chains: Iterable[dict[str, list[Any]]], *, fewest: int = 2) -> d
         if steps
         else ()
     )
-    return {**pages, **{str(pk): run_url(str(pk)) for pk in found}}
+    pages |= {str(pk): run_url(str(pk)) for pk in found}
+    kept = _kept(several)
+    records = {
+        operation: page
+        for steps in several
+        for operation, rows in steps.items()
+        if operation not in pages and (page := _record_page(rows, kept))
+    }
+    return {**records, **pages}
+
+
+def _kept(chains: Iterable[dict[str, list[Any]]]) -> frozenset[str]:
+    """The declarations the rows of ``chains`` are about that HQ still holds,
+    read in one query, so a step about one since removed opens no page."""
+
+    about = {
+        row.subject
+        for steps in chains
+        for rows in steps.values()
+        for row in rows
+        if row.subject and subject_kind(row.object_type) == Kind.RESOURCE
+    }
+    held = ManagedResource.objects.filter(key__in=about).values_list("key", flat=True) if about else ()
+    return frozenset(held)
 
 
 def _uuids(operations: Iterable[str]) -> list[UUID]:
@@ -692,19 +716,18 @@ def _uuid(operation: str) -> UUID | None:
         return None
 
 
-def _record_page(line: HistoryLine) -> str:
-    """The page of the record a step is about (its own rows' ``subject``, else
-    the rest's: a merge's, never the run it queued), of the kind its model
-    declares it (``Subject.kind``), else none."""
+def _record_page(rows: list[Any], kept: frozenset[str]) -> str:
+    """The page of the record a step's ``rows`` are about (its own rows'
+    ``subject``, else the rest's: a merge's, never the run it queued), of the
+    kind its model declares it (``Subject.kind``), else none; none for a
+    declaration HQ no longer holds (``kept``)."""
 
-    return next(
-        (
-            entity_link(kind, row.subject).url
-            for row in (*line.own, *line.events)
-            if row.subject and (kind := subject_kind(row.object_type))
-        ),
-        "",
+    own = HistoryLine(rows[0].created_at, events=tuple(rows)).own
+    kind, about = next(
+        ((kind, row.subject) for row in (*own, *rows) if row.subject and (kind := subject_kind(row.object_type))),
+        ("", ""),
     )
+    return entity_link(kind, about).url if kind and (kind != Kind.RESOURCE or about in kept) else ""
 
 
 def runs(found: Iterable[Moment]) -> list[HistoryLine]:

@@ -838,6 +838,8 @@ def _run_row(
     asked = operation.input or {}
     result = operation.result or {}
     status = result.get("status") or {}
+    # None once the record it was done to is gone, as a merge's pull request is.
+    record = operation.resource
     claimed = operation.state == OperationState.CLAIMED
     lapsed = seen == JobState.LOST and claimed
     stuck = seen == JobState.QUEUED and bool(untaken)
@@ -884,8 +886,8 @@ def _run_row(
         # A lapsed run was last heard from when its lease ran out.
         duration=_seconds(started, finished or (operation.lease_expires_at if lapsed else now)),
         evidence=evidence,
-        effect=str((operation.resource.spec or {}).get("effect", "")),
-        resource=operation.resource.key,
+        effect=str((record.spec or {}).get("effect", "")) if record else "",
+        resource=record.key if record else "",
     )
 
 

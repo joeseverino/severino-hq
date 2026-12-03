@@ -807,6 +807,11 @@ class ProviderSpec:
     # entire content of the declaration, so removing it is ceasing to be
     # responsible.
     declaration_only: bool = False
+    # The action a record of this kind is declared only to be the target of.
+    # Once the controller reports it ended, however it ended, the record goes
+    # and the operation keeps its history, so a record that anchored one
+    # piece of work is never listed among what HQ declares after it.
+    ends_with: str = ""
     # Whether other resources resolve against this one. Saving it changes what
     # they mean without touching what they say, so their desired state has to be
     # recomputed, otherwise a certificate reports itself in sync against a

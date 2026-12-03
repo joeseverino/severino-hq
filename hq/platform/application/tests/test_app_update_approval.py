@@ -12,7 +12,7 @@ from django.test import TestCase
 from django.urls import reverse
 from pydantic import Field
 
-from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, OperationRequest
+from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
@@ -442,7 +442,10 @@ class ApproveUpdateTests(TestCase):
         operator(self.client)
         (steps,) = self.client.get(run_url(str(run.pk))).context["entries"]
         merging = [step for step in steps.lines if step.page.operation_id == str(merge.pk)]
-        self.assertEqual([step.url for step in merging], [merge.resource.get_absolute_url()])
+        self.assertEqual(len(merging), 1)
+        # The pull request's record only anchored the merge, so it is gone and the step opens the merge's own entry.
+        self.assertFalse(ManagedResource.objects.filter(kind="github.pull_request").exists())
+        self.assertEqual(merging[0].url, reverse("core:audit_detail", args=[merging[0].page.pk]))
 
     def merged_on_main(self):
         """Its pull request closed, and the default branch's head pinning what it merged."""

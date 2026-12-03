@@ -167,6 +167,7 @@ def approval(owner, ended: str) -> None:
     from hq.platform.application.app_update_flow import UPDATE
     from hq.platform.application.app_updates import app_updates
     from hq.platform.application.automation_runs import CHECK, resource_key
+    from hq.platform.application.controller import release_anchor
     from hq.platform.application.resource_operations import REFUSED, THEN, asked_fields, enqueue
     from hq.platform.application.security import web_principal
 
@@ -297,7 +298,7 @@ def approval(owner, ended: str) -> None:
             "in_progress" if ended == APPLYING else "failure" if failed else "success",
             told=ended == APPLYING,
         )
-    record(
+    merge = record(
         pull,
         "merge",
         "succeeded",
@@ -305,6 +306,9 @@ def approval(owner, ended: str) -> None:
         asked=merging,
         result={"status": {"merge_sha": merged}, THEN: {"run": str(applied.pk)}},
     )
+    # Ended as the controller's report ends it.
+    with doors.controller("report"):
+        release_anchor(merge)
 
 
 # How the Create PR of the app Renovate holds stands, by the seed that leaves it so.

@@ -188,6 +188,7 @@ PULL_REQUEST = ProviderSpec(
     console=lambda spec: f"https://github.com/{spec.get('repository', '')}/pull/{spec.get('number', '')}",
     console_label="Open pull request on GitHub",
     declaration_only=True,
+    ends_with=MERGE,
     unobserved_reason="Each merge reports the commit it made.",
 )
 DEPLOYMENT_KIND = "github.deployment"
