@@ -252,34 +252,6 @@ def _until_of(name: str) -> datetime | None:
     return next(until for key, until in answered.items() if key.startswith(f"{name}:"))
 
 
-def _instant() -> int:
-    timezone.now()
-    return _readings()
-
-
-class ClockReadTests(Remembering):
-    """An answer stands as long as the clock its computation read through Django says."""
-
-    def _until(self, now: datetime, compute):
-        with (
-            frozen(now),
-            declared("test.clock.read", reads=(READING,), learns=True) as (register, _calls),
-        ):
-            read = register(compute)
-            with projection_scope():
-                read()
-                return _until_of("test.clock.read")
-
-    def test_an_instant_holds_it_a_minute_and_a_day_until_local_midnight(self):
-        midnight = timezone.make_aware(
-            datetime.combine(timezone.localtime(MOMENT).date() + timedelta(days=1), datetime.min.time())
-        )
-
-        self.assertEqual(self._until(MOMENT, _instant), MOMENT + derivations.UNSEEN)
-        self.assertEqual(self._until(midnight - timedelta(seconds=20), _instant), midnight)
-        self.assertEqual(self._until(MOMENT, lambda: (timezone.localdate(), _readings())), midnight)
-
-
 class AskedTwiceTests(Remembering):
     """What one derivation is told by another holds whether or not the other
     was already answered in this projection."""
@@ -290,14 +262,14 @@ class AskedTwiceTests(Remembering):
             declared("test.twice.part", reads=(READING,), learns=True) as (register_part, _),
             declared("test.twice.whole", reads=(READING,)) as (register, _calls),
         ):
-            part = register_part(_instant)
+            part = register_part(lambda: (derivations.reached(MOMENT + timedelta(minutes=1)), _readings())[1])
             whole = register(lambda: part() + 1)
             with projection_scope():
                 part()
                 whole()
                 until = _until_of("test.twice.whole")
 
-        self.assertEqual(until, MOMENT + derivations.UNSEEN)
+        self.assertEqual(until, MOMENT + timedelta(minutes=1))
 
     def test_an_answer_already_given_still_says_what_it_reads(self):
         with (

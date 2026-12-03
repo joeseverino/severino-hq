@@ -496,14 +496,10 @@ asked through a derivation the host declares as it meets the provider,
 learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
 
-An extension's code is not the host's to hold to the clock functions above,
-so Django's own clock says what it was asked. Read inside a learning
-derivation, an extension's, the day
-(`timezone.localdate()`) holds the answer until local midnight, and the instant
-(`timezone.now()`, `localtime()`) for one minute (`UNSEEN`), the finest unit
-HQ words an age in, never past local midnight. What reads neither stands until
-a table it reads is written. Django's own machinery (the cache's expiry) reads
-the clock for itself and is not counted. Whatever asks a derivation stands no
+An extension reads the clock through the same functions, from `hq_sdk.reads`
+(`today`, `reached`) and `hq_sdk.ui` (`when`), so its answer is held as the
+host's is. What reads Django's clock directly stands until a table it reads is
+written. Whatever asks a derivation stands no
 longer than it does. The rules an extension keeps are in
 [Extensions](Plugins.md#derived-reads).
 

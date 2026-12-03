@@ -2,9 +2,9 @@
 
 import django.db.models.functions.text
 import django.db.models.lookups
+import django.utils.timezone
 from django.db import migrations, models
 
-import hq.platform.application.derivations
 import hq.platform.core.rules
 
 
@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
             name="ReleaseSnapshot",
             fields=[
                 ("commit", models.CharField(max_length=40, primary_key=True, serialize=False)),
-                ("taken_at", models.DateTimeField(default=hq.platform.application.derivations._now)),
+                ("taken_at", models.DateTimeField(default=django.utils.timezone.now)),
                 ("readings", models.JSONField(default=dict)),
             ],
             options={

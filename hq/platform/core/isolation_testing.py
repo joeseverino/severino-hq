@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from django.conf import settings
-from django.core.cache.backends import base as cache_base, db as cache_db
+from django.core.cache.backends import base as cache_base
+from django.utils import timezone
 lazy import jwt
 
 from hq.config.sandbox import DOORBELL
@@ -24,6 +25,7 @@ lazy from hq.platform.application import (
     agent_limits,
     automation_adoption,
     cadence,
+    derivation_testing,
     derivations,
     plugins,
     process_caches,
@@ -214,28 +216,20 @@ class _Clock:
 _CLOCK = _Clock()
 
 
-def _held_now() -> datetime:
-    """The held clock as Django's own machinery reads it, never counted as a derivation's read."""
-
-    return derivations._django_now()
-
-
 def _hold_clock() -> None:
     """Every reader of HQ's clock reads the one ``derivation_testing``
-    holds, ``_CLOCK`` unless a test holds another: Django's (``timezone.now``
-    and every field's default, through ``derivations._django_now``), the
-    derived cache's expiry, which Django stamps from ``time.time`` and checks
-    against the ``timezone.now`` it bound at import
-    (``django/core/cache/backends/base.py`` and ``db.py``), and PyJWT's checks
-    of a token's ``iat``, ``nbf`` and ``exp``, whose ``now`` it reads from the
-    wall (``jwt/api_jwt.py``, ``_validate_claims``) and takes no other way."""
+    holds, ``_CLOCK`` unless a test holds another: Django's (``timezone.now``,
+    every field's default and the database cache's expiry), the derived
+    cache's expiry, which Django stamps from ``time.time``
+    (``django/core/cache/backends/base.py``), and PyJWT's checks of a token's
+    ``iat``, ``nbf`` and ``exp``, whose ``now`` it reads from the wall
+    (``jwt/api_jwt.py``, ``_validate_claims``) and takes no other way."""
 
-    if derivations._django_now is _CLOCK:
+    if derivation_testing.clock() is _CLOCK:
         return
-    derivations._django_now = _CLOCK
-    # django-stubs leave out the names these modules import.
-    cache_base.time = SimpleNamespace(time=lambda: _held_now().timestamp())  # type: ignore[attr-defined]
-    cache_db.tz_now = _held_now  # type: ignore[attr-defined]
+    derivation_testing.hold(_CLOCK)
+    # django-stubs leave out the names this module imports.
+    cache_base.time = SimpleNamespace(time=lambda: timezone.now().timestamp())  # type: ignore[attr-defined]
     for name in ("_validate_iat", "_validate_nbf", "_validate_exp"):
         setattr(jwt.PyJWT, name, _CLOCK.holding(getattr(jwt.PyJWT, name)))
 

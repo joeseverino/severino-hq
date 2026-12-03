@@ -10,10 +10,8 @@ docs/Architecture.md#derived-once-per-change.
 import hashlib
 import inspect
 import logging
-import os
 import pickle
 import re
-import sys
 import threading
 import time as monotonic_time
 from collections import Counter
@@ -21,13 +19,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from functools import partial, wraps
-from pathlib import Path
-from types import FrameType
 from typing import Any
 
-import django
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
 lazy from django.apps import apps
@@ -35,7 +30,6 @@ lazy from django.core.cache import caches
 lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
-lazy from hq.platform.application.moments import midnight_after
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
@@ -128,62 +122,6 @@ def unstored() -> None:
 
     if (frame := _FRAME.get()) is not None:
         frame.hold_until(timezone.now())
-
-
-# ----- Django's clock, read inside an extension's derivation ---------------------
-#
-# This serves only the extensions' derivations, whose code reads Django's clock
-# directly: read inside a learning derivation, the day (``localdate()``) holds
-# the answer until local midnight and the instant (``now()``, ``localtime()``)
-# for one minute. The host's derivations ask ``reached`` and word an age as a
-# ``moments.Age``. Django's own machinery (the cache's expiry) and the modules
-# that hold an answer themselves read the clock for themselves, uncounted.
-
-_django_now = timezone.now
-_localdate = timezone.localdate
-_localtime = timezone.localtime
-UNSEEN = timedelta(minutes=1)
-_DJANGO = str(Path(django.__file__).parent) + os.sep
-_TIMEZONE = timezone.__file__
-_SELF_HELD = frozenset(str(Path(__file__).with_name(name)) for name in ("derivations.py", "moments.py", "expiry.py"))
-
-
-def _read_for_the_answer() -> bool:
-    """Whether the code that read Django's clock is a learning derivation's own."""
-
-    frame = _FRAME.get()
-    if frame is None or not frame.learns:
-        return False
-    caller: FrameType | None = sys._getframe(2)
-    while caller is not None and caller.f_code.co_filename == _TIMEZONE:
-        caller = caller.f_back
-    return caller is not None and not (
-        caller.f_code.co_filename.startswith(_DJANGO) or caller.f_code.co_filename in _SELF_HELD
-    )
-
-
-def _now() -> datetime:
-    """``django.utils.timezone.now``, held to the minute inside an extension's derivation."""
-
-    now = _django_now()
-    if _read_for_the_answer():
-        local = timezone.localtime(now)
-        _FRAME.get().hold_until(min(local + UNSEEN, midnight_after(local)))  # type: ignore[union-attr]  # set when read for the answer
-    return now
-
-
-def _local_day(value: datetime | None = None, timezone: Any = None) -> date:
-    """``django.utils.timezone.localdate``, held to the day inside an extension's derivation."""
-
-    if value is None and timezone is None and _read_for_the_answer():
-        local = _localtime(_django_now())
-        _FRAME.get().hold_until(midnight_after(local))  # type: ignore[union-attr]  # set when read for the answer
-        return local.date()
-    return _localdate(value, timezone)
-
-
-timezone.now = _now
-timezone.localdate = _local_day
 
 
 # ----- Declaring and answering -------------------------------------------------
