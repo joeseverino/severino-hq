@@ -1144,6 +1144,8 @@ its readings are dated by, and draws each one step after the one before.
 `PLUGIN_API_VERSION` 37 retires the `now` of `reached`, `whole`,
 `freshness` and `when`: each reads the one clock a derivation is made at,
 which a test holds with `derivation_testing.frozen`.
+`PLUGIN_API_VERSION` 38 retires `NotRead`'s `after`: a value never read
+says when its first read comes in `due`, where that is known.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
