@@ -38,8 +38,8 @@ lazy from . import asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
 lazy from .approval_review import change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
+lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
-lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
@@ -467,7 +467,7 @@ def playbook_table(
     columns = (
         TableColumn("Playbook"),
         TableColumn("Effect", drop=3),
-        TableColumn("Runs on", kind="identifier", drop=1),
+        TableColumn("Runs on", drop=1),
         TableColumn("Access", drop=2),
         *((TableColumn("Status", kind="status"),) if deciding else ()),
     )
@@ -514,12 +514,11 @@ def _row(
         empty = Cell(blank=True)
         return title, Row((Cell(title, lines=refused), empty, empty, empty, state), actions=shown, data=data)
     url = command_url(capability_name(procedure.id)) if adopted else ""
-    hosts = tuple(Cell.of(entity_link("machine", host)) for host in reachable(procedure))
     return procedure.title, Row(
         (
             Cell(procedure.title, url, lines=refused),
             Cell(procedure.effect.label),
-            Cell(lines=hosts),
+            machines_cell(reachable(procedure)),
             Cell(access_words(procedure.privilege)),
             state,
         ),

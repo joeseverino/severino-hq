@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import OperationHost, OperationRequest
 from hq.platform.core import seeds
-from hq.platform.core.example_estate.names import LAPTOP_NAME, MACHINE, PHONE_NAME
+from hq.platform.core.example_estate.names import EDGE, MACHINE
 from hq.platform.core.example_estate.testing import throwaway_media
 
 State = OperationRequest.State
@@ -72,7 +72,7 @@ class EstateRunTests(TestCase):
         for run in self.runs():
             with self.subTest(run=run.pk):
                 self.assertEqual(sorted(run.hosts.values_list("host", flat=True)), sorted(run.input["hosts"]))
-        self.assertEqual(set(OperationHost.objects.values_list("host", flat=True)), {MACHINE, LAPTOP_NAME})
+        self.assertEqual(set(OperationHost.objects.values_list("host", flat=True)), {MACHINE, EDGE})
 
     def test_runs_are_dated_over_weeks_and_none_ahead_of_now(self):
         times = list(self.runs().values_list("created_at", flat=True))
@@ -97,22 +97,21 @@ class EstateRunTests(TestCase):
 
         self.assertGreater(working.lease_expires_at, timezone.now() + timezone.timedelta(hours=2))
 
-    def test_a_person_can_run_its_read_on_a_free_machine_at_once(self):
+    def test_a_person_can_run_its_read_on_the_edge_once_its_waiting_run_ends(self):
         from django.contrib.auth import get_user_model
 
         from hq.platform.application.automation_adoption import catch_up
         from hq.platform.application.automation_runs import capability_name, operation_registry
         from hq.platform.application.capabilities import run_capability
         from hq.platform.application.security import web_principal
+        from hq.platform.core.example_estate import automation
 
         catch_up()
+        automation.finished(self.runs(state=State.QUEUED, hosts__host=EDGE).get())
         (read,) = [manifest for manifest in operation_registry().values() if manifest.effect == "read"]
         person = web_principal(get_user_model().objects.order_by("pk").first())
-        answers = {
-            machine: run_capability(
-                capability_name(read.id), {"hosts": [machine]}, principal=person, idempotency_key=f"example-{machine}"
-            ).answer
-            for machine in (MACHINE, LAPTOP_NAME, PHONE_NAME)
-        }
+        answer = run_capability(
+            capability_name(read.id), {"hosts": [EDGE]}, principal=person, idempotency_key="example-read"
+        ).answer
 
-        self.assertTrue(any(answer.get("queued") for answer in answers.values()), answers)
+        self.assertTrue(answer.get("queued"), answer)

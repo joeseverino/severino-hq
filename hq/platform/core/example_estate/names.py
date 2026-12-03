@@ -27,6 +27,9 @@ OWNER_USERNAME = "joe"
 OWNER_NAME = ("Joe", "Severino")
 OWNER = f"{OWNER_USERNAME}@{ZONE}"
 SSO = "hq.platform.core.oidc.HQOIDCAuthenticationBackend"
+# Their GitHub login, as it approves a deploy, reviews and commits; the
+# repositories stay under the example account.
+GITHUB_LOGIN = "joeseverino"
 
 PORTAINER = "portainer"
 DNS = "cloudflare-dns"

@@ -430,17 +430,20 @@ ADMIN_PORT = 81
 
 
 def loopback_granted():
-    """The grant and its test opening the proxy's admin port too, which the
-    sweep answers for and the proxy binds, and is read on, only at loopback:
-    the machine's page and the policy page draw a granted port beside one
-    that reaches nothing, and the finding about it raises, offering the
-    amendment of the policy HQ keeps."""
+    """A grant and its test opening the proxy's admin port on its machine,
+    which the sweep answers for and the proxy binds, and is read on, only at
+    loopback: the machine's page and the policy page draw a granted port
+    beside one that reaches nothing, and the finding about it raises,
+    offering the amendment of the policy HQ keeps."""
 
-    admin = f"tcp:{ADMIN_PORT}"
+    opened = f"{tailnet_v4(MACHINE)}:{ADMIN_PORT}"
     policy = {
         **POLICY,
-        "grants": [{**grant, "ip": [*grant["ip"], admin]} for grant in POLICY["grants"]],
-        "tests": [{**test, "accept": [*test["accept"], f"tag:server:{ADMIN_PORT}"]} for test in POLICY["tests"]],
+        "grants": [
+            *POLICY["grants"],
+            {"src": ["group:admins"], "dst": [tailnet_v4(MACHINE)], "ip": [f"tcp:{ADMIN_PORT}"]},
+        ],
+        "tests": [{**test, "accept": [*test["accept"], opened]} for test in POLICY["tests"]],
     }
 
     def edit(kind, change):
@@ -459,7 +462,7 @@ def loopback_granted():
     def answered(record):
         if record["name"] != MACHINE:
             return record
-        rule = {"who": [OWNER], "to": [f"tag:server:{ADMIN_PORT}"], "line": 1}
+        rule = {"who": [OWNER], "to": [opened], "line": 2}
         return {**record, "reach": [*record["reach"], {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}]}
 
     def bound(record):

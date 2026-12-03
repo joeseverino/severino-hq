@@ -59,7 +59,7 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, ruled
-from .names import LAPTOP_NAME, MACHINE, back, hexed, share
+from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .testing import clock_at
 
 # The automation worker, as it names itself when it claims.
@@ -145,7 +145,7 @@ PROCEDURES = (
         {
             "id": PACKAGE_UPGRADE,
             "effect": "infrastructure_change",
-            "privilege": "example.package_admin",
+            "privilege": "package_admin",
             "timeout_seconds": 1800,
             "retry": "never",
             "recovery": ["Pin the package back to its last version and restart what uses it."],
@@ -185,13 +185,19 @@ def _files(procedures: tuple[dict[str, Any], ...] = PROCEDURES) -> list[dict[str
 
 # The profiles of the worker's logins: the read account's, and each
 # privilege a commit of the example repository names.
-PROFILES = ("read", "example.cache_admin", "example.package_admin")
+PROFILES = ("read", "cache_admin", "package_admin")
 
 
 def _reaches() -> list[dict[str, str]]:
-    """The worker's logins: each machine HQ knows, as each profile."""
+    """The worker's logins: each machine HQ manages, as each profile. A
+    person's own laptop or phone has no runner connection."""
 
-    return [{"machine": machine.name, "profile": profile} for machine in machine_catalog() for profile in PROFILES]
+    return [
+        {"machine": machine.name, "profile": profile}
+        for machine in machine_catalog()
+        if machine.is_server
+        for profile in PROFILES
+    ]
 
 
 def catalog(
@@ -204,7 +210,7 @@ def catalog(
         "repository": SOURCE_REPOSITORY,
         "branch": "main",
         "revision": revision,
-        "verification": {"verified": True, "reason": "valid", "committer": "example-maintainer"},
+        "verification": {"verified": True, "reason": "valid", "committer": GITHUB_LOGIN},
         "procedures": [dict(procedure) for procedure in procedures],
         "files": _files(procedures),
         "unpinned": [{"path": path, "kind": "plugins"} for path in plugins],
@@ -239,7 +245,7 @@ _FLUSH, _REPORT, _UPGRADE = PROCEDURES
 # procedure that frees space, so adopting it widens what a run may do, and
 # the upgrade leaves the repository; reading a mount's use stays as it is.
 WIDENED = (
-    _moved(_FLUSH, declared={"privilege": "example.cache_admin"}),
+    _moved(_FLUSH, declared={"privilege": "cache_admin"}),
     _REPORT,
     _renamed(
         _REPORT,
@@ -317,16 +323,22 @@ def adopted(person: Principal) -> None:
     """The example repository scanned by its worker, and what it found
     adopted by ``person``."""
 
-    scan = _scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=20))
+    _adopt(_scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=20)), person)
+
+
+def _adopt(scan: OperationRequest, person: Principal) -> None:
+    """What ``scan`` found, adopted by ``person`` the day it was read."""
+
     with doors.page("command", name="automation.source.adopt"):
         _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
-    # Adopted the day it was read, as the scan was.
     adopted_at = scan.created_at + timedelta(hours=1)
     AdoptedCatalog.objects.filter(proposal_id=scan.result["proposal"]).update(
         created_at=adopted_at, updated_at=adopted_at
     )
     # Each procedure's record was written by that adoption.
-    ManagedResource.objects.filter(kind=OPERATION_KIND).update(created_at=adopted_at, updated_at=adopted_at)
+    ManagedResource.objects.filter(kind=OPERATION_KIND, created_at__gt=adopted_at).update(
+        created_at=adopted_at, updated_at=adopted_at
+    )
     # A seed's transaction has not committed, so this process reads what it adopted now.
     catch_up()
 
@@ -368,21 +380,20 @@ def applies_updates(person: Principal, hosts: tuple[str, ...]) -> None:
     applying app updates on ``hosts``, scanned and adopted by ``person``."""
 
     found = catalog((*PROCEDURES, _apply(hosts)), APPLY_REVISION)
-    scan = _scanned("example-scan-apply", found, "Read the playbooks.", timedelta(days=2))
-    with doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
-    catch_up()
+    _adopt(_scanned("example-scan-apply", found, "Read the playbooks.", timedelta(days=2)), person)
     with numbered(_APPLIES):
         _applying(person, hosts[0])
 
 
 def _applying(person: Principal, host: str) -> None:
     """The applier's run on ``host``, asked by ``person`` once the estate's
-    working run there ended, which applied its commit; nothing holds the
-    applier after it, so each update it applies is offered its press."""
+    working and waiting runs there ended, which applied its commit; nothing
+    holds the applier after it, so each update it applies is offered its press."""
 
     for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
         _reported(DONE)(held.operation)
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
+        finished(held.operation)
     applier = operation_registry()[APPS_APPLY]
     _asked(
         applier,
@@ -481,8 +492,8 @@ def unattended() -> None:
 # The id the agent's runs are found by, as an investigation's would be.
 CORRELATION = "example-investigation-7"
 # Where the run that waits acts, and where the read last ran, which a
-# person can run it on again: the laptop, since a phone runs no playbook.
-WAITING_ON = READ_ON = LAPTOP_NAME
+# person can run it on again: the edge, the other machine HQ manages.
+WAITING_ON = READ_ON = EDGE
 # How long the working run's worker holds it from the moment the estate is
 # built: as long as anyone browses it, so the run reads as working throughout.
 WORKING_LEASE = timedelta(hours=8)

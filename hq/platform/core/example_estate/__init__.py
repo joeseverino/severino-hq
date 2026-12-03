@@ -104,6 +104,8 @@ def _seed(owner):
         web.contact()
         agents.seen(owner)
         failures.raised(owner)
+        # A second machine HQ manages, an exit node whose Caddy serves two names.
+        infra.edge()
     history.settle()
     agents.lately(owner)
     # Last, so no later step's claim takes the run left waiting.
