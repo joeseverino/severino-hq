@@ -109,11 +109,14 @@ synthetic estate at a scale whose search index is about twice production's
 (`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
 depends only on the release's image and the scale, so main's Upgrade estate job
 seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
-in the registry as `upgrade-estate:<image ID>-x<scale>`; the drill restores
-that copy, and seeds its own where none was kept. The candidate's release phase then migrates it,
-its web must come up healthy, and every stored value must load through its
-shapes (`manage.py stored_json`). The job's summary says how long the release
-phase and the start took; neither is held to a bound. `UPGRADE_FROM` names
+in the registry as `upgrade-estate:<image ID>-x<scale>`, and the drill
+restores that copy. The candidate's release phase then migrates it, its web
+must come up healthy, and every stored value must load through its shapes
+(`manage.py stored_json`). The job's summary says how long the release phase
+and the start took; neither is held to a bound. Where no copy was kept for
+production's release, that release seeds the estate at the bench tests' small
+scale, which proves the same in seconds, and the summary says no timing was
+taken. `UPGRADE_FROM` names
 another image to upgrade from. With no release live, or one whose seed takes
 no scale, there is nothing to drill.
 

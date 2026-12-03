@@ -20,13 +20,14 @@
 # migrates it and loads every stored value through its shapes (`manage.py
 # stored_json`), so a shape that tightens refuses here what it would refuse on
 # a host. A release that seeds a scaled estate also seeds the database the web
-# serves at UPGRADE_SCALE times the bench's counts (`manage.py seed scale`,
-# hq/platform/core/bench.py), which IMAGE's release phase migrates and its web
-# loads the same way, saying how long the release phase and the start took and
-# failing on neither. That database is restored from UPGRADE_ESTATE (a
-# registry repository), where a copy of it is kept for UPGRADE_FROM's image
-# and the scale, and is seeded where none is; with UPGRADE_ESTATE_PUBLISH the
-# one seeded here is pushed there, and nothing is checked.
+# serves (`manage.py seed scale`, hq/platform/core/bench.py), which IMAGE's
+# release phase migrates and its web loads the same way. Restored from
+# UPGRADE_ESTATE (a registry repository), where a copy at UPGRADE_SCALE times
+# the bench's counts is kept for UPGRADE_FROM's image, it says how long the
+# release phase and the start took, failing on neither. Where none is kept, the
+# release seeds it at the tests' small scale, which proves the same and times
+# nothing. With UPGRADE_ESTATE_PUBLISH the release seeds it at UPGRADE_SCALE
+# and pushes it there, and nothing is checked.
 set -euo pipefail
 
 image="${1:?usage: image-health.sh IMAGE}"
@@ -106,24 +107,26 @@ if [ -n "${UPGRADE_FROM:-}" ]; then
           --mount "type=volume,source=$data,target=/data" --mount "type=bind,source=$scratch/estate,target=/estate" \
           "$UPGRADE_FROM" "$@"
       }
-      if [ -z "${UPGRADE_ESTATE_PUBLISH:-}" ] && docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
+      if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
+        started=$SECONDS
+        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+        docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+        volume_tar -cpf /estate/estate.tar -C /data .
+        printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
+        docker push --quiet "$estate" >/dev/null
+        echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, kept for each release after it to drill on: $estate"
+        exit 0
+      elif docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
         docker create --name "$name-estate" "$estate" none >/dev/null
         docker cp "$name-estate:/estate.tar" "$scratch/estate/estate.tar"
         docker rm "$name-estate" >/dev/null
         volume_tar -xpf /estate/estate.tar -C /data
         echo "$UPGRADE_FROM's database at ${scale}x the bench's counts, as it seeded it once: $estate"
       else
-        started=$SECONDS
-        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+        # The scale the bench's own tests seed at, which takes seconds.
+        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale 0.05
         docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-        echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, none kept at $estate"
-      fi
-      if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
-        volume_tar -cpf /estate/estate.tar -C /data .
-        printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
-        docker push --quiet "$estate" >/dev/null
-        echo "Kept it for each release after $UPGRADE_FROM to drill on: $estate"
-        exit 0
+        untimed="no timing was taken, since no database at ${scale}x the bench's counts is kept for $UPGRADE_FROM at $estate"
       fi
       ;;
     *)
@@ -169,6 +172,10 @@ if [ -z "$scale" ]; then
 fi
 docker exec "$name" python manage.py stored_json ||
   failed "Stored values refused" "A value $UPGRADE_FROM stored does not load through this release's shapes."
-said="The upgrade from $UPGRADE_FROM migrated in ${migrated}s and came up healthy in ${healthy}s, every stored value loading."
+if [ -n "${untimed:-}" ]; then
+  said="The upgrade from $UPGRADE_FROM migrated and came up healthy, every stored value loading; $untimed."
+else
+  said="The upgrade from $UPGRADE_FROM migrated in ${migrated}s and came up healthy in ${healthy}s, every stored value loading."
+fi
 echo "$said"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$said" >>"$GITHUB_STEP_SUMMARY"; fi
