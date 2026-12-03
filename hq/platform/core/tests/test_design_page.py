@@ -28,9 +28,10 @@ from hq.platform.core.tests.browser.catalog.common import alone
 # with every visit to the page and grows by each entry's markup, so the line
 # is on what an entry adds, which a new entry does not move. Its raw size is
 # mostly each shadow root's links to the sheets, which compress to nearly
-# nothing. The line stands a third above the 170 bytes an entry weighs, room
-# for the image's longer asset names.
-PER_ENTRY = 225
+# nothing. An entry weighs 170 bytes in a checkout and 171 in the image, whose
+# asset names are longer, so the line leaves a new entry room to weigh what
+# the rest do and no more.
+PER_ENTRY = 174
 
 # What points at an id: an example's in the page's own tree could reach the
 # page's elements, its one form with a token among them.
