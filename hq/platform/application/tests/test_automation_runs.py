@@ -215,7 +215,10 @@ class HeldRunCardTests(RunTestCase):
 
         (card,) = self.card()
         self.assertTrue(card.under_way.live)
-        self.assertEqual(card.primary.url, reverse("jobs:run", kwargs={"pk": run.pk}))
+        # Approve and Reject are gone from it, so its own button opens the run.
+        self.assertEqual(
+            (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
+        )
 
         OperationRequest.objects.update(state="failed", completed_at=timezone.now())
         (card,) = self.card()

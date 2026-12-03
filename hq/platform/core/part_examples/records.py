@@ -970,7 +970,7 @@ def _glance():
         "example-agent wants to run “Restart a service” on example-host-02",
         Tone.SERIOUS,
         "Approved.",
-        primary=opens("", "/jobs/runs/example/"),
+        primary=opens("Open run", "/jobs/runs/example/"),
         under_way=ended,
         held=True,
     )

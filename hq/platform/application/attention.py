@@ -183,6 +183,8 @@ def _applying() -> tuple[Finding, ...]:
         standing = standing_of(run_row(operation))
         if not standing.live and operation.updated_at < now - OUTCOME_SHOWN:
             continue
+        # Work with no page of its own is read on the request that asked for it.
+        page = opens("Open run", standing.url) if standing.url else opens("Open request", _approval_entry(held))
         items.append(
             Finding(
                 rule=APPROVAL,
@@ -191,9 +193,9 @@ def _applying() -> tuple[Finding, ...]:
                 claim=str(asked(held)),
                 explanation=APPROVED,
                 why="An operator approved this change. " + APPROVED,
-                primary=opens("", standing.url or _approval_entry(held)),
+                primary=page,
                 since=held.decided_at,
-                # Its title opens the run, so its standing is said without a second link.
+                # Its title and its button open the run, so its standing links nothing.
                 under_way=replace(standing, url=""),
                 held=True,
             )
