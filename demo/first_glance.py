@@ -187,8 +187,9 @@ def _swept_since() -> None:
         EDGE_REBOOT_KIND: lambda record: {**record, **restarted},
         FILESYSTEM_KIND: lambda record: {**record, "free_bytes": max(record["free_bytes"], record["total_bytes"] // 2)},
         UNIT_KIND: lambda record: None if record.get("foreign") else record,
-        TAILNET_KIND: lambda record: {**record, "update_available": False}
-        | ({"key_expires": renewed} if record.get("key_expires") else {}),
+        TAILNET_KIND: lambda record: (
+            {**record, "update_available": False} | ({"key_expires": renewed} if record.get("key_expires") else {})
+        ),
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
         WORKER_KIND: _deployed_worker,
         WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
