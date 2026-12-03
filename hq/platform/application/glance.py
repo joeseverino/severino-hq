@@ -417,7 +417,12 @@ def machine_words(machine: Machine, containers: ContainerCount | None = None) ->
     where the panel says them."""
 
     failed = {"refresh_failed": machine.refresh_failed} if machine.refresh_failed else {}
-    counted_here = [_metric("Containers", measured(containers.running, ""), "running")] if containers else []
+    # A machine whose listing came back empty has no count to lead with.
+    counted_here = (
+        [_metric("Containers", measured(containers.running, ""), "running")]
+        if containers is not None and not containers.unlisted
+        else []
+    )
     if host := machine.host:
         return {
             "summary": f"Host load {measured(host.load_1m, '', 2)}",

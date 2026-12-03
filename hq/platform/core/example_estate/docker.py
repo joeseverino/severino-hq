@@ -77,23 +77,26 @@ def containers():
     store(portainer.VOLUME_KIND, *_volumes())
     store(portainer.STACK_KIND, *(_stack(name) for name, _port, _image in CONTAINERS))
     store(portainer.NETWORK_KIND, _network())
-    store(
-        portainer.ENVIRONMENT_KIND,
-        {
-            "connection_ref": PORTAINER,
-            "id": 1,
-            "name": MACHINE,
-            "host": MACHINE,
-            "address": LAN,
-            "local": True,
-            "type": "docker",
-            "status": "up",
-            "agent_version": "2.24.0",
-            "docker_version": "27.3.1",
-            "snapshot_at": iso(timedelta(minutes=4)),
-        },
-    )
+    store(portainer.ENVIRONMENT_KIND, _environment())
     _registries()
+
+
+def _environment(status="up", docker_version="27.3.1", taken=timedelta(minutes=4)):
+    """The host's one Docker environment, as Portainer's snapshot ``taken`` ago says it."""
+
+    return {
+        "connection_ref": PORTAINER,
+        "id": 1,
+        "name": MACHINE,
+        "host": MACHINE,
+        "address": LAN,
+        "local": True,
+        "type": "docker",
+        "status": status,
+        "agent_version": "2.24.0",
+        "docker_version": docker_version,
+        "snapshot_at": iso(taken),
+    }
 
 
 # How long before the empty read the containers were last listed.
@@ -116,6 +119,8 @@ def read_empty():
     ):
         store(kind)
     ManagedResource.objects.filter(kind=CONTAINER_KIND).update(last_observed_at=timezone.now() - LISTED_BEFORE)
+    # Portainer says its environment is down, from the snapshot it took before.
+    store(portainer.ENVIRONMENT_KIND, _environment(status="down", docker_version="27.2.0", taken=LISTED_BEFORE))
 
 
 def _on_machine(**fields):
