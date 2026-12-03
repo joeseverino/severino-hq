@@ -597,7 +597,18 @@ def run_rows(operations: Iterable[SeenRun], now: datetime | None = None) -> list
     draws, who asked for each read in one query."""
 
     found = list(operations)
-    who = asked_by(OperationRequest, found)
+    return _seen_rows(found, now, asked_by(OperationRequest, found))
+
+
+def standings(operations: Iterable[SeenRun], now: datetime | None = None) -> list[Standing]:
+    """How each operation read through ``seen_as_runs`` stands, as
+    ``standing_of`` says it, reading no audit row: a derivation that shows
+    only how a run stands is then not derived again by every audited write."""
+
+    return [standing_of(run) for run in _seen_rows(list(operations), now, {})]
+
+
+def _seen_rows(found: list[SeenRun], now: datetime | None, who: Mapping[str, Attribution]) -> list[WorkRun]:
     now = now or timezone.now()
     said: dict[str, str] = {}
     return [

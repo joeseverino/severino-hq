@@ -51,7 +51,7 @@ lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .tables import Cell, DataTable, Row, TableColumn
-lazy from .work_runs import UNENDED, run_rows, run_url, seen_as_runs, standing_of
+lazy from .work_runs import UNENDED, run_url, seen_as_runs, standings
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import (
@@ -416,7 +416,7 @@ def standing(proposal: int | None = None) -> SourceStanding:
     return SourceStanding(
         scan=scan,
         reached=reached,
-        reach=standing_of(run_rows((reached,))[0]) if reached is not None else asks.Standing(),
+        reach=standings((reached,))[0] if reached is not None else asks.Standing(),
         proposal=reviewed(found) if found is not None else None,
         catalog=catalog,
         procedures=automation_adoption.procedures(catalog.digest) if catalog else (),

@@ -25,7 +25,7 @@ from .labels import dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import read_once
 from .sequences import Example, Finds, Read, SequenceSpec, StepSpec
-lazy from .work_runs import WorkRun, run_rows, run_url, seen_as_runs, standing_of
+lazy from .work_runs import run_url, seen_as_runs, standings
 
 # The authority HQ issues each certificate through, which renews it.
 _AUTHORITY = "acme"
@@ -63,7 +63,7 @@ class Certificate:
         return renewal_opens_at(self.expires, self.window) if self.expires else None
 
     @property
-    def asked(self) -> tuple[OperationRequest, WorkRun] | None:
+    def asked(self) -> tuple[OperationRequest, Standing] | None:
         """The renewal last asked of it, by the controller inside its window
         or by a person, and its run."""
 
@@ -84,7 +84,7 @@ class Certificate:
         return succeeded and issued is not None and renewal.completed_at is not None and renewal.completed_at >= issued
 
 
-def _renewals() -> dict[int, tuple[OperationRequest, WorkRun]]:
+def _renewals() -> dict[int, tuple[OperationRequest, Standing]]:
     """Each certificate's newest renewal and its run, by the certificate's id."""
 
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
@@ -94,7 +94,7 @@ def _renewals() -> dict[int, tuple[OperationRequest, WorkRun]]:
     # A taken renewal is seen lost once its lease runs out.
     if (lapses := OPERATION_LAPSE.next(newest_runs, now)) is not None:
         holds_until(lapses)
-    return {each.resource_id: (each, run) for each, run in zip(found, run_rows(found, now), strict=True)}
+    return {each.resource_id: (each, run) for each, run in zip(found, standings(found, now), strict=True)}
 
 
 def _issued(certificate: Certificate) -> Read:
@@ -117,7 +117,7 @@ def _renewal(certificate: Certificate) -> Read | None:
     # A renewal asked inside its window stands as its run does until it ends
     # well, which moves the window on, or until the serious days are left.
     newest = certificate.asked
-    asked = standing_of(newest[1]) if newest and newest[0].created_at >= certificate.opens else None
+    asked = newest[1] if newest and newest[0].created_at >= certificate.opens else None
     if asked is not None and asked.state != DONE and not serious:
         return Read(asked, yours=asked.state == FAILED)
     url = asked.url if asked is not None and asked.state != DONE else ""
