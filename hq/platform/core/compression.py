@@ -5,18 +5,11 @@ at quality 5 beats gzip on size and CPU; Zstandard is off, since starlette-
 compress ranks it first and a page is larger in it. BREACH: docs/Security.md.
 """
 
-import brotli
 from starlette.datastructures import Headers, MutableHeaders
 from starlette_compress import CompressMiddleware
 
 # How hard a page is compressed in brotli, the coding every browser HQ serves takes.
 BROTLI_QUALITY = 5
-
-
-def as_sent(body: bytes) -> bytes:
-    """``body`` as a browser receives it: what a budget on a page's weight reads."""
-
-    return brotli.compress(body, quality=BROTLI_QUALITY)
 
 
 class Compressed:

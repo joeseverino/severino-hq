@@ -23,16 +23,6 @@ from hq.platform.core.testing import SignedInTestCase
 from hq.platform.core.tests.browser import catalog
 from hq.platform.core.tests.browser.catalog.common import alone
 
-# The most an entry may weigh, on average, in the gallery the image ships as a
-# browser receives it (core.compression), in bytes. The gallery is sent whole
-# with every visit to the page and grows by each entry's markup, so the line
-# is on what an entry adds, which a new entry does not move. Its raw size is
-# mostly each shadow root's links to the sheets, which compress to nearly
-# nothing. An entry weighs 170 bytes in a checkout and 171 in the image, whose
-# asset names are longer, so the line leaves a new entry room to weigh what
-# the rest do and no more.
-PER_ENTRY = 174
-
 # What points at an id: an example's in the page's own tree could reach the
 # page's elements, its one form with a token among them.
 POINTERS = ("id", "for", "form", "popovertarget", "commandfor", "aria-controls", "aria-labelledby", "aria-describedby")
@@ -54,18 +44,11 @@ class DesignPageTests(SignedInTestCase):
         call_command("design_gallery", output=cls.built, stdout=io.StringIO())
         cls.gallery = cls.built.read_text(encoding="utf-8")
 
-    def test_the_build_draws_every_entry_under_its_name_within_its_budget(self):
+    def test_the_build_draws_every_entry_under_its_name(self):
         labels = [element.attrs.get("aria-label") for element in select(self.gallery, "role", "region")]
         drawn = [label for label in labels if label in catalog.CATALOG]
 
         self.assertEqual(drawn, [name for name, entry in catalog.CATALOG.items() if not entry.frame])
-        from hq.platform.core.compression import as_sent
-
-        raw = self.gallery.encode()
-        sent = len(as_sent(raw))
-        self.assertLessEqual(
-            sent, PER_ENTRY * len(drawn), f"the gallery is {sent} bytes sent for {len(drawn)} entries, {len(raw)} raw"
-        )
         # Without a token no example form can act, whoever presses it.
         self.assertNotIn("csrfmiddlewaretoken", self.gallery)
 

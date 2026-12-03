@@ -51,6 +51,9 @@ DEP002 = [
     # ansible-runner runs its ansible-playbook as a program; the worker
     # imports none of it.
     "ansible-core",
+    # WhiteNoise's compressor imports it when it is installed, to write the
+    # brotli copy beside each collected asset.
+    "brotli",
 ]
 # Transitive dependencies host code imports, each where its version belongs to
 # the dependency that installs it.
