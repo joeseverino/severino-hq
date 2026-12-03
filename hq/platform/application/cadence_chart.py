@@ -5,6 +5,8 @@ rule of a period with no data (drawn as its own mark, counted in no total) is
 in one short module.
 """
 
+from typing import Literal
+
 from .display_words import display
 from .pieces import Partial
 from .tables import Cell, DataTable, Piece, Row, TableColumn
@@ -20,24 +22,19 @@ class CadenceWeek:
     """
 
     label: str
-    hit: bool
+    # Whether it happened. "no-data" means nothing is known about the period,
+    # a different fact from nothing having been done in it: drawn as its own
+    # mark and left out of every total.
+    state: Literal["hit", "miss", "no-data"]
     # How many times in the period, when more than once is meaningful.
     count: int = 0
     # Read out for assistive technology, and shown on hover.
     detail: str = ""
-    # Nothing is known about the period, which is a different fact from
-    # nothing having been done in it. Drawn as its own mark and left out of
-    # every total.
-    no_data: bool = False
-
-    def __post_init__(self) -> None:
-        if self.no_data and (self.hit or self.count):
-            raise ValueError(f"{self.label!r} cannot both have no data and have been done.")
 
     @property
     def said(self) -> str:
         """What the mark says when pointed at or read out."""
-        return self.detail or (NO_DATA if self.no_data else "")
+        return self.detail or (NO_DATA if self.state == "no-data" else "")
 
 
 # What a period nothing is known about says when its owner gave no detail.
@@ -46,11 +43,11 @@ NO_DATA = "No data"
 
 def _known(weeks: tuple[CadenceWeek, ...]) -> tuple[CadenceWeek, ...]:
     """The periods that have data: the only ones a total counts."""
-    return tuple(week for week in weeks if not week.no_data)
+    return tuple(week for week in weeks if week.state != "no-data")
 
 
 def _hits(weeks: tuple[CadenceWeek, ...]) -> int:
-    return sum(1 for week in _known(weeks) if week.hit)
+    return sum(1 for week in _known(weeks) if week.state == "hit")
 
 
 def _streak(weeks: tuple[CadenceWeek, ...]) -> int:
@@ -58,7 +55,7 @@ def _streak(weeks: tuple[CadenceWeek, ...]) -> int:
 
     run = 0
     for week in reversed(_known(weeks)):
-        if not week.hit:
+        if week.state != "hit":
             break
         run += 1
     return run

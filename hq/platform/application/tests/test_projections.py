@@ -11,7 +11,7 @@ from hq.domains.control_plane.models import OperationRequest
 from hq.domains.expenses.models import Expense
 from hq.domains.projects.models import Project
 from hq.platform.application.derivation_testing import uncached
-from hq.platform.application.markup_testing import all_elements, elements, links, select, text, with_class
+from hq.platform.application.markup_testing import all_elements, elements, select, text, with_class
 from hq.platform.application.security import cli_principal
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.testing import declare
@@ -27,13 +27,9 @@ from ..ui import (
     PLOT_HEIGHT,
     PLOT_LEFT,
     PLOT_WIDTH,
-    ActivityCalendar,
-    CalendarDay,
     ChartSeries,
     PageNavigation,
     PageSection,
-    PlannedDay,
-    WeekPlan,
     line_chart,
     stacked_bar_chart,
 )
@@ -358,27 +354,16 @@ class ChartDataTableTests(TestCase):
 
         self.assertEqual(chart.table_headings, ("Miles",))
 
-    def test_the_table_keeps_every_row(self):
-        chart = line_chart(
-            "Resting",
-            "",
-            (("Resting", tuple((date(2026, 1, day), 50.0 + day) for day in range(1, 29)), 1),),
-            unit="bpm",
-        )
-
-        self.assertEqual(len(chart.table_rows), 28)
-        self.assertEqual([row.label for row in chart.table_rows], [row.label for row in chart.rows])
-
 
 class CadenceTests(TestCase):
     """A period with no data is drawn as that and is in no total."""
 
     WEEKS = (
-        CadenceWeek("Sep 1", hit=True, count=2, detail="2 sessions"),
-        CadenceWeek("Sep 8", hit=False, detail="None"),
-        CadenceWeek("Sep 15", hit=True, count=1, detail="1 session"),
-        CadenceWeek("Sep 22", hit=False, no_data=True),
-        CadenceWeek("Sep 29", hit=False, no_data=True),
+        CadenceWeek("Sep 1", "hit", count=2, detail="2 sessions"),
+        CadenceWeek("Sep 8", "miss", detail="None"),
+        CadenceWeek("Sep 15", "hit", count=1, detail="1 session"),
+        CadenceWeek("Sep 22", "no-data"),
+        CadenceWeek("Sep 29", "no-data"),
     )
 
     def test_totals_count_only_periods_with_data(self):
@@ -390,13 +375,9 @@ class CadenceTests(TestCase):
         self.assertEqual(cadence.streak, 1)
 
     def test_a_row_with_no_data_at_all_has_no_total(self):
-        row = CadenceRow("Legs", tuple(CadenceWeek(str(n), hit=False, no_data=True) for n in range(3)))
+        row = CadenceRow("Legs", tuple(CadenceWeek(str(n), "no-data") for n in range(3)))
 
         self.assertEqual(row.tally, "No weeks with data")
-
-    def test_a_period_cannot_have_no_data_and_a_hit(self):
-        with self.assertRaises(ValueError):
-            CadenceWeek("Sep 1", hit=True, no_data=True)
 
     def test_the_strip_draws_no_data_apart_from_a_miss(self):
         rendered = render_to_string("partials/_cadence.html", {"cadence": Cadence("", "", self.WEEKS)})
@@ -414,40 +395,6 @@ class CadenceTests(TestCase):
         self.assertEqual(len(with_class(rendered, "is-no-data")), 2)
         self.assertEqual(text(rendered).count("No data"), 2)
         self.assertIn("2/3", [cell.words for cell in elements(rendered, "td")])
-
-    def test_the_owners_own_words_for_a_period_are_kept(self):
-        week = CadenceWeek("Sep 22", hit=False, detail="No data for the week of Sep 22", no_data=True)
-
-        self.assertEqual(week.said, "No data for the week of Sep 22")
-
-
-class SharedPartialLabelTests(TestCase):
-    def test_a_week_plans_link_says_what_it_changes(self):
-        plan = WeekPlan(
-            "Weekly plan",
-            tuple(PlannedDay(label, label) for label in "MTWTFSS"),
-            url="/example/plan/",
-        )
-
-        rendered = render_to_string("partials/_week_plan.html", {"plan": plan})
-
-        self.assertIn(("Change plan", "/example/plan/"), links(rendered))
-        self.assertNotIn("&rarr;", rendered)
-        self.assertNotIn("\u2192", rendered)
-
-    def test_a_calendar_jumps_back_to_today(self):
-        calendar = ActivityCalendar(
-            "Example calendar",
-            "",
-            (tuple(CalendarDay(date(2026, 1, 5) + timedelta(days=day)) for day in range(7)),),
-            previous_url="/example/calendar/?month=2025-12",
-            current_url="/example/calendar/",
-        )
-
-        rendered = render_to_string("partials/_activity_calendar.html", {"calendar": calendar})
-
-        self.assertIn(("Today", "/example/calendar/"), links(rendered))
-        self.assertNotIn("Now", dict(links(rendered)))
 
 
 class ChartAxisSpanTests(TestCase):

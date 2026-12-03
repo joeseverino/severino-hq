@@ -1151,6 +1151,8 @@ which a test holds with `derivation_testing.frozen`.
 says when its first read comes in `due`, where that is known.
 `PLUGIN_API_VERSION` 39 retires `hq_sdk.reads.whole`: an age is worded
 where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
+It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
+`"hit"`, `"miss"` or `"no-data"`, so a period cannot be both.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

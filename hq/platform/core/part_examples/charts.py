@@ -51,7 +51,7 @@ def matrix():
 
     def marked(*marks):
         return tuple(
-            CadenceWeek(label, hit=mark == "x", no_data=mark == ".", detail=f"Week of {label}")
+            CadenceWeek(label, {"x": "hit", "-": "miss", ".": "no-data"}[mark], detail=f"Week of {label}")
             for label, mark in zip(("Jan 5", "Jan 12", "Jan 19", "Jan 26", "Feb 2", "Feb 9"), marks, strict=True)
         )
 
@@ -69,8 +69,8 @@ def matrix():
 CADENCE_MARK = Example(
     '{% include "partials/_cadence_mark.html" with week=done %}{% include "partials/_cadence_mark.html" with week=unknown %}',
     lambda: {
-        "done": CadenceWeek("Jan 5", hit=True, count=2, detail="Week of Jan 5"),
-        "unknown": CadenceWeek("Jan 12", hit=False, no_data=True),
+        "done": CadenceWeek("Jan 5", "hit", count=2, detail="Week of Jan 5"),
+        "unknown": CadenceWeek("Jan 12", "no-data"),
     },
 )
 
@@ -148,12 +148,12 @@ CADENCE = Example(
             "Example stretching",
             "Each week it happened at least once.",
             (
-                CadenceWeek("Jan 5", hit=True, detail="Week of Jan 5: once"),
-                CadenceWeek("Jan 12", hit=False, detail="Week of Jan 12: not done"),
-                CadenceWeek("Jan 19", hit=False, no_data=True),
-                CadenceWeek("Jan 26", hit=True, count=3, detail="Week of Jan 26: 3 times"),
-                CadenceWeek("Feb 2", hit=True, detail="Week of Feb 2: once"),
-                CadenceWeek("Feb 9", hit=True, count=2, detail="Week of Feb 9: twice"),
+                CadenceWeek("Jan 5", "hit", detail="Week of Jan 5: once"),
+                CadenceWeek("Jan 12", "miss", detail="Week of Jan 12: not done"),
+                CadenceWeek("Jan 19", "no-data"),
+                CadenceWeek("Jan 26", "hit", count=3, detail="Week of Jan 26: 3 times"),
+                CadenceWeek("Feb 2", "hit", detail="Week of Feb 2: once"),
+                CadenceWeek("Feb 9", "hit", count=2, detail="Week of Feb 9: twice"),
             ),
         )
     }
