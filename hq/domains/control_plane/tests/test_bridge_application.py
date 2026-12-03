@@ -215,6 +215,7 @@ class PayloadContractTests(TestCase):
         ("analytics-plan", [{"site_tag": "tag"}], "[0].connection_ref", "required"),
         ("report", {"success": "maybe", "observed_generation": 1}, "success", "boolean"),
         ("report", {"success": True}, "observed_generation", "required"),
+        ("report", {"success": True, "observed_generation": 1, "logins": "x"}, "logins", "must be a valid array."),
     )
 
     def test_each_departure_is_refused_with_its_path_and_runs_nothing(self):

@@ -59,7 +59,7 @@ def pydantic_refusal(subject: str, errors: Iterable[Mapping[str, Any]]) -> Input
 
     # Pydantic's ``input``, ``url`` and ``ctx`` are dropped: ``ctx`` can hold
     # the exception a validator raised, text and all.
-    sent = list(map(_unknown_as_extra, errors))
+    sent = _optional_as_its_type(list(map(_unknown_as_extra, errors)))
     details = [
         {
             "type": error.get("type", ""),
@@ -125,6 +125,34 @@ def _unknown_as_extra(error: Mapping[str, Any]) -> Mapping[str, Any]:
     # A dataclass refuses a field it does not have as an unexpected keyword
     # argument, a model or TypedDict as an extra input: one refusal, told one way.
     return {**error, **_EXTRA} if error.get("type") == "unexpected_keyword_argument" else error
+
+
+def _optional_as_its_type(errors: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """A member that may be left out told as its one type: at its own path, for that type's reason."""
+
+    # Only a bare ``None`` makes Pydantic's nullable schema; ``X |
+    # SkipJsonSchema[None]`` is a union, whose every branch's error carries
+    # the branch's name in its ``loc`` and whose None branch is refused too,
+    # as ``none_required`` at ``(*member, "none")``.
+    locs = [tuple(error.get("loc", ())) for error in errors]
+    nulls = [
+        loc[-1:] == ("none",) and error.get("type") == "none_required" for loc, error in zip(locs, errors, strict=True)
+    ]
+    branches: dict[tuple[Any, ...], set[Any]] = {loc[:-1]: set() for loc, null in zip(locs, nulls, strict=True) if null}
+    for loc, null in zip(locs, nulls, strict=True):
+        for at, names in branches.items():
+            if not null and loc[: len(at)] == at and len(loc) > len(at):
+                names.add(loc[len(at)])
+    told = []
+    for loc, error, null in zip(locs, errors, nulls, strict=True):
+        if null and branches[loc[:-1]]:
+            continue
+        # A union of several types other than None keeps each branch's name, which tells them apart.
+        tags = {
+            len(at) for at, names in branches.items() if len(names) == 1 and loc[: len(at)] == at and len(loc) > len(at)
+        }
+        told.append({**error, "loc": tuple(part for index, part in enumerate(loc) if index not in tags)})
+    return told
 
 
 def _message(subject: str, problems: list[tuple[str, str]]) -> str:
