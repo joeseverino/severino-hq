@@ -1,0 +1,44 @@
+- name: Check the host the release set up
+  hosts: all
+  gather_facts: false
+  vars:
+    host_program: /usr/local/lib/severino-hq/deploy/bin/hq-host
+    web_unit: /etc/systemd/system/severino-hq-web.service
+  tasks:
+    - name: Its timers and socket run
+      ansible.builtin.command:
+        argv: [systemctl, is-active, --quiet, "{{ item }}"]
+      loop: [severino-hq-secrets.timer, severino-hq-controller.timer, severino-hq-unit.socket]
+      changed_when: false
+
+    - name: Read the deploy rule
+      ansible.builtin.stat:
+        path: /etc/sudoers.d/severino-hq-deploy
+      register: rule
+
+    - name: The deploy rule is installed
+      ansible.builtin.assert:
+        that: rule.stat.exists
+
+    - name: A check finds nothing to change
+      ansible.builtin.command:
+        argv: ["{{ host_program }}", install, --check]
+      changed_when: false
+
+    - name: Edit a unit after the setup
+      ansible.builtin.lineinfile:
+        path: "{{ web_unit }}"
+        line: "# edited"
+
+    - name: Verify the host
+      ansible.builtin.command:
+        argv: ["{{ host_program }}", verify]
+      register: verified
+      changed_when: false
+      failed_when: false
+
+    - name: Verify names the unit edited
+      ansible.builtin.assert:
+        that: >-
+          ("Install every drop-in and the units the restart needs: " ~ web_unit) in (verified.stdout ~ verified.stderr)
+        fail_msg: "{{ verified.stdout }}{{ verified.stderr }}"

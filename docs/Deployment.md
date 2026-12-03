@@ -409,7 +409,7 @@ from the tree, and every unit and the deploy call it.
 | `deploy IMAGE` | verifies the signature, refuses an image that drops an extension production runs, pulls, and hands over to the image's own `hq-host release` |
 | `release IMAGE` | verifies the worker image the release pins against the compose workflow's identity and pulls it, before anything live is held. A pin that is not the source's signed runner image refuses the release. Then it syncs the tree, applies the setup's `web` tag (the web unit, the credential mount, the renderer and every drop-in), restarts HQ on the image (its release phase, then its web) and applies the whole setup. Any failure rolls back, the database too when the release migrated it. Once the release stands it runs `severino-hq-script-drift.service`, so the release is verified at once. Drift fails the deploy without rolling it back, since what verify finds is the host's, and `journalctl -u severino-hq-script-drift.service` there names it |
 | `install [--check]` | installs root's verifier, verifies and pulls the runner image the tree pins, and applies the host's setup in it ([Host setup](#host-setup)); a failed run puts every unit file back. `--check` prints what an apply would change and changes nothing |
-| `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it |
+| `setup RUNNER` | install's second half: applies the tree's setup in RUNNER, a digest-pinned image the host already holds, verifying nothing. The runner's sudo rule does not reach it. `setup --vars` prints the variables it applies the playbook with, which the playbook's Molecule scenarios apply it with |
 | `sync IMAGE` | replaces the tree with the image's, refusing a unit that names a path the tree lacks |
 | `verify` | reports where the host differs from its release: the tree, each file the setup would change (a check run of it), and the Actions runner's sudo rules. It holds them to one runner unit, not root, with its NOPASSWD rule for `hq-host deploy *`, no unrestricted rule, and no command `sudo -l` lists that HQ does not render. A failure names the command and the grep that finds its file. Root alone can list another account's rules, so the rules are checked here (`severino-hq-script-drift.timer`, daily) |
 | `backup` | snapshots and archives HQ's volumes, where docker says they are, with no network; the next applying controller pass copies the archive off-site ([Backup](Backup.md)) |
@@ -435,16 +435,34 @@ installs. `controller/host/setup.go` states its security properties.
   `community.docker.nsenter` and runs on the host's own `python3`,
   `systemctl` and `visudo`. Its output goes to
   `/var/log/severino-hq/setup.log`, since a drop-in names the vault.
-- **A check** (`SetupDrift`, which `hq-host install --check`, verify and the
-  rehearsal read) runs with no capability, no network and a read-only root,
-  lent only the tree and the directories the playbook writes, read-only at
-  their own paths. It reports each file an apply would change.
+- **A check** (`SetupDrift`, which `hq-host install --check` and verify read)
+  runs with no capability, no network and a read-only root, lent only the tree
+  and the directories the playbook writes, read-only at their own paths. It
+  reports each file an apply would change: drift on a host the playbook set
+  up. Check mode cannot rehearse an apply, since a task conditioned on what an
+  earlier one did is skipped or fails, so no deploy step checks a release's
+  setup before applying it.
 - **host.json** is validated by `hq-host` and reaches the playbook in a file of
   root's, read through a lookup: Ansible never renders a template in a
   lookup's text, so a value is written as it is.
 
-The host boot drill (`tools/pipeline/host-boot-drill.sh`) applies it on CI's
-systemd through the runner image CI built, then checks it clean.
+Its Molecule scenarios (`deploy/ansible/molecule`, run by
+`image:verify:playbook` on CI's own systemd) prove each release's playbook
+before it can deploy, since Deploy takes only a release whose CI passed:
+
+- **default**, a host that never ran HQ, applies it to a host staged with the release (its image, `hq-host`,
+  tree and `host.json`), applies it again and requires that to change
+  nothing (Molecule's idempotence step), applies it once more as a deploy
+  does (`hq-host setup` through the runner image and nsenter), then requires
+  its units running, its deploy rule installed, `install --check` clean and
+  verify to name a unit edited after it.
+- **upgrade** first sets the host up with the release production runs,
+  through that release's own `hq-host setup`, with a template unit, an
+  instance of it, a path and a timer that release shipped and this one does
+  not. `install --check` must then name each drop-in directory the host
+  lacks. It applies this release's playbook, applies it again to change
+  nothing, and requires every unit the earlier release shipped and this one
+  does not stopped, disabled and removed.
 
 ### Units
 
@@ -464,7 +482,7 @@ compare it.
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
 | `severino-hq-controller.service` / `.timer` | `hq-controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
 | `severino-hq-glance.service` | `hq-controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
-| `severino-hq-listener.service` | `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`), so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it exits 0 and stays stopped; `severino-hq-listener.path` starts it when a render moves a changed connections document into place |
+| `severino-hq-listener.service` | `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`), so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it idles until stopped, holding nothing. `severino-hq-listener.path` restarts it, through `severino-hq-listener-restart.service`, when a render moves a changed connections document into place |
 | `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due and asks the settling read of a run HQ holds on that unit. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`), so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
 | `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
@@ -600,7 +618,7 @@ nothing. `hq-host deploy`:
    with what it found and whether that held; a check that fails ends the
    checks after it that need it. The public log gets one verdict line, printed
    from the record,
-   `Rehearsal: result=pass sandbox=ok setup=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
+   `Rehearsal: result=pass sandbox=ok env=ok copy=ok migrate=ok,12 ready=ok ...`, and
    `/var/log/severino-hq/rehearsal.log` each step's output. The deploy's
    Rehearse step in HQ reads the same record. A failed check, or
    too little free space for the copy, refuses the release as not deployed,
@@ -723,7 +741,8 @@ directory is not its account's alone. The design is in
 
 [Install](Install.md) brings up a new host, step by step.
 `tools/pipeline/host-boot-drill.sh` does the web unit's part of it, and the
-setup past its signature checks, on every image CI builds.
+playbook's Molecule scenarios the setup past its signature checks, on every
+image CI builds.
 
 Every later change arrives through Deploy, which sets the host up again from
 `host.json`. Rerun `hq-host install` when `host.json` changes between

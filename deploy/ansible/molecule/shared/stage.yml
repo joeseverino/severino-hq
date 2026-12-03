@@ -1,0 +1,117 @@
+# What a deploy leaves its setup, for the release hq_release names with the
+# runner hq_runner names, both digest-pinned: the release's hq-host and tree
+# synced, the runner pinned in that tree, HQ's release recorded, host.json, and
+# the drills' stand-ins for Connect and the render. For the release under
+# test (hq_under_test), this checkout's playbook in its tree and the variables
+# hq-host applies it with, where converge.yml reads them.
+- name: Make the directories a deploy finds
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [/var/lib/severino-hq, /etc/severino-hq, /usr/local/lib/severino-hq-drill, /etc/systemd/system/severino-hq-secrets.service.d]
+
+- name: Open the release's image
+  ansible.builtin.command:
+    argv: [docker, create, --pull, never, "{{ hq_release }}", "true"]
+  register: opened
+  changed_when: true
+
+- name: Copy its hq-host out
+  ansible.builtin.command:
+    argv: [docker, cp, "{{ opened.stdout }}:/app/deploy/bin/hq-host", /usr/local/lib/severino-hq-drill/hq-host]
+  changed_when: true
+
+- name: Close the image
+  ansible.builtin.command:
+    argv: [docker, rm, --force, "{{ opened.stdout }}"]
+  changed_when: true
+
+- name: Sync the release's tree, as a deploy does
+  ansible.builtin.command:
+    argv: [/usr/local/lib/severino-hq-drill/hq-host, sync, "{{ hq_release }}"]
+  changed_when: true
+
+- name: Record the release
+  ansible.builtin.copy:
+    content: "{{ hq_release }}\n"
+    dest: /var/lib/severino-hq/release
+    mode: "0644"
+
+# The playbook under test is this checkout's, which CI built the release
+# from: so every run of it, converge's, `install --check`'s and hq-host
+# setup's, applies the same one. An earlier release keeps its own.
+- name: Put this checkout's playbook in the tree
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /usr/local/lib/severino-hq/deploy/ansible/
+    mode: preserve
+  loop: ["{{ playbook_dir }}/../../host.yml", "{{ playbook_dir }}/../../ansible.cfg", "{{ playbook_dir }}/../../templates"]
+  when: hq_under_test | default(false)
+
+# The composition writes the pin; CI's images carry none.
+- name: Make the pin's directory in the tree
+  ansible.builtin.file:
+    path: /usr/local/lib/severino-hq/deploy/automation
+    state: directory
+    mode: "0755"
+
+- name: Pin the runner in the tree
+  ansible.builtin.copy:
+    content: "{{ hq_runner }}\n"
+    dest: /usr/local/lib/severino-hq/deploy/automation/image
+    mode: "0644"
+
+- name: Write host.json
+  ansible.builtin.copy:
+    content: |
+      {"vault": "Example Vault", "env_item": "example env",
+       "connect": {"unit": "drill-connect.service", "url": "http://127.0.0.1:880", "credential": "op_connect_example"},
+       "runner": {"unit": "actions.runner.example.service", "user": "nobody"}}
+    dest: /etc/severino-hq/host.json
+    mode: "0644"
+
+- name: Stand in for Connect with a unit that only starts
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/true
+    dest: /etc/systemd/system/drill-connect.service
+    mode: "0644"
+
+- name: Install the drills' render
+  ansible.builtin.copy:
+    src: render
+    dest: /usr/local/lib/severino-hq-drill/render
+    mode: "0755"
+
+- name: Run it as the renderer
+  ansible.builtin.copy:
+    content: |
+      [Service]
+      LoadCredentialEncrypted=
+      ExecStart=
+      ExecStart=/bin/sh /usr/local/lib/severino-hq-drill/render
+    dest: /etc/systemd/system/severino-hq-secrets.service.d/90-drill.conf
+    mode: "0644"
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Read the variables hq-host applies the playbook with
+  ansible.builtin.command:
+    argv: [/usr/local/lib/severino-hq/deploy/bin/hq-host, setup, --vars]
+  register: variables
+  changed_when: false
+  when: hq_under_test | default(false)
+
+- name: Keep them where converge reads them
+  ansible.builtin.copy:
+    content: "{{ variables.stdout }}\n"
+    dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/setup.json"
+    mode: "0644"
+  become: false
+  when: hq_under_test | default(false)

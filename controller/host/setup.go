@@ -35,7 +35,7 @@ import (
 //     starts them and so is root by its nature.
 //   - A check has no capability, no network and a read-only root, and is lent
 //     only the tree and the directories the playbook writes, read-only and at
-//     their own paths. So verify and the rehearsal never act on the host.
+//     their own paths. So verify never acts on the host.
 //   - host.json is read here, by ReadConfig, and only what it validated
 //     reaches the playbook, in a file of root's that the playbook reads through
 //     a lookup: Ansible renders a template held in an extra var or a vars file,
@@ -80,40 +80,41 @@ type hostVars struct {
 	Automation bool          `json:"automation"`
 }
 
-// setupVars writes the variables for the playbook in tree, from the host's
-// configuration, which must be readable and valid, to a file of its own in a
-// directory of root's beneath Runtime, which its caller removes.
-func (m *Machine) setupVars(tree string) (string, error) {
+// SetupVariables is the variables for the playbook in tree, from the host's
+// configuration, which must be readable and valid: what every run of it
+// reads, and what the playbook's Molecule scenarios apply it with
+// (deploy/ansible/molecule).
+func (m *Machine) SetupVariables(tree string) ([]byte, error) {
 	data, err := os.ReadFile(m.HostConfig)
 	if err != nil {
-		return "", fmt.Errorf("the host configuration is not readable: %w", err)
+		return nil, fmt.Errorf("the host configuration is not readable: %w", err)
 	}
 	config, err := ReadConfig(data)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	units := filepath.Join(tree, "deploy", "systemd")
 	shipped, err := Shipped(units)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	verified, err := Verified(units, shipped)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	wanted, err := instancesNamed(units, shipped, "Wants")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	starters, err := passStarters(units)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	patterns := make([]string, len(unitSuffixes))
 	for i, suffix := range unitSuffixes {
 		patterns[i] = "severino-hq*" + suffix
 	}
-	vars, err := json.Marshal(setupVars{
+	return json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
 		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, UnitPatterns: patterns,
 		SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
@@ -123,6 +124,12 @@ func (m *Machine) setupVars(tree string) (string, error) {
 			Automation: config.Automation != nil,
 		},
 	})
+}
+
+// setupVars writes SetupVariables to a file of its own in a directory of
+// root's beneath Runtime, which its caller removes.
+func (m *Machine) setupVars(tree string) (string, error) {
+	vars, err := m.SetupVariables(tree)
 	if err != nil {
 		return "", err
 	}
@@ -178,8 +185,10 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 // host, one line for each file, by the task that writes it, and one for each
 // directory it would make, which stands for the files beneath it: the
 // playbook run in check mode, in a container that reads and cannot write. It
-// is the one check of the setup, which verify, the rehearsal and `install
-// --check` read.
+// is the one check of the setup, which verify and `install --check` read: a
+// faithful drift check of a host the playbook set up. Check mode cannot
+// rehearse an apply, whose tasks act on what earlier ones did, so a release's
+// apply is proven by its Molecule scenarios (deploy/ansible/molecule).
 func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error) {
 	image, err := pinnedRunner(tree)
 	if err != nil {

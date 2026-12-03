@@ -1,0 +1,10 @@
+- name: Stage this release on a host that never ran HQ
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stage it
+      ansible.builtin.include_tasks: ../shared/stage.yml
+      vars:
+        hq_release: "{{ lookup('ansible.builtin.env', 'HQ_IMAGE') }}"
+        hq_runner: "{{ lookup('ansible.builtin.env', 'HQ_RUNNER') }}"
+        hq_under_test: true

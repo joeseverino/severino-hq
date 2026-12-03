@@ -1,0 +1,59 @@
+#!/bin/sh
+#MISE description="Its host playbook passes its Molecule scenarios on this machine's systemd (deploy/ansible/molecule): a fresh host set up, set up again to no change, set up as a deploy does and checked clean; and the host of the release production runs upgraded, checked before the apply, set up to no change on a second apply, with what that release shipped and this one does not retired"
+#MISE lock=["gate", "heavy"]
+#MISE timeout="30m"
+#MISE hide=true
+#MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
+#MISE depends_post=["image:docker stop"]
+set -eu
+# shellcheck source=tools/lib/heavy-turn.sh
+. ./tools/lib/heavy-turn.sh
+# shellcheck source=tools/lib/local-registry.sh
+. ./tools/lib/local-registry.sh
+
+if [ "$(cat /proc/1/comm 2>/dev/null || true)" != systemd ] || ! sudo -n true 2>/dev/null; then
+    if [ "${CI:-}" = true ]; then
+        echo "::error title=Host playbook::Its scenarios need systemd as PID 1 and passwordless sudo, and CI has neither." >&2
+        exit 1
+    fi
+    echo "The host playbook's scenarios did not run: they need systemd as PID 1 and passwordless sudo."
+    exit 0
+fi
+
+image="${IMAGE:-severino-hq:ci-local}"
+runner="${RUNNER_IMAGE:-severino-hq-runner:ci-local}"
+trap local_registry_stop EXIT
+local_registry_start
+HQ_IMAGE="$(local_registry_pin "${image}" severino-hq:molecule)"
+HQ_RUNNER="$(local_registry_pin "${runner}" severino-hq-runner:molecule)"
+export HQ_IMAGE HQ_RUNNER
+scenarios=default
+
+# The upgrade starts from the release production runs, by the tags CI's Build
+# job gives a main commit's images, on the one platform it publishes them for.
+commit="$(python3 -m tools.pipeline.production running --if-live)"
+if [ -n "${commit}" ]; then
+    repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+    tag="sha-$(printf '%.12s' "${commit}")"
+    for previous in "ghcr.io/${repository}:${tag}" "ghcr.io/${repository}/runner:${tag}"; do
+        docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
+    done
+    HQ_PREVIOUS_IMAGE="$(local_registry_pin "ghcr.io/${repository}:${tag}" severino-hq-previous:molecule)"
+    HQ_PREVIOUS_RUNNER="$(local_registry_pin "ghcr.io/${repository}/runner:${tag}" severino-hq-runner-previous:molecule)"
+    export HQ_PREVIOUS_IMAGE HQ_PREVIOUS_RUNNER
+    scenarios="${scenarios} upgrade"
+else
+    echo "No release of HQ is live, so there is no upgrade to set up."
+fi
+
+# Each scenario runs; the last line names every one that failed.
+cd deploy/ansible
+failed=""
+for scenario in ${scenarios}; do
+    uv run --group molecule molecule --base-config molecule/config.yml test --scenario-name "${scenario}" \
+        || failed="${failed} ${scenario}"
+done
+if [ -n "${failed}" ]; then
+    echo "::error title=Host playbook::Its scenarios failed:${failed}" >&2
+    exit 1
+fi

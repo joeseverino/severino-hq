@@ -1,0 +1,37 @@
+# Before the apply: the check `hq-host install --check` runs on a host that
+# lacks drop-in directories this release ships must run to its end and name
+# each one as a directory to make.
+- name: Check the host before the apply
+  hosts: all
+  gather_facts: false
+  vars:
+    systemd_dir: /etc/systemd/system
+  tasks:
+    - name: Find this release's drop-in directories
+      ansible.builtin.find:
+        paths: /usr/local/lib/severino-hq/deploy/systemd
+        patterns: "*.d"
+        file_type: directory
+      register: shipped
+
+    - name: Look for each on the host
+      ansible.builtin.stat:
+        path: "{{ systemd_dir }}/{{ item }}"
+      loop: "{{ shipped.files | map(attribute='path') | map('basename') | list }}"
+      register: found
+
+    - name: Check what an install would change
+      ansible.builtin.command:
+        argv: [/usr/local/lib/severino-hq/deploy/bin/hq-host, install, --check]
+      register: check
+      changed_when: false
+      failed_when: check.rc != 1
+
+    - name: The check names each directory the host lacks
+      ansible.builtin.assert:
+        that:
+          - missing | length > 0
+          - missing | difference(check.stderr_lines) | length == 0
+        fail_msg: "{{ check.stdout }}{{ check.stderr }}"
+      vars:
+        missing: "{{ found.results | rejectattr('stat.exists') | map(attribute='item') | map('regex_replace', '^', 'drift: Make the drop-in directories: ' ~ systemd_dir ~ '/') | list }}"

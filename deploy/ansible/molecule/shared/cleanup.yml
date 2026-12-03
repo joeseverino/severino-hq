@@ -1,0 +1,50 @@
+# Leaves the machine as it was before the scenario: every unit, container,
+# volume and file a release and its setup make, found by HQ's names, so a
+# scenario after this one starts from a host that never ran HQ.
+- name: Take HQ off the host
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stop every unit of HQ's and the drills'
+      ansible.builtin.command:
+        argv: [systemctl, stop, "severino-hq*", drill-connect.service]
+      changed_when: true
+      failed_when: false
+
+    # A mount's name escapes its path's dashes, so it is stopped by its path.
+    - name: Stop HQ's mounts
+      ansible.builtin.command:
+        argv: [systemctl, stop, "{{ item }}"]
+      loop: [/run/severino-hq-secrets, /var/lib/severino-hq/automation]
+      changed_when: true
+      failed_when: false
+
+    - name: Remove them, their links and the drop-ins beside them
+      ansible.builtin.shell: |
+        find /etc/systemd/system \( -name 'severino-hq*' -o -name '*severino\\x2dhq*' \
+          -o -name drill-connect.service -o -name actions.runner.example.service.d \) -prune -exec rm -rf {} +
+        find /etc/systemd/system -mindepth 1 -maxdepth 1 -name '*.d' -type d -empty -delete
+      changed_when: true
+
+    - name: Remove HQ's containers and volumes
+      ansible.builtin.shell: |
+        docker ps --all --quiet --filter name=severino-hq | xargs -r docker rm --force
+        docker volume ls --quiet --filter name=severino-hq | xargs -r docker volume rm --force
+      changed_when: true
+
+    - name: Remove what they wrote
+      ansible.builtin.shell: |
+        rm -rf /usr/local/lib/severino-hq /usr/local/lib/severino-hq-drill /usr/local/bin/hq-controller \
+          /var/lib/severino-hq /var/log/severino-hq /etc/severino-hq /opt/apps/severino-hq \
+          /etc/sudoers.d/severino-hq-deploy /etc/tmpfiles.d/severino-hq.conf /run/severino-hq* /run/hq-*
+      changed_when: true
+
+    - name: Reload systemd
+      ansible.builtin.command:
+        argv: [systemctl, daemon-reload]
+      changed_when: true
+
+    - name: Forget the units that failed
+      ansible.builtin.command:
+        argv: [systemctl, reset-failed]
+      changed_when: true

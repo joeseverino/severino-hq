@@ -1,0 +1,17 @@
+# The host of the release production runs, set up by that release's own
+# hq-host and running units it shipped and this one does not, upgraded to
+# this release: checked before the apply, applied, applied again to change
+# nothing, then checked for what it retired.
+ansible:
+  playbooks:
+    prepare: prepare.yml
+    verify: verify.yml
+scenario:
+  test_sequence:
+    - destroy
+    - prepare
+    - verify check.yml
+    - converge
+    - idempotence
+    - verify
+    - destroy

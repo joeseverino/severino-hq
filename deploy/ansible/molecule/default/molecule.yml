@@ -1,0 +1,17 @@
+# A host that never ran HQ, set up for this release: applied, applied again to
+# change nothing, applied once more as a deploy applies it (hq-host setup,
+# through the runner image and nsenter), then checked.
+ansible:
+  playbooks:
+    prepare: prepare.yml
+    side_effect: side_effect.yml
+    verify: verify.yml
+scenario:
+  test_sequence:
+    - destroy
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - verify
+    - destroy

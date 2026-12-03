@@ -1,0 +1,6 @@
+# The playbook under test, with the variables hq-host applies it with, which
+# the scenario's prepare wrote (stage.yml).
+- name: Set up the host for its release
+  ansible.builtin.import_playbook: ../../host.yml
+  vars:
+    setup_vars: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/setup.json"
