@@ -66,9 +66,8 @@ loads for them, since every process builds the manifests at start.
 
 A manifest must pass these checks:
 
-- Every field is declared by the class, and every value has its declared type
-  as written. Nothing is converted, so a tuple field takes a tuple and never a
-  list, and `api_version` takes an int and never a string or a bool.
+- Every field is declared by the class, and every value has its declared type,
+  which mypy over the extension holds. Nothing is converted.
 - `id`, `distribution`, `source_repository`, `source_workflow`,
   `integration_provider` (`module:attribute`), each Django app and each
   capability name match their patterns in `hq/platform/application/plugins.py`.

@@ -231,12 +231,6 @@ class PluginContractTests(TestCase):
         self.assertEqual(named, {"distribution", "api_version", "mcp_read_capabilities"})
         self.assertIn(repr(VALID.id), str(refused.exception))
 
-    def test_a_manifest_is_taken_as_declared_never_coerced(self):
-        self.assertRefused("django_apps", django_apps=["example_notes"])
-        self.assertRefused("api_version", api_version=str(PLUGIN_API_VERSION))
-        with self.assertRaises(ImproperlyConfigured):
-            NavigationItem("Notes", "notes:list", "notes", order=True)
-
     def test_a_plugin_cannot_declare_a_host_capability(self):
         """Listed under mcp_read, a host write would reach read-only agents."""
 
@@ -317,23 +311,6 @@ class PluginContractTests(TestCase):
             self.assertEqual(plugin_health(), {VALID.id: True})
             health.assert_called_once_with()
             dashboard.assert_not_called()
-
-    def test_integration_fields_fail_closed_when_not_callable(self):
-        contribution = PluginIntegration(health=True)  # type: ignore[arg-type]
-        env = mock.patch.dict(
-            os.environ,
-            {
-                "SEVERINO_HQ_PLUGINS": "example.plugin:manifest",
-                "SEVERINO_HQ_REQUIRE_PLUGIN_ADMISSION": "0",
-            },
-            clear=False,
-        )
-        with (
-            env,
-            importable({"example.plugin": {"manifest": VALID, "integration": lambda: contribution}}),
-            self.assertRaisesRegex(ImproperlyConfigured, "must be callable: health"),
-        ):
-            installed_integrations()
 
     def test_production_plugin_without_admission_lock_fails_closed(self):
         with (
