@@ -54,7 +54,7 @@ from .infra import CERTIFICATE
 from .names import LAPTOP_NAME, MACHINE, PHONE_NAME, TAILNET, now, tailnet_v4
 from .network import POLICY, POLICY_KEY
 
-AGENT = "example-agent"
+AGENT = "ops-agent"
 # What its token carries: reading HQ, mirroring the documentation index, and
 # keeping the infrastructure records.
 CLAIMS = {"client_id": AGENT, "scope": "read sync_documentation manage_infrastructure"}
@@ -71,7 +71,7 @@ REWRITE = "immich-dns"
 # The owner's subject at the identity provider, which a token they signed in names.
 PERSON = "example-owner-subject"
 # An assistant the owner signed in, reading HQ over MCP for them.
-ASSISTANT = "example-assistant"
+ASSISTANT = "laptop-assistant"
 # The one permission HQ offers that its last sign-in did not carry, as one a
 # release added since would be.
 NOT_CARRIED = Capability.LOOK_UP_PUBLIC_RECORDS
@@ -87,14 +87,14 @@ UNPLACED_AT = tailnet_v4(None)
 # permission as the owner's does.
 VIEWER_USERNAME = "riley"
 VIEWER_PERSON = "example-viewer-subject"
-READER = "example-reader"
-VIEWER_ASSISTANT = "example-phone-assistant"
+READER = "calendar-reader"
+VIEWER_ASSISTANT = "phone-assistant"
 READER_CLAIMS = {"client_id": READER, "sub": VIEWER_PERSON, "scope": "read write_calendar"}
 # A build runner calling as itself, its subject the client.
-RUNNER = "example-runner"
+RUNNER = "docs-runner"
 RUNNER_CLAIMS = {"client_id": RUNNER, "sub": f"client-{RUNNER}", "scope": "read sync_documentation"}
 # The owner's phone, registered as their own device.
-PHONE = "example-phone"
+PHONE = "owner-phone"
 # What the agent's update stream watches.
 WATCHED = "hq://projects/hq"
 # How many days ago the assistant and the runner first called, and the phone was registered.

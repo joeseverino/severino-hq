@@ -546,7 +546,7 @@ RULES: dict[str, Rule] = {
         "The host draws a playbook from the adopted catalog alone: name none of the example estate's",
         (*_HOST_MODULES, "**/*.html"),
         _procedures_named,
-        refuses=('OPERATION = "example.cache_flush"',),
+        refuses=('OPERATION = "homelab.cache_flush"',),
         passes=("OPERATION = manifest.id",),
         skips=(*_HOST_LEFT_OUT, "hq/platform/core/example_estate/**"),
     ),

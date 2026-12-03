@@ -250,7 +250,7 @@ def approval(owner, ended: str) -> None:
         result={"stated": {"readings": {MACHINE: {"apps.receipt": [first]}}}},
     )
     pull = ManagedResource.objects.create(
-        key=f"example-pull-request-{APPS}-{update['number']}",
+        key=f"pull-request-{APPS}-{update['number']}",
         kind=delivery.PULL_REQUEST_KIND,
         spec={"repository": repository, "number": update["number"], "head_sha": update["head"]},
     )

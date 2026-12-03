@@ -16,27 +16,27 @@ def open_work(name):
         "pull_requests": [
             {
                 "number": 41,
-                "title": "Update dependency example-thumbnailer to v3.2.1",
+                "title": "Update dependency thumbnailer to v3.2.1",
                 "url": f"{url}/pull/41",
                 "author": UPDATER,
                 "draft": False,
                 "created_at": iso(timedelta(days=3)),
                 "updated_at": iso(timedelta(days=1)),
                 "head": hexed("update", name, length=40),
-                "branch": "renovate/example-thumbnailer-3.x",
+                "branch": "renovate/thumbnailer-3.x",
                 "labels": ["dependencies"],
                 "checks": {"state": "success", "total": 4, "failing": [], "running": 0, "names": ["lint", "test"]},
             },
             {
                 "number": 42,
-                "title": "Update dependency example-uploader to v2",
+                "title": "Update dependency photo-uploader to v2",
                 "url": f"{url}/pull/42",
                 "author": UPDATER,
                 "draft": False,
                 "created_at": iso(timedelta(days=2)),
                 "updated_at": iso(timedelta(days=1)),
                 "head": hexed("uploader", name, length=40),
-                "branch": "renovate/example-uploader-2.x",
+                "branch": "renovate/photo-uploader-2.x",
                 "labels": ["dependencies"],
                 # Its lock did not move with it, as the update run said.
                 "checks": {
@@ -49,11 +49,11 @@ def open_work(name):
                         "test": {
                             "step": "Install tools",
                             "error": "The process '/home/runner/.local/bin/mise' failed with exit code 1",
-                            "log": ["mise ERROR Failed to install example-uploader@2.0.0: not in the lockfile"],
+                            "log": ["mise ERROR Failed to install photo-uploader@2.0.0: not in the lockfile"],
                         }
                     },
                 },
-                "artifact_problem": ["mise ERROR cannot lock example-uploader: not configured in this project"],
+                "artifact_problem": ["mise ERROR cannot lock photo-uploader: not configured in this project"],
             },
             {
                 "number": 43,
@@ -150,7 +150,7 @@ def open_work(name):
         "dependabot_alerts": [
             {
                 "number": 7,
-                "package": "example-exif",
+                "package": "exif-reader",
                 "ecosystem": "pip",
                 "manifest_path": "uv.lock",
                 "severity": "medium",
@@ -159,7 +159,7 @@ def open_work(name):
             },
             {
                 "number": 8,
-                "package": "example-tiff",
+                "package": "tiff-decode",
                 "ecosystem": "pip",
                 "manifest_path": "uv.lock",
                 "severity": "high",

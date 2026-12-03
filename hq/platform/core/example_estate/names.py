@@ -143,7 +143,7 @@ SERVICES = (
         "home-automation-dashboard.example.com",
         "home-automation",
         8123,
-        "registry.example.net/example-builds/home-automation-server:2024.11.3-ubu2404-ls45",
+        "registry.example.net/homelab-builds/home-automation-server:2024.11.3-ubu2404-ls45",
     ),
 )
 # Containers that run the estate rather than serve a name.
@@ -154,7 +154,7 @@ SUPPORT = (
     # Named the way Compose names a container: project, service, replica.
     ("portainer-agent-portainer-agent-1", 9001, "portainer/agent:2.24.0"),
     # Built on the host from the apps repository's Compose files, under a tag no registry holds.
-    ("thumbnailer", 8086, "example-thumbnailer:local"),
+    ("thumbnailer", 8086, "thumbnailer:local"),
 )
 # The one container whose image its host builds.
 BUILT = "thumbnailer"
@@ -165,7 +165,7 @@ SOURCES = {
     "hq": HQ_SOURCE,
     "immich": "https://github.com/immich-app/immich",
     "jellyfin": "https://github.com/jellyfin/jellyfin",
-    "home-automation": "https://github.com/example-builds/home-automation-server",
+    "home-automation": "https://github.com/homelab-builds/home-automation-server",
     "forgejo": "https://github.com/forgejo/forgejo",
     "adguard": "https://github.com/AdguardTeam/AdGuardHome",
     "nginx-proxy-manager": "https://github.com/NginxProxyManager/nginx-proxy-manager",
@@ -194,4 +194,4 @@ def iso(age=timedelta(0)):
 
 
 # The login HQ's dependency update run opens its pull requests as.
-UPDATER = "example-hq[bot]"
+UPDATER = "severino-hq[bot]"

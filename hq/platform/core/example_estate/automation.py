@@ -2,7 +2,7 @@
 ending each way, and a run working and one waiting now.
 
 Each is carried out through the paths a real one takes. The repository is
-synthetic, three ``example.*`` procedures with a default for every input, so a
+synthetic, three ``homelab.*`` procedures with a default for every input, so a
 seed can ask for a run knowing only its id.
 """
 
@@ -63,7 +63,7 @@ from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .testing import clock_at
 
 # The automation worker, as it names itself when it claims.
-WORKER = "example-automation-worker"
+WORKER = "playbook-worker"
 CLAIMS_RUNS = ((OPERATION_KIND, "run"),)
 CLAIMS_SCANS = ((SOURCE_KIND, "scan"),)
 # The namespace a run's id is drawn from, with its idempotency key.
@@ -71,9 +71,9 @@ _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 
-CACHE_FLUSH = "example.cache_flush"
-DISK_REPORT = "example.disk_report"
-PACKAGE_UPGRADE = "example.package_upgrade"
+CACHE_FLUSH = "homelab.cache_flush"
+DISK_REPORT = "homelab.disk_report"
+PACKAGE_UPGRADE = "homelab.package_upgrade"
 # The example repository the host names as its source, and the commit its scan reads.
 SOURCE_REPOSITORY = "example/playbooks"
 REVISION = hexed("playbooks", "revision", length=40)
@@ -102,7 +102,7 @@ PROCEDURES = (
             "timeout_seconds": 300,
             "retry": "observe_first",
             # An author's placeholder, which reads as markup.
-            "recovery": ["The cache refills as it is read; journalctl -u example-cache@<name>.service says why not."],
+            "recovery": ["The cache refills as it is read; journalctl -u cache@<name>.service says why not."],
         },
         title="Empty a cache",
         preconditions=["The cache's service is running on the machine."],
@@ -234,7 +234,7 @@ def _moved(procedure: dict[str, Any], *, declared: dict[str, Any] | None = None,
 def _renamed(procedure: dict[str, Any], name: str, **found: Any) -> dict[str, Any]:
     """A new procedure the repository grew from ``procedure``: its files and id named ``name``."""
 
-    declared = {"id": f"example.{name}", **found.pop("declared", {})}
+    declared = {"id": f"homelab.{name}", **found.pop("declared", {})}
     return _moved(
         procedure, declared=declared, sidecar=f"playbooks/{name}.hq.yml", playbook=f"playbooks/{name}.yml", **found
     )
@@ -343,7 +343,7 @@ def _adopt(scan: OperationRequest, person: Principal) -> None:
     catch_up()
 
 
-APPS_APPLY = "example.apps_apply"
+APPS_APPLY = "homelab.apps_apply"
 APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
@@ -449,7 +449,7 @@ def fixed_from_finding(owner) -> None:
     for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
         _outlived(working)
     found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
-    cleanup = operation_registry()["example.disk_cleanup"]
+    cleanup = operation_registry()["homelab.disk_cleanup"]
     with numbered(_FIXES):
         _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
 
@@ -490,7 +490,7 @@ def unattended() -> None:
 
 
 # The id the agent's runs are found by, as an investigation's would be.
-CORRELATION = "example-investigation-7"
+CORRELATION = "incident-7"
 # Where the run that waits acts, and where the read last ran, which a
 # person can run it on again: the edge, the other machine HQ manages.
 WAITING_ON = READ_ON = EDGE
@@ -563,12 +563,12 @@ UNREACHABLE = Ended(
 )
 KEY_REFUSED = Ended(
     Ending.KEY_REFUSED,
-    message="example-cache-admin",
+    message="cache-admin",
     events=(
         (
             "Read what the cache holds",
             "refused",
-            "Task failed: Failed to connect to the host via ssh: example-cache-admin@192.0.2.20: Permission denied (publickey).",
+            "Task failed: Failed to connect to the host via ssh: cache-admin@192.0.2.20: Permission denied (publickey).",
         ),
     ),
 )
@@ -647,12 +647,12 @@ ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED
 
 
 def procedures() -> list[OperationManifest]:
-    """The ``example.*`` procedures adopted, each one a seed can ask for with no inputs, by id."""
+    """The ``homelab.*`` procedures adopted, each one a seed can ask for with no inputs, by id."""
 
     return [
         manifest
         for operation_id, manifest in sorted(operation_registry().items())
-        if operation_id.split(".")[0] == "example"
+        if operation_id.split(".")[0] == "homelab"
         and not any(field.is_required() for field in manifest.input_type.model_fields.values())
     ]
 

@@ -15,7 +15,7 @@ from .names import ZONE, back, hexed
 _VIEWS = "/srv/example/views.py"
 # Each failure: the request, how long ago, and the view that raised, compiled
 # under a file of its own so its traceback names no path of the machine building it.
-_MISSING = "def view():\n    return nodes()['example-host']\n\ndef nodes():\n    return {}\n"
+_MISSING = "def view():\n    return nodes()['nas-01']\n\ndef nodes():\n    return {}\n"
 # One raised twice while the running release is live, and one only under a
 # release since replaced.
 FAILURES = (

@@ -180,7 +180,7 @@ class ExampleEstateTests(TestCase):
             )
         self.assertTrue(select(page, "data-unavailable"), "a cell past an agent's grant")
         # An agent a viewer signed in: what of its grant is in force, and what is beyond their role.
-        row = " ".join(element.words for element in within(page, "data-client", "example-reader"))
+        row = " ".join(element.words for element in within(page, "data-client", "calendar-reader"))
         self.assertTrue(within(page, "data-role", "viewer"))
         self.assertIn("Permissions: read", row)
         self.assertIn("beyond riley's role: write_calendar", row)
