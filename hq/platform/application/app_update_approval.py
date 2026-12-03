@@ -33,7 +33,7 @@ from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.fields import RecordId
 from .resource_operations import ACTION_CAPABILITY, REFUSED as REFUSAL, THEN, OperationAsked, queue_carried
 from .run_readings import StatedKind
-from .security import Capability, PolicyDenied
+from .security import Capability
 from .tone import Tone
 from .ui import counted, ended
 lazy from . import app_update_deployments as deployments, cadence
@@ -46,15 +46,14 @@ lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     CHECK,
-    capability_name,
+    may_run,
     operation_registry,
     queue_follow_up,
     queue_run,
     run_in_way,
 )
 lazy from .cadence import controller_standing
-lazy from .capabilities import Consented, command_spec, consent
-lazy from .capability_policy import Rule, decide
+lazy from .capabilities import Consented, consent
 lazy from .containers.findings import UPDATE
 lazy from .containers.running import Container
 lazy from .entity_links import web_url
@@ -219,16 +218,6 @@ def _release(reference: Any) -> str:
     return image.said if image else ""
 
 
-def _may_run(manifest: OperationManifest, principal: Any) -> None:
-    """Refuse a principal the playbook's own run command would refuse: its
-    authority, and an agent's rule that keeps it off that command."""
-
-    spec = command_spec(capability_name(manifest.id))
-    spec.authorize(principal)
-    if decide(spec, principal, None, None).rule == Rule.DENY:
-        raise PolicyDenied(f"{spec.name} is refused for {principal.actor}, so approving the update is too.")
-
-
 def _declared(command: ApproveUpdateCommand, *, consented: Consented) -> ManagedResource:
     """The pull request's record, at the head approved."""
 
@@ -281,7 +270,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
 
     principal = consent(consented).principal
     manifest = applier()
-    _may_run(manifest, principal)
+    may_run(manifest, principal)
     updates = _updates(command)
     if not updates:
         raise RecordNotFound("No open app update is that pull request.")
@@ -378,7 +367,7 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
 
     principal = consent(consented).principal
     manifest = applier()
-    _may_run(manifest, principal)
+    may_run(manifest, principal)
     items = merged_of(command.repository, command.app)
     if not items:
         raise RecordNotFound("Every container of that app runs what its default branch pins.")
@@ -591,19 +580,6 @@ class PullReceipt(BaseModel):
     revision: str
     last_attempt: str
     ok: bool
-    # The files of the machine's own half a merge since its last host run
-    # changed, which the pull never installs, and the one command that
-    # does, as the machine words it; empty while it runs what its head holds.
-    host_changed: tuple[str, ...] = ()
-    host_run: str = ""
-
-    @property
-    def host_said(self) -> str:
-        """What only a host run installs and the command that runs it, "" where nothing waits on one."""
-
-        if not self.host_changed:
-            return ""
-        return dotted(f"Only a host run installs {get_text_list(list(self.host_changed), 'and')}", self.host_run)
 
 
 def _read[Model: BaseModel](model: type[Model], record: Mapping[str, Any]) -> Model | None:
@@ -690,8 +666,6 @@ def _receipt_said(record: Mapping[str, Any]) -> tuple[str, Tone]:
     receipt = _read(PullReceipt, record)
     if receipt is None:
         return Unreadable("not a pull receipt").words, Tone.NEUTRAL
-    if receipt.host_said:
-        return receipt.host_said, Tone.ATTENTION
     if receipt.ok:
         return "Applied", Tone.GOOD
     if receipt.last_attempt == receipt.revision:
@@ -712,18 +686,6 @@ RECEIPT_KIND = StatedKind(
     # A pull that applied is said by what it released; its revision is the run's detail.
     said=lambda record: "" if _receipt_said(record)[1] == Tone.GOOD else _receipt_said(record)[0],
 )
-
-
-def host_runs(stated: tuple[dict[str, Any], ...]) -> str:
-    """What only a host run installs on each machine a run's readings name, and how, "" where none waits on one."""
-
-    receipts = (
-        (each["host"], _read(PullReceipt, record))
-        for each in stated
-        if each["kind"] == RECEIPT
-        for record in each["records"]
-    )
-    return dotted(*(f"{host}: {receipt.host_said}" for host, receipt in receipts if receipt and receipt.host_said))
 
 
 def pull_applied(stated: tuple[dict[str, Any], ...]) -> bool:

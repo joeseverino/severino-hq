@@ -99,6 +99,13 @@ class StatedReading(TypedDict):
     records: Annotated[list[AsRead], Describe("Its records, each shaped as its kind's.")]
 
 
+class StatedPreview(TypedDict):
+    """What a run's playbook said a change would do on one machine."""
+
+    host: Annotated[str, Describe("The machine.")]
+    lines: Annotated[list[str], Describe("What it said, line by line, as Ansible printed it.")]
+
+
 class _Work(TypedDict):
     """What a piece of work says of itself, a job or a run."""
 
@@ -129,6 +136,11 @@ class _Work(TypedDict):
     stated: Annotated[
         list[StatedReading],
         Describe("Each reading its playbook stated, by machine then kind; empty when it stated none."),
+    ]
+    check: Annotated[bool, Describe("Whether it is a preview: its playbook run in Ansible's check mode.")]
+    preview: Annotated[
+        list[StatedPreview],
+        Describe("What its playbook said a change would do, by machine; empty when it said nothing."),
     ]
 
 
@@ -189,6 +201,8 @@ def _work(run: WorkRun) -> _Work:
         # Only an ended run's, so two reads of the same run answer alike.
         "duration_seconds": run.duration if run.finished else None,
         "stated": list(run.evidence.stated),
+        "check": run.preview,
+        "preview": list(run.evidence.preview),
     }
 
 
@@ -222,6 +236,7 @@ def evidence_of(item: Mapping[str, Any]) -> RunEvidence:
         attempts=item["attempts"],
         events=tuple(item["events"]),
         stated=tuple(item["stated"]),
+        preview=tuple(item["preview"]),
         expected=item["expected"],
         consumers=(
             *({**served, "matches_expected": False} for served in item["affected"]),

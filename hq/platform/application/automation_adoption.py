@@ -428,6 +428,8 @@ def _gains(before: AdoptedProcedure, after: AdoptedProcedure, named: str) -> lis
         gained.append(ended(f"{named} now {_does(after.effect)}, where before it {_does(before.effect)}"))
     if after.privilege and after.privilege != before.privilege:
         gained.append(ended(f"{named} gains {access_words(after.privilege)}"))
+    if after.previews_head and not before.previews_head:
+        gained.append(f"HQ previews {named} by itself at each new head of its branch.")
     # A read's files too: a read held only by its declaration could be made to
     # read anything its login can by a change no person looked at.
     if after.files != before.files:

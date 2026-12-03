@@ -7,6 +7,7 @@ docs/Architecture.md, "Running a playbook".
 """
 
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field, make_dataclass, replace
 from datetime import timedelta
 from functools import partial
@@ -32,6 +33,7 @@ lazy from hq.domains.control_plane.models import (
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 lazy from hq.domains.control_plane.providers import validate_spec
+lazy from hq.domains.jobs.models import JobState
 lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
@@ -42,14 +44,15 @@ from .process_caches import kept
 from .quoted import Quoted
 from .record_errors import PolicyError, RecordNotFound
 from .run_outcome import OUTCOME, Ending, ended_as
-from .security import Capability, Principal
+from .security import Capability, PolicyDenied, Principal
 lazy from . import approvals, automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .action_links import command_url
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
 lazy from .cadence import ask, automation_standing
-lazy from .capabilities import Consented, consent
+lazy from .capabilities import Consented, command_spec, consent
+lazy from .capability_policy import Rule, decide
 lazy from .controller import release_lapsed
 lazy from .finding_flow import FINDING_RUN
 lazy from .findings.runs import finding_run
@@ -256,7 +259,7 @@ def pinned(manifest: OperationManifest) -> dict[str, Any]:
         {
             **manifest.model_dump(
                 mode="json",
-                exclude={"id", "input_type", "privilege", "fixes", "investigates", "readings"},
+                exclude={"id", "input_type", "privilege", "fixes", "investigates", "readings", "previews_head"},
             ),
             "operation": manifest.id,
             "privilege": manifest.privilege or "",
@@ -461,17 +464,34 @@ def queue_run(
     consented: Consented,
     check: bool = False,
     flow: Flow | None = None,
+    once: str = "",
 ) -> RunAsked:
     """Queue a bound request through the same machine locks and audit trail,
-    as a preview where ``check`` says so and a step of ``flow`` where one is
-    given: the one place a run's input is made one, so a run asked any way
-    previews only through this."""
+    as a preview where ``check`` says so, a step of ``flow`` where one is
+    given and once for ``once`` where that is: the one place a run's input is
+    made one, so a run asked any way previews only through this."""
 
     asked = {**bound, CHECK: True} if check else bound
     operation, queued = _enqueue_run(
-        partial(adopted_record, manifest), asked, consent(consented).principal, reason=reason, flow=flow
+        partial(adopted_record, manifest), asked, consent(consented).principal, reason=reason, once=once, flow=flow
     )
     return operation_asked(operation, queued=queued)
+
+
+def queue_preview(
+    manifest: OperationManifest, bound: dict[str, Any], *, principal: Principal, once: str, flow: Flow
+) -> None:
+    """Queue a preview HQ asks for itself, as ``principal``, once for
+    ``once``; none while another run holds its playbook or machines, or no
+    worker would take it, which the next ask tries again."""
+
+    try:
+        with transaction.atomic():
+            _enqueue_run(
+                partial(adopted_record, manifest), {**bound, CHECK: True}, principal, reason="", once=once, flow=flow
+            )
+    except PolicyError:
+        return
 
 
 @transaction.atomic
@@ -613,6 +633,90 @@ def cancel_run(command: CancelRunCommand, *, principal: Principal) -> RunAsked:
     operation.result = {OUTCOME: ended_as(Ending.CANCELLED)}
     operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
     return operation_asked(operation, queued=False)
+
+
+def may_run(manifest: OperationManifest, principal: Principal) -> None:
+    """Refuse a principal the playbook's own run command would refuse: its
+    authority, and an agent's rule that keeps it off that command."""
+
+    spec = command_spec(capability_name(manifest.id))
+    spec.authorize(principal)
+    if decide(spec, principal, None, None).rule == Rule.DENY:
+        raise PolicyDenied(f"{spec.name} is refused for {principal.actor}, so this is too.")
+
+
+APPLY = "automation.run.apply"
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyPreviewCommand:
+    """The preview to apply, by its run's id."""
+
+    operation_id: Annotated[
+        str, Describe("The preview to apply.", api="Its `operation.id`; only one that passed is applied.")
+    ]
+
+
+def _passed_preview(operation_id: str) -> OperationRequest:
+    with suppress(ValueError, DjangoValidationError):
+        found = OperationRequest.objects.filter(pk=operation_id, action=OperationRequest.Action.RUN).first()
+        if found is not None and (found.input or {}).get(CHECK) is True:
+            if found.state != OperationRequest.State.SUCCEEDED:
+                raise PolicyError("Only a preview that passed is applied.")
+            return found
+    raise RecordNotFound("No preview has that id.")
+
+
+@transaction.atomic
+def apply_preview(command: ApplyPreviewCommand, *, consented: Consented) -> RunAsked:
+    """Queue the run a passed preview showed: its playbook as adopted then,
+    on the same machines with the same inputs, acting, filed where the
+    preview was, once for the preview, as AWX runs a check job's template."""
+
+    preview = _passed_preview(command.operation_id)
+    asked = preview.input or {}
+    manifest = operation_registry().get(str(asked.get("operation", "")))
+    if manifest is None or manifest.revision != asked.get("revision"):
+        raise PolicyError("The playbook adopted now is not the one previewed, so nothing ran. Preview it again.")
+    may_run(manifest, consent(consented).principal)
+    reached(manifest, tuple(asked["hosts"]))
+    bound = {
+        name: asked[name] for name in ("operation", "revision", "parameters", "hosts", "correlation") if name in asked
+    }
+    filed = list(preview.flows.values_list("sequence", "key"))
+    flow = Flow(filed[0][0], tuple(key for name, key in filed if name == filed[0][0])) if filed else None
+    return queue_run(manifest, bound, reason=preview.reason, consented=consented, flow=flow, once=f"apply:{preview.pk}")
+
+
+def apply_action(run: Mapping[str, Any]) -> PageAction | None:
+    """The press on a run's page that applies it, a passed preview of a
+    playbook that changes; None for any other run."""
+
+    if not (run["check"] and run["state"] == JobState.SUCCEEDED and Effect(run["effect"]).changes):
+        return None
+    return pages.PageAction.post(APPLY, sends={"operation_id": str(run["id"])}, primary=True)
+
+
+def _apply_spec() -> CapabilitySpec:
+    return CapabilitySpec(
+        APPLY,
+        "Apply what a preview showed: run its playbook again, acting, on the same machines with the same inputs.",
+        Effect.INFRASTRUCTURE_CHANGE,
+        Capability.MANAGE_INFRASTRUCTURE,
+        ApplyPreviewCommand,
+        waits_for_a_person(every_call)(apply_preview),
+        execution_notes=(
+            "Refuse a run that is no preview, or one that did not pass.",
+            "Refuse once the playbook adopted is not the one previewed, or you may not run it.",
+            "Queue one run of it as you, once for the preview, a step of whatever the preview was a step of.",
+            WAITS_FOR_APPROVAL,
+        ),
+        label="Apply preview",
+        verb="Apply",
+        wants="apply a playbook's preview",
+        reached_from="jobs:list",
+        home=PLAYBOOKS,
+    )
 
 
 def _offers_cancel(state: str, effect: str, principal: Principal) -> bool:
@@ -857,12 +961,13 @@ def _cancel_spec() -> CapabilitySpec:
 
 
 def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...]:
-    """Cancelling a run, and the command each procedure of the adopted catalog is run through."""
+    """Cancelling a run, applying a preview, and the command each procedure of the adopted catalog is run through."""
 
     digest = automation_adoption.generation() if generation is None else generation
     titles = automation_adoption.playbook_titles(digest)
     return (
         _cancel_spec(),
+        _apply_spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )
 

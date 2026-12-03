@@ -42,6 +42,7 @@ lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standi
 lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
+lazy from .host_recap import RECAP, RECAP_KIND
 lazy from .labels import dotted, lower_first
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
@@ -187,7 +188,7 @@ _RUN_KIND = tuple(capability_name("\0").split("\0"))
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
 
-    return {PULLED: PULLED_KIND, RECEIPT: RECEIPT_KIND}
+    return {PULLED: PULLED_KIND, RECEIPT: RECEIPT_KIND, RECAP: RECAP_KIND}
 
 
 def wording(kind: str) -> ObservationSpec | StatedKind | None:
@@ -207,7 +208,8 @@ class RunEvidence:
     result of an operation with no page of its own.
 
     ``stated`` is each reading its playbook stated, a ``{host, kind,
-    records}`` per machine and kind (``stated_readings``)."""
+    records}`` per machine and kind (``stated_readings``), and ``preview``
+    what it said a change would do, a ``{host, lines}`` per machine."""
 
     hosts: tuple[str, ...] = ()
     # The profile whose logins it plays as, for work a profile's worker
@@ -219,6 +221,7 @@ class RunEvidence:
     attempts: int = 0
     events: tuple[dict[str, Any], ...] = ()
     stated: tuple[dict[str, Any], ...] = ()
+    preview: tuple[dict[str, Any], ...] = ()
     # The certificate's fingerprint, and each name's answer (``matches_expected``).
     expected: str = ""
     consumers: tuple[dict[str, Any], ...] = ()
@@ -920,6 +923,7 @@ def _run_row(
         attempts=operation.attempt_count,
         events=run_events(result),
         stated=stated_readings(result),
+        preview=stated_preview(result),
         expected=str(status.get("expected_fingerprint_sha256") or ""),
         consumers=tuple(status.get("consumers") or ()),
         # A run or a scan has a page of its own, where its record is.
@@ -1059,6 +1063,13 @@ def stated_readings(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         for host, kinds in sorted(readings.items())
         for kind, records in sorted(kinds.items())
     )
+
+
+def stated_preview(result: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """What a run's playbook said a change would do, by machine, A to Z, with its lines."""
+
+    preview = (result.get("stated") or {}).get("preview") or {}
+    return tuple({"host": host, "lines": list(lines)} for host, lines in sorted(preview.items()))
 
 
 def _seconds(start: datetime | None, end: datetime | None) -> float | None:

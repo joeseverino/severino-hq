@@ -19,7 +19,7 @@ from hq.platform.application.security import web_principal
 from hq.platform.application.tables import Cell, Row, TableColumn
 from hq.platform.application.tone import Tone
 lazy from hq.platform.application import outbound_work, work_runs
-lazy from hq.platform.application.automation_runs import AGAIN, cancel_action
+lazy from hq.platform.application.automation_runs import AGAIN, apply_action, cancel_action
 lazy from hq.platform.application.capabilities import capability_spec
 lazy from hq.platform.application.labels import lower_first
 lazy from hq.platform.application.moments import Span, moment
@@ -146,7 +146,7 @@ class RunView(RecordPageMixin, TemplateView):
             if not self.following_run and playbook and capability_spec(run["kind"])
             else None
         )
-        return tuple(action for action in (again, cancel) if action is not None)
+        return tuple(action for action in (apply_action(run), again, cancel) if action is not None)
 
     @override
     def get_context_data(self, **kwargs):

@@ -97,6 +97,10 @@ _INVESTIGATION_READ = Reason("investigation_read", "must be read-only to investi
 _CHANGE_CHECKED = Reason(
     "change_checked", "is a change, which needs preconditions and verification: its play's pre_tasks and post_tasks"
 )
+_HEAD_PREVIEWED = Reason(
+    "head_previewed",
+    "previews each new head, so it is a change written for named hosts whose one required input is its revision",
+)
 
 
 def host_names(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -187,6 +191,10 @@ class ProcedureTerms(Closed):
     # one HQ declares the words of, so whoever asks for a run knows what to read
     # back. Empty: it states its result alone.
     readings: Annotated[tuple[DottedName, ...], Checked(sorted_unique)] = ()
+    # Whether HQ previews it on its hosts at each new head of its
+    # repository's default branch, which a person then approves to apply
+    # (``automation_sources.HEAD``), as Argo CD diffs each commit before a sync.
+    previews_head: bool = False
 
     @model_validator(mode="after")
     @checked
@@ -226,6 +234,9 @@ class OperationManifest(ProcedureTerms):
     def _a_change_says_how_it_is_checked(self) -> Self:
         if self.effect.changes and not (self.preconditions and self.verification):
             raise _CHANGE_CHECKED.refused()
+        required = {name for name, each in self.input_type.model_fields.items() if each.is_required()}
+        if self.previews_head and not (self.effect.changes and self.hosts and required == {REVISION_INPUT}):
+            raise _HEAD_PREVIEWED.refused()
         return self
 
 

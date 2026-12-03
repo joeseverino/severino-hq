@@ -25,17 +25,13 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
 # apply refused, that and a commit merged since that leaves the app alone
-# (its deployment one HQ refused to ask GitHub for), still applying, applied,
-# or applied by a merge that changed the machine's own half, which only a host
-# run installs.
+# (its deployment one HQ refused to ask GitHub for), still applying, or applied.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
-APPLIED, MERGED_SINCE, HOST_CHANGED = "applied", "not-applied-merged-since", "applied-host-changed"
+APPLIED, MERGED_SINCE = "applied", "not-applied-merged-since"
 # The approval's steps in the order each queues the next, and how long each
 # waits for its worker and then takes.
 _PREVIEW, _MERGE, _APPLY = range(3)
 _CLAIMED, _TOOK = timedelta(seconds=5), timedelta(seconds=40)
-# What the machine says only a host run installs, and the command that runs it.
-_HOST_HALF = {"host_changed": ["roles/apps_pull"], "host_run": f"ansible-playbook host.yml --limit {MACHINE}"}
 # The steps a run stops on when the host refuses to start the pull.
 _REFUSED = (
     ("Ask sudo whether the deploy login may start the pull unit", "ok", ""),
@@ -268,18 +264,7 @@ def approval(owner, ended: str) -> None:
         if failed
         else {
             "stated": {
-                "readings": {
-                    MACHINE: {
-                        "apps.receipt": [
-                            {
-                                "revision": merged,
-                                "last_attempt": merged,
-                                "ok": True,
-                                **(_HOST_HALF if ended == HOST_CHANGED else {}),
-                            }
-                        ]
-                    }
-                }
+                "readings": {MACHINE: {"apps.receipt": [{"revision": merged, "last_attempt": merged, "ok": True}]}}
             }
         },
     )

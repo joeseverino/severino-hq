@@ -637,7 +637,10 @@ HOST_DOMAINS: tuple[DomainDescriptor, ...] = (
         description="The playbooks HQ can run, and the scans of your repository you adopt them from.",
         # Beside the machines they run on: the work a playbook is, before it runs.
         navigation=(NavigationItem("Playbooks", "control_plane:playbooks", "control_plane", 132, "Infrastructure"),),
-        integration=PluginIntegration(resources=_provider("hq.platform.application.playbook_reads:resources")),
+        integration=PluginIntegration(
+            resources=_provider("hq.platform.application.playbook_reads:resources"),
+            sequences=_provider("hq.platform.application.automation_sources:sequences"),
+        ),
     ),
     DomainDescriptor(
         id="hq.audit",

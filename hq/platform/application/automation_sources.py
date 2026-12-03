@@ -6,12 +6,22 @@ Nothing is fetched here: the worker reads the repository with the token only it
 holds and reports over the bridge. A proposal is never adopted and never
 runnable. How the scan reads a repository: docs/Architecture.md, "Scanning
 the playbooks".
+
+A playbook whose sidecar says ``previews_head`` is previewed at each new head
+of that branch too, declared as a sequence (``HEAD``): the preview HQ asks for
+itself on the machines the playbook names, with the head as its revision;
+your approval, once that preview shows a change; and the run that applies it
+(``automation_runs.apply_preview``). As Argo CD diffs each commit and waits
+for a sync, a merge reaches its machines only through a press. Each step is
+read from the runs filed under the playbook's record: docs/Architecture.md,
+"Applying each head".
 """
 
 import json
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import TYPE_CHECKING, Annotated, Any
 
 from django.utils import timezone
@@ -23,23 +33,38 @@ from pydantic import (
     ValidationError,
 )
 
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.observations.host import PROVIDER as HOST
+from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 lazy from hq.platform.core.audit import audited_labels
 lazy from hq.platform.core.models import AuditLog
 
-from .automation_manifest import DottedName, ProcedureTerms
+from .asks import DONE, IDLE, Standing
+from .automation_manifest import REVISION_INPUT as REVISION, DottedName, OperationManifest, ProcedureTerms
 from .command_fields import Checked, Reason, RequiredText
 from .contracts import Closed
 from .derivations import derivation
 from .derived_inputs import QUEUE_READS
+from .host_recap import RECAP, RECAP_KIND
+from .labels import dotted
 from .security import Capability, Principal, internal_principal
+from .sequences import PERSON, Finds, Read, SequenceSpec, StepSpec
 from .titled import Titled
 from .ui import ended
 lazy from . import approvals, asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
 lazy from .approval_review import asked, change_cell, grouped, marked
-lazy from .automation_runs import READ_PROFILE, access_words, capability_name
+lazy from .automation_runs import (
+    CHECK,
+    READ_PROFILE,
+    access_words,
+    capability_name,
+    operation_registry,
+    queue_preview,
+    resource_key,
+)
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
 lazy from .findings.rules import rule_for
@@ -51,13 +76,11 @@ lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .tables import Cell, DataTable, Row, TableColumn
-lazy from .work_runs import UNENDED, run_url, seen_as_runs, standings
+lazy from .work_runs import UNENDED, run_row, run_url, seen_as_runs, standing_of, standings
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import (
         AdoptedCatalog,
-        ManagedResource,
-        OperationRequest,
         SourceProposal,
     )
 
@@ -203,6 +226,21 @@ def _source(principal: Principal) -> ManagedResource:
     return models.ManagedResource.objects.select_for_update().get(key=SOURCE_KEY)
 
 
+def _head(newest: SourceProposal | None) -> str:
+    """The head of the default branch of the repository ``newest`` names, as
+    HQ last read it; "" for none."""
+
+    found = repository_for(newest.repository) if newest is not None and newest.repository else None
+    return str(((found.head if found else None) or {}).get("sha", ""))
+
+
+def source_head() -> str:
+    """The head of the source's default branch, as HQ last read it; "" while
+    no scan result names its repository, or HQ has not read that."""
+
+    return _head(automation_adoption.scan_result())
+
+
 def _moved_past(newest: SourceProposal | None) -> str | None:
     """The head of the source's default branch when the newest scan result
     is not of it; "" while no scan result names its repository, so one is
@@ -210,8 +248,7 @@ def _moved_past(newest: SourceProposal | None) -> str | None:
 
     if newest is None or not newest.repository:
         return ""
-    found = repository_for(newest.repository)
-    head = str(((found.head if found else None) or {}).get("sha", ""))
+    head = _head(newest)
     return head if head and head != newest.revision else None
 
 
@@ -571,3 +608,155 @@ def _row(
         actions=shown,
         data=data,
     )
+
+
+# ------------------------------------------------------- applying each head
+
+
+# HQ's own ask for the previews of a new head, bound by the sweep that reads it.
+PREVIEW_HEAD = Titled("automation.head.preview", "Previewed a new head")
+
+
+@dataclass(frozen=True)
+class HeadWay:
+    """A playbook's record, and its way to its machines at the head HQ last read."""
+
+    record: ManagedResource
+
+    @cached_property
+    def manifest(self) -> OperationManifest | None:
+        found = operation_registry().get(str((self.record.spec or {}).get("operation", "")))
+        return found if found is not None and found.previews_head else None
+
+    @cached_property
+    def head(self) -> str:
+        """The head of its repository's default branch; "" for a playbook that previews none."""
+
+        return read_once("automation_sources.head", source_head) if self.manifest else ""
+
+    @cached_property
+    def asked(self) -> tuple[OperationRequest | None, OperationRequest | None]:
+        """Its newest preview at the head, and the apply asked since."""
+
+        at_head = [
+            each
+            for each in HEAD.filed().get(self.record.key, ())
+            if ((each.input or {}).get("parameters") or {}).get(REVISION) == self.head
+        ]
+        preview = next((each for each in at_head if (each.input or {}).get(CHECK)), None)
+        apply = next(
+            (
+                each
+                for each in at_head
+                if preview is not None and not (each.input or {}).get(CHECK) and each.created_at >= preview.created_at
+            ),
+            None,
+        )
+        return preview, apply
+
+    @property
+    def passed(self) -> bool:
+        preview = self.asked[0]
+        return preview is not None and preview.state == OperationRequest.State.SUCCEEDED
+
+    @cached_property
+    def changes(self) -> str:
+        """What its passed preview says would change on each machine, "" where nothing would."""
+
+        preview = self.asked[0]
+        if preview is None:
+            return ""
+        stated = run_row(preview).evidence.stated
+        return dotted(
+            *(RECAP_KIND.said(record) for each in stated if each["kind"] == RECAP for record in each["records"])
+        )
+
+
+def _preview(way: HeadWay) -> Read | None:
+    if not way.head:
+        return None
+    preview = way.asked[0]
+    if preview is None:
+        return Read(Standing(IDLE))
+    standing = standing_of(run_row(preview))
+    if not way.passed:
+        return Read(standing)
+    return Read(replace(standing, note=way.changes, word="Passed" if way.changes else "In sync"))
+
+
+def _approve(way: HeadWay) -> Read | None:
+    if not way.head:
+        return None
+    preview, apply = way.asked
+    if preview is None or not way.passed:
+        return Read(Standing(IDLE))
+    if not way.changes:
+        return Read(Standing(DONE, word="Nothing to approve"))
+    if apply is not None:
+        return Read(Standing(DONE, word="Approved"))
+    # Its preview's page shows what would change, beside the press that applies it.
+    return Read(Standing(IDLE, way.changes, word="Yours now", url=run_row(preview).url), yours=True)
+
+
+def _apply(way: HeadWay) -> Read | None:
+    if not way.head:
+        return None
+    apply = way.asked[1]
+    if apply is not None:
+        return Read(standing_of(run_row(apply)))
+    return Read(Standing(DONE, word="Nothing to apply") if way.passed and not way.changes else Standing(IDLE))
+
+
+def preview_heads(*, principal: Principal) -> None:
+    """Queue, as HQ, ``principal``, a preview of each adopted playbook that
+    previews each head, at the head of its repository's default branch,
+    once for each head. Asked once a reading of the repositories is stored,
+    which a push makes due, so a merge is previewed with nobody asking."""
+
+    head = source_head()
+    if not head:
+        return
+    for manifest in operation_registry().values():
+        if not manifest.previews_head:
+            continue
+        parameters = manifest.input_type.model_validate({REVISION: head}).model_dump(mode="json")
+        bound = {"operation": manifest.id, "revision": manifest.revision, "parameters": parameters}
+        queue_preview(
+            manifest,
+            {**bound, "hosts": list(manifest.hosts)},
+            principal=principal,
+            once=f"{manifest.id}:check:{head}",
+            flow=HEAD.flow(resource_key(manifest.id)),
+        )
+
+
+WAITS = Finds(
+    "head-change-waits",
+    "Merged changes waiting to apply",
+    operator_action="Read on its preview's page what would change, and apply it there.",
+    no_help_reason="HQ applies a change to the machines only once you approve it.",
+    clears="its apply runs, or a newer head previews with nothing to change",
+    under_way="a merge to its branch changes the machines a playbook runs on once applied",
+    failed="its preview or its apply failed",
+)
+
+PREVIEW = StepSpec("Preview", _preview, HOST, waiting="Once HQ reads the new head")
+APPROVE = StepSpec("Approve", _approve, PERSON, waiting="After the preview", finds=WAITS)
+APPLY = StepSpec("Apply", _apply, HOST, waiting="After you approve")
+
+HEAD = SequenceSpec(
+    "head_apply",
+    (PREVIEW, APPROVE, APPLY),
+    about=lambda way: "Apply the new head",
+    record=OPERATION_KIND,
+    subject=HeadWay,
+    filed_as=lambda way: way.record.key,
+    finds=WAITS,
+)
+RULES = HEAD.rules()
+
+
+def sequences() -> tuple[SequenceSpec, ...]:
+    """The workflows the playbooks domain declares."""
+
+    return (HEAD,)
