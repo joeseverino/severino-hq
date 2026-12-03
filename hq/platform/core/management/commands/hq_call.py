@@ -14,6 +14,7 @@ from typing import Any, override
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError, CommandParser
+from pydantic import BaseModel, ConfigDict, ValidationError
 lazy from mcp import Client
 lazy from mcp.shared.exceptions import MCPError
 
@@ -31,32 +32,35 @@ lazy from hq.platform.application.security import MCP_INTERFACE, agent_grantable
 lazy from hq.platform.core import bindings
 lazy from hq.platform.core.attribution import outside_every_door
 
-FIELDS = frozenset({"tool", "arguments"})
 # Where the agent door records its calls from: the server's own loopback.
 LOOPBACK = "127.0.0.1"
+
+
+class Request(BaseModel):
+    """The MCP tool to call and its arguments, closed and strict as MCP's own arguments are."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+    tool: str
+    arguments: dict[str, Any] = {}
 
 
 def _request(text: str) -> tuple[Any, dict[str, Any]] | dict[str, Any]:
     """The tool ``text`` names and its arguments, or the refusal a door gives."""
 
+    # Parsed as every door parses a request: Pydantic's parser keeps a repeated field's last copy.
     try:
-        request = strict_json.loads(text)
+        sent = strict_json.loads(text)
     except ValueError:
         return refuse(Code.INVALID_JSON, "The request is not valid JSON.")
-    if not isinstance(request, dict):
-        return refuse(Code.INVALID_JSON, "The request must be a JSON object.")
-    unknown = request.keys() - FIELDS
-    if unknown:
-        return refuse(Code.INVALID_INPUT, f"Unknown request fields: {', '.join(sorted(unknown))}.")
-    if not isinstance(request.get("tool"), str):
-        return refuse(Code.INVALID_INPUT, 'The request needs a string "tool".')
-    arguments = request.get("arguments", {})
-    if not isinstance(arguments, dict):
-        return refuse(Code.INVALID_INPUT, '"arguments" must be a JSON object.')
-    tool = mcp.tools.get(request["tool"])
+    try:
+        request = Request.model_validate(sent)
+    except ValidationError as exc:
+        return refusal_of(exc, name="The request").answer()
+    tool = mcp.tools.get(request.tool)
     if tool is None:
-        return refuse(Code.INVALID_INPUT, f"Unknown tool: {request['tool']}")
-    return tool, arguments
+        return refuse(Code.INVALID_INPUT, f"Unknown tool: {request.tool}")
+    return tool, request.arguments
 
 
 def answered(text: str) -> Any:
