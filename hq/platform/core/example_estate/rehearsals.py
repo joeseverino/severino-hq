@@ -135,10 +135,6 @@ def mac_sha(release: Release) -> str:
     return IMPORTED_SHA if release is IMPORTED else hexed("release", release.name, length=40)
 
 
-# What the image of each release composed.
-EXTENSIONS = ({"id": "example.alpha", "version": "1.4.0"},)
-
-
 def _drawn(page: str, changes: frozenset[str]) -> dict:
     """A page's costs, the same for every release but for the ``changes`` the
     releases up to it made."""
@@ -204,7 +200,6 @@ def rehearsal(release: Release) -> dict:
         "result": REHEARSAL_PASSED,
         "checks": checked(),
         "pages": [page.model_dump() for page in pages(release)],
-        "extensions": list(EXTENSIONS),
         **held(release),
     }
 

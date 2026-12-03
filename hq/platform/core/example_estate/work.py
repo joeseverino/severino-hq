@@ -25,7 +25,6 @@ from hq.domains.control_plane.observations.host import (
     GLANCE_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
-    ComposedExtension,
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
@@ -306,7 +305,7 @@ def repositories():
                 "status": "completed",
                 "conclusion": "failure",
                 "event": "pull_request",
-                "branch": "renovate/example-uploader-2.x",
+                "branch": "renovate/photo-uploader-2.x",
                 "sha": hexed("compose", name, length=40),
                 "created_at": iso(timedelta(hours=3)),
                 "jobs": [{"name": "Build HQ", "status": "completed", "conclusion": "failure"}],
@@ -359,7 +358,7 @@ def repositories():
             "connection_ref": GITHUB,
             "installation": 41,
             "account": "example",
-            "app": "example-hq",
+            "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
             "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
@@ -404,7 +403,7 @@ def repositories():
         "github.webhook",
         {
             "connection_ref": GITHUB,
-            "app": "example-hq",
+            "app": "severino-hq",
             "owner": "example",
             "events": list(TAKEN),
             "deliveries": 40,
@@ -763,7 +762,6 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
         went_live_at=timezone.now() - rehearsals.ended(release),
         subject=release.subject,
         failed=release.failed,
-        extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
             production(ANONYMOUS, release.memory_mb * 1_048_576),
