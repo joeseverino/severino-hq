@@ -13,7 +13,7 @@ from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, Op
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approvals import COMPARED, DECLARATIONS, NO_OFFER, WARNINGS, offers, shown_by
+from .approvals import COMPARED, DECLARATIONS, NO_OFFER, WARNINGS, offers, said_by, shown_by
 from .contracts import Effect
 from .doors import NOBODY
 from .payload_words import ChangeRow, changed_words, document, field_words, value_words
@@ -346,7 +346,11 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None) -> Asked:
     spec = capabilities.capability_spec(held.capability)
     # A switch is said as the side it sets, never as a value moving.
     moved = _one_move(shown) if spec is not None and spec.target_kind and not switch_field(spec) else None
-    if moved is not None:
+    said = said_by(spec) if spec is not None else None
+    if said is not None:
+        # A handler that measures its own subject says the whole of it.
+        phrase = said(held)
+    elif moved is not None:
         expected = "expected " if spec.subject_resource == DECLARATIONS else ""
         phrase = f"change the {expected}{lower_first(moved.label)} of {TARGET} from {moved.before} to {moved.after}"
     else:
@@ -359,7 +363,7 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None) -> Asked:
         f"wants to {before}",
         _named(held) if TARGET in phrase else "",
         after,
-        whole=moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),
+        whole=said is not None or moved is not None or (spec is not None and spec.effect is Effect.DESTRUCTIVE),
     )
 
 

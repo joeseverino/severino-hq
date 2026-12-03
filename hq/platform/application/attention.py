@@ -7,7 +7,8 @@ worded by ``dashboard.finding_rows``.
 """
 
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
@@ -26,8 +27,12 @@ from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
 lazy from .approval_review import asked, preview
-lazy from .approvals import Offer, offers, pending, reads_every_hold
+lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
+lazy from .asks import FAILED
+lazy from .derivations import clock
 lazy from .domains import host_domains
+lazy from .held_answer import applying
+lazy from .work_runs import run_row, standing_of
 
 # The section that raises a finding about the estate, which its subject gates.
 INFRASTRUCTURE = "hq.infrastructure"
@@ -150,8 +155,57 @@ HELD = "HQ writes nothing until an operator approves or rejects it."
 
 
 def waiting_for_approval() -> tuple[Finding, ...]:
-    """One item per change an agent asked for. Nothing is written until a person decides."""
+    """One item per change an agent asked for, then per one approved whose
+    work is under way or just ended. Nothing is written until a person decides."""
 
+    return (*_pending(), *_applying())
+
+
+# How long an approved request's card stays as its work's outcome once that ends.
+OUTCOME_SHOWN = timedelta(minutes=15)
+# What an approved request's card says of itself, its work's standing beside it.
+APPROVED = "Approved."
+
+
+def _applying() -> tuple[Finding, ...]:
+    """The card of each request a person approved whose call queued work, at
+    the same place and anchor, as that work stands: under way, followed until
+    it ends (``Finding.under_way``), then its outcome linked to its page for
+    ``OUTCOME_SHOWN``, so an approval is answered on the card it was given on."""
+
+    now = clock()
+    items = []
+    for held in decided_since(now - _APPROVED_FOR):
+        queued = applying(held)
+        if queued is None:
+            continue
+        _field, operation = queued
+        standing = standing_of(run_row(operation))
+        if not standing.live and operation.updated_at < now - OUTCOME_SHOWN:
+            continue
+        items.append(
+            Finding(
+                rule=APPROVAL,
+                subject=str(held.id),
+                severity=Tone.SERIOUS if standing.state == FAILED else Tone.ATTENTION,
+                claim=str(asked(held)),
+                explanation=APPROVED,
+                why="An operator approved this change. " + APPROVED,
+                primary=opens("", standing.url or _approval_entry(held)),
+                since=held.decided_at,
+                # Its title opens the run, so its standing is said without a second link.
+                under_way=replace(standing, url=""),
+                held=True,
+            )
+        )
+    return tuple(items)
+
+
+# The longest a run an approval queued is followed from its decision.
+_APPROVED_FOR = timedelta(days=1)
+
+
+def _pending() -> tuple[Finding, ...]:
     items = []
     for held in pending(principal=internal_principal("action-queue")):
         shown = preview(held)

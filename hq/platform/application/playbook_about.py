@@ -7,7 +7,7 @@ from django.utils.text import get_text_list
 from hq.platform.application.url_query import with_query
 lazy from hq.domains.control_plane.models import ApprovalRequest
 
-from .automation_manifest import OperationManifest
+from .automation_manifest import REVISION_INPUT, OperationManifest
 from .automation_runs import (
     CHECK,
     MACHINES,
@@ -138,6 +138,20 @@ def run_preview(manifest: OperationManifest, held: ApprovalRequest) -> ChangePre
     )
     rows = tuple(ChangeRow(label=label, before="", after=value, change="added") for label, value in said if value)
     return ChangePreview(label="Asked with", rows=rows, lines=())
+
+
+def run_said(manifest: OperationManifest, held: ApprovalRequest) -> str:
+    """What a held run wants done, after "wants to": its playbook by its own
+    title, the machines it is bound to and the commit it applies, where it
+    takes one, read from what the run was measured against (``run_subject``)."""
+
+    hosts = get_text_list([str(host) for host in held.baseline.get("hosts") or ()], "and")
+    revision = str(dict(held.baseline.get("parameters") or {}).get(REVISION_INPUT) or "")
+    verb = "preview" if held.baseline.get(CHECK) else "run"
+    title = run_title(manifest.id, automation_adoption.playbook_titles())
+    return "".join(
+        (f"{verb} “{title}”", f" on {hosts}" if hosts else "", f" at {revision[:SHORT_REVISION]}" if revision else "")
+    )
 
 
 def reading_words(kind: str) -> str:

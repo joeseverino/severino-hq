@@ -9,7 +9,7 @@ and may not do is docs/Security.md#what-hq-enforces.
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 from typing import TYPE_CHECKING, Annotated, Any, Final, final
 
@@ -181,12 +181,14 @@ def baseline_of(resource: ManagedResource) -> dict[str, Any]:
 # what a person deciding it is shown of that reading.
 _MEASURED = "measured"
 _SHOWN = "shown"
+_SAID = "said"
 
 
 def measured_by[Handler: Callable[..., Any]](
     subject: Callable[[Any, Any], ApprovalSubject | None],
     *,
     shown: Callable[[ApprovalRequest], Any] | None = None,
+    said: Callable[[ApprovalRequest], str] | None = None,
 ) -> Callable[[Handler], Handler]:
     """Declare what a held call of a handler is about, read from its validated
     command and its target, for a command that decides more than its target
@@ -194,13 +196,17 @@ def measured_by[Handler: Callable[..., Any]](
     amendment's document through the declared policy, which move while it waits.
 
     ``shown`` reads a held call back as the comparison its card shows
-    (``approval_review.ChangePreview``), from the baseline ``subject`` measured.
+    (``approval_review.ChangePreview``), from the baseline ``subject`` measured,
+    and ``said`` as what it wants done, the words after "wants to" that say
+    the whole change (``approval_review.asked``).
     """
 
     def declare(handler: Handler) -> Handler:
         setattr(handler, _MEASURED, subject)
         if shown is not None:
             setattr(handler, _SHOWN, shown)
+        if said is not None:
+            setattr(handler, _SAID, said)
         return handler
 
     return declare
@@ -210,6 +216,12 @@ def shown_by(spec) -> Callable[[ApprovalRequest], Any] | None:
     """The handler's own reading of a held call for its card, when it declares one."""
 
     return vars(spec.handler).get(_SHOWN) if hasattr(spec.handler, "__dict__") else None
+
+
+def said_by(spec) -> Callable[[ApprovalRequest], str] | None:
+    """The handler's own words for what a held call wants done, when it declares them."""
+
+    return vars(spec.handler).get(_SAID) if hasattr(spec.handler, "__dict__") else None
 
 
 # Where ``waits_for_a_person`` puts a handler's test of a call too wide for a standing rule.
@@ -677,6 +689,16 @@ def require_decidable(principal: Principal, held: ApprovalRequest, decision: str
     if refused.error is not None:
         raise refused.error
     principal.require(*refused.needs)
+
+
+def decided_since(since: datetime) -> tuple[ApprovalRequest, ...]:
+    """Every request approved at ``since`` or after, newest first."""
+
+    return tuple(
+        ApprovalRequest.objects.filter(state=ApprovalRequest.State.APPROVED, decided_at__gte=since).order_by(
+            "-decided_at"
+        )
+    )
 
 
 def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, Offer]:

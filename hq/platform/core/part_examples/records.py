@@ -12,7 +12,7 @@ from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
-lazy from hq.platform.application.asks import Ask
+lazy from hq.platform.application.asks import FAILED, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
@@ -958,18 +958,32 @@ ICON_LINKS_STATES = {
 
 
 def _glance():
-    """The dashboard's short queue: a held request whose meaning outruns its line, then two failing runs."""
+    """The dashboard's short queue: a held request said in its playbook's words, one approved
+    whose run failed, its card become the run's outcome, then two failing runs."""
 
     held = "00000000-0000-4000-8000-000000000001"
-    said = "Asked with: machines set to example-host-01, security only set to yes, and 2 more fields."
-    asked = Finding("approval", held, "example-agent wants to run a playbook", Tone.ATTENTION, said, held=True)
+    sentence = "example-agent wants to run “Upgrade packages” on example-host-01 at 0123456789ab"
+    asked = Finding(
+        "approval", held, sentence, Tone.ATTENTION, "HQ writes nothing until an operator decides.", held=True
+    )
+    ended = Standing(FAILED, "Upgrade packages failed on example-host-01")
+    approved = Finding(
+        "approval",
+        "00000000-0000-4000-8000-000000000002",
+        "example-agent wants to run “Restart a service” on example-host-02",
+        Tone.SERIOUS,
+        "Approved.",
+        primary=opens("", "/jobs/runs/example/"),
+        under_way=ended,
+        held=True,
+    )
     run = opens("Open run", "https://github.example/runs/1")
     failing = [
         Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
         for n in ("example-app", "example-site")
     ]
-    first, *runs = finding_rows("example", "Example", (asked, *failing))
-    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *runs]
+    first, *rest = finding_rows("example", "Example", (asked, approved, *failing))
+    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *rest]
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 
