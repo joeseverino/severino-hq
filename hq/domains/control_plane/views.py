@@ -340,7 +340,8 @@ def change_cells(asked: WorkRun) -> tuple[Cell, ...]:
 
     note = Truncator(asked.note).chars(_NOTE_SHOWN)
     return (
-        Cell.of(asked.record),
+        # A record a change ended (a pull request its merge closed) is gone, the change kept.
+        Cell.of(asked.record) if asked.record else Cell("Record ended", muted=True),
         Cell(asked.title),
         replace(Cell.state(asked.word), parts=(Cell(note),) if note else ()),
         Cell(asked.by.words),
