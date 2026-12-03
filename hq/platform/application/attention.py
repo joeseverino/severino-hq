@@ -12,11 +12,12 @@ from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
-from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.routes import reverse
+from hq.platform.core.lapses import Lapse
 
+from .derivations import as_of, reached
 from .findings.derived import estate_findings
 from .findings.model import Fact, Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
@@ -180,9 +181,8 @@ def _applying() -> tuple[Finding, ...]:
     it ends (``Finding.under_way``), then its outcome linked to its page for
     ``OUTCOME_SHOWN``, so an approval is answered on the card it was given on."""
 
-    now = timezone.now()
     items = []
-    decided = decided_since(now - _APPROVED_FOR)
+    decided = decided_since(as_of(_APPROVED_SHOWN, ApprovalRequest.objects.all()) - _APPROVED_FOR)
     askers = asked_by(ApprovalRequest, decided)
     for held in decided:
         queued = applying(held)
@@ -190,7 +190,7 @@ def _applying() -> tuple[Finding, ...]:
             continue
         _field, operation = queued
         standing = standing_of(run_row(operation))
-        if not standing.live and operation.updated_at < now - OUTCOME_SHOWN:
+        if not standing.live and reached(operation.updated_at + OUTCOME_SHOWN):
             continue
         # Work with no page of its own is read on the request that asked for it.
         page = opens("Open run", standing.url) if standing.url else opens("Open request", _approval_entry(held))
@@ -214,6 +214,8 @@ def _applying() -> tuple[Finding, ...]:
 
 # The longest a run an approval queued is followed from its decision.
 _APPROVED_FOR = timedelta(days=1)
+# An approval's card leaves the queue once it was decided that long ago.
+_APPROVED_SHOWN = Lapse(((ApprovalRequest.State.APPROVED, "decided_at", _APPROVED_FOR),))
 
 
 def _pending() -> tuple[Finding, ...]:

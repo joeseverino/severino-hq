@@ -32,6 +32,7 @@ lazy from django.db import DatabaseError, OperationalError, connection, transact
 
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
 from .projection import answering, projection_scope, read_once, seeded
@@ -105,6 +106,17 @@ def reached(moment: datetime) -> bool:
     if (frame := _FRAME.get()) is not None:
         frame.hold_until(moment)
     return False
+
+
+def as_of(lapse: Lapse, rows: Any) -> datetime:
+    """The instant, which holds the derivation in progress until the first of
+    ``rows`` lapses under ``lapse``: what an answer that filters by the lapse
+    at the instant reads the clock through."""
+
+    now = timezone.now()
+    if (lapses := lapse.next(rows, now)) is not None:
+        reached(lapses)
+    return now
 
 
 @contextmanager

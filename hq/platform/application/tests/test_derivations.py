@@ -1,6 +1,7 @@
 """Derived facts: computed once per change of their inputs, and never served stale."""
 
 import pickle
+import sys
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -19,7 +20,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.models import ManagedResource
 from hq.domains.docs_index.models import DocumentationRecord
-from hq.platform.application import derivations
+from hq.platform.application import derivations, expiry, moments
 from hq.platform.application.code_identity import code_identity
 from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.derivations import DERIVATIONS, counting, derivation
@@ -590,6 +591,29 @@ class DeclaredDerivationTests(TestCase):
             self._run(name)
 
         self.assertEqual(derivations.UNDECLARED, {})
+
+    def test_each_reads_the_clock_only_through_the_primitives(self):
+        """Each holds what it reads: ``reached``, ``as_of``, ``today``, an ``Age``, ``expiry.days_until``."""
+
+        now, host = timezone.now, str(settings.BASE_DIR / "hq")
+        primitives, direct = (derivations.__file__, moments.__file__, expiry.__file__), set()
+
+        def read():
+            caller = sys._getframe(1)
+            while caller.f_code.co_filename == timezone.__file__:
+                caller = caller.f_back
+            where = caller.f_code.co_filename
+            # A test's clock stands in for the cache's, which stamps what it stores.
+            ours = where.startswith(host) and not where.endswith("testing.py")
+            if derivations._FRAME.get() is not None and ours and where not in primitives:
+                direct.add(f"{where.removeprefix(host)}:{caller.f_lineno}")
+            return now()
+
+        with mock.patch.object(timezone, "now", read):
+            for name in SAMPLES:
+                self._run(name)
+
+        self.assertEqual(direct, set(), "each reads the clock inside a derivation")
 
     def test_each_answer_is_stored_and_served_back_equal(self):
         for name in SAMPLES:

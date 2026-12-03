@@ -28,7 +28,7 @@ lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
 from .derived_inputs import region
 from .describe import Describe, listed
-from .moments import Span
+from .moments import Elapsed, Span
 from .projection import read_once
 from .quoted import Quoted
 from .record_errors import Sentence, worded
@@ -147,9 +147,7 @@ class Standing:
 
     @property
     def seconds(self) -> int:
-        if self.since is None:
-            return 0
-        return max(0, int((timezone.now() - self.since).total_seconds()))
+        return 0 if self.since is None else Elapsed(self.since)
 
     @property
     def left(self) -> int | None:

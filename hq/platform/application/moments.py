@@ -7,7 +7,7 @@ raises its own.
 
 import math
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 lazy from django.utils import dateformat, timezone
@@ -267,15 +267,16 @@ _AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since, "length": _ag
 
 
 def midnight_after(local: datetime) -> datetime:
-    """The local midnight that ends ``local``'s day."""
+    """The midnight that ends ``local``'s day, in its own timezone (HQ's for a naive one)."""
 
-    return timezone.make_aware(datetime.combine(local.date() + timedelta(days=1), datetime.min.time()))
+    return timezone.make_aware(datetime.combine(local.date() + timedelta(days=1), datetime.min.time()), local.tzinfo)
 
 
-def today() -> date:
-    """The local day, which holds the derivation in progress until the next local midnight."""
+def today(zone: tzinfo | None = None) -> date:
+    """The day in ``zone``, HQ's own by default, which holds the derivation in
+    progress until that day's midnight."""
 
-    local = _local(timezone.now())
+    local = timezone.localtime(timezone.now(), zone)
     reached(midnight_after(local))
     return local.date()
 
@@ -288,6 +289,21 @@ def this_year() -> int:
     local = _local(timezone.now())
     reached(datetime(local.year + 1, 1, 1, tzinfo=timezone.get_current_timezone()))
     return local.year
+
+
+class Elapsed(int):
+    """Whole seconds since a moment, counted afresh each time a stored answer
+    that holds it is read back, as an ``Age`` is worded, so it holds nothing."""
+
+    at: datetime
+
+    def __new__(cls, at: datetime) -> Self:
+        counted = super().__new__(cls, max(0, int((timezone.now() - at).total_seconds())))
+        counted.at = at
+        return counted
+
+    def __reduce__(self):
+        return (Elapsed, (self.at,))
 
 
 def epoch(found: date) -> float:

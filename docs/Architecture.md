@@ -488,6 +488,10 @@ how long it stands passes to whatever asks it, on every call.
 
 `test_derivations` holds every declared derivation to its `reads` over the
 bench estate, and writes a row every way Django can to show the revision moves.
+It also holds each host derivation to reading the clock only through a
+function that holds what it reads: `reached`, `as_of` (the instant, held until
+the first of some rows lapses), `today`, an `Age` or `Elapsed`, and
+`expiry.days_until`.
 
 **An extension's part.** What an extension contributes to a shared composition
 (attention items, dashboard cards, overview, each calendar source's events) is

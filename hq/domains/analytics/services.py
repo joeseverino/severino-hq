@@ -7,7 +7,7 @@ into "that writeup was read 412 times", the reason this exists beside
 Cloudflare's own dashboard.
 """
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
@@ -26,10 +26,9 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
 from hq.platform.application.cadence import sweep_interval
 from hq.platform.application.card_items import Answer
-from hq.platform.application.derivations import reached
 from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
-from hq.platform.application.moments import Span, stamp_day
+from hq.platform.application.moments import Span, stamp_day, today
 from hq.platform.application.projection import page_of
 from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import measured
@@ -221,9 +220,7 @@ def _window(days: int) -> tuple[date, date]:
     derivation's answer until the next UTC day begins.
     """
 
-    day = timezone.now().astimezone(UTC).date()
-    reached(datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC))
-    return completed_window(days, today=day)
+    return completed_window(days, today=today(UTC))
 
 
 def analytics_plan(sites: list[dict[str, Any]]) -> dict[str, Any]:
