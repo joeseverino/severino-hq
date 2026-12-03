@@ -183,6 +183,12 @@ class ApproveUpdateTests(TestCase):
         # The worker is told nothing of the steps after it.
         claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         self.assertNotIn("then", claimed["input"])
+        # The run's own page draws the update it is a step of.
+        from hq.platform.core.testing import operator
+
+        operator(self.client)
+        page = self.client.get(run_url(str(preview.pk)))
+        self.assertEqual(page.context["sequence"].at.title, "Preview")
 
     def test_a_preview_that_fails_merges_nothing_and_the_update_says_where_it_stopped(self):
         from ..app_update_approval import approval_of
@@ -360,8 +366,10 @@ class ApproveUpdateTests(TestCase):
                 answer = self.press(key=f"example-refused-{n}")
 
                 self.assertFalse(answer["ok"], answer)
-                # The card holds Approve back for the reason the press is refused.
-                self.assertEqual(approval_of(app_updates()[0]).held, answer["error"]["message"])
+                # The card holds Approve back for the reason the press is
+                # refused, and sends it to Playbooks only when none is adopted.
+                approval = approval_of(app_updates()[0])
+                self.assertEqual((approval.held, approval.adopt), (answer["error"]["message"], supplied == ()))
                 self.assertFalse(OperationRequest.objects.exists())
 
     def test_a_playbook_written_for_more_machines_previews_and_applies_only_where_the_app_runs(self):
