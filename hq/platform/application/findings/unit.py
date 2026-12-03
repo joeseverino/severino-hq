@@ -9,7 +9,7 @@ name no unit, so one added to ``deploy/systemd`` is covered once installed.
 import shlex
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from django.utils.text import capfirst, get_text_list
@@ -294,6 +294,15 @@ def _failed_when(machine: str, unit: UnitState) -> str:
     return when(unit.ended_at) if unit.ended_at else f"before {machine} last started"
 
 
+def _not_run_since(machine: str, failed: tuple[UnitState, ...]) -> str:
+    """Since when failed units have not run: the one's failure, or the last of several."""
+
+    last = max(failed, key=lambda unit: moment(unit.ended_at) or datetime.min.replace(tzinfo=UTC))
+    if len(failed) == 1:
+        return ended(f"It has not run since it failed {_failed_when(machine, last)}")
+    return ended(f"None has run since the last of them failed {_failed_when(machine, last)}")
+
+
 def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
     """A unit systemd holds as failed.
 
@@ -323,9 +332,7 @@ def _failed(estate: FindingEstate) -> tuple[Finding, ...]:
                 # What HQ's own program said as the run failed, where one unit
                 # failed and said it; each one's, beside it, where several did.
                 explanation=(
-                    _why(failed[0])
-                    if len(failed) == 1 and failed[0].status
-                    else agreed(len(failed), "It has not run since.", "None has run since.")
+                    _why(failed[0]) if len(failed) == 1 and failed[0].status else _not_run_since(node.label, failed)
                 ),
                 evidence=tuple(
                     item
@@ -373,7 +380,10 @@ _failed_by_name = OnEachMachine(
         if len(rows[0].failed) == 1
         else f"{counted(len(rows[0].failed), 'unit')} failed"
     ),
-    explanation=lambda rows: agreed(len(rows[0].failed), "It has not run since.", "None has run since."),
+    explanation=lambda rows: ended(
+        f"{agreed(len(rows[0].failed), 'It was', 'They were')} still failed when the host health run read "
+        f"{agreed(len(rows[0].failed), 'it', 'them')} {when(rows[0].read_at)}"
+    ),
     evidence=lambda row: tuple(("Job", unit.said) for unit in row.failed),
     fixes=lambda node, row: tuple(
         step
