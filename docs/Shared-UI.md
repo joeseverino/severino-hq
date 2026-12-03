@@ -1064,7 +1064,8 @@ extension's page is drawn in it and never writes it.
 
 Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
 tone while it waits. A warning no row of the change carries stands above the change. Its buttons
-are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why.
+are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why, as
+what waiting elsewhere would end it says what (`entry.ends`).
 
 ### partials/_ask.html
 
