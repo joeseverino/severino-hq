@@ -33,6 +33,9 @@ DRIFTED = _TYPES["ConditionDrifted"]
 DEGRADED = _TYPES["ConditionDegraded"]
 # What says something is wrong with a resource, whatever its own state.
 PROBLEMS = (DRIFTED, DEGRADED)
+# The reason of a ``Degraded`` a reading raises where what differs is the
+# thing's own report (``ProviderSpec.reported_fields``).
+REPORTED = "Reported"
 
 
 def holding(conditions: Iterable[Any] | None, *types: str) -> list[dict[str, Any]]:
