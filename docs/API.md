@@ -434,7 +434,10 @@ list read keeps each item to its kind's list fields, declared once on its
 `ResourceSpec`'s `ListRead` and named by `describe_resources` as the list's
 `fields`, so a page costs what it shows. `*` alone keeps the whole item: the
 keys of the list's item type, which is the only shape a list answers and the
-one the document types its items by. Selection happens after authorization.
+one the document types its items by. Selection happens after authorization,
+and before derivation: a record built through `records.saves.row` derives only
+the top-level fields the answer keeps (`projection.answering`), and a costly
+field handed to it as a `Later` is derived only when kept.
 
 | Path | Selects |
 |---|---|

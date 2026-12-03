@@ -17,13 +17,13 @@ from pydantic_core import to_json
 from .answer_fields import Permitted, Pinned, RequiredPermissions, SchemaVersion
 from .contracts import Closed
 from .describe import Describe
-from .field_masks import FieldMaskRefusal, Fields, asks_whole, field_paths, selected
+from .field_masks import FieldMaskRefusal, Fields, asks_whole, field_paths, kept_fields, selected
 from .input_errors import pydantic_refusal
 from .integration_specs import PAGE_FIELD, SEARCH_FIELD, SORT_FIELD, ResourceSpec, typed_keys
 from .integration_validation import required_capability_names
 from .integrations import held_graph
 from .json_schemas import narrowed, sent_schema
-from .projection import MAX_PAGE_SIZE, PageScope, Search, paging
+from .projection import MAX_PAGE_SIZE, PageScope, Search, answering, paging
 from .record_errors import HostRefusal, RecordNotFound
 from .refusal_status import next_call
 from .resource_refusals import (
@@ -407,7 +407,12 @@ def list_resource(
         PAGE_FIELD in type(parsed).model_fields,
         around.get("limit"),
     )
-    with paging(scope):
+    # Each item holds only what its type declares, whatever its handler built,
+    # and by default only its kind's fields of that, derived only for those.
+    kept = frozenset(read.fields if fields is None else typed_keys(read.item))
+    if fields is not None and (masked := kept_fields(fields, mask_paths(spec, listed=True))) is not None:
+        kept &= masked
+    with paging(scope), answering(read.item, kept):
         result = read.reader(**asked, **_caller(spec, principal))
     # Every list's page is cut by ``page_of``, which says where it stands.
     if not scope.claimed:
@@ -419,9 +424,6 @@ def list_resource(
         raise invalid from None
     if page["count"] != len(page["items"]):
         raise invalid
-    # Each item holds only what its type declares, whatever its handler built,
-    # and by default only its kind's fields of that.
-    kept = frozenset(read.fields if fields is None else typed_keys(read.item))
     items = [{key: value for key, value in item.items() if key in kept} for item in page["items"]]
     if fields is not None and not asks_whole(fields):
         items = _masked(spec, items, fields, listed=True)
@@ -520,8 +522,10 @@ def get_resource(
         parsed: Any = TypeAdapter(spec.identifier_type).validate_json(to_json(identifier), strict=strict)
     except ValidationError as exc:
         raise InvalidResourceInput(name, exc.errors()) from exc
+    kept = None if fields is None else kept_fields(fields, mask_paths(spec, listed=False))
     try:
-        result = spec.detail.reader(parsed, **_caller(spec, principal))
+        with answering(masked_kind(spec, listed=False), kept):
+            result = spec.detail.reader(parsed, **_caller(spec, principal))
     except RecordNotFound as exc:
         # The host's own sentence, with what finds the record beside it.
         raise missed(exc, spec, parsed, _held(spec, principal)) from None

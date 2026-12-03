@@ -39,7 +39,7 @@ lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
-from .projection import projection_scope, read_once, seeded
+from .projection import answering, projection_scope, read_once, seeded
 
 logger = logging.getLogger("severino.derivations")
 
@@ -632,7 +632,8 @@ def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, date
         # runs, so it runs in a projection of its own: a read another part of
         # the request already made is made again here, where it is seen.
         apart = projection_scope(seeded(), apart=True) if declared.learns else nullcontext()
-        with apart, connection.execute_wrapper(frame.note):
+        # Kept for every reader, so derived whole.
+        with apart, connection.execute_wrapper(frame.note), answering(None, None):
             value = declared.compute(*args, **kwargs)
     COMPUTED[declared.name] += 1
     learned = declared.learn(frame.undeclared)

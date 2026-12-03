@@ -116,7 +116,7 @@ def read_once[T](key: str, loader: Callable[[], T]) -> T:
 
     scope = _READ_SCOPE.get()
     if scope is None:
-        with _READ_SCOPE.set({_SEED: {}, _WRITES: database.writes()}):
+        with _READ_SCOPE.set({_SEED: {}, _WRITES: database.writes()}), _ANSWERED.set(None):
             return loader()
     count = database.writes() if _WRITES in scope else None
     if count != scope.get(_WRITES):
@@ -127,7 +127,8 @@ def read_once[T](key: str, loader: Callable[[], T]) -> T:
         scope.update({**seed, _SEED: seed, _WRITES: count})
     found = scope.get(key, _MISSING)
     if found is _MISSING:
-        found = loader()
+        with _ANSWERED.set(None):
+            found = loader()
         # A value a write landed in the middle of is not shared.
         if count is None or database.writes() == count:
             scope[key] = found
@@ -291,6 +292,29 @@ class PageScope:
 
 
 _PAGE: ContextVar[PageScope | None] = ContextVar("hq_projection_page", default=None)
+# The record type a read answers and the fields of it the answer keeps.
+_ANSWERED: ContextVar[tuple[type, frozenset[str]] | None] = ContextVar("hq_projection_answered", default=None)
+
+
+@contextmanager
+def answering(kind: type | None, kept: frozenset[str] | None) -> Iterator[None]:
+    """A read's handler runs here, so a record of ``kind`` it builds through
+    ``records.saves.row`` derives only the fields ``kept``: a field mask is
+    applied before its fields are derived, for every resource. With no kind
+    or nothing kept, the records are whole."""
+
+    with _ANSWERED.set((kind, kept) if kind is not None and kept is not None else None):
+        yield
+
+
+def answered(shape: type) -> frozenset[str] | None:
+    """The fields of ``shape`` the read in progress keeps; None for all.
+
+    A load shared beyond the read (``read_once``, a derivation) is whole,
+    so a narrowed record is never what a later reader is answered from."""
+
+    found = _ANSWERED.get()
+    return found[1] if found is not None and found[0] is shape else None
 
 
 @contextmanager

@@ -45,7 +45,7 @@ from ..json_schemas import Written, as_written
 from ..record_errors import RecordConflict, RecordNotFound, Sentence
 from ..security import Principal
 from .declaration import Records
-lazy from ..projection import iso
+lazy from ..projection import answered, iso
 lazy from ..resources import masked_kind, resource_registry
 lazy from ..ui import ended
 
@@ -150,18 +150,31 @@ def as_sent(record: Model, command: type, keys: Mapping[str, str]) -> dict[str, 
     return values
 
 
+@dataclass(frozen=True, slots=True)
+class Later:
+    """A field's value for ``row``, derived only when the answer keeps the field."""
+
+    derive: Callable[[], Any]
+
+
 def row(record: Any, shape: Any, **given: Any) -> Any:
     """``record``, a model or any object, read as ``shape``, the TypedDict that
     declares the answer, each field as its type says.
 
-    A field the record does not hold under its name is ``given``; a field the
-    shape does not require is left out unless given.
+    A field the record does not hold under its name is ``given``, a costly one
+    as ``Later``; a field the shape does not require is left out unless given,
+    and a field the read in progress does not keep (``projection.answering``)
+    is neither read nor derived.
     """
 
+    kept = answered(shape)
     values: dict[str, Any] = {}
     for name, names, read in _row_fields(shape):
+        if kept is not None and name not in kept:
+            continue
         if name in given:
-            values[name] = read(given[name])
+            value = given[name]
+            values[name] = read(value.derive() if isinstance(value, Later) else value)
         elif name not in shape.__required_keys__:
             continue
         elif names is None:

@@ -7,8 +7,10 @@ read asked for; the summary counts; the security posture; and HQ's own request
 path. None of them derives a fact the others cannot return.
 """
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache, partial
 from operator import itemgetter
 from typing import Any
 
@@ -33,6 +35,7 @@ from ..projection import iso, page_of, projection_scope, read_once
 from ..read_requests import forced_reads
 from ..record_errors import RecordNotFound
 from ..records import saves as record_saves
+from ..records.saves import Later
 from ..request.path import request_path
 from ..security import Principal
 from ..standards import Measurement
@@ -118,8 +121,15 @@ class ConnectionRow:
     reach: ConnectionReach | None = None
     # The part of HQ that uses it, as its navigation names that part.
     used_for: str = ""
-    # How many problems are open about it, and the queue showing only those.
-    problems: int = 0
+    # How many problems are open about each page, asked only when a row's
+    # count is read, since it judges every finding.
+    problem_counts: Callable[[], Mapping[str, int]] = dict
+
+    @property
+    def problems(self) -> int:
+        """How many problems are open about it; ``problems_url`` is the queue showing only those."""
+
+        return self.problem_counts().get(entity_link("connection", self.instance.label).url, 0)
 
     @property
     def problems_url(self) -> str:
@@ -208,15 +218,15 @@ class ConnectionRow:
             lifecycle=self.lifecycle,
             authority=connection.authority,
             actions=connection.actions,
-            reads=[_read(read) for read in self.reads],
-            changes=[serialize_ability(state) for state in self.changes],
+            reads=Later(lambda: [_read(read) for read in self.reads]),
+            changes=Later(lambda: [serialize_ability(state) for state in self.changes]),
             family=self.group.spec.name,
             family_label=self.group.spec.label,
             used_for=self.used_for,
-            open_problems=self.problems,
+            open_problems=Later(lambda: self.problems),
             secret_store=self.group.spec.secret_store,
-            reach=self.reach.as_dict() if self.reach is not None else None,
-            sight=_sight(sight) if sight is not None else None,
+            reach=Later(lambda: self.reach.as_dict() if self.reach is not None else None),
+            sight=Later(lambda: _sight(sight) if sight is not None else None),
             would_also_see=self.more_scope,
             credential_fix=self.fix,
             last_activity=record_saves.row(event, LastActivityPart, audit_id=event.pk) if event is not None else None,
@@ -441,7 +451,8 @@ def _rows(
         (view.instance.connection_ref, view.instance.endpoint) for group in groups for view in group.connections
     )
     used_for = _used_for()
-    open_problems = problem_counts(principal)
+    # Shared by every row, and judged once, by the first that is asked.
+    open_problems = cache(partial(problem_counts, principal))
     rows = []
     for group in groups:
         found = []
@@ -461,7 +472,7 @@ def _rows(
                     read_requested_at=pending.get(ref),
                     reach=reach.get(ref),
                     used_for=used_for.get(group.spec.name, ""),
-                    problems=open_problems.get(entity_link("connection", connection.instance.label).url, 0),
+                    problem_counts=open_problems,
                 )
             )
         # Within its group, a connection that needs a person comes first.
@@ -561,15 +572,15 @@ def get_connection_standing(connection_ref: str, *, principal: Principal) -> Con
 
     found = next(
         (
-            item
-            for item in connections_context(principal=principal).as_dict()["items"]
-            if connection_ref in (item["connection_ref"], item["id"])
+            row
+            for row in connections_context(principal=principal).rows
+            if connection_ref in (row.instance.connection_ref or None, row.instance.id)
         ),
         None,
     )
     if found is None:
         raise RecordNotFound("No connection has that reference.")
-    return found
+    return found.as_dict()
 
 
 def serialize_ability(state: ConnectionAbilityState) -> AbilityPart:

@@ -15,6 +15,7 @@ from ..integration_specs import DetailRead, ListRead
 from ..integrations import held_graph
 from ..plugin_testing import offering
 from ..record_errors import RecordNotFound
+from ..records.saves import row
 from ..report_testing import bridged
 from ..resources import (
     EmptyQuery,
@@ -274,6 +275,58 @@ class FieldMaskTests(TestCase):
         self.assertEqual(
             listed["items"], [{"name": "example", "items": [{"name": "one"}, {"name": "two"}]}, {"name": "flat"}]
         )
+
+
+class _CostlyRecord(TypedDict):
+    name: str
+    cost: int
+
+
+class _Costly:
+    """A record whose fields past its name are each derived, counted as they are."""
+
+    derived: list[str] = []
+
+    def __init__(self, name):
+        self.name = name
+
+    @property
+    def cost(self):
+        self.derived.append("cost")
+        return 1
+
+
+def _costly_row(name):
+    return row(_Costly(name), _CostlyRecord)
+
+
+COSTLY = ResourceSpec(
+    "example.costly",
+    "Costly",
+    "Synthetic records whose fields cost a derivation each.",
+    Capability.READ,
+    listing=ListRead(lambda: page_of([_costly_row("one"), _costly_row("two")]), EmptyQuery, _CostlyRecord),
+    detail=DetailRead(_costly_row, _CostlyRecord),
+    identifier="name",
+)
+
+
+class MaskedDerivationTests(TestCase):
+    """A read derives only the fields its answer keeps, for every resource."""
+
+    def setUp(self):
+        self.enterContext(offering(resources=(COSTLY,)))
+        _Costly.derived = []
+
+    def test_a_masked_read_derives_only_what_it_answers_and_a_whole_read_everything(self):
+        self.assertEqual(get_resource("example.costly", "one", principal=READER, fields=["name"]), {"name": "one"})
+        listed = list_resource("example.costly", {}, principal=READER, fields=["name"])
+        self.assertEqual(listed["items"], [{"name": "one"}, {"name": "two"}])
+        self.assertEqual(_Costly.derived, [])
+
+        whole = get_resource("example.costly", "one", principal=READER)
+        self.assertEqual(whole, {"name": "one", "cost": 1})
+        self.assertEqual(_Costly.derived, ["cost"])
 
 
 def _no_rows():
