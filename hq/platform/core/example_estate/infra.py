@@ -671,6 +671,13 @@ def _weather():
     keep(WEATHER_KIND, "point", {"point": point, "city": "Fairview", "state": "IL", "hours": hours}, read_at=observed)
 
 
+def glance_failed():
+    """The machine's reading failed, as the controller reports one whose
+    Docker environment Portainer cannot reach."""
+
+    keep(MACHINE_TELEMETRY, "key", {"key": MACHINE, "refresh_failed": "network"}, read_at=now())
+
+
 def glance_aged():
     """The machine's reading 22 minutes old, as the dashboard finds it when
     nobody has looked since: due again, and no fault."""

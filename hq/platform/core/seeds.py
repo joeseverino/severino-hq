@@ -121,6 +121,7 @@ def _read_empty(owner) -> None:
     with no containers, so the claim HQ makes about that is drawn."""
 
     example_estate.docker.read_empty()
+    example_estate.infra.glance_failed()
 
 
 def _reading(owner) -> None:

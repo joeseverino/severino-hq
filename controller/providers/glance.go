@@ -288,7 +288,15 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 			}
 			for _, environment := range environments {
 				key := machineName(environment, r.controllerID())
-				if !environment.Reachable || !wanted[key] {
+				if !wanted[key] {
+					continue
+				}
+				if !environment.Reachable {
+					// Portainer cannot reach its Docker, so the machine's reading
+					// failed: never a machine the controller had no way to read.
+					mu.Lock()
+					machines = append(machines, runtime.GlanceObservationMachine{Key: key, RefreshFailed: string(runtime.FailureClassNetwork)})
+					mu.Unlock()
 					continue
 				}
 				group.Go(func() error {
