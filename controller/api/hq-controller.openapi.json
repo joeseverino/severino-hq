@@ -2694,6 +2694,11 @@
             },
             "maxItems": 1000,
             "type": "array"
+          },
+          "limited": {
+            "default": false,
+            "description": "Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next round of reads instead of ending.",
+            "type": "boolean"
           }
         },
         "required": [

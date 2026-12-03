@@ -510,6 +510,13 @@ def reads_since(kind: Any, moment: Any) -> QuerySet[ProviderInventory]:
     return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment)
 
 
+def tried_since(moment: Any) -> QuerySet[ProviderInventory]:
+    """Every kind whose provider was asked at or after ``moment``, answered or
+    not; ``moment`` may be an outer reference."""
+
+    return ProviderInventory.objects.filter(read_at__gte=moment)
+
+
 def strike_removed(kind: str, spec: dict[str, Any]) -> None:
     """Take a record HQ has removed at its provider off the kind's stored list.
 

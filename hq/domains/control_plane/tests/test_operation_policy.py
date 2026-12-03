@@ -118,6 +118,41 @@ class OperationPolicyTests(TestCase):
             schedule_automatic_operations("a-docker-host")
         self.assertEqual(OperationRequest.objects.count(), 2)
 
+    def test_an_automatic_reconcile_refused_for_a_limit_is_tried_again_the_next_round(self):
+        """A refusal only for an allowance spent ends nothing: the work waits
+        for the next round of reads and is claimed again then, under the key
+        it was queued once for."""
+
+        from ..provider_inventory import ProviderInventory
+
+        current = timezone.now()
+        self.resource.status = {"not_after": (current + timedelta(days=89)).isoformat()}
+        self.resource.observed_generation = self.resource.generation - 1
+        self.resource.save()
+        claim = {"controller_id": "example-controller", "capability": ["tls.certificate:reconcile"]}
+        with frozen(current):
+            schedule_automatic_operations("example-controller")
+            queued = OperationRequest.objects.get()
+            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], str(queued.id))
+            bridge_client.call(
+                "report",
+                {
+                    "success": False,
+                    "observed_generation": self.resource.generation,
+                    "message": "Rate limited until the next round, the last reading stands.",
+                    "limited": True,
+                },
+                controller_id="example-controller",
+                operation=str(queued.id),
+            )
+            schedule_automatic_operations("example-controller")
+            self.assertIsNone(bridge_client.call("claim", **claim)["operation"])
+
+        with frozen(current + timedelta(minutes=5)):
+            ProviderInventory.objects.create(kind="adguard.rewrite")
+            self.assertEqual(bridge_client.call("claim", **claim)["operation"]["id"], str(queued.id))
+        self.assertEqual(OperationRequest.objects.count(), 1)
+
     def test_active_controller_capability_queues_renewal_work(self):
         result = request_certificate_renewal(
             OperationCommand(),

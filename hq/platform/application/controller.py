@@ -40,7 +40,7 @@ from .adoption import manages_through, observes_only
 from .automation_catalog import SourceCatalog
 from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import keep_stated, read_as, reads_since, strike_removed
+from .inventory import keep_stated, read_as, reads_since, strike_removed, tried_since
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, Prepared, answering, enqueue, follow, serialize_operation
@@ -80,6 +80,10 @@ class ControllerReport:
     logins: Annotated[list[AutomationLoginRecord] | MISSING, Field(max_length=1000)] = MISSING
     """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
     other than a try reports none.
+    """
+    limited: bool = False
+    """Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next
+    round of reads instead of ending.
     """
 
 
@@ -375,6 +379,8 @@ def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
 
 
 _ATTEMPT_LENGTH = 64
+# Marks the result of work a spent allowance refused, queued again (``_next_round``).
+LIMITED = "limited"
 
 
 def _check_lease(lease_seconds: int) -> None:
@@ -419,6 +425,7 @@ def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ..
         # what it asks next. Left queued, so lifting the brake resumes it.
         (agent_access.held_askers(), "Held while its asker is paused or blocked."),
         (_awaiting_read(), "Waits for a read of its record."),
+        (_awaiting_round(), "Waits for the next round, past a rate limit."),
         (~_performs(capabilities), "No controller does this work."),
     )
 
@@ -432,6 +439,14 @@ def _awaiting_read() -> Q:
     return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & ~Exists(
         reads_since(OuterRef("resource__kind"), OuterRef("created_at"))
     )
+
+
+def _awaiting_round() -> Q:
+    """Work a spent allowance refused (``_next_round``) while no read has
+    been asked since, so a pass tries it once a round rather than on every
+    ring until the allowance comes back."""
+
+    return Q(result__has_key=LIMITED) & ~Exists(tried_since(OuterRef("updated_at")))
 
 
 @transaction.atomic
@@ -689,6 +704,8 @@ def report_operation(
         raise ValueError("A scan or a try of the logins reports what it found, never a status for its record.")
     if (scan or tries) and report.success and (report.logins if tries else report.catalog) is MISSING:
         raise ValueError("A scan or a try of the logins that succeeded reports what it found.")
+    if report.limited and (report.success or run or scan or tries):
+        raise ValueError("Only a refused apply to a record waits for the next round.")
 
     with own_operation(operation):
         if run:
@@ -797,6 +814,8 @@ def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dic
 def _settle_report(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Record what the controller reports of ``operation`` and of its resource."""
 
+    if report.limited:
+        return _next_round(operation, report)
     resource = operation.resource
     _finish(
         operation,
@@ -839,6 +858,21 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         return {**answer, "removed": True}
     release_anchor(operation)
     return answer
+
+
+def _next_round(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
+    """Queue ``operation`` again, as its refusal for a spent allowance leaves
+    it, held until the next round of reads (``_holds``). Its once-a-day key
+    stays its own, so the schedule asks for nothing new, and its record keeps
+    its last reading."""
+
+    operation.state = OperationRequest.State.QUEUED
+    operation.claimed_by, operation.claimed_at, operation.lease_expires_at, operation.claim_attempt = "", None, None, ""
+    operation.result = {"message": report.message, "detail": report.detail, LIMITED: True}
+    operation.save(
+        update_fields=("state", "claimed_by", "claimed_at", "lease_expires_at", "claim_attempt", "result", "updated_at")
+    )
+    return {"ok": True, "operation": serialize_operation(operation)}
 
 
 def release_anchor(operation: OperationRequest) -> None:

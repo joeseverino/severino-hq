@@ -2196,6 +2196,9 @@ type ControllerReport struct {
 	// Detail A refused operation's cause in its own text, kept apart from the message; empty for none.
 	Detail string `json:"detail,omitempty"`
 
+	// Limited Refused only because an allowance is spent, the provider's or HQ's own: the work is queued again for the next round of reads instead of ending.
+	Limited bool `json:"limited,omitempty"`
+
 	// Logins Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.
 	Logins []AutomationLoginRecord `json:"logins,omitempty"`
 
