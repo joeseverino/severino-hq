@@ -311,11 +311,13 @@ class Stated:
 
 
 def struck_all(node: Any, secrets: Collection[str]) -> Any:
-    """``node`` struck (``strike``) in every string at any depth, a member's
-    name too, and a string under a name that says it is secret struck whole."""
+    """``node`` struck (``strike``) in every string and number at any depth, a
+    member's name too, and a string under a name that says it is secret struck
+    whole. A number is struck as its text, since a digit-only secret a
+    playbook prints as JSON arrives as one."""
 
-    if isinstance(node, str):
-        return strike(node, secrets)
+    if isinstance(node, str | int | float) and not isinstance(node, bool):
+        return node if (struck := strike(str(node), secrets)) == str(node) else struck
     if isinstance(node, Mapping):
         return {
             strike(str(key), secrets): REDACTED

@@ -583,7 +583,7 @@ class RedactionTests(PassTestCase):
         leaky = fakes.recorded("Fail", "runner_on_failed")
         leaky["event_data"]["res"]["msg"] = f"could not log in with {api_key}: {PRIVATE_KEY}"
         hello = fakes.recorded("Say hello", "runner_on_ok")
-        hello["event_data"]["res"]["msg"] = {"said": "connected", "password": "correct-horse-battery"}
+        hello["event_data"]["res"]["msg"] = {"said": "connected", "password": "correct-horse-battery", "code": 48151623}
         hello["event_data"]["res"]["stdout"] = api_key
         stated = json.loads(json.dumps(fakes.READINGS))
         stated["event_data"]["artifact_data"] = {
@@ -592,7 +592,12 @@ class RedactionTests(PassTestCase):
             },
             "preview": {fakes.APP: ["would write example-learned-secret to /etc/example.conf"]},
         }
-        parameters = {"service": "web", "api_key": api_key, "api_token": "example-learned-secret"}
+        parameters = {
+            "service": "web",
+            "api_key": api_key,
+            "api_token": "example-learned-secret",
+            "pin_secret": "48151623",
+        }
         bridge = fakes.Bridge(fakes.pending(parameters=parameters))
 
         self.work(bridge, fakes.Runner([hello, leaky, stated], status="failed"))
@@ -603,6 +608,7 @@ class RedactionTests(PassTestCase):
             "correct-horse-battery",
             "correct-horse-staple",
             "example-learned-secret",
+            "48151623",
             "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ",
             "PRIVATE KEY",
         ):
