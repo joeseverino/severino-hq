@@ -57,6 +57,7 @@ UNIT = ProviderSpec(
     # A service of the machine's own, read because systemd restarted it, is
     # not HQ's to act on.
     adopts=lambda record: not record.get("foreign"),
+    controller_machine=True,
     listed_whole=lambda spec: "",
     sample_record={"unit": "example-job.service", "load": "loaded", "active": "active", "sub": "running"},
     identity=_unit_identity,

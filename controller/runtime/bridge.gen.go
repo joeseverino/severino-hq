@@ -2160,6 +2160,9 @@ type ControllerRegistry struct {
 	// ConnectionProviders Each resource kind's connection providers.
 	ConnectionProviders map[string][]ConnectionProvider `json:"connection_providers"`
 
+	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
+	ControllerMachine []ResourceKind `json:"controller_machine"`
+
 	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 

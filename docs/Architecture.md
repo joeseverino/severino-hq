@@ -1475,7 +1475,9 @@ Each unit HQ's release installs on its machine is a `host.unit` declaration
 the `host.unit` reading lists that is not `foreign`, and forgets one the
 reading no longer lists (`ProviderSpec.listed_whole`), so nobody adopts or
 removes one. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
-Enable. Each is queued like a container's and handed to the same socket. A
+Enable. Each is queued like a container's and handed to the same socket. The
+kind acts on its controller's own machine (`ProviderSpec.controller_machine`),
+so no connection's manages switch gates a verb: the socket's checks below do. A
 finding about a unit offers the verb as a press, and its command line only to
 a reader who may not press it.
 

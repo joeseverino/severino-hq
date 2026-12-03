@@ -46,6 +46,7 @@ func TestExecuteRefusesWritesThatNoManagingConnectionApproves(t *testing.T) {
 		{"managing connection", supplied(managing(adguard)), declared, nil, true, nil},
 		{"undeclared kind fails closed", supplied(managing(adguard)), runtime.ControllerRegistry{}, nil, true, ErrUndeclared},
 		{"undeclared kind still plans", supplied(adguard), runtime.ControllerRegistry{}, nil, false, nil},
+		{"kind acting on the controller's machine needs no connection", supplied(), runtime.ControllerRegistry{ControllerMachine: []runtime.ResourceKind{dispatchKind}}, nil, true, nil},
 		// A named connection of another provider is refused, whatever it manages.
 		{"named connection of another provider", supplied(managing(adguard), edge), declared, Object{"connection_ref": "edge"}, true, ErrForeignConnection},
 		{"named connection nobody supplied", supplied(managing(adguard)), declared, Object{"connection_ref": "nowhere"}, true, ErrForeignConnection},

@@ -85,7 +85,8 @@ func (c *Controller) locked(kind runtime.ResourceKind, action string) (string, b
 }
 
 // Execute runs one action. A locked action is refused with the registry's own
-// reason; a write goes only through connections that declare manages.
+// reason; a write goes only through connections that declare manages, or on
+// this controller's own machine for a kind the registry says acts there.
 func (c *Controller) Execute(ctx context.Context, resource runtime.Resource, action string, apply bool) (runtime.Result, error) {
 	if reason, locked := c.locked(resource.Kind, action); locked {
 		return runtime.Result{}, &ProviderError{Message: reason}
@@ -129,6 +130,9 @@ func namedRef(spec Object) string {
 }
 
 func (c *Controller) refuseUnlessManaged(kind runtime.ResourceKind, spec Object) error {
+	if slices.Contains(c.Declared.ControllerMachine, kind) {
+		return nil
+	}
 	providers := c.Declared.ConnectionProviders[string(kind)]
 	if len(providers) == 0 {
 		return &ProviderError{Message: string(kind), Err: ErrUndeclared}

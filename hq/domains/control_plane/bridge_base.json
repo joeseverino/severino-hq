@@ -2037,6 +2037,13 @@
               }
             }
           },
+          "controller_machine": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "description": "Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between."
+          },
           "observations": {
             "type": "object",
             "description": "Each reading kind's provider.",
@@ -2082,6 +2089,7 @@
           "locked",
           "material_kinds",
           "connection_providers",
+          "controller_machine",
           "observations",
           "connection_credentials",
           "logging_in",

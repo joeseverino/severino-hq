@@ -866,6 +866,7 @@ def controller_registry() -> dict[str, Any]:
         "connection_providers": {
             kind: list(provider.connection_providers) for kind, provider in sorted(PROVIDERS.items())
         },
+        "controller_machine": sorted(kind for kind, provider in PROVIDERS.items() if provider.controller_machine),
         "observations": {
             kind: reading.provider for kind, reading in sorted(OBSERVATIONS.items()) if reading.provider is not None
         },

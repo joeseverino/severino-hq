@@ -734,6 +734,11 @@ class ProviderSpec:
     # Plural because one resource can need two unrelated credentials: a managed
     # certificate is issued through a DNS token and installed over SSH.
     connection_providers: tuple[str, ...] = ()
+    # Whether it acts on the machine its controller runs on, through hq-host's
+    # socket there, with no connection between: root's socket checks what it
+    # is asked against the release's own set, so no manages switch gates it.
+    # A kind HQ may act on names connection providers or this, never both.
+    controller_machine: bool = False
     # Why this provider cannot supply a given name, or "" when it can: a
     # `.home.arpa` name cannot get a Let's Encrypt certificate, whose DNS-01
     # challenge needs a zone a credential holds. A sentence rather than a
@@ -866,6 +871,14 @@ class ProviderSpec:
             )
         if self.facet and self.hostnames is None:
             raise ValueError(f"{self.kind!r} supplies {self.facet!r} but says no way to read its spec's hostnames.")
+        # The controller refuses a write nothing says it acts through, so an
+        # action offered without one is a button that can never act.
+        acts = [action for action, policy in self.actions.items() if policy.mode == "apply"]
+        if acts and bool(self.connection_providers) == self.controller_machine:
+            raise ValueError(
+                f"{self.kind!r} offers {', '.join(acts)}, so it acts through connection providers "
+                "(connection_providers) or on its controller's machine (controller_machine), exactly one."
+            )
         # The form prints each effect under the field it names, and a name no
         # field has prints nowhere.
         fields = self.spec_type.model_fields
