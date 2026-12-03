@@ -48,7 +48,9 @@ class ProviderInventory(TimestampedModel):
     refusal = models.CharField(max_length=16, blank=True, choices=refusal_choices)
     # Parts of the kind the last read could not read while the rest read, as
     # ``control_plane.reading_parts.clean_refused_parts`` stores them.
-    refused_parts = models.JSONField(default=list, blank=True)
+    refused_parts = StoredJSONField(
+        default=list, blank=True, load="hq.domains.control_plane.reading_parts.refused_parts"
+    )
     # A row is only a claim about a moment, and a surface showing it has to be
     # able to say how old that moment is: the last read that answered, or none
     # when no read has.

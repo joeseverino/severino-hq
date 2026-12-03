@@ -32,6 +32,7 @@ from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots, unit_timers
@@ -44,6 +45,7 @@ from hq.platform.application.images import ImageRef
 from hq.platform.application.references import Kind
 from hq.platform.application.release_measures import ANONYMOUS, CPU, PEAK, UNIT_RUN, Measure, Measurement, Testbed
 from hq.platform.application.release_snapshots import KeptRelease
+from hq.platform.application.report_testing import refused_part
 from hq.platform.application.security import internal_principal
 from hq.platform.application.sweep import ADOPT
 from hq.platform.core import bindings
@@ -522,16 +524,17 @@ def readings_aged():
         }
         for name in REPOSITORIES[1:]
     ]
-    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(refused_parts=closed)
+    ProviderInventory.objects.filter(kind=REPOSITORY_KIND).update(
+        refused_parts=clean_refused_parts(REPOSITORY_KIND, closed)
+    )
     # The events Worker's answers refused as the controller words an answer
     # it could not decode: HQ's words, the decoder's own behind them.
-    unread = {
-        "part": "answers",
-        "refusal": "",
-        "reason": "Cloudflare's Analytics Engine rows could not be read",
-        "detail": "json: cannot unmarshal string into Go struct field .0.requests of type int",
-    }
-    ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=[unread])
+    unread = refused_part(
+        "answers",
+        reason="Cloudflare's Analytics Engine rows could not be read",
+        detail="json: cannot unmarshal string into Go struct field .0.requests of type int",
+    )
+    ProviderInventory.objects.filter(kind=WORKER_KIND).update(refused_parts=clean_refused_parts(WORKER_KIND, [unread]))
 
 
 def _store_repositories(records: list[dict]) -> None:

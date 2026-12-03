@@ -19,6 +19,7 @@ from hq.domains.control_plane.observations.public_registry import ADDRESS_KIND, 
 from hq.domains.control_plane.permissions import Cloudflare
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import select, text
+from hq.platform.application.report_testing import refused_part
 from hq.platform.core.testing import READER, connection, declare, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 from hq_sdk.testing import plain
@@ -47,7 +48,7 @@ def refused_registration(reason, refusal=""):
     store(
         ZONE_KIND,
         {"zone": "example.com", "connection_ref": CLOUDFLARE, "registration": {}},
-        refused_parts=[{"part": "registration", "refusal": refusal, "reason": reason}],
+        refused_parts=[refused_part("registration", refusal=refusal, reason=reason)],
     )
 
 

@@ -12,6 +12,7 @@ from hq.domains.control_plane.observations.github import (
     WorkflowRunRecord,
 )
 from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.domains.control_plane.reading_parts import clean_refused_parts
 
 from ..attention import raised
 from ..dashboard import work_queue
@@ -19,6 +20,7 @@ from ..findings.derived import finding_key
 from ..findings.repository import PROJECTS
 from ..freshness import stale_after
 from ..github_estate import Repository, workflow_run
+from ..report_testing import refused_part
 
 
 def raised_items():
@@ -53,7 +55,7 @@ def store(pull_requests=(), runs=(), **record):
                 "reachable": True,
                 "connected": True,
                 "observed_at": timezone.now(),
-                "refused_parts": [{"part": "dependabot", "scope": named["repository"]}]
+                "refused_parts": clean_refused_parts(kind, [refused_part("dependabot", scope=named["repository"])])
                 if kind == REPOSITORY_KIND
                 else [],
             },
