@@ -9927,7 +9927,7 @@
             "description": "The latest audit entry about it; null for none."
           },
           "lifecycle": {
-            "description": "Where it is in its life: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked` or `unreported`.",
+            "description": "Where it is in its life: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
             "type": "string"
           },
           "observed_at": {
@@ -26743,7 +26743,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "How its last read went: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "How its last read went: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           }
         },
@@ -30970,7 +30970,7 @@
             "type": "string"
           },
           "state": {
-            "description": "Whether the credential could read it: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "Whether the credential could read it: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           },
           "state_label": {
@@ -32468,7 +32468,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `Not connected` or `Never read`.",
+            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `Listed none`, `Not connected` or `Never read`.",
             "type": "string"
           }
         },
@@ -33314,7 +33314,7 @@
             "description": "The permissions reading it needs; null for none."
           },
           "state": {
-            "description": "Why it was not read: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "Why it was not read: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           },
           "state_label": {

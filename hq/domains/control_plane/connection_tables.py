@@ -219,7 +219,7 @@ def _state(row: Any) -> Cell:
         line = Cell(f"Read asked {when(row.read_requested_at)}", muted=True, shows="narrow-more")
     elif said := connection.state_line:
         line = replace(
-            Cell.toned(said, "serious") if connection.says_missing else Cell(said),
+            Cell.toned(said, "serious", connection.state_url) if connection.says_fault else Cell(said),
             muted=True,
             shows="more" if connection.state_line_quiet else "narrow-more",
         )
