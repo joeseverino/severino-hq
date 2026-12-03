@@ -434,6 +434,50 @@ class HeldRunPageTests(RunTestCase):
         self.assertEqual(self.client.get(holder).status_code, 200)
 
 
+class PreviewPageTests(RunTestCase):
+    """A preview changes nothing, so its page asks no confirmation of a change
+    and its button says what it does; a run that changes things still asks."""
+
+    def setUp(self):
+        super().setUp()
+        operator(self.client)
+        machines = patch(
+            "hq.platform.application.machines.machine_catalog", side_effect=lambda **_: self.supply.machines
+        )
+        machines.start()
+        self.addCleanup(machines.stop)
+
+    def post(self, *hosts, **sent):
+        from django.urls import reverse
+
+        asked = {"hosts": list(hosts), "parameters.service": "web", "__retry_key": "example-preview", **sent}
+        return self.client.post(reverse("command", args=[RESTART_RUN]), asked, follow=True)
+
+    def test_a_preview_is_sent_with_no_confirmation_and_says_it_was_asked_for(self):
+        page = self.post(APP, check="on")
+
+        self.assertEqual(page.status_code, 200)
+        self.assertIs(OperationRequest.objects.get().input["check"], True)
+        self.assertIn(f"{command_spec(RESTART_RUN).words('preview')} requested", text(page))
+
+    def test_a_run_that_changes_things_is_refused_with_no_confirmation(self):
+        page = self.post(APP)
+
+        self.assertEqual(page.status_code, 400)
+        self.assertFalse(OperationRequest.objects.exists())
+
+    def test_a_preview_drawn_again_asks_no_confirmation_and_its_button_says_preview(self):
+        from hq.platform.application.markup_testing import select
+
+        page = self.post(check="on")
+
+        self.assertEqual(page.status_code, 400)
+        (confirmation,) = select(page.content.decode(), "name", "__confirm_effect")
+        self.assertNotIn("required", confirmation.attrs)
+        (button,) = [found for found in select(page.content.decode(), "type", "submit") if "btn" in found.classes]
+        self.assertEqual(button.words, command_spec(RESTART_RUN).words("preview"))
+
+
 class InvalidRunTests(RunTestCase):
     def test_a_finding_key_that_names_no_finding_is_a_missing_record(self):
         self.refused(run_payload(APP, finding="example-no-finding"), "not_found")

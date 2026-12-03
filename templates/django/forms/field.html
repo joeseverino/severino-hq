@@ -4,10 +4,12 @@ render (FORM_RENDERER reads templates/ before Django's own). The ids on the
 help and the errors are the ones the control's aria-describedby names. Help
 text is held like any value: escaped, unless its field marked it safe.
 A field that causes something states it here, from the provider's own
-declaration, and the form marks a field that confirms the whole submission;
-nothing in this template knows which fields those are.
+declaration, and the form marks a field that confirms the whole submission,
+drawn aside while a preview asks no confirmation (app.js brings it back), and
+the box that makes the submission a preview, with what the button says
+without it and with it; nothing in this template knows which fields those are.
 {% endcomment %}
-<div class="field{% if field.errors %} has-errors tone-serious{% endif %}{% if field.field.wide %} is-wide{% endif %}{% if field.field.starts_pair %} is-pair-start{% endif %}{% if field.field.confirms %} command-confirm{% if not field.errors %} tone-attention{% endif %}{% endif %}"{% if field.field.change_effect %} data-change-effect="{{ field.field.change_effect }}"{% endif %}>
+<div class="field{% if field.errors %} has-errors tone-serious{% endif %}{% if field.field.wide %} is-wide{% endif %}{% if field.field.starts_pair %} is-pair-start{% endif %}{% if field.field.confirms %} command-confirm{% if not field.errors %} tone-attention{% endif %}{% endif %}"{% if field.field.change_effect %} data-change-effect="{{ field.field.change_effect }}"{% endif %}{% if field.field.confirms %} data-confirms{% if not field.field.required %} hidden{% endif %}{% endif %}{% if field.field.previews %} data-change-words="{{ field.field.previews.0 }}" data-preview-words="{{ field.field.previews.1 }}"{% endif %}>
   {% if field.widget_type == "checkbox" %}
     <label class="check-row">{{ field }} <span>{{ field.label }}{% if field.field.required %}&nbsp;*{% endif %}</span></label>
   {% else %}

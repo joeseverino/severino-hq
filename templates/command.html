@@ -73,7 +73,7 @@ that work stands in its own row.
   {% endif %}
 
   {% if hydrates_target %}{% firstof "data-command-form data-command-hydrate-target" as hooks %}{% else %}{% firstof "data-command-form" as hooks %}{% endif %}
-  {% include "partials/_form.html" with form=form fields="core/_command_fields.html" hooks=hooks verb=command.title choices=switch.choices choice_field=switch.field cancel_url=cancel_url note="" %}
+  {% include "partials/_form.html" with form=form fields="core/_command_fields.html" hooks=hooks verb=form.verb choices=switch.choices choice_field=switch.field cancel_url=cancel_url note="" %}
   {% endif %}
 {% endblock %}
 

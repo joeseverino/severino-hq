@@ -605,6 +605,26 @@ hqFragment.each("form.form", (form) => {
   form.addEventListener("click", () => setTimeout(review, 0));
 });
 
+// The box that makes a submission a preview, which changes nothing, sets the
+// confirmation of a change aside and says so on the button, as the server
+// draws them when the box arrives ticked. The server decides again as it
+// reads the post, so this only spares a press the browser would refuse.
+hqFragment.each("form.form", (form) => {
+  const preview = form.querySelector("[data-preview-words]");
+  const box = preview?.querySelector('input[type="checkbox"]');
+  const submit = form.querySelector('.form-actions button[type="submit"]');
+  if (!box || !submit) return;
+  box.addEventListener("change", () => {
+    submit.textContent = box.checked ? preview.dataset.previewWords : preview.dataset.changeWords;
+    form.querySelectorAll("[data-confirms]").forEach((confirmation) => {
+      confirmation.hidden = box.checked;
+      confirmation.querySelectorAll("input").forEach((input) => {
+        input.required = !box.checked;
+      });
+    });
+  });
+});
+
 // Cancel restores what was stored and closes, without asking the server for a
 // page it already has.
 document.addEventListener("click", (event) => {

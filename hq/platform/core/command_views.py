@@ -5,6 +5,7 @@ import secrets
 from typing import Any, override
 
 from django import forms
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.serializers.json import DjangoJSONEncoder
 from django.http import Http404
@@ -26,7 +27,13 @@ from hq.platform.application.command_targets import (
 )
 from hq.platform.application.contracts import route_url
 from hq.platform.application.domains import all_domains
-from hq.platform.application.integration_specs import ON_ITS_PAGE, answer_type, capability_schema, kept_by
+from hq.platform.application.integration_specs import (
+    ON_ITS_PAGE,
+    answer_type,
+    capability_schema,
+    kept_by,
+    requested,
+)
 from hq.platform.application.integrations import held_graph
 from hq.platform.application.json_schemas import LOCAL, fields, json_schema
 from hq.platform.application.labels import field_label
@@ -440,6 +447,9 @@ class CommandView(View):
         if refusal := refused(request, result, form=form):
             return TemplateResponse(request, self.template_name, self._context(form), status=refusal.status)
 
+        if _only_queues(result):
+            # The work stands in its own row, so the page says only that it was asked for, as the button said it.
+            messages.success(request, requested(form.verb, again=replayed))
         token = secrets.token_urlsafe(18)
         request.session["command_center_result"] = {
             "token": token,

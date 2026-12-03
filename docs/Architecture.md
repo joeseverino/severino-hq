@@ -1692,6 +1692,11 @@ a run's job type that the same execute role launches and ansible-playbook
 makes it a flag on the same playbook: one grant, one approval and one code
 path, so a preview cannot be allowed where its run is refused.
 
+`check` is marked `command_fields.Previews`, so the command's form asks no
+confirmation of a change while it is ticked and its button says the
+command's `preview` variant. The form decides that from the posted value; the
+page's script only sets the confirmation aside as the box is ticked.
+
 A preview runs through the playbook's own privilege login, the apply's. Check
 mode is no sandbox: a module that supports it reports what it would change and
 changes nothing, one that does not is skipped, and a task that declares

@@ -35,7 +35,7 @@ lazy from hq.domains.control_plane.providers import validate_spec
 lazy from hq.platform.core.attribution import own_operation
 
 from .automation_manifest import OperationManifest, OperationRegistry, sorted_unique
-from .command_fields import Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty
+from .command_fields import PREVIEWS, Among, AmongNow, Checked, Describe, ForAgents, Names, NonEmpty, Previews
 from .contracts import Effect, pascal
 from .integration_specs import CapabilitySpec, command_adapter
 from .process_caches import kept
@@ -179,6 +179,7 @@ type Reason = Annotated[
 
 type Preview = Annotated[
     StrictBool,
+    Previews(),
     # The label says it on the form, so the sentence is the agent's alone.
     Describe(
         "",
@@ -818,9 +819,14 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         ),
         label=run_title(manifest.id, titles),
         verb=OperationRequest.Action.RUN.label,
-        # On a run's page once it has ended: the same playbook on the same machines.
-        # A machine's page, which offers each playbook that runs there by this one name.
-        variants=((AGAIN, f"{OperationRequest.Action.RUN.label} again"), (HERE, RUN_HERE)),
+        variants=(
+            # On a run's page once it has ended: the same playbook on the same machines.
+            (AGAIN, f"{OperationRequest.Action.RUN.label} again"),
+            # A machine's page, which offers each playbook that runs there by this one name.
+            (HERE, RUN_HERE),
+            # The form's button while its Preview is ticked.
+            (PREVIEWS, str(PREVIEW.title)),
+        ),
         # A run belongs to Playbooks, where its playbook is listed.
         home=PLAYBOOKS,
         about=partial(about, manifest),
