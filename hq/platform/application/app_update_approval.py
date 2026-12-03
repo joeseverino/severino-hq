@@ -41,7 +41,7 @@ lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
 lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
-lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (

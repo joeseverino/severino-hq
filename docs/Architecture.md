@@ -1652,7 +1652,7 @@ or playbook's page, or from that refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`approvals.measured_by`). So a
+validated and its hosts as they resolve then (`approval_subjects.measured_by`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
 (`playbook_about.run_preview`, declared as `measured_by`'s `shown`): the

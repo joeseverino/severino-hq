@@ -11,7 +11,7 @@ from typing import Any
 from django.db import migrations
 
 # Loaded once a migration runs, when the apps are.
-lazy from .approvals import fingerprint
+lazy from .approval_subjects import fingerprint
 
 # The host migration whose state the operation reads. A migration using the
 # operation depends on it. It never moves once released: Django refuses a

@@ -13,7 +13,8 @@ from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, Op
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approvals import COMPARED, DECLARATIONS, NO_OFFER, WARNINGS, offers, said_by, shown_by
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, said_by, shown_by
+from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY
 from .payload_words import ChangeRow, changed_words, document, field_words, value_words

@@ -45,7 +45,7 @@ from .security import Capability, Principal
 lazy from . import approvals, automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .action_links import command_url
-lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_sources import PLAYBOOKS
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, consent
