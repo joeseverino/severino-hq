@@ -12,11 +12,13 @@ from itertools import combinations_with_replacement
 
 from django.db import connection
 from django.test import TestCase, TransactionTestCase, override_settings
+from pydantic import ValidationError
 
 from hq.domains.assets.models import Asset
 from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
 from hq.domains.projects.models import Project
 from hq.platform.application.approvals import ApproveCommand, approve
+from hq.platform.application.capabilities import adapter_refusal, capability_registry, validate_command
 from hq.platform.application.controller import claim_next_operation
 from hq.platform.application.security import web_principal
 from hq.platform.application.tests.procedures import APP, DB, RESTART, RESTART_RUN, Supply, manifest, run_payload
@@ -25,7 +27,7 @@ from hq.platform.core import database
 from hq.platform.core.models import IdempotencyRecord
 from hq.platform.core.testing import operator, run_ended
 
-from .doors import MCP, OPERATOR, SDK, Api, Caller, at_the_door, each_door
+from .doors import MCP, OPERATOR, SDK, SHELL, Api, Caller, at_the_door, each_door
 
 WRITER = Caller("example-agent", "read write_projects write_assets")
 OTHER_WRITER = Caller("example-other", "read write_projects")
@@ -48,6 +50,8 @@ TASK = {
 # a supplied playbook's call is not in the committed document.
 FOLLOWS = ("describe_resources", "list_resource", "get_resource", "describe_capabilities")
 UNDOCUMENTED = (Api(documented=False), MCP, SDK)
+# A member no command declares, as a run's extra vars would be sent.
+EXTRA = "extra_vars"
 # The table a write looks its retry key up in.
 KEYS = IdempotencyRecord._meta.db_table
 
@@ -358,3 +362,37 @@ class AutomationLoopTests(TestCase):
                     refused = door.as_(changer)("get_resource", name=kind, identifier=identifier)
 
                     self.assertFalse(refused["ok"], refused)
+
+
+def _refused_members(answer):
+    """``answer``'s code, and the members it refuses as ones its command does not have."""
+
+    error = answer.get("error", {})
+    return error.get("code"), [each["loc"] for each in error.get("details", ()) if each["type"] == "extra_forbidden"]
+
+
+@override_settings(SEVERINO_SITE_HOST="hq.example.com")
+class ClosedCommandTests(TestCase):
+    """A command takes only the members it declares: a run's extra vars sent
+    beside them are refused, never dropped, and nothing runs."""
+
+    def setUp(self):
+        at_the_door(self)
+        self.supply = Supply(self, manifest())
+
+    def test_a_member_no_command_declares_is_refused_and_nothing_is_queued(self):
+        refused = ("invalid_input", [[EXTRA]])
+        for caller in (ASKER, OPERATOR):
+            for door in each_door(self, caller, doors=(*UNDOCUMENTED, SHELL)):
+                with door:
+                    answer = door.capability(RESTART_RUN, run_payload() | {EXTRA: {}, "idempotency_key": "k"})
+
+                    self.assertEqual(_refused_members(answer), refused, answer)
+                    self.assertFalse(ApprovalRequest.objects.exists() or OperationRequest.objects.exists())
+        # Every door's payload becomes its command here, so every command is held closed.
+        for spec in capability_registry():
+            with self.subTest(spec.name):
+                with self.assertRaises(ValidationError) as raised:
+                    validate_command(spec, {EXTRA: {}})
+                answer = adapter_refusal(spec.name, raised.exception, principal=None)
+                self.assertEqual(_refused_members(answer), refused)
