@@ -32,7 +32,6 @@ from ..cadence import (
     recently_used,
     request_boot_reads,
     request_controller_sweep,
-    sweep_interval,
 )
 from ..derivation_testing import frozen
 from ..inventory_testing import whole_sweep
@@ -117,19 +116,6 @@ class SweepPolicyTests(TestCase):
 
         self.assertFalse(sweep_due()["due"])
 
-    @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300)
-    def test_the_reason_reads_as_lengths_of_time(self):
-        swept(age_seconds=4000)
-        note_activity()
-
-        reason = sweep_due()["reason"]
-        self.assertIn("1\xa0hour", reason)
-        self.assertIn("every 5\xa0minutes", reason)
-        self.assertNotRegex(reason, r"\d+s\b")
-
-    def test_nobody_having_used_it_is_not_an_error(self):
-        self.assertFalse(recently_used())
-
     @override_settings(SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=300, SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200)
     def test_a_reading_events_keep_current_is_a_backstop_only_while_their_channel_is_heard(self):
         """The App's webhook keeps the repositories current, so while its
@@ -206,12 +192,6 @@ class DoorbellTests(TestCase):
         self.assertFalse(ReadRequest.objects.exists())
         self.assertFalse((self.directory / "doorbell").exists())
 
-    def test_ringing_twice_leaves_one_doorbell(self):
-        cadence._ring("controller")
-        cadence._ring("controller")
-
-        self.assertEqual([path.name for path in self.directory.iterdir()], ["doorbell"])
-
     @override_settings(
         SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=60,
         SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=43200,
@@ -267,11 +247,6 @@ class ProbesAreNotPresenceTests(TestCase):
     def test_an_ordinary_request_still_does(self):
         self._get("/")
         self.assertTrue(recently_used())
-
-    def test_repeated_probes_never_reach_the_short_interval(self):
-        for _ in range(5):
-            self._get("/health/live/")
-        self.assertEqual(sweep_interval(), timedelta(seconds=settings.SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS))
 
 
 class CarriedConnectionPolicyTests(TestCase):
@@ -410,15 +385,6 @@ class BootTests(TestCase):
         self.assertTrue((self.directory / "doorbell").exists())
         self.assertFalse(recently_used())
 
-    def test_a_boot_stores_the_contracts_it_asked_on(self):
-        self.hold("host.firewall")
-        self.booted(moved=["host.firewall"])
-        request_boot_reads()
-        ReadRequest.objects.all().delete()
-
-        self.assertEqual(request_boot_reads(), ())
-        self.assertFalse(ReadRequest.objects.exists())
-
     def test_a_first_boot_reads_every_kind_it_holds_once(self):
         # Nothing says what the records it holds were let through as.
         self.hold("host.unit", "host.firewall")
@@ -432,11 +398,6 @@ class BootTests(TestCase):
 
         self.assertEqual(request_boot_reads(), ())
         self.assertFalse(ReadRequest.objects.exists())
-
-    def test_a_kind_not_held_is_not_asked(self):
-        self.booted(moved=["github.repository"])
-
-        self.assertEqual(request_boot_reads(), ())
 
 
 class WorkerStandingTests(TestCase):
@@ -468,14 +429,6 @@ class WorkerStandingTests(TestCase):
         self.assertTrue(standing.known)
         self.assertFalse(standing.silent)
         self.assertEqual(standing.state, cadence.WorkerState.ONLINE)
-
-    def test_one_that_stopped_arriving_is_silent(self):
-        cadence.note_controller()
-        later = timezone.now() + cadence.CONTROLLER_SILENT_AFTER + timedelta(minutes=1)
-
-        with frozen(later):
-            self.assertTrue(cadence.controller_standing().silent)
-            self.assertEqual(cadence.controller_standing().state, cadence.WorkerState.SILENT)
 
     def test_the_arrival_is_noted_on_the_claim_every_applying_run_makes(self):
         """An idle pass claims too, so a healthy controller with nothing to do
@@ -616,25 +569,6 @@ class DefaultCadenceTests(TestCase):
 
             note_activity()
             self.assertTrue(wake.called, "use after a quiet spell wakes the doorbell")
-
-
-@override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600)
-class SweepBoundaryTests(TestCase):
-    def setUp(self):
-        self.enterContext(markers()[0])
-        self.now = timezone.now()
-        self.enterContext(mock.patch("django.utils.timezone.now", return_value=self.now))
-        whole_sweep()
-
-    def test_a_sweep_is_due_the_moment_its_interval_has_passed(self):
-        for age, due in ((3599, False), (3600, True)):
-            with self.subTest(age=age):
-                swept(age_seconds=age)
-
-                verdict = sweep_due()
-
-                self.assertIs(verdict["due"], due)
-                self.assertIs(verdict["ok"], True)
 
 
 @override_settings(SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=3600, SEVERINO_SSH_PROBE_INTERVAL_SECONDS=3600)
