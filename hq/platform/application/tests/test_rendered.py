@@ -21,15 +21,16 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.urls import resolve
+from django.views.generic.base import TemplateResponseMixin
 
 from hq.platform.api.testing import ContractClient
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core import example_estate, revisions
-from hq.platform.core.example_estate import names, records
 from hq.platform.core.example_estate.testing import throwaway_media
 from hq.platform.core.testing import SignedInTestCase
 
+from ..pages import RecordListMixin, RecordPageMixin
 from ..routes import routed
 from .addresses import address
 
@@ -174,6 +175,16 @@ class _Page(HTMLParser):
             self.text.append(data)
 
 
+def _draws_records(view) -> bool:
+    """Whether ``view`` draws a page of one record, or a kind's list, from its kind's read."""
+
+    if not isinstance(view, type):
+        return False
+    return issubclass(view, RecordListMixin) or (
+        issubclass(view, RecordPageMixin) and issubclass(view, TemplateResponseMixin)
+    )
+
+
 def _onward(links, seen: set[str]):
     """Each page of this site a page links to that the crawl has yet to read, by its path."""
 
@@ -234,13 +245,9 @@ class RenderedPageTests(SignedInTestCase):
         return True
 
     def assert_reached(self, crawled: set[str]) -> None:
-        self.assertGreater(len(crawled), 20, "The crawl reached too few pages to mean anything.")
-        # The estate's own records are reached from the pages, not listed.
-        estate_pages = {
-            reverse("control_plane:machine", args=[names.MACHINE]),
-            *(reverse("projects:detail", args=[slug]) for _name, slug, *_rest in records.PROJECTS),
-        }
-        self.assertEqual(estate_pages - crawled, set())
+        # A page of each record kind, and each kind's list, is reached from the pages, not listed.
+        reached = {resolve(path).view_name for path in crawled}
+        self.assertEqual({route.name for route in routed() if _draws_records(route.view)} - reached, set())
 
     def test_every_page_keeps_the_rules(self):
         problems: list[str] = []
