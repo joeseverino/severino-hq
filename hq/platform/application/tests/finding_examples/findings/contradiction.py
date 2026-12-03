@@ -5,7 +5,7 @@ from hq.platform.core.testing import declare
 from ....tone import Tone
 from ...service_world import declare_world, healthy
 from ...test_paths import CLOUDFLARE, PUBLIC_RANGE, declare_certificate, estate, record, store
-from .. import Example, Examples, Raised, Says, on
+from .. import Example, Examples, Raised, Says, managed, on
 
 APP, SHOP = (
     {"host": "lab-1", "name": "app", "ports": [8000], "state": "running"},
@@ -71,7 +71,7 @@ EXAMPLES = (
         "served-certificate-not-held",
         fires=(
             Example(
-                given=lambda: declare_certificate(matches=False),
+                given=lambda: (managed("tls.certificate"), declare_certificate(matches=False)),
                 raises=(
                     Raised(
                         on("example", "app.example.com serves another certificate"),

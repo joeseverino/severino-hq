@@ -9,7 +9,7 @@ from ....findings.steps import ByHand, Why
 from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
-from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, on, stored
+from .. import AT, NOW, Ago, Example, Examples, Raised, Says, ago, deploy_flow as delivery_findings, managed, on, stored
 from ..certificate_renewal import NAMED, expiring
 
 REWRITE, CONTAINER, MACHINE = "adguard.rewrite", "portainer.container", "machine"
@@ -32,9 +32,11 @@ UNREACHABLE = ("ConsumerUnreachable", "Could not be read: shop.example.com")
 
 
 def held(key: str, kind: str = REWRITE, *, seen: Ago | None = NOW, spec=None, status=None, **row):
-    """A record HQ declares (a rewrite unless ``kind`` says), last seen ``seen`` ago or never, with ``row`` over it."""
+    """A record HQ declares (a rewrite unless ``kind`` says) through connections
+    that manage, last seen ``seen`` ago or never, with ``row`` over it."""
 
     def make():
+        managed(kind)
         resource = declare(key, kind, spec or {"domain": f"{key}.example.com", "answer": "10.0.0.10"})
         if seen is not None:
             observed(resource, AT - seen.age, status=status)
@@ -307,8 +309,13 @@ EXAMPLES = (
                 held("half", status={"domain": "half.example.com"}),
                 raises=offering(on("half.example.com at 10.0.0.10", "HQ could not confirm 1 setting")),
             ),
-            # Zero is a value.
-            estate(dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))),
+            # Zero is a value. A public record is applied where public DNS changes are on.
+            replace(
+                estate(
+                    dns("mail", "MX", 0), raises=offering(on("mail.example.com MX", "HQ could not confirm 1 setting"))
+                ),
+                settings={"SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS": True},
+            ),
         ),
         # A field with no value asserts nothing, and one the provider declares it cannot read is a known gap.
         quiet=(HEALTHY, estate(dns("spf", "TXT", None)), machine(box("web", serves_ports=[8080]))),

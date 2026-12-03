@@ -49,6 +49,8 @@ class FindingsTests(SentinelMixin, TestCase):
             reaches=["example.com"],
             observed_at=self.now,
         )
+        # The rewrites' own connection, which manages, so their fixes are pressed.
+        connection("adguard", manages=True, observed_at=self.now)
 
     def rewrite(self, key, **spec):
         return declare(key, "adguard.rewrite", {"domain": f"{key}.example.test", "answer": "192.0.2.10", **spec})

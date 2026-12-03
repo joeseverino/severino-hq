@@ -3,7 +3,7 @@ from hq.platform.core.testing import connection, declare
 
 from ....findings.steps import Do
 from ....report_testing import report_connections
-from .. import Example, Examples, Raised, Says, on, stored
+from .. import Example, Examples, Raised, Says, managed, on, stored
 
 OPERATOR = "someone@example.test"
 # HQ's machine, which took the reading, and an edge that admits it on 80 alone.
@@ -55,9 +55,13 @@ def signed_in() -> None:
 def certificate(*consumers: dict, claim: str = "", presses=(RECONCILE,), readings=None) -> Example:
     """A certificate whose last sweep could not reach ``consumers``, which says ``claim``."""
 
+    def given() -> None:
+        managed("tls.certificate")
+        declare("a-certificate", "tls.certificate", status={"unreachable_consumers": list(consumers)})
+
     return Example(
         readings=readings or {},
-        given=lambda: declare("a-certificate", "tls.certificate", status={"unreachable_consumers": list(consumers)}),
+        given=given,
         raises=(Raised((f"a-certificate: {claim}", claim), presses=presses),) if claim else (),
     )
 
