@@ -31,12 +31,14 @@ lazy from hq.platform.core.models import AuditLog
 from .automation_manifest import DottedName, ProcedureTerms
 from .command_fields import Checked, Reason, RequiredText
 from .contracts import Closed
-from .security import Capability, Principal
+from .derivations import derivation
+from .derived_inputs import QUEUE_READS
+from .security import Capability, Principal, internal_principal
 from .titled import Titled
 from .ui import ended
-lazy from . import asks, automation_adoption, pages
+lazy from . import approvals, asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
-lazy from .approval_review import change_cell, grouped, marked
+lazy from .approval_review import asked, change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
 lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
@@ -44,6 +46,7 @@ lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
 lazy from .playbook_reach import reachable
+lazy from .projection import read_once
 lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
@@ -273,6 +276,8 @@ class Reviewed:
     unplaced: tuple[str, ...] = ()
     # Every reason HQ will not adopt it, each playbook's by its sidecar.
     refused: tuple[str, ...] = ()
+    # Each held run adopting it ends, as its card says it and its page, while it waits.
+    ends: tuple[tuple[str, str], ...] = ()
 
     @property
     def revision(self) -> str:
@@ -350,6 +355,47 @@ def reviewed(proposal: SourceProposal) -> Reviewed:
         unmarked=tuple(each for each in unmarked if each not in unadoptable),
         unplaced=planned.unplaced,
         refused=planned.refused,
+        ends=_ends() if newest and proposal.rejected_at is None else (),
+    )
+
+
+# What ends a held run of a playbook the scan that waits changes (``waiting_changes``).
+ADOPTING = "adopting the waiting playbooks"
+
+
+def _moved_by(changes: tuple[PlaybookChange, ...]) -> frozenset[str]:
+    """Each playbook adopting ``changes`` moves under a run asked of it, by
+    id: one changed or removed that HQ can adopt."""
+
+    return frozenset(change.key for change in changes if change.change != "added" and not change.problems)
+
+
+def waiting_changes() -> frozenset[str]:
+    """Each playbook adopting the scan that waits for a person moves, by id,
+    so a held run of one ends once it is adopted; none while nothing waits."""
+
+    def read() -> frozenset[str]:
+        found = automation_adoption.scan_result()
+        if found is None or found.rejected_at is not None:
+            return frozenset()
+        return _moved_by(automation_adoption.judged(found.pk).changes)
+
+    return read_once("automation.waiting_changes", read)
+
+
+# Derived from what the queue's cards are, which say these same requests, so
+# a page drawing it again reads the answer with the page's others.
+@derivation("automation.adopting_ends", reads=QUEUE_READS)
+def _ends() -> tuple[tuple[str, str], ...]:
+    """Each held run adopting the scan that waits ends, as its card says it and its page."""
+
+    runs = {capability_name(key) for key in waiting_changes()}
+    if not runs:
+        return ()
+    return tuple(
+        (str(asked(held)), reverse("core:approval_entry", kwargs={"approval_id": held.id}))
+        for held in approvals.pending(principal=internal_principal("playbooks"), limit=None)
+        if held.capability in runs
     )
 
 

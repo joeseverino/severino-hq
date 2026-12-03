@@ -1,10 +1,11 @@
 {% comment %}A held request, from `entry`, an approvals.review() entry (its Part's rules).{% endcomment %}
 {% section entry.asked|stringformat:"s" edge=entry.tone data_approval=entry.held.state more_label=entry.resource_label more_url=entry.resource_url %}
-  {% if entry.held.reason or entry.held.decision_note or entry.offer.withheld %}
+  {% if entry.held.reason or entry.held.decision_note or entry.offer.withheld or entry.ends %}
     {% facts %}
       {% if entry.held.reason %}{% fact "Reason" value=entry.held.reason|breakable %}{% endif %}
       {% if entry.held.decision_note %}{% fact "Decision note" value=entry.held.decision_note|breakable %}{% endif %}
       {% if entry.offer.withheld %}{% fact "Decision" value=entry.offer.withheld|breakable %}{% endif %}
+      {% if entry.ends %}{% fact "Ends on" value=entry.ends %}{% endif %}
     {% endfacts %}
   {% endif %}
 

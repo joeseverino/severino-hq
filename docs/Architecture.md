@@ -1658,9 +1658,14 @@ resolves elsewhere stales the approval. Its card reads that baseline back
 (`playbook_about.run_preview`, declared as `measured_by`'s `shown`): the
 machines, whether it previews, the inputs by their form's labels, what it
 does, its access and the adopted commit, so a person approves what applying
-it runs. The playbook's command page, its `playbooks` read and its notes in
-`describe_capabilities` name the readings it declares, and a run's page names
-each one it has not stated, "Not stated" once it ended.
+it runs. Once its subject moved, its card offers no Approve and says so
+(`approvals.offers`). While a scan that changes its playbook waits, its card
+and its held answer say adopting it ends the request (`measured_by`'s `ends`,
+`automation_sources.waiting_changes`), and the scan's audit entry and the
+Playbooks page list each held run adopting ends. The playbook's command page,
+its `playbooks` read and its notes in `describe_capabilities` name the
+readings it declares, and a run's page names each one it has not stated, "Not
+stated" once it ended.
 
 ### Previewing a run
 

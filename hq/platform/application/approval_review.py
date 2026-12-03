@@ -9,11 +9,13 @@ from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, said_by, shown_by
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ends_by, said_by, shown_by
 from .approvals import NO_OFFER, offers
 from .contracts import Effect
 from .doors import NOBODY
@@ -439,6 +441,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "asked": sentence,
         "preview": shown,
         "warnings": warnings,
+        "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
     }
@@ -453,6 +456,20 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
     if held.resource_kind == OPERATION_KIND:
         return capabilities.capability_title(held.capability)
     return sentence.target or (record.label if record.title else kind_label(held.resource_kind))
+
+
+# The fact a held request's card says what waiting elsewhere would end it under.
+ENDS_ON = "Ends on"
+
+
+def ends(held: ApprovalRequest) -> str:
+    """What waiting elsewhere would end ``held`` once done, as its handler
+    says it (``measured_by``'s ``ends``): "Adopting the waiting playbooks",
+    or "" when nothing waits."""
+
+    spec = capabilities.capability_spec(held.capability)
+    said = ends_by(spec) if spec is not None else None
+    return capfirst(said(held)) if said is not None else ""
 
 
 def _warnings(held: ApprovalRequest) -> tuple[str, ...]:

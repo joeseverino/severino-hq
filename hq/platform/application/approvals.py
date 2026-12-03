@@ -47,7 +47,7 @@ from .titled import Titled
 from .workflow_contracts import ActionLink
 lazy from . import agent_access, capabilities, roles
 lazy from .action_links import command_action
-lazy from .approval_review import asked
+lazy from .approval_review import asked, ends
 lazy from .capabilities import execute_approved, validate_command
 lazy from .held_answer import ApprovalWithdrawn
 lazy from .roles import Role
@@ -230,9 +230,12 @@ def _awaiting(held: ApprovalRequest, *, repeated: bool) -> HeldCall:
 
     A success with a state, because the caller has nothing to fix and nothing
     to retry: a failure reads as something to try again, and a caller that
-    tries again builds a queue of identical decisions.
+    tries again builds a queue of identical decisions. What waiting elsewhere
+    would end it is said too (``approval_review.ends``), so the caller knows
+    the request may end without a decision.
     """
 
+    ending = ends(held)
     return {
         "ok": True,
         "status": AWAITING_APPROVAL,
@@ -242,6 +245,7 @@ def _awaiting(held: ApprovalRequest, *, repeated: bool) -> HeldCall:
             "This change waits for approval in HQ. Nothing is written or queued "
             "until an operator approves it, which a token cannot. Report the "
             f"request id to your user, and read `{HELD}` by that id for how it stands."
+            + (f" {ending} ends this request." if ending else "")
         ),
         "repeated": repeated,
         "approval": serialize_approval(held),

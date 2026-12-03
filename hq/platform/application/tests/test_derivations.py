@@ -556,6 +556,7 @@ SAMPLES = {
     "dashboard.highlights": lambda s: _of("dashboard", "dashboard_highlights")(web_principal(s.user)),
     "dashboard.snapshot": lambda s: _of("dashboard", "_operating_snapshot")(web_principal(s.user)),
     "dashboard.links": lambda s: _of("outward_links", "offered_links")(),
+    "automation.adopting_ends": lambda s: _of("automation_sources", "_ends")(),
     "calendar.mine": lambda s: _of("hq.domains.calendars.services", "entry_events")(*WINDOW),
     **{
         f"calendar.{name}": (lambda s, name=name: _of("calendar_sources", f"{name[:-1]}_events")(*WINDOW))

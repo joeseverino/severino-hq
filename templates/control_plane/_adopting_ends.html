@@ -1,0 +1,10 @@
+{% comment %}
+Each held run adopting a waiting scan ends (`scan`, an
+`automation_sources.Reviewed`, its `ends`), each linked to the request it is
+decided on. The Playbooks page and the audit entry of the scan's read both
+draw it.
+{% endcomment %}{% if scan.ends %}
+  {% notice tone="warning" %}
+    {% list kind="prose" %}{% for said, url in scan.ends %}<li><a href="{{ url }}">{{ said }}</a></li>{% endfor %}{% endlist %}
+  {% title %}Adopting ends these held requests{% endnotice %}
+{% endif %}

@@ -536,6 +536,14 @@ class PlaybookByPlaybookTests(AdoptionTestCase):
 
 class StaleRunTests(AdoptionTestCase):
     def test_a_held_run_goes_stale_when_its_procedure_is_adopted_anew(self):
+        """While a scan that changes its playbook waits, a held run says
+        adopting it ends the run, and the scan names the run; once adopted,
+        its press settles it stale."""
+
+        from ..approval_review import ends
+        from ..automation_adoption import scan_result
+        from ..automation_sources import reviewed
+
         wipe = procedure("wipe", effect="destructive")
         self.adopt(self.proposed(catalog(wipe)))
         machines = patch("hq.platform.application.playbook_reach.machine_catalog", return_value=(Machine(APP),))
@@ -548,11 +556,14 @@ class StaleRunTests(AdoptionTestCase):
             ).answer
             self.assertEqual(answer.get("status"), "awaiting_approval", answer)
             held = ApprovalRequest.objects.get(pk=answer["approval"]["id"])
+            self.assertEqual(ends(held), "")
 
-            self.adopt(
-                self.proposed(catalog(wipe, revision=SECOND, changed="roles/wipe/tasks/main.yml")),
-                key="example-adopt-2",
-            )
+            waiting = self.proposed(catalog(wipe, revision=SECOND, changed="roles/wipe/tasks/main.yml"))
+            self.assertTrue(ends(held), "the held run says adopting the waiting scan ends it")
+            (named,) = reviewed(scan_result(waiting)).ends
+            self.assertIn(str(held.id), named[1])
+
+            self.adopt(waiting, key="example-adopt-2")
             decided(held)
 
         held.refresh_from_db()

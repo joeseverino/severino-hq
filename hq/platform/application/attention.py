@@ -26,7 +26,7 @@ from .security import cli_principal, internal_principal
 from .tone import Tone
 from .ui import counted, ended
 lazy from .agent_devices import awaiting, device_anchor
-lazy from .approval_review import asked, preview
+lazy from .approval_review import ENDS_ON, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .asks import FAILED
 lazy from .derivations import clock
@@ -212,6 +212,7 @@ def _pending() -> tuple[Finding, ...]:
     for held in pending(principal=internal_principal("action-queue")):
         shown = preview(held)
         sentence = asked(held, shown)
+        ending = ends(held)
         items.append(
             Finding(
                 rule=APPROVAL,
@@ -221,6 +222,7 @@ def _pending() -> tuple[Finding, ...]:
                 # A claim that says the whole change leaves the hold itself to say.
                 explanation=("" if sentence.whole else _asked_change(shown)) or HELD,
                 why="An agent asked for this change. " + HELD,
+                evidence=((ENDS_ON, ending),) if ending else (),
                 primary=opens("", _approval_entry(held)),
                 since=held.created_at,
                 held=True,
