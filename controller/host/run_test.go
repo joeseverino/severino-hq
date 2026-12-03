@@ -278,8 +278,9 @@ func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 	_ = h.run.Process.Signal(syscall.SIGHUP)
 	h.mu.Unlock()
 	before, _ := h.pings()
+	attached := "attach --no-stdin --sig-proxy=false " + hostcore.Container + "\n"
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-		if all, _ := h.pings(); all >= before+3 {
+		if all, _ := h.pings(); all >= before+3 && strings.Contains(h.calls(), attached) {
 			break
 		}
 		select {
@@ -294,7 +295,7 @@ func TestHQKeepsItsContainerAcrossADockerRestart(t *testing.T) {
 	if strings.Count(h.calls(), strings.Join(stopping, " ")) != 1 {
 		t.Errorf("HQ was stopped across a Docker restart:\n%s", h.calls())
 	}
-	if !strings.Contains(h.calls(), "attach --no-stdin --sig-proxy=false "+hostcore.Container+"\n") {
+	if !strings.Contains(h.calls(), attached) {
 		t.Errorf("the running container's output was not attached again:\n%s", h.calls())
 	}
 
