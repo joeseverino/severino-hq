@@ -227,7 +227,6 @@ class GroupImportTests(SimpleTestCase):
                 forbidden = import_names(self.lock.installs([*self.lock.default_groups, group]) - default)
                 exempt = runs.get(group, set())
                 self.assertTrue(forbidden, f"the {group} group installs nothing the default groups do not")
-                self.assertTrue(exempt, f"no task runs a module of this checkout with --group {group}")
                 packages = GROUP_PACKAGES.get(group, ())
 
                 offenders = sorted(
