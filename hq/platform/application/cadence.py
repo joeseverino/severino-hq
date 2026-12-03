@@ -9,13 +9,14 @@ credential and a compromise of it reaches no provider and opens no shell.
 
 import os
 import tempfile
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
+from threading import local
 from typing import Annotated, Any, Final, Literal
 
 from django.conf import settings
@@ -253,6 +254,14 @@ class WorkerStanding:
 
         return self.here and not self.silent
 
+    @property
+    def absent(self) -> bool:
+        """Whether work asked of it now would wait: ``cannot``'s question,
+        asked without wording how late it is, so it holds until it next
+        changes and never only until the wording does."""
+
+        return self.seen_at is None or not self.takes_reads
+
     def cannot(self, doing: Sentence) -> Sentence:
         """Why work asked of it now would wait for nothing, as the sentence
         a refusal says ("Cannot refresh: no controller reports to this HQ."),
@@ -262,12 +271,9 @@ class WorkerStanding:
         reports. The one wording of an absent or late worker, whichever
         worker it is."""
 
-        if self.seen_at is None or not self.here:
-            late = worded("")
-        elif self.silent:
-            late = worded(Span(since(self.seen_at)))
-        else:
+        if not self.absent:
             return worded("")
+        late = worded(Span(since(self.seen_at)) if self.seen_at is not None and self.here else "")
         if not doing:
             return worded(
                 f"Starts when a {self.named} reports; {late} since one last did."
@@ -608,12 +614,46 @@ def _ring(doorbell: Doorbell) -> bool:
     return True
 
 
-def _rung(doorbell: Doorbell) -> Callable[[], object]:
+class _Rung:
     """What rings ``doorbell`` as asks commit: the controller's on the keeper's
-    thread, so whether a pass is due is asked off the request, and asks that
-    commit together are one ask."""
+    thread, so whether a pass is due is asked off the request. Registered once
+    for each ask, it rings at the first of them that runs."""
 
-    return ask_soon if doorbell == "controller" else partial(_ring, doorbell)
+    def __init__(self, doorbell: Doorbell) -> None:
+        self.doorbell = doorbell
+        self.rung = False
+
+    def __call__(self) -> None:
+        if self.rung:
+            return
+        self.rung = True
+        if self.doorbell == "controller":
+            ask_soon()
+        else:
+            _ring(self.doorbell)
+
+
+# Each doorbell's ring that waits on this thread's transaction to commit.
+_waiting = local()
+
+
+def _ring_once_committed(doorbell: Doorbell) -> None:
+    """Ring ``doorbell`` as the caller's transaction commits, or at once
+    outside one; asks that commit together are one ring, which matters where
+    no keeper runs (a management command, a seed): each ring then asks
+    ``pass_due``, which reads the whole estate, itself.
+
+    Every ask registers the ring that waits, so a savepoint rolled back with
+    one of them leaves the others to ring it.
+    """
+
+    rings = _Rung(doorbell)
+    if transaction.get_connection().in_atomic_block:
+        waiting: dict[Doorbell, _Rung] = _waiting.__dict__.setdefault("rings", {})
+        if (pending := waiting.get(doorbell)) is not None and not pending.rung:
+            rings = pending
+        waiting[doorbell] = rings
+    transaction.on_commit(rings, robust=True)
 
 
 # The doorbells the capability running now has asked for, which the runner
@@ -637,16 +677,15 @@ def ringing() -> Iterator[set[Doorbell]]:
     with _asked.set(asked):
         yield asked
     for doorbell in sorted(asked):
-        transaction.on_commit(_rung(doorbell), robust=True)
+        _ring_once_committed(doorbell)
 
 
 def _ring_on_commit(doorbell: Doorbell) -> None:
     if (asked := _asked.get()) is not None:
         asked.add(doorbell)
     else:
-        # Outside a capability (the boot, the controller's report): rung as
-        # the caller's transaction commits, or at once outside one.
-        transaction.on_commit(_rung(doorbell), robust=True)
+        # Outside a capability (the boot, the controller's report).
+        _ring_once_committed(doorbell)
 
 
 # Where HQ's start keeps each reading kind's ``ObservationSpec.fingerprint`` as

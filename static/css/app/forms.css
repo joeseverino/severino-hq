@@ -196,7 +196,6 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 .modal-close:hover { color: var(--ink); background: var(--bg-tint); }
 .modal-lede { margin: 0 0 var(--space-7); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
 .modal-foot { margin-top: var(--space-7); text-align: end; font-size: var(--text-xs); color: var(--muted); }
-.modal .form { padding: 0; }
 
 /* `size="wide"`: a page in a dialog, wide enough for two panels side by side.
    The window shows around it on every side, the gap growing with the window

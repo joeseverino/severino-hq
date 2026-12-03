@@ -818,35 +818,36 @@ def _settle_report(operation: OperationRequest, report: ControllerReport) -> dic
         _confirm_delivery_targets(resource, report.status)
     _read_back(operation)
 
+    answer = {
+        "ok": True,
+        "operation": serialize_operation(operation),
+        "resource": serialize_resource(resource),
+    }
     if report.success and operation.action == OperationRequest.Action.DELETE:
         # The declaration outlived the thing it described. Keeping it would put
         # a row on the board for something that is no longer anywhere, and the
-        # next reconcile would recreate what was just removed.
-        #
-        # Serialized before the row goes, because the caller is owed the same
-        # answer shape for a delete as for anything else. The operations are
-        # removed explicitly rather than by loosening the foreign key: PROTECT
-        # is what stops an accidental delete elsewhere taking history with it,
-        # and this is the one place the removal is deliberate. The audit trail
-        # is unaffected: it is written separately, and outlives both.
-        answer = {
-            "ok": True,
-            "operation": serialize_operation(operation),
-            "resource": serialize_resource(resource),
-            "removed": True,
-        }
+        # next reconcile would recreate what was just removed. Its operations
+        # go with it, since nothing else is about them; the audit trail is
+        # written separately, and outlives both.
         OperationRequest.objects.filter(resource=resource).delete()
         # The stored list still holds the record: struck here, where HQ learns
         # it is gone, so no reader of a stored list takes it back on.
         strike_removed(resource.kind, resource.spec)
         resource.delete()
-        return answer
+        return {**answer, "removed": True}
+    release_anchor(operation)
+    return answer
 
-    return {
-        "ok": True,
-        "operation": serialize_operation(operation),
-        "resource": serialize_resource(resource),
-    }
+
+def release_anchor(operation: OperationRequest) -> None:
+    """Delete the record ``operation`` was done to, now that it ended, where
+    its kind declares the record only so the operation had a target
+    (``ends_with``). The operation stays, filed in its workflow, with its
+    record unset."""
+
+    resource = operation.resource
+    if resource is not None and operation.action == PROVIDERS[resource.kind].ends_with:
+        resource.delete()
 
 
 def controller_registry() -> dict[str, Any]:

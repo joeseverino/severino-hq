@@ -11,7 +11,7 @@ from hq.platform.core.models import AuditLog
 from hq.platform.core.testing import declare
 
 from ..approval_review import preview
-from ..approvals import AUDIT_LABEL, ApprovalError, ApproveCommand, approve
+from ..approvals import APPROVE, AUDIT_LABEL, REJECT, ApprovalError, ApproveCommand, approve, offers
 from ..capabilities import execute_capability, run_capability
 from ..security import Principal, mcp_principal
 from .test_approvals import POLICY_KEY, an_operator, declare_policy, policy_document, reconcile_payload
@@ -52,6 +52,24 @@ class LiveComparisonStalenessTests(TestCase):
         self.resource.status = {"document": policy_document("group:elsewhere")}
         self.resource.save(update_fields=("status",))
 
+        self.assertEqual(decided(self.held), ApprovalRequest.State.STALE)
+
+    def test_one_that_moved_is_offered_no_approval_and_a_read_settles_nothing(self):
+        operator = an_operator("reader")
+
+        def offered() -> tuple[list[str], str]:
+            offer = offers(operator, (self.held,))[self.held.pk]
+            return [link.name for link in offer.actions], offer.withheld
+
+        self.assertEqual(offered(), ([APPROVE, REJECT], ""))
+        self.resource.status = {"document": policy_document("group:elsewhere")}
+        self.resource.save(update_fields=("status",))
+
+        decisions, withheld = offered()
+        self.assertEqual(decisions, [REJECT])
+        self.assertTrue(withheld, "its card says why Approve is gone")
+        self.held.refresh_from_db()
+        self.assertEqual(self.held.state, ApprovalRequest.State.PENDING)
         self.assertEqual(decided(self.held), ApprovalRequest.State.STALE)
 
 

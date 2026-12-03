@@ -76,8 +76,9 @@ def _section() -> Part:
         any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
         head draws no rule and its body adds no frame or inset of its own. A part that draws its own title
         (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
-        inside heads itself a level under that title. A dialog is the frame of the sections its body
-        stacks: each draws no frame of its own there, and they stand a stack gap apart. A `<pre>` in a
+        inside heads itself a level under that title. A dialog is the frame of everything its body
+        holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
+        apart. A `<pre>` in a
         section's body wraps and scrolls only
         in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
         region refreshed in place).

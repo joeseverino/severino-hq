@@ -223,6 +223,12 @@ func newFakeHost(t *testing.T) *fakeHost {
 	if err := os.WriteFile(filepath.Join(lib, "deploy", "tmpfiles", "severino-hq.conf"), []byte("d /run/severino-hq 0755 10001 10001 -\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(lib, filepath.Dir(AutomationImage)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lib, AutomationImage), []byte(keptRunner+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// The image ships the same tree, its programs and a marker of its own.
 	if err := exec.CommandContext(t.Context(), "cp", "-R", filepath.Join(lib, "deploy"), filepath.Join(f.image, "deploy")).Run(); err != nil {
 		t.Fatal(err)

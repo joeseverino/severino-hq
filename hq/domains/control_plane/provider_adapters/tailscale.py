@@ -10,6 +10,7 @@ from pydantic import Field
 from hq.config.networks import TAILNET_RANGES
 from hq.platform.application.command_fields import RequiredText
 from hq.platform.application.describe import Describe
+from hq.platform.application.tone import Phrase, Tone
 from hq.platform.application.ui import ended
 
 from ..connection_shapes import OAUTH_CLIENT, BlankOrConnectionRef
@@ -406,19 +407,19 @@ CONNECTIONS = {
 # nodeApproved and nodeNeedsApproval replace them.
 _DEVICE_EVENTS = {
     "nodeCreated": "Device added",
-    "nodeNeedsApproval": "Device needs approval",
+    "nodeNeedsApproval": Phrase("Device needs approval", Tone.ATTENTION),
     "nodeApproved": "Device approved",
-    "nodeKeyExpiringInOneDay": "Device key expiring in a day",
-    "nodeKeyExpired": "Device key expired",
+    "nodeKeyExpiringInOneDay": Phrase("Device key expiring in a day", Tone.ATTENTION),
+    "nodeKeyExpired": Phrase("Device key expired", Tone.SERIOUS),
     "nodeDeleted": "Device removed",
-    "nodeNeedsSignature": "Device needs signing",
+    "nodeNeedsSignature": Phrase("Device needs signing", Tone.ATTENTION),
     "nodeSigned": "Device signed",
-    "exitNodeIPForwardingNotEnabled": "Exit node without IP forwarding",
-    "subnetIPForwardingNotEnabled": "Subnet router without IP forwarding",
+    "exitNodeIPForwardingNotEnabled": Phrase("Exit node without IP forwarding", Tone.ATTENTION),
+    "subnetIPForwardingNotEnabled": Phrase("Subnet router without IP forwarding", Tone.ATTENTION),
 }
 _USER_EVENTS = {
     "userCreated": "User added",
-    "userNeedsApproval": "User needs approval",
+    "userNeedsApproval": Phrase("User needs approval", Tone.ATTENTION),
     "userApproved": "User approved",
     "userRoleUpdated": "User role changed",
     "userSuspended": "User suspended",

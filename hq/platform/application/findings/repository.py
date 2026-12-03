@@ -38,6 +38,7 @@ from .model import Finding, FindingEstate, FindingRule, Notice, opens
 from .standard import Help, Measured, Per, Standard
 from .steps import Advice, ByHand, Do, Why
 lazy from .. import domains
+lazy from ..deploy_flow import failed_on
 lazy from ..plugins import installed_plugins
 
 PROJECTS = "hq.projects"
@@ -81,18 +82,20 @@ def _as_read(repo: Repository, found: Said) -> Finding:
     return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"))
 
 
-def _each(said: Callable[[Repository], Iterator[Said]]) -> Callable[[FindingEstate], tuple[Finding, ...]]:
-    def detect(_estate: FindingEstate) -> tuple[Finding, ...]:
+def _each(
+    said: Callable[[Repository, FindingEstate], Iterator[Said]],
+) -> Callable[[FindingEstate], tuple[Finding, ...]]:
+    def detect(estate: FindingEstate) -> tuple[Finding, ...]:
         return tuple(
             _as_read(repo, found)
             for repo in sorted(repositories().values(), key=lambda item: item.name)
-            for found in said(repo)
+            for found in said(repo, estate)
         )
 
     return detect
 
 
-def _waiting(repo: Repository) -> Iterator[Said]:
+def _waiting(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     for run in repo.waiting or ():
         started = moment(run.get("created_at", ""))
         hours = max(0, whole(started, timedelta(hours=1))) if started else 0
@@ -111,7 +114,7 @@ def _waiting(repo: Repository) -> Iterator[Said]:
         yield finding, f"{name} was waiting for your approval to deploy to {where}"
 
 
-def _failing(repo: Repository) -> Iterator[Said]:
+def _failing(repo: Repository, estate: FindingEstate) -> Iterator[Said]:
     if not repo.failing:
         return
     checks = repo.record.checks
@@ -133,6 +136,7 @@ def _failing(repo: Repository) -> Iterator[Said]:
         primary=opens("Open run", one.url) if one else opens("Open checks", f"{repo.url}/commit/{sha}"),
         offers=() if one else runs,
         fixes=tuple(dict.fromkeys(step for job in jobs if job in failures and (step := _next_step(failures[job])))),
+        follows=failed_on(estate, sha, tuple(run.url for run in runs)),
     )
     yield finding, f"Was failing on {repo.default_branch}"
 
@@ -161,7 +165,7 @@ def _next_step(failure: JobFailure) -> Advice | None:
     return None
 
 
-def _unverified(repo: Repository) -> Iterator[Said]:
+def _unverified(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     if repo.production_verified is not False:
         return
     failed = [step["name"] for step in repo.production["verified"] if step.get("conclusion") != "success"]
@@ -196,7 +200,7 @@ def _updates_url(repo: Repository) -> str:
     return f"{project.get_absolute_url()}#updates" if project else ""
 
 
-def _alerts(repo: Repository) -> Iterator[Said]:
+def _alerts(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     kinds = repo.alert_links(SERIOUS_ALERTS)
     if not kinds:
         return
@@ -225,7 +229,7 @@ def _alerts(repo: Repository) -> Iterator[Said]:
     yield finding, f"{counted(repo.serious_alerts, f'{one} was', f'{many} were')} open"
 
 
-def _lapsing(repo: Repository) -> Iterator[Said]:
+def _lapsing(repo: Repository, _estate: FindingEstate) -> Iterator[Said]:
     # Compose reads each composed extension's ``admission-<id>`` from its own
     # repository, so no other artifact keeps anything in the build.
     composed = {

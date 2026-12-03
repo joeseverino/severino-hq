@@ -19,13 +19,14 @@ fail() { echo "FAIL $1" >&2; failures=$((failures + 1)); }
 # The fixture repository: the real task and its verdict helper, CI's
 # workflow, and hq-host's source.
 repo="${work}/repo"
-mkdir -p "${repo}/tools/gate" "${repo}/controller/cmd/hq-host" "${repo}/.github/workflows"
+mkdir -p "${repo}/tools/gate" "${repo}/tools/pipeline" "${repo}/controller/cmd/hq-host" "${repo}/.github/workflows"
 cd "${repo_dir}"
 cp .gitignore "${repo}/"
 cp .github/workflows/ci.yml "${repo}/.github/workflows/"
 cp controller/cmd/hq-host/main.go "${repo}/controller/cmd/hq-host/"
 cp tools/__init__.py tools/task.py "${repo}/tools/"
 cp tools/gate/__init__.py tools/gate/check.py tools/gate/host.py tools/gate/tree.py tools/gate/verdict.py "${repo}/tools/gate/"
+cp tools/pipeline/__init__.py tools/pipeline/ci_timings.py "${repo}/tools/pipeline/"
 # Hermetic: the fixture is a throwaway repository, so no signing and no hooks.
 git_() {
     git -C "${repo}" -c user.name=test -c user.email=test@example.com \
@@ -239,7 +240,12 @@ checks() { # checks <page> <check...>
     page "commits/${sha}/check-runs" "${n}" check_runs "$(list "$@")"
 }
 passed='"success"'
-fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}"; }
+# No earlier pull request run of CI to time a job against.
+fresh() { rm -rf "${TEST_GH}" && mkdir -p "${TEST_GH}" && page actions/workflows/ci.yml/runs 1 workflow_runs ""; }
+job() { # job <name> <completed>: started at 10:00, its one step the whole of it
+    span="\"conclusion\":\"success\",\"started_at\":\"2026-10-19T10:00:00Z\",\"completed_at\":\"$2\""
+    printf '{"name":"%s",%s,"steps":[{"name":"Every check an image must pass",%s}]}' "$1" "${span}" "${span}"
+}
 # A pull request whose run of CI passed whole, beside an earlier release that
 # waits for approval.
 pull_request() {
@@ -261,6 +267,16 @@ pull_request
 expect 0 "a pull request whose CI passed" usage_remote=true
 says "success  .github/workflows/ci.yml (pull_request, run 11)"
 if grep -q '^mise run -c -j 1 lint ' "${TEST_LOG}"; then fail "--remote still ran the local gates"; fi
+
+# A CI job well past its time on earlier pull requests is noted, with its step
+# that grew, beside a verdict it leaves passed.
+pull_request
+page actions/workflows/ci.yml/runs 1 workflow_runs '{"id":7},{"id":8}'
+page actions/runs/7/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
+page actions/runs/8/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:03:30Z)"
+page actions/runs/11/jobs 1 jobs "$(job "Build verify" 2026-10-19T10:25:00Z)"
+expect 0 "a pull request whose CI passed, one job slow" usage_remote=true
+says "note     grown: Build verify took 25m 00s, typically 3m 30s; its step Every check an image must pass took 25m 00s"
 remote_refuses() { # remote_refuses <why> [expected output]
     expect 1 "$1" usage_remote=true
     [ -z "${2:-}" ] || says "$2"

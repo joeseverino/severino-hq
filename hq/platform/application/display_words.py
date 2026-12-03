@@ -144,29 +144,53 @@ def said_in_words(view: Any) -> None:
     """
 
     as_members(view)
-    for field in fields(view):
+    for field in _fields_of(type(view)):
         value = getattr(view, field.name)
-        where = f"{type(view).__name__}.{field.name}"
-        if not _holds_its_words(field.type, value) or (isinstance(value, bool) and field.type is not bool):
+        held = field.holds is None or isinstance(value, field.holds)
+        if not held or (isinstance(value, bool) and not field.flag):
             refused(
-                f"{where} is words; got {value!r}.", f"{where} holds a {type(value).__qualname__} where it holds words"
+                f"{field.where} is words; got {value!r}.",
+                f"{field.where} holds a {type(value).__qualname__} where it holds words",
             )
-        quoted = field.metadata.get("quoted", False)
-        if quoted is True or (quoted and getattr(view, quoted)):
+        if field.quoted is True or (field.quoted and getattr(view, field.quoted)):
             continue
         for text in _texts(value):
-            in_words(text, where, label=field.name.endswith("label"))
+            in_words(text, field.where, label=field.label)
 
 
-def _holds_its_words(declared: Any, value: Any) -> bool:
-    """Whether a field typed ``str``, or ``str`` or another class (``str |
-    Absent``), holds one of them."""
+@dataclass(frozen=True, slots=True)
+class _Field:
+    """What ``said_in_words`` asks of one field, read from its declaration."""
 
-    union = isinstance(declared, UnionType) or get_origin(declared) is Union
-    options = get_args(declared) if union else (declared,)
-    if str not in options:
-        return True
-    return isinstance(value, tuple(option for option in options if isinstance(option, type)))
+    name: str
+    where: str
+    # The classes a field typed ``str`` (or ``str | Absent``) holds; None for any other.
+    holds: tuple[type, ...] | None
+    flag: bool
+    quoted: bool | str
+    label: bool
+
+
+@cache
+def _fields_of(kind: type) -> tuple[_Field, ...]:
+    """Each field of ``kind`` as ``said_in_words`` checks it, read once per type."""
+
+    planned = []
+    for field in fields(kind):
+        union = isinstance(field.type, UnionType) or get_origin(field.type) is Union
+        options = get_args(field.type) if union else (field.type,)
+        holds = tuple(option for option in options if isinstance(option, type)) if str in options else None
+        planned.append(
+            _Field(
+                field.name,
+                f"{kind.__name__}.{field.name}",
+                holds,
+                field.type is bool,
+                field.metadata.get("quoted", False),
+                field.name.endswith("label"),
+            )
+        )
+    return tuple(planned)
 
 
 def refused(said: str, logged: str, error: type[Exception] | Exception = ValueError) -> None:

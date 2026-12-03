@@ -39,7 +39,7 @@ from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
 
-from .conditions import DEGRADED, DRIFTED, READY, stamped
+from .conditions import DEGRADED, DRIFTED, READY, REPORTED, stamped
 from .connections.credential_mint import parse_expiry, store_references
 from .contracts import endpoint_has_private_parts
 from .tone import Phrase
@@ -615,7 +615,7 @@ def _difference_condition(kind: str, drift: tuple[tuple[str, str, str], ...]) ->
         return {
             "type": DEGRADED,
             "status": True,
-            "reason": "Reported",
+            "reason": REPORTED,
             "message": " ".join(ended(said) for said in reported),
         }
     fields = provider.spec_type.model_fields

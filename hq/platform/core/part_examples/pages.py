@@ -6,9 +6,10 @@ lazy from uuid import UUID
 lazy from django.contrib.auth import get_user_model
 lazy from django.contrib.messages import ERROR, INFO, SUCCESS, WARNING
 lazy from django.contrib.messages.storage.base import Message
+lazy from django.template import engines
 lazy from django.test import RequestFactory
 
-from hq.platform.core.part_examples import DRAWN_AT
+from hq.platform.core.part_examples import DRAWN_AT, forms
 from hq.platform.core.template_parts import Example
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.platform.application.absence import Unreadable
@@ -161,6 +162,24 @@ MODAL_STATES = {
         '{% include "partials/_about.html" with id="example-about" title="Example notes"'
         ' lede="An example lede, the line under the dialog\'s title." body_template="partials/_empty_state.html"'
         ' message="An example paragraph of reference text." %}{% endsection %}'
+    ),
+    # A form its body holds, framed by the dialog alone.
+    "form": Example(
+        '<a href="/example/" data-modal-open="example-form">Open</a>'
+        '{% include "partials/_modal.html" with id="example-form" title="Example dialog" '
+        'body_template="partials/_form.html" %}',
+        context=forms.FORM.context,
+    ),
+    # Sections its body stacks, framed by the dialog alone, a stack gap apart.
+    "sections": Example(
+        '<a href="/example/" data-modal-open="example-sections">Open</a>'
+        '{% include "partials/_modal.html" with id="example-sections" title="Example dialog" body_template=body %}',
+        context=lambda: {
+            "body": engines["django"].from_string(
+                '{% section "Example one" %}<p>An example line in the first section.</p>{% endsection %}'
+                '{% section "Example two" %}<p>An example line in the second section.</p>{% endsection %}'
+            )
+        },
     ),
 }
 

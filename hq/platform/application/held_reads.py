@@ -26,6 +26,8 @@ from .resource_operations import serialize_operation
 from .resources import EmptyQuery
 from .security import Capability, Principal
 from .ui import ended
+lazy from .doors import Attribution
+lazy from .history import asked_by
 lazy from .work_runs import UNENDED
 
 
@@ -108,14 +110,16 @@ def ran(answer: Mapping[str, Any], field: str, operation: OperationRequest, *, f
     return refuse(Code.OPERATION_FAILED, failed, answered)
 
 
-def _item(held: ApprovalRequest) -> dict[str, Any]:
-    return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held))}
+def _item(held: ApprovalRequest, who: Attribution | None = None) -> dict[str, Any]:
+    return {**approvals.serialize_approval(held), "asks": str(approval_review.asked(held, who=who))}
 
 
 def list_held(*, principal: Principal) -> dict[str, Any]:
     """The changes waiting for a person that ``principal`` may read: an agent's own, or every one for a person."""
 
-    return page_of(approvals.pending(principal=principal), each=_item)
+    held = approvals.pending(principal=principal)
+    askers = asked_by(ApprovalRequest, held)
+    return page_of(held, each=lambda each: _item(each, askers.get(str(each.pk))))
 
 
 def get_held(approval_id: str, *, principal: Principal) -> dict[str, Any]:

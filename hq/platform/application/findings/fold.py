@@ -4,14 +4,22 @@ A rule that ``subsumes`` another takes that rule's findings off the subject,
 scope or kind it speaks for. A finding that ``follows`` from another that
 stands is said beneath it, as one of its ``consequences``: the cause is the one
 item, at its own severity, and nothing that follows from it stands beside it.
+One rule saying the same of several things of one kind is one cause, said
+once for them all with each beneath it (``one_per_cause``).
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
-from ..entity_links import EntityLink
+from django.utils.text import capfirst
+
+from ..entity_links import NODE_KINDS, EntityLink
+from ..references import Reference
 from ..topology_model import TopologyNode
+from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
+from .steps import Do
+lazy from .rules import rule_for
 
 # How each consequence is said beneath its cause, and its reason beside it.
 CAUSES = "Causes"
@@ -99,14 +107,91 @@ def _with(cause: Finding, consequences: Iterable[Finding]) -> Finding:
         return cause
     return replace(
         cause,
-        evidence=(*cause.evidence, *(fact for consequence in beneath for fact in said_beneath(consequence))),
+        evidence=(*cause.evidence, *(fact for consequence in beneath for fact in said_beneath(consequence, cause))),
         consequences=beneath,
     )
 
 
-def said_beneath(consequence: Finding) -> tuple[Fact, Fact]:
+def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     """A consequence as its cause's evidence says it: what it is, linked to
-    the page that offers its own remedy, and why."""
+    the page that offers its own remedy, and why. One of the things a cause
+    is said of (``one_per_cause``) is named under its kind, with its reason
+    where that is its own."""
 
     page = consequence.primary or consequence.subject_link
-    return (CAUSES, EntityLink(consequence.said, page.url if page else "")), (WHY, consequence.explanation)
+    url = page.url if page else ""
+    if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
+        name = consequence.subject_link.label if consequence.subject_link else consequence.subject
+        own = consequence.explanation != cause.explanation
+        return (
+            (capfirst(NODE_KINDS[kind].noun), EntityLink(f"{name}: {consequence.explanation}" if own else name, url)),
+        )
+    return (CAUSES, EntityLink(consequence.said, url)), (WHY, consequence.explanation)
+
+
+def one_per_cause(findings: Iterable[Finding]) -> tuple[Finding, ...]:
+    """``findings`` with those one rule says alike of several things of one
+    kind as one finding, where the first stood: one release or one setting is
+    one item naming how many it reaches, each beneath it as it says itself.
+
+    Alike is the same claim at the same tone, told to the same readers: a
+    claim never names its subject, so the same words of two are one fact."""
+
+    alike: dict[object, list[Finding]] = {}
+    for place, finding in enumerate(findings):
+        alike.setdefault(_cause(finding) or place, []).append(finding)
+    return tuple(_one(members) for members in alike.values())
+
+
+def _kind(finding: Finding) -> str:
+    """The kind of thing ``finding`` is about, where it is one the estate
+    names (a machine, a domain); "" for any other."""
+
+    reference = Reference.parse(finding.subject)
+    return reference.kind if reference is not None and reference.kind in NODE_KINDS else ""
+
+
+def _cause(finding: Finding) -> tuple[object, ...] | None:
+    """What ``finding`` is alike with others in, None where it stands alone:
+    about one part of its subject, a request a person decides, work under
+    way, or the cause of others already."""
+
+    if not _kind(finding) or finding.part or finding.held or finding.under_way or finding.consequences:
+        return None
+    return (finding.rule, finding.claim, finding.tone, finding.notice, finding.read_capabilities, _kind(finding))
+
+
+def _one(members: list[Finding]) -> Finding:
+    first = members[0]
+    if len(members) == 1:
+        return first
+    named = NODE_KINDS[_kind(first)]
+    reasons = {member.explanation for member in members}
+    rule = rule_for(first.rule)
+    bar = rule.bars.get(first.severity, "") if rule is not None else ""
+    seen = [member.observed_at for member in members if member.observed_at is not None]
+    since = [member.since for member in members if member.since is not None]
+    steps = {member.steps for member in members}
+    same = steps.pop() if len(steps) == 1 else ()
+    cause = Finding(
+        rule=first.rule,
+        subject="",
+        scope=_kind(first),
+        # Kept apart from another cause of its rule by what it claims.
+        part=first.claim,
+        part_label=counted(len(members), named.noun, named.plural),
+        claim=first.claim,
+        severity=first.severity,
+        explanation=first.explanation if len(reasons) == 1 or not bar else ended(capfirst(bar)),
+        count=len(members),
+        # Each thing's own step where they differ, its rule's for them all.
+        steps=same,
+        fixes=() if same or rule is None else (Do(rule.operator_action),),
+        no_help_reason=first.no_help_reason,
+        since=min(since) if since else None,
+        observed_at=min(seen) if seen else None,
+        reads=first.reads,
+        notice=first.notice,
+        read_capabilities=first.read_capabilities,
+    )
+    return _with(cause, members)

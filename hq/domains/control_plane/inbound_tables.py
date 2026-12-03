@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from hq.domains.control_plane.models import InboundOutcome, InboundSource
+from hq.platform.application.asks import DONE
 from hq.platform.application.entity_links import kind_label, provider_label
 from hq.platform.application.hq_context.sight_part import readings_url
 from hq.platform.application.inbound_events import Taken
@@ -14,15 +15,19 @@ from hq.platform.application.labels import field_label
 from hq.platform.application.moments import moment
 from hq.platform.application.quoted import Quoted
 from hq.platform.application.tables import Cell, DataTable, Group, Row, TableColumn
+from hq.platform.application.tone import words_and_tone
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 
 def _event(item: dict[str, Any]) -> Cell:
-    """The event in its declaration's words, and beneath them who sent it."""
+    """The event in its declaration's words, in the tone of what it reports,
+    and beneath them who sent it."""
 
     event, spec = item["event"], INBOUND.get(item["provider"])
     said = spec.said(event) if spec is not None else field_label(event)
-    return Cell(said, lines=(Cell(item["provider_label"], muted=True),))
+    words, tone = words_and_tone(said)
+    sender = (Cell(item["provider_label"], muted=True),)
+    return replace(Cell.toned(words, tone), lines=sender) if tone else Cell(words, lines=sender)
 
 
 def _made_due(item: dict[str, Any]) -> Cell:
@@ -37,8 +42,19 @@ def _made_due(item: dict[str, Any]) -> Cell:
     first, *rest = (
         Cell(part.title, readings_url(kind), muted=True) for kind, part in zip(item["reads"], landed.parts, strict=True)
     )
-    mark = replace(Cell.toned(said.label, said.tone, url=said.url), dot=True)
+    # A read that landed is said plainly: only one still due asks anything.
+    mark = (
+        Cell(said.label, said.url, muted=True)
+        if said.state == DONE
+        else Cell.toned(said.label, said.tone, url=said.url)
+    )
+    mark = replace(mark, dot=True)
     return replace(first, parts=(*(replace(kind, dot=True) for kind in rest), mark))
+
+
+def _outcome(item: dict[str, Any]) -> Cell:
+    outcome = InboundOutcome(item["outcome"])
+    return Cell.state(outcome) if outcome == InboundOutcome.IGNORED else Cell()
 
 
 EVENT_COLUMNS = (
@@ -51,7 +67,8 @@ EVENT_COLUMNS = (
         cell=lambda item: Cell(Quoted(subject_words(item["provider"], item["subject"])), cut=True),
     ),
     TableColumn("Made due", drop=3, cell=_made_due),
-    TableColumn("Outcome", kind="status", css="key-col", cell=lambda item: Cell.state(InboundOutcome(item["outcome"]))),
+    # Only an event HQ does not take is worth a word; taking one is what HQ does.
+    TableColumn("Outcome", kind="status", css="key-col", cell=_outcome),
     TableColumn("Received", sort="applied_at", cell=lambda item: Cell(moment=moment(item["applied_at"]))),
 )
 

@@ -1,8 +1,10 @@
-"""Where a CI run's time went: each job's and step's seconds, how long after its
-last step each job was marked done, and the critical path.
+"""A CI run's time: each job's and step's seconds, how long after its last step
+each job was marked done, the critical path, and how each job compares with its
+time on recent successful runs.
 
-`mise run audit:ci-timings <run>...`, read-only:
-one `gh run view <run> --json jobs` a run.
+`mise run audit:ci-timings <run>...` prints where runs' time went, read-only;
+`check --remote` prints each check's time beside its typical one
+(tools/gate/check.py).
 """
 
 from __future__ import annotations
@@ -10,8 +12,22 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections import defaultdict
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from statistics import median
+from urllib.parse import quote
+
+CI = ".github/workflows/ci.yml"
+# Successful pull request runs a job's typical time is the median of: a push to
+# main skips most jobs, so its runs say nothing of them.
+RECENT = 10
+# A job is named as grown past both: two and a half times its typical time, and
+# two minutes more. A macOS browser shard alone sometimes takes twice its time.
+GROWTH = 2.5
+MARGIN = 120
 
 
 @dataclass(frozen=True)
@@ -46,25 +62,113 @@ def when(text: str) -> datetime:
 
 def ran(record: dict) -> bool:
     """A job or step that ran: a skipped one has no time of its own."""
-    return record.get("conclusion") != "skipped" and bool(record.get("startedAt")) and bool(record.get("completedAt"))
+    return record.get("conclusion") != "skipped" and bool(record.get("started_at")) and bool(record.get("completed_at"))
 
 
-def jobs(record: dict) -> list[Job]:
-    found = [
-        Job(
-            job["name"],
-            when(job["startedAt"]),
-            when(job["completedAt"]),
-            tuple(
-                Span(step["name"], when(step["startedAt"]), when(step["completedAt"]))
-                for step in job.get("steps", [])
-                if ran(step)
-            ),
+def job(record: dict) -> Job | None:
+    """A job, or a check run, as GitHub's REST API lists it, when it ran; a
+    check run carries no steps."""
+
+    if not ran(record):
+        return None
+    steps = tuple(
+        Span(step["name"], when(step["started_at"]), when(step["completed_at"]))
+        for step in record.get("steps", [])
+        if ran(step)
+    )
+    return Job(record["name"], when(record["started_at"]), when(record["completed_at"]), steps)
+
+
+def jobs(records: Iterable[dict]) -> list[Job]:
+    found = [item for record in records if (item := job(record))]
+    return sorted(found, key=lambda item: (item.start, item.name))
+
+
+def minutes(seconds: int) -> str:
+    return f"{seconds // 60}m {seconds % 60:02d}s"
+
+
+@dataclass(frozen=True)
+class Typical:
+    """The median seconds of each job, and of each job's steps, over the runs
+    where it ran."""
+
+    jobs: dict[str, int]
+    steps: dict[tuple[str, str], int]
+
+    @classmethod
+    def of(cls, runs: Iterable[list[Job]]) -> Typical:
+        job_times: dict[str, list[int]] = defaultdict(list)
+        step_times: dict[tuple[str, str], list[int]] = defaultdict(list)
+        for found in runs:
+            for item in found:
+                job_times[item.name].append(item.seconds)
+                for step in item.steps:
+                    step_times[item.name, step.name].append(step.seconds)
+        return cls(
+            {name: int(median(times)) for name, times in job_times.items()},
+            {name: int(median(times)) for name, times in step_times.items()},
         )
-        for job in record.get("jobs", [])
-        if ran(job)
-    ]
-    return sorted(found, key=lambda job: (job.start, job.name))
+
+    def usual(self, item: Job) -> int | None:
+        """The job's typical seconds, or its steps' typical seconds summed when
+        that is longer: a job whose costly steps run only on some changes (an
+        image built or reused) is judged by the steps it ran."""
+
+        if item.name not in self.jobs:
+            return None
+        ran = sum(self.steps.get((item.name, step.name), 0) for step in item.steps)
+        return max(self.jobs[item.name], ran)
+
+    def beside(self, item: Job) -> str:
+        usual = self.usual(item)
+        return minutes(item.seconds) + (f", typically {minutes(usual)}" if usual is not None else "")
+
+    def grown(self, item: Job) -> str | None:
+        """A line naming the job, when it took well past its typical time, and
+        the step whose time grew most."""
+
+        usual = self.usual(item)
+        if usual is None or item.seconds < GROWTH * usual or item.seconds - usual < MARGIN:
+            return None
+        line = f"{item.name} took {minutes(item.seconds)}, typically {minutes(usual)}"
+        if item.steps:
+            step = max(item.steps, key=lambda step: step.seconds - self.steps.get((item.name, step.name), 0))
+            before = self.steps.get((item.name, step.name))
+            line += f"; its step {step.name} took {minutes(step.seconds)}, " + (
+                f"typically {minutes(before)}" if before is not None else "new"
+            )
+        return line
+
+
+class API:
+    """GitHub's REST API, read through gh as its own login."""
+
+    @staticmethod
+    def _call(args: list[str]) -> str:
+        return subprocess.run(["gh", "api", *args], check=True, capture_output=True, text=True).stdout
+
+    def get(self, path: str) -> dict:
+        return json.loads(self._call([path]))
+
+    def pages(self, path: str, key: str | None = None) -> list:
+        """Every item of a listing, from every page."""
+        pages = json.loads(self._call(["--paginate", "--slurp", path]))
+        return [item for page in pages for item in (page[key] if key else page)]
+
+    def jobs(self, repository: str, run: int | str) -> list[Job]:
+        return jobs(self.pages(f"repos/{repository}/actions/runs/{run}/jobs?per_page=100", "jobs"))
+
+    def typical(self, repository: str, before: str) -> Typical:
+        """Each CI job's typical time, over the recent successful pull request
+        runs created before the instant given."""
+
+        listed = self.get(
+            f"repos/{repository}/actions/workflows/{CI.rsplit('/', 1)[1]}/runs"
+            f"?status=success&event=pull_request&per_page={RECENT}&created={quote('<' + before)}"
+        )
+        with ThreadPoolExecutor() as pool:
+            return Typical.of(pool.map(lambda item: self.jobs(repository, item["id"]), listed["workflow_runs"]))
 
 
 def critical_path(found: list[Job]) -> list[Job]:
@@ -111,16 +215,16 @@ def main(argv: list[str]) -> int:
         if not (run.isascii() and run.isdigit()):
             print(f"ci_timings: {run} is not a run id, the number gh run list prints", file=sys.stderr)
             return 2
+    api = API()
     for index, run in enumerate(argv):
-        answer = subprocess.run(
-            ["gh", "run", "view", run, "--json", "jobs"], capture_output=True, text=True, check=False
-        )
-        if answer.returncode != 0:
-            print(answer.stderr.strip(), file=sys.stderr)
+        try:
+            found = api.jobs("{owner}/{repo}", run)
+        except subprocess.CalledProcessError as error:
+            print((error.stderr or str(error)).strip(), file=sys.stderr)
             return 1
         if len(argv) > 1:
             sys.stdout.write(("\n" if index else "") + f"Run {run}\n")
-        sys.stdout.write(report(jobs(json.loads(answer.stdout))))
+        sys.stdout.write(report(found))
     return 0
 
 

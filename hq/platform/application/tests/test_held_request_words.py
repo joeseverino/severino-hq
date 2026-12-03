@@ -8,7 +8,7 @@ from hq.domains.control_plane.models import ApprovalRequest
 from hq.domains.projects.services import DEPENDENCY_UPDATES
 
 from ..approval_review import asked, preview
-from ..approvals import DECLARATIONS
+from ..approval_subjects import DECLARATIONS
 from ..attention import _asked_change
 from ..capabilities import capability_registry, command_spec
 from ..integration_specs import capability_schema

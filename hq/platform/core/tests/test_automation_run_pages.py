@@ -55,7 +55,7 @@ class ProcedurePageTests(TestCase):
     def test_an_agent_reads_whether_its_run_waits(self):
         """Whether an agent's run waits for a person is in the notes describe_capabilities answers."""
 
-        from hq.platform.application.approvals import no_rule_allows
+        from hq.platform.application.approval_subjects import no_rule_allows
         from hq.platform.application.automation_adoption import playbook_titles
         from hq.platform.application.capabilities import command_spec
 

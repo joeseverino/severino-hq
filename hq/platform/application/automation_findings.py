@@ -50,7 +50,7 @@ def _absent(estate: FindingEstate) -> tuple[Finding, ...]:
     """The read profile's worker absent, which leaves every playbook waiting;
     else each other profile's worker absent alone."""
 
-    absent = [worker for worker in profile_workers() if worker.standing.cannot("")]
+    absent = [worker for worker in profile_workers() if worker.standing.absent]
     # The read profile's worker comes first, and its absence is every other's.
     if absent and absent[0].profile == READ_PROFILE:
         absent = absent[:1]

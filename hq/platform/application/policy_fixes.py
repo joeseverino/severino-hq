@@ -23,7 +23,8 @@ from .records.saves import held
 from .resource_operations import ResourceSaved
 from .ui import counted
 lazy from . import tailnet
-lazy from .approvals import COMPARED, ApprovalSubject, baseline_of, measured_by
+lazy from .approval_subjects import COMPARED, ApprovalSubject, measured_by
+lazy from .approvals import baseline_of
 lazy from .capabilities import Consented
 lazy from .infrastructure import MANAGED_RECORD, ManagedResourceCommand, save_managed_resource
 lazy from .resource_operations import refuse_while_drifted

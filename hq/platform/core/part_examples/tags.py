@@ -18,7 +18,7 @@ lazy from hq.domains.control_plane.models import ApprovalRequest
 lazy from hq.platform.application import capability_policy, tables
 lazy from hq.platform.application.adoption import ONLY_READS, WriteGap
 lazy from hq.platform.application.approval_review import SUMMARY, Asked, ChangePreview, compare, grouped
-lazy from hq.platform.application.approvals import DECISIONS, NO_OFFER, Offer, _decision_link
+lazy from hq.platform.application.approvals import DECISIONS, MOVED, NO_OFFER, REJECT, Offer, _decision_link
 lazy from hq.platform.application.asks import Ask
 lazy from hq.platform.application.capability_policy import Column, Group, PolicyCell, Row, Rule
 lazy from hq.platform.application.connections.credential_mint import CredentialFix
@@ -118,9 +118,11 @@ def _policy():
     return {"table": capability_policy.table("Example rules", (column,), groups, settable=True)}
 
 
-def _approval(state, decided_by=NOBODY, **decided):
+def _approval(state, decided_by=NOBODY, *, offered=None, withheld="", ends="", **decided):
     """An approval card's entry (approvals.review()) for a request an agent
-    asked with its reason, in ``state``, with what its decision said."""
+    asked with its reason, in ``state``, with what its decision said: while
+    it waits, the decisions ``offered`` (both, unless named), why any other
+    is ``withheld``, and what waiting elsewhere ``ends`` it."""
 
     held = ApprovalRequest(
         id=UUID("00000000-0000-4000-8000-000000000001"),
@@ -140,11 +142,12 @@ def _approval(state, decided_by=NOBODY, **decided):
             "asked": Asked("example-agent", "wants to adopt the playbooks", "", ""),
             "preview": compare({}, _CHANGED_AFTER, label="Would change"),
             "warnings": ("The check playbook can read changed files every playbook can read.",) if pending else (),
+            "ends": ends,
             "resource_url": "/example/",
             "resource_label": "Playbooks",
             "resource_open": "Open Playbooks",
             # As an operator is offered it: both decisions while it waits.
-            "offer": Offer(tuple(_decision_link(held.id, decision) for decision in DECISIONS), "")
+            "offer": Offer(tuple(_decision_link(held.id, decision) for decision in offered or DECISIONS), withheld)
             if pending
             else NO_OFFER,
         }
@@ -407,6 +410,16 @@ APPROVAL_CARD = Example(context=lambda: _approval(ApprovalRequest.State.PENDING)
 
 
 APPROVAL_CARD_STATES = {
+    # What it acts on moved since it was asked: Reject alone, and why Approve is gone.
+    "moved": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approval(ApprovalRequest.State.PENDING, offered=(REJECT,), withheld=MOVED),
+    ),
+    # Adopting the playbooks that wait would move what it is measured against.
+    "ending": Example(
+        '{% include "partials/_approval_card.html" %}',
+        lambda: _approval(ApprovalRequest.State.PENDING, ends="Adopting the waiting playbooks"),
+    ),
     "decided": Example(
         '{% include "partials/_approval_card.html" %}',
         lambda: _approval(

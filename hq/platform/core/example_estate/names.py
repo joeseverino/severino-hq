@@ -146,11 +146,14 @@ SERVICES = (
         "registry.example.net/homelab-builds/home-automation-server:2024.11.3-ubu2404-ls45",
     ),
 )
+# What holds Docker's socket on the host, which Portainer reaches Docker through.
+SOCKET_PROXY = "socket-proxy"
 # Containers that run the estate rather than serve a name.
 SUPPORT = (
     ("adguard", 3080, "adguard/adguardhome:v0.107.55"),
     ("nginx-proxy-manager", 81, "jc21/nginx-proxy-manager:2.12.1"),
     ("portainer", 9443, "portainer/portainer-ce:2.24.0"),
+    (SOCKET_PROXY, 2375, "tecnativa/docker-socket-proxy:0.3.0"),
     # Named the way Compose names a container: project, service, replica.
     ("portainer-agent-portainer-agent-1", 9001, "portainer/agent:2.24.0"),
     # Built on the host from the apps repository's Compose files, under a tag no registry holds.
@@ -170,6 +173,7 @@ SOURCES = {
     "adguard": "https://github.com/AdguardTeam/AdGuardHome",
     "nginx-proxy-manager": "https://github.com/NginxProxyManager/nginx-proxy-manager",
     "portainer": "https://github.com/portainer/portainer",
+    SOCKET_PROXY: "https://github.com/Tecnativa/docker-socket-proxy",
     "portainer-agent-portainer-agent-1": "https://github.com/portainer/agent",
 }
 

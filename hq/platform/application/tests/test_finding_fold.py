@@ -11,6 +11,7 @@ from ..attention import readable_by
 from ..dashboard import finding_rows
 from ..findings.fold import beneath_causes, finding_key
 from ..findings.model import Finding, matter_key
+from ..plugins import gather_attention
 from ..security import Capability
 from ..tone import Tone
 
@@ -67,6 +68,52 @@ class ReaderTests(SimpleTestCase):
         self.assertEqual(item["label"], "Example example-mount")
         self.assertNotIn("Example example-failed", [fact["value"] for fact in item["facts"]])
         self.assertEqual(item["consequences"], [])
+
+
+class OneCauseTests(SimpleTestCase):
+    """One rule saying the same of several things is one item naming how many."""
+
+    def alike(self, subject: str, **fields) -> Finding:
+        return Finding(
+            rule="example-release",
+            subject=subject,
+            claim="Example update available",
+            severity=Tone.ATTENTION,
+            explanation=f"Example reason of {subject}.",
+            no_help_reason="Example.",
+            **fields,
+        )
+
+    def queued(self, *findings: Finding) -> list[Finding]:
+        """What the queue gathers of ``findings`` from one source."""
+
+        return [entry["finding"] for entry in gather_attention((("hq.example", "Example", lambda: findings, ()),))]
+
+    def test_several_things_one_rule_says_alike_of_are_one_item_naming_each(self):
+        apart = finding("example-other", Tone.ATTENTION, no_help_reason="Example.")
+        alike = [self.alike(f"machine:example-{name}") for name in ("alpha", "beta", "gamma")]
+
+        rows = sorted(
+            finding_rows("hq.findings", "Findings", self.queued(alike[0], apart, *alike[1:])),
+            key=lambda row: -row["count"],
+        )
+
+        self.assertEqual([row["count"] for row in rows], [3, 1])
+        self.assertTrue(rows[0]["label"].startswith("3 "), rows[0]["label"])
+        said = " ".join(fact["value"] for fact in rows[0]["facts"])
+        for name in ("alpha", "beta", "gamma"):
+            self.assertIn(f"example-{name}", said)
+
+    def test_a_reader_is_told_only_the_things_it_may_read(self):
+        gated = (Capability.MANAGE_INFRASTRUCTURE,)
+        alike = [self.alike(f"machine:example-{name}", read_capabilities=gated) for name in ("alpha", "beta")]
+        told = self.alike("machine:example-gamma")
+
+        rows = readable_by(READER, list(finding_rows("hq.findings", "Findings", self.queued(*alike, told))))
+
+        self.assertEqual([row["count"] for row in rows], [1])
+        self.assertEqual(rows[0]["label"], "Example update available")
+        self.assertNotIn("example-alpha", " ".join(fact["value"] for row in rows for fact in row["facts"]))
 
 
 class SinceTests(SimpleTestCase):

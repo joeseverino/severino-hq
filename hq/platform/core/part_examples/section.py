@@ -125,12 +125,21 @@ SECTION_STATES = {
         {"renewals": ("An example renewal.",)},
     ),
     # A card's head whose line about it is a run longer than the room its
-    # link leaves: the run wraps beside the link, its empty piece leaving no
-    # dot, and the link keeps its line.
+    # link leaves: the run takes the head's width, its empty piece leaving no
+    # dot, and the link the line after.
     "more-beside": Example(
         '{% section "Example projects" more_label="All example projects" more_url="/example/" %}'
         "<p>An example line of prose in the frame.</p>{% aside %}{% listed meta %}{% endsection %}",
         {"meta": ("31 example projects active", "", "an example window of the latest four weeks")},
+    ),
+    # A sentence beside a link too long to share its line, as a held
+    # request's card draws one on a phone: the words take the head's width
+    # and the link the line after.
+    "more-sentence": Example(
+        '{% section "An example agent wants to run an example playbook" edge="attention"'
+        ' more_label="Apply a merged example update on its host" more_url="/example/" %}'
+        "<p>An example line of prose in the frame.</p>"
+        "{% aside %}Asked over MCP 15 minutes ago{% dot %}expires in 23 hours{% endsection %}"
     ),
     # A drawing as a figure, its head the caption: the heading, the line that
     # says what it shows, and its legend beside them.

@@ -109,13 +109,19 @@ class Attribution:
         return door_words(self.interface)
 
     @property
+    def named(self) -> str:
+        """Who acted, by name: a person first and then the agent that acted
+        for them, "joe, through example-agent", else whoever acted alone."""
+
+        return f"{self.actor}, through {self.through}" if self.through else self.actor
+
+    @property
     def asker(self) -> str:
-        """Who acted and how: "example-agent, over MCP", or a person first and
-        then the agent that acted for them, "joe, through example-agent", or
-        HQ's own machinery by itself, "HQ's schedule"."""
+        """Who acted and how: "example-agent, over MCP", or ``named`` where an
+        agent acted for a person, or HQ's own machinery by itself, "HQ's schedule"."""
 
         if self.through:
-            return f"{self.actor}, through {self.through}"
+            return self.named
         if own := _machinery().get((self.actor, self.interface)):
             return own
         return f"{self.actor}, {self.door}" if self.door else self.actor

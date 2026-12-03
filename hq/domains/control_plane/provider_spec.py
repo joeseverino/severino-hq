@@ -25,9 +25,10 @@ from hq.platform.application.command_fields import NonEmpty, Reason, checked
 from hq.platform.application.contracts import Closed
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.labels import dotted, field_label, plural
-from hq.platform.application.moments import span, when_day
+from hq.platform.application.moments import expiry_words, span, when_day
 from hq.platform.application.record_errors import Sentence, worded
 from hq.platform.application.routes import reverse
+from hq.platform.application.tone import Phrase, words_and_tone
 lazy from hq.platform.application.entity_links import page_url
 lazy from hq.platform.application.expiry import days_until
 lazy from hq.platform.application.moments import moment
@@ -342,8 +343,9 @@ class InboundSpec:
     # An event's subject as a person reads it, from the provider's own name
     # for it, which matching and asking keep.
     worded: Callable[[str], str] = str
-    # Each event in words, by the provider's name for it: what a page heads
-    # it by, the name beneath.
+    # Each event in words, by the provider's name for it: what a page
+    # heads it by, the name beneath. Words that report something amiss are a
+    # ``Phrase`` in the tone of what they report, which every row of it takes.
     named: Mapping[str, str] = field(default_factory=dict)
     # Whether an event's subject, as HQ last read it, already holds all the
     # event can change, by the event as ``events`` names it: one that does is
@@ -376,11 +378,13 @@ class InboundSpec:
         return name if name in self.events else ""
 
     def said(self, event: str) -> str:
-        """``event`` in words, its action after them; its name as words for one HQ does not take."""
+        """``event`` in words, its action after them, in the tone its
+        words carry; its name as words for one HQ does not take."""
 
         if not (entry := self.declared(event)):
             return field_label(event)
-        return f"{self.named[entry]} {event.removeprefix(entry + '.')}" if entry != event else self.named[entry]
+        words, tone = words_and_tone(self.named[entry])
+        return Phrase(f"{words} {event.removeprefix(entry + '.')}" if entry != event else words, tone)
 
     def reads(self, event: str, fact: Mapping[str, Any] | None = None) -> tuple[str, ...]:
         """The readings ``event`` makes due; none for one HQ does not take,
@@ -807,6 +811,11 @@ class ProviderSpec:
     # entire content of the declaration, so removing it is ceasing to be
     # responsible.
     declaration_only: bool = False
+    # The action a record of this kind is declared only to be the target of.
+    # Once the controller reports it ended, however it ended, the record goes
+    # and the operation keeps its history, so a record that anchored one
+    # piece of work is never listed among what HQ declares after it.
+    ends_with: str = ""
     # Whether other resources resolve against this one. Saving it changes what
     # they mean without touching what they say, so their desired state has to be
     # recomputed, otherwise a certificate reports itself in sync against a
@@ -982,7 +991,7 @@ def expiry_phrase(stamp: str | datetime) -> str:
 
     days = days_until(expires)
     if days < 0:
-        return dotted(when_day(expires), "expired")
+        return dotted(when_day(expires), expiry_words(expires))
     return dotted(when_day(expires), span(days))
 
 

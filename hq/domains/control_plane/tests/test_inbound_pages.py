@@ -21,9 +21,16 @@ SOURCE = override_settings(SEVERINO_HQ_SOURCE="https://github.com/example/hq")
 GUIDE = "docs/Install.md#12-hear-providers-events"
 
 
-def told(source: InboundSource, event: str, *, hours: int, outcome: InboundOutcome = InboundOutcome.APPLIED) -> None:
+def told(
+    source: InboundSource,
+    event: str,
+    *,
+    hours: int,
+    outcome: InboundOutcome = InboundOutcome.APPLIED,
+    provider: str = "example",
+) -> None:
     InboundEvent.objects.create(
-        provider="example",
+        provider=provider,
         event=event,
         subject="example/site",
         delivery_id=f"{source}-{event}",
@@ -53,6 +60,24 @@ class EventsPageTests(TestCase):
                 (InboundSource.HOST.label, ["Example host"]),
                 (InboundSource.WORKER.label, ["Example new", "Example old"]),
             ],
+        )
+
+    def test_a_row_is_in_the_tone_of_what_its_event_reports_and_says_only_an_outcome_hq_did_not_take(self):
+        told(InboundSource.HOST, "unit.job.failed", hours=1, provider="host")
+        told(InboundSource.HOST, "unit.job.done", hours=2, provider="host")
+        told(InboundSource.WORKER, "example.new", hours=3, outcome=InboundOutcome.IGNORED)
+
+        table = self.client.get(reverse("control_plane:events")).context["table"]["drawn"]
+        rows = [row for group in table.groups for row in group.rows]
+        outcome = [column.label for column in table.columns].index("Outcome")
+
+        def tone(cell):
+            return getattr(cell.status.parts[0], "tone", "") if cell.status else ""
+
+        self.assertEqual([tone(row.cells[0]) for row in rows], ["serious", "", ""])
+        self.assertEqual(
+            [row.cells[outcome].status.words if row.cells[outcome].status else "" for row in rows],
+            ["", "", InboundOutcome.IGNORED.label],
         )
 
     def test_what_hq_takes_is_each_declared_event_under_its_provider_by_what_it_makes_due(self):

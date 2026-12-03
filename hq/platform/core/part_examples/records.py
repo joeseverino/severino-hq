@@ -12,7 +12,7 @@ from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
-lazy from hq.platform.application.asks import FAILED, Ask, Standing
+lazy from hq.platform.application.asks import FAILED, RUNNING, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
@@ -810,7 +810,7 @@ CONNECTION_READ_STATES = {
     # A connection's Reads in its row, opened: a reading no subject joins
     # with its newest record, a link among its words, and when it happened,
     # first on the open line; a count, a refusal, and one whose one record
-    # names itself and says what it holds.
+    # is a page of HQ's, linked among the words that say what it holds.
     "newest": Example(
         "{% data_table table %}",
         lambda: {
@@ -829,7 +829,13 @@ CONNECTION_READ_STATES = {
                 ),
                 _read("Example host", records=3),
                 _read("Example zone", state="refused"),
-                _read("Example settings", records=1, newest=EntityLink("example-tailnet", kind="example.settings")),
+                _read(
+                    "Example settings",
+                    records=1,
+                    newest=EntityLink(
+                        "example-tailnet", "/example/settings/", kind="example.settings", detail="4 devices"
+                    ),
+                ),
             )
         },
     ),
@@ -956,7 +962,8 @@ ICON_LINKS_STATES = {
 
 def _glance():
     """The dashboard's short queue: a held request said in its playbook's words, one approved
-    whose run failed, its card become the run's outcome, then two failing runs."""
+    whose run failed, its card become the run's outcome, then two failing runs, the first
+    being run again, its standing linked to that run among the words after it."""
 
     held = "00000000-0000-4000-8000-000000000001"
     sentence = "example-agent wants to run “Upgrade packages” on example-host-01 at 0123456789ab"
@@ -975,9 +982,10 @@ def _glance():
         held=True,
     )
     run = opens("Open run", "https://github.example/runs/1")
+    again = Standing(RUNNING, "Running the failing job again", url="/jobs/runs/example-again/")
     failing = [
-        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
-        for n in ("example-app", "example-site")
+        Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run, under_way=standing)
+        for n, standing in (("example-app", again), ("example-site", None))
     ]
     first, *rest = finding_rows("example", "Example", (asked, approved, *failing))
     items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *rest]

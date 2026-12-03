@@ -5,13 +5,14 @@ the same way. A bad stamp reads as ``None``; a caller for whom that is an error
 raises its own.
 """
 
+import math
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Self, cast
 
 lazy from django.utils import dateformat, timezone
 
 from .figured import UNITS, Figure
-lazy from .derivations import reached, since, this_year
+lazy from .derivations import clock as now, holds_until, since, this_year
 lazy from .expiry import days_until
 
 if TYPE_CHECKING:
@@ -147,17 +148,96 @@ def when(value: date | str | None) -> str:
     found = moment(value) if isinstance(value, str) else value
     if found is None:
         return "never"
-    return Figure(_when(found), epoch(found))
+    if not isinstance(found, datetime):
+        return Figure(when_at(found), epoch(found))
+    return Age("when", found)
 
 
-def _when(found: date) -> str:
-    if not isinstance(found, datetime) or reached(found + NEAR) or not reached(found - NEAR):
-        return when_at(found)
-    # ``since`` holds the wording until the next whole unit, ahead or behind.
-    age = since(found)
+class Age(Figure):
+    """Words that count from a moment ("5 minutes ago", "Up 3 hours", "since
+    9:29 AM"), worded afresh each time a stored answer that holds them is read
+    back, so a derived answer keeping one stands until a table it reads is
+    written, never only until its words next change. Words copied out of it
+    into other text are fixed there, so turning it into text holds the
+    derivation in progress until they next change, as ``since`` does."""
+
+    at: datetime
+    form: str
+
+    def __new__(cls, form: str, at: datetime) -> Self:
+        words, figure, _changes = _AGED[form](at, now())
+        said = super().__new__(cls, words, figure)
+        said.at, said.form = at, form
+        return said
+
+    # Pickled as its moment and form, so a cached answer is worded as of its reading.
+    def __reduce__(self):
+        return (Age, (self.form, self.at))
+
+    def _held(self) -> str:
+        changes = _AGED[self.form](self.at, now())[2]
+        if changes is not None:
+            holds_until(changes)
+        return str.__str__(self)
+
+    def __str__(self) -> str:
+        return self._held()
+
+    def __format__(self, spec: str) -> str:
+        return format(self._held(), spec)
+
+    def __add__(self, other: str) -> str:
+        return self._held() + other
+
+    def __radd__(self, other: str) -> str:
+        return other + self._held()
+
+    def __getitem__(self, index):
+        return self._held()[index]
+
+
+# Each form's words as of ``current``, its figure, and the moment its words next change.
+type Aged = tuple[str, float, datetime | None]
+
+
+def _next_unit(at: datetime, current: datetime) -> datetime:
+    """When an age counted from ``at`` next reads one unit on: the next whole
+    minute inside the hour, the next whole hour after it."""
+
+    age = current - at
+    unit = _MINUTE if abs(age) < timedelta(hours=1) else timedelta(hours=1)
+    return at + (math.floor(age / unit) + 1) * unit
+
+
+def _aged_when(found: datetime, current: datetime) -> Aged:
+    if found + NEAR <= current:
+        return when_at(found), epoch(found), None
+    if found - NEAR > current:
+        return when_at(found), epoch(found), found - NEAR
+    age = current - found
     if abs(age) < _MINUTE:
-        return "just now" if age >= timedelta(0) else "in under a minute"
-    return f"{Span(abs(age))} ago" if age >= timedelta(0) else f"in {Span(abs(age))}"
+        words = "just now" if age >= timedelta(0) else "in under a minute"
+    else:
+        words = f"{Span(abs(age))} ago" if age >= timedelta(0) else f"in {Span(abs(age))}"
+    return words, epoch(found), _next_unit(found, current)
+
+
+def _aged_up(started: datetime, current: datetime) -> Aged:
+    up = current - started
+    # Under a minute, a length of time reads "0 minutes".
+    words = "Just started" if up < _MINUTE else f"Up {Span(up)}"
+    return words, up.total_seconds(), _next_unit(started, current)
+
+
+def _aged_since(value: datetime, current: datetime) -> Aged:
+    local = _local(current)
+    if _local(value).date() == local.date():
+        midnight = timezone.make_aware(datetime.combine(local.date() + timedelta(days=1), datetime.min.time()))
+        return f"since {clock(value)}", epoch(value), midnight
+    return f"since {when_day(value)}", epoch(value), None
+
+
+_AGED = {"when": _aged_when, "up": _aged_up, "since": _aged_since}
 
 
 def epoch(found: date) -> float:
@@ -325,8 +405,8 @@ def since_when(value: date) -> str:
     The form owns its "since", so a page never writes one before an age
     ("since 3 days ago")."""
 
-    if isinstance(value, datetime) and _local(value).date() == _local(timezone.now()).date():
-        return f"since {clock(value)}"
+    if isinstance(value, datetime):
+        return Age("since", value)
     return f"since {when_day(value)}"
 
 

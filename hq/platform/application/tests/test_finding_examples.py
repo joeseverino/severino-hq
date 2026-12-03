@@ -96,7 +96,8 @@ class Walked:
             self.detected = rule.detect(_estate(topology, EVERYTHING))
             self.found: tuple[Finding, ...] = estate_findings(principal=EVERYTHING, rule=rule.name)
             self.every: tuple[Finding, ...] = estate_findings(principal=EVERYTHING)
-            self.queued = {item["key"] for item in work_queue()}
+            # An item's own key, and each of what it says beneath it.
+            self.queued = {each["key"] for item in work_queue() for each in (item, *item["consequences"])}
         self.subjects = {node.id: node for node in topology.nodes}
 
 

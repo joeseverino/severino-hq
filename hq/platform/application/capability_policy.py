@@ -17,7 +17,8 @@ from hq.platform.core.models import AgentIdentity
 lazy from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
-from .approvals import is_destructive, no_rule_allows, waits
+from .approval_subjects import no_rule_allows, waits
+from .approvals import is_destructive
 from .command_fields import Describe
 from .contracts import Effect
 from .default_hold import held_by_default, may_be_held_by_default, needs_approval

@@ -672,7 +672,10 @@ is refused the audit log (`read_audit_log`) and the calendar
 - A held request writes and queues nothing. It is decided on its audit entry
   (`/audit/?awaiting=1`), or from its action item, against a fingerprinted
   field-by-field diff. So a record that changes meanwhile supersedes the
-  request.
+  request: its press settles it stale, and no page offers its Approve, the
+  card saying it changed in that place (`approvals.offers`, measured by
+  `approvals.moved`, which the press checks too). Drawing it writes
+  nothing.
 - Requests lapse after 24 hours (`SEVERINO_APPROVAL_WINDOW_HOURS`), and each
   actor may hold ten. A held request is its asker's: the same change asked by
   another agent is a request of its own, approved as that agent, and once one

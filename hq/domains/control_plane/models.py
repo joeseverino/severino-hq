@@ -342,9 +342,10 @@ class InboundSource(models.TextChoices):
 
 class InboundOutcome(TonedChoices):
     """What an event made due: the readings it names, or nothing, for one HQ
-    does not take."""
+    does not take. Both are HQ's handling, never news of what the event
+    reports, whose words carry its tone (``InboundSpec.named``)."""
 
-    APPLIED = "applied", Tone.GOOD, "Applied"
+    APPLIED = "applied", Tone.NEUTRAL, "Applied"
     IGNORED = "ignored", Tone.NEUTRAL, "Ignored"
 
 
@@ -560,7 +561,10 @@ class OperationRequest(TimestampedModel):
     State = OperationState
 
     id = models.UUIDField("ID", primary_key=True, default=uuid.uuid4, editable=False)
-    resource = models.ForeignKey(ManagedResource, on_delete=models.PROTECT, related_name="operations")
+    # Set null when its record goes, so the work done outlives what it was done to.
+    resource = models.ForeignKey(
+        ManagedResource, on_delete=models.SET_NULL, null=True, blank=True, related_name="operations"
+    )
     action = models.CharField(max_length=20, choices=Action.choices)
     state = models.CharField(max_length=20, choices=State.choices, default=State.QUEUED)
     requested_actor = models.CharField(max_length=160)
@@ -636,7 +640,7 @@ class OperationRequest(TimestampedModel):
             )
         if self.action in (self.Action.SCAN, self.Action.TRY_LOGINS):
             return self.get_action_display()
-        return f"{self.get_action_display()}: {self.resource.key}"
+        return f"{self.get_action_display()}: {self.resource.key}" if self.resource else self.get_action_display()
 
 
 class OperationHost(models.Model):

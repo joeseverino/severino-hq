@@ -45,8 +45,8 @@ from .security import Capability, Principal
 lazy from . import approvals, automation_adoption, pages
 lazy from .absence import Unreadable
 lazy from .action_links import command_url
-lazy from .approvals import ApprovalSubject, every_call, measured_by, waits_for_a_person
-lazy from .automation_sources import PLAYBOOKS
+lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
+lazy from .automation_sources import ADOPTING, PLAYBOOKS, waiting_changes
 lazy from .cadence import ask, automation_standing
 lazy from .capabilities import Consented, consent
 lazy from .controller import release_lapsed
@@ -321,6 +321,14 @@ def run_subject(manifest: OperationManifest, command: RunCommand, _target: objec
         resource_key(manifest.id),
         {"spec": pinned(manifest), "parameters": bound["parameters"], "hosts": bound["hosts"], CHECK: command.check},
     )
+
+
+def run_ends(manifest: OperationManifest, _held: object = None) -> str:
+    """What ends a held run of ``manifest`` before a person decides it:
+    adopting the scan that waits, where it changes the playbook, which
+    stales the run (``run_subject``)."""
+
+    return ADOPTING if manifest.id in waiting_changes() else ""
 
 
 def adopted_record(manifest: OperationManifest) -> ManagedResource:
@@ -775,7 +783,10 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         )
 
     run = measured_by(
-        partial(run_subject, manifest), shown=partial(run_preview, manifest), said=partial(run_said, manifest)
+        partial(run_subject, manifest),
+        shown=partial(run_preview, manifest),
+        said=partial(run_said, manifest),
+        ends=partial(run_ends, manifest),
     )(partial(request_run, manifest))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (

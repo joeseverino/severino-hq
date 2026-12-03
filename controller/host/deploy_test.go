@@ -167,6 +167,9 @@ func TestAFullDiskStopsADeployBeforeThePull(t *testing.T) {
 
 const runnerImage = "ghcr.io/joeseverino/severino-hq/runner@sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 
+// keptRunner is the runner image the host's tree pins before a deploy.
+const keptRunner = "ghcr.io/joeseverino/severino-hq/runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
 // pinsRunner makes the image being deployed pin ref as its worker.
 func (f *fakeHost) pinsRunner(ref string) {
 	path := filepath.Join(f.image, AutomationImage)
@@ -510,50 +513,84 @@ func TestAnUnhealthyReleaseIsRolledBack(t *testing.T) {
 	if data, _ := os.ReadFile(previousUnit); string(data) != "previous\n" {
 		t.Errorf("a unit the release replaced was not put back: %q", data)
 	}
-	if !f.called("systemctl start severino-hq-secrets.timer") {
-		t.Error("the held timer was not started again")
-	}
+	// The kept release's whole setup, in the runner its tree pins, enables and
+	// starts what it ships once HQ is back on it: the held timer, and each
+	// unit PartOf HQ, which HQ's restart stopped.
+	f.keptSetUpAfterRestoring(t)
 	if !f.called("journalctl --unit " + hostcore.WebUnit) {
 		t.Error("no diagnostics were kept")
 	}
 }
 
-func TestAFailedSetupRollsTheTreeAndImageBack(t *testing.T) {
+// keptSetUpAfterRestoring holds that a rollback ended with the kept release's
+// whole setup, in the runner its tree pins, after HQ's last restart.
+func (f *fakeHost) keptSetUpAfterRestoring(t *testing.T) {
+	t.Helper()
+	calls := f.calls()
+	setups := f.setups()
+	if len(setups) == 0 {
+		t.Fatalf("the kept release did not set the host up:\n%s", strings.Join(calls, "\n"))
+	}
+	last := setups[len(setups)-1]
+	after := calls[:0]
+	for i, call := range calls {
+		if call == "systemctl restart "+hostcore.WebUnit {
+			after = calls[i+1:]
+		}
+	}
+	if strings.Contains(last, " --tags ") || !strings.Contains(last, " "+keptRunner+" ") || !slices.Contains(after, last) {
+		t.Errorf("the kept release did not set the host up after HQ came back on it:\n%s", strings.Join(calls, "\n"))
+	}
+}
+
+func TestAFailedSetupRollsBackAndRetiresWhatItAdded(t *testing.T) {
 	f := newFakeHost(t)
 	if err := f.machine.Record(running); err != nil {
 		t.Fatal(err)
 	}
-	marker := filepath.Join(f.machine.Lib, "previous-release")
-	if err := os.WriteFile(marker, []byte("kept"), 0o644); err != nil {
-		t.Fatal(err)
+	// The whole setup installs a unit and a drop-in of the release's, then
+	// fails, once HQ is healthy on it; the kept release's setup passes.
+	setup := "docker run --rm --pull never --name severino-hq-setup-"
+	added, addedDropin := filepath.Join(f.machine.Systemd, "severino-hq-added.service"), filepath.Join(f.machine.Systemd, "severino-hq-web.service.d", "added.conf")
+	restarts, retirable := 0, false
+	f.on = map[string]func(){
+		"systemctl restart " + hostcore.WebUnit: func() {
+			restarts++
+			f.fail = nil
+			if restarts == 1 {
+				f.fail = []string{setup}
+			}
+		},
+		setup: func() {
+			switch restarts {
+			case 1:
+				for _, path := range []string{added, addedDropin} {
+					if os.MkdirAll(filepath.Dir(path), 0o755) != nil || os.WriteFile(path, []byte("[Service]\n"), 0o644) != nil {
+						t.Error("could not install the release's unit")
+					}
+				}
+			case 2:
+				_, unit := os.Stat(added)
+				_, dropin := os.Stat(addedDropin)
+				retirable = unit == nil && errors.Is(dropin, os.ErrNotExist)
+			}
+		},
 	}
-	// The whole setup fails, once HQ is healthy on the release.
-	f.on = map[string]func(){"systemctl restart " + hostcore.WebUnit: func() {
-		f.fail = []string{"docker run --rm --pull never --name severino-hq-setup-"}
-	}}
 	d, _ := newDeployer(f)
 
-	if err := d.Release(context.Background(), next); err == nil {
-		t.Fatal("a failed setup deployed")
+	err := d.Release(context.Background(), next)
+	if got := OutcomeOf(err); err == nil || got != DeployNotDeployed {
+		t.Fatalf("a failed setup rolled back ended %s: %v\n%s", got.Name, err, f.out.String())
+	}
+	f.keptSetUpAfterRestoring(t)
+	// The kept setup retires the unit the release added, which it finds by its
+	// file; no setup removes a drop-in, so the rollback has.
+	if !retirable {
+		t.Error("the kept setup did not find the release's unit to retire, or found its drop-in")
 	}
 	data, _ := os.ReadFile(f.machine.ReleasePath())
 	if strings.TrimSpace(string(data)) != running {
 		t.Errorf("the release was not put back: %q", data)
-	}
-	restarts := 0
-	for _, call := range f.calls() {
-		if call == "systemctl restart "+hostcore.WebUnit {
-			restarts++
-		}
-	}
-	if restarts != 2 {
-		t.Errorf("HQ was restarted %d times; once onto the release and once back", restarts)
-	}
-	if _, err := os.Stat(marker); err != nil {
-		t.Error("the previous tree was not restored")
-	}
-	if _, err := os.Stat(filepath.Join(f.machine.Lib, "hq", "config", "synced-release")); err == nil {
-		t.Error("the failed release's tree was left in place")
 	}
 }
 

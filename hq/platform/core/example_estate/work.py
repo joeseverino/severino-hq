@@ -899,8 +899,20 @@ def deploying(state: str) -> None:
     admission on its way at the controller's stage ``state``
     (``github_delivery.go``), or, given "", every admission live."""
 
+    run = "https://github.com/example/hq/actions/runs/4101"
     held = ProviderInventory.objects.get(kind=REPOSITORY_KIND)
-    store(REPOSITORY_KIND, *({**record, "waiting": []} for record in held.records), observed_at=held.observed_at)
+    store(
+        REPOSITORY_KIND,
+        *({**record, "waiting": [], **_composed(record, state)} for record in held.records),
+        observed_at=held.observed_at,
+    )
+    if state == "failed":
+        # HQ's main fails on the composing run, as GitHub reads the run on its head.
+        (hq,) = (record for record in held.records if record["repository"] == "example/hq")
+        runs = ProviderInventory.objects.get(kind=WORKFLOW_RUN_KIND)
+        failed = {"name": "Compose", "url": run, "status": "completed", "conclusion": "failure", "branch": "main"}
+        named = {"connection_ref": hq["connection_ref"], "repository": hq["repository"], "sha": hq["head"]["sha"]}
+        store(WORKFLOW_RUN_KIND, *runs.records, {**named, **failed}, observed_at=runs.observed_at)
     if not state:
         return
     stage = {"running": "Compose run 4101 is running", "failed": "Compose run 4101 failed"}[state]
@@ -911,7 +923,7 @@ def deploying(state: str) -> None:
         "admitted": admitted,
         "stage": stage,
         "stage_state": state,
-        "run_url": "https://github.com/example/hq/actions/runs/4101",
+        "run_url": run,
     }
     said = f"example.alpha: {admitted[:7]} is approved, production still runs {running[:7]}. {stage}."
     ManagedResource.objects.filter(key="delivery", kind=delivery.KIND).update(
@@ -926,6 +938,15 @@ def deploying(state: str) -> None:
             }
         ],
     )
+
+
+def _composed(record, state: str) -> dict:
+    """HQ's main as its composing run left it: its checks failing once that
+    run failed; any other repository as it is."""
+
+    if state != "failed" or record["repository"] != "example/hq":
+        return {}
+    return {"checks": {"state": "failure", "total": 4, "failing": ["Compose"], "running": 0}}
 
 
 def rehearsal_refused() -> None:

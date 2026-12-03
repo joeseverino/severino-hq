@@ -9,6 +9,7 @@ from pydantic import ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 
 from hq.platform.application.reasons import Checked
+from hq.platform.application.tone import Phrase, Tone
 lazy from hq.platform.application.labels import human_bytes
 lazy from hq.platform.application.ui import counted
 lazy from hq.platform.application.unit_flow import held_failed
@@ -689,12 +690,24 @@ DEPENDENCY_RUN = "dependency_run"
 # controller, and a pass that failed would ask the next. The next timed pass
 # reads its unit.
 OWN_RUN = "own_run"
-# Each end of a job HQ is told of, as said after what ended. Each reads the
-# units again, but one that ended done only where HQ holds its unit failed,
-# which the read clears; the next sweep reads any other run's times.
-_ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
+# Each end of a job HQ is told of, as said after what ended, in the tone
+# of what it reports. Each reads the units again, but one that ended done
+# only where HQ holds its unit failed, which the read clears; the next sweep
+# reads any other run's times.
+_ENDED = {
+    "done": Phrase("done"),
+    "failed": Phrase("failed", Tone.SERIOUS),
+    "timeout": Phrase("timed out", Tone.SERIOUS),
+    "canceled": Phrase("canceled", Tone.ATTENTION),
+}
 JOB_ENDS = tuple(_ENDED)
 _WENT_WRONG = tuple(result for result in JOB_ENDS if result != "done")
+
+
+def _ended(what: str, result: str) -> Phrase:
+    return Phrase(f"{what} {_ENDED[result]}", _ENDED[result].tone)
+
+
 INBOUND = {
     PROVIDER: InboundSpec(
         {
@@ -704,9 +717,9 @@ INBOUND = {
             DOCKER_CONTAINER: CONTAINER_CHANGED,
         },
         named={
-            **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in JOB_ENDS},
-            **{f"{DEPENDENCY_RUN}.{result}": f"Dependency run {_ENDED[result]}" for result in JOB_ENDS},
-            **{f"{OWN_RUN}.{result}": f"HQ run {_ENDED[result]}" for result in _WENT_WRONG},
+            **{f"{UNIT_JOB}.{result}": _ended("Unit job", result) for result in JOB_ENDS},
+            **{f"{DEPENDENCY_RUN}.{result}": _ended("Dependency run", result) for result in JOB_ENDS},
+            **{f"{OWN_RUN}.{result}": _ended("HQ run", result) for result in _WENT_WRONG},
             DOCKER_CONTAINER: "Container changed",
         },
         # A unit's event names it as systemd does; a container's name holds

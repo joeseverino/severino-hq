@@ -99,11 +99,13 @@ def a_task(name: str, tasks: set[str]) -> bool:
 # a pull request runs, the cache writer, the composition and the two verdicts.
 NOT_TASK_JOBS = {"proven", "legs", "caches", "compose", "ready", "release"}
 # A second job of a task: a pull request's image, verified from the registry
-# beside its composition, main's build that writes the layer cache, the
-# browser legs on macOS and the verdict over every browser leg's findings.
+# beside its composition, main's build that writes the layer cache, main's
+# seed of the upgrade drill's database for each image, the browser legs on
+# macOS and the verdict over every browser leg's findings.
 SECOND_JOBS = {
     "build-verify": "build",
     "build-cache": "build",
+    "upgrade-estate": "build",
     "browser-macos": "browser",
     "browser-verdict": "browser",
 }

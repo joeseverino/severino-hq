@@ -15,6 +15,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Final, TypedDict
 
+from django.utils.text import capfirst
+
 lazy from hq.domains.control_plane.models import OperationFlow, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters import CONNECTIONS, INBOUND, OBSERVATIONS
 
@@ -579,7 +581,7 @@ class SequenceSpec[Subject]:
             **held.placed,
             claim=lines.claim,
             severity=Tone.SERIOUS if lines.failed else Tone.ATTENTION,
-            explanation=lines.explanation or ended(lines.sequence.about),
+            explanation=lines.explanation or ended(capfirst(finds.failed if lines.failed else finds.under_way)),
             evidence=lines.facts,
             primary=opens(f"Open {lower_first(at.title)}", page),
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),

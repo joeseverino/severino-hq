@@ -25,6 +25,7 @@ from .ui import DomainOverview
 lazy from .action_items import item_key
 lazy from .findings import model as finding_model, steps as finding_steps
 lazy from .findings.derived import finding_key
+lazy from .findings.fold import one_per_cause
 lazy from .host_sections import NAVIGATION_GROUPS
 lazy from .plugin_admission import enforce_plugin_admission
 lazy from .security import host_capabilities
@@ -746,7 +747,8 @@ def gather_attention(
     """Collect, validate, attribute and order attention items from any sources.
 
     One implementation for the host's sections and every extension, so no
-    surface drifts on what "urgent" means. ``sources`` is ``(id, label,
+    surface drifts on what "urgent" means, nor counts one cause as the many
+    things it reaches (``one_per_cause``). ``sources`` is ``(id, label,
     provider, read_capabilities)`` per contributor.
     """
 
@@ -754,10 +756,8 @@ def gather_attention(
     for source_id, label, provider, read_capabilities in sources:
         if provider is None:
             continue
-        for item in source_attention(source_id, label, provider, read_capabilities):
-            if not item.asks:
-                continue
-            gathered.append({"finding": item, "source": label, "source_id": source_id})
+        asking = (item for item in source_attention(source_id, label, provider, read_capabilities) if item.asks)
+        gathered.extend({"finding": item, "source": label, "source_id": source_id} for item in one_per_cause(asking))
     return ordered_attention(gathered)
 
 
@@ -783,8 +783,9 @@ def ordered_attention(entries: Iterable[dict[str, Any]]) -> tuple[dict[str, Any]
     return tuple(sorted(entries, key=order))
 
 
-def plugin_attention_items() -> tuple[dict[str, Any], ...]:
-    """What every installed extension believes needs a decision now.
+def plugin_attention_items(source_id: str | None = None) -> tuple[dict[str, Any], ...]:
+    """What every installed extension believes needs a decision now, or the
+    one ``source_id`` names, which asks no other extension.
 
     Extensions only: the SDK surface a composing extension renders its siblings
     with; HQ's own dashboard calls ``application.domains.domain_attention_items``.
@@ -800,6 +801,7 @@ def plugin_attention_items() -> tuple[dict[str, Any], ...]:
         for entry in gather_attention(
             (plugin.id, plugin.name, integration.attention, plugin.mcp_read_capabilities)
             for plugin, integration in installed_integrations()
+            if source_id in (None, plugin.id)
         )
         if not entry["finding"].notice
     )

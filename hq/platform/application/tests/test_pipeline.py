@@ -524,8 +524,8 @@ class SbomAttestationTests(SimpleTestCase):
         self.assertLessEqual({"ci.yml", "compose.yml"}, signers)
 
 
-# The jobs in ci.yml that gate nothing: the two cache writers and the two verdicts.
-NOT_GATES = {"build-cache", "caches", "ready", "release"}
+# The jobs in ci.yml that gate nothing: the three cache writers and the two verdicts.
+NOT_GATES = {"build-cache", "caches", "upgrade-estate", "ready", "release"}
 # Gates Ready waits for and Release does not: code scanning holds a merge, not a release.
 MERGE_ONLY = {"scan"}
 

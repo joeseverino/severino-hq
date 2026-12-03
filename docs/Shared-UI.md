@@ -986,7 +986,7 @@ writes each `<li>` under its own test.
 A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
 Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
 among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
 are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
 holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
 under that label.
@@ -1064,7 +1064,8 @@ extension's page is drawn in it and never writes it.
 
 Its heading is what was asked, the aside when and how, and what it acts on, with the edge of its
 tone while it waits. A warning no row of the change carries stands above the change. Its buttons
-are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why.
+are the decisions its reader may take (`entry.offer`), and a decision withheld from them says why, as
+what waiting elsewhere would end it says what (`entry.ends`).
 
 ### partials/_ask.html
 
@@ -1741,8 +1742,9 @@ section inside a section heads itself a level down inside the outer frame, and s
 any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
 head draws no rule and its body adds no frame or inset of its own. A part that draws its own title
 (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
-inside heads itself a level under that title. A dialog is the frame of the sections its body
-stacks: each draws no frame of its own there, and they stand a stack gap apart. A `<pre>` in a
+inside heads itself a level under that title. A dialog is the frame of everything its body
+holds: a section, a form or a card there draws no frame of its own, and sections stand a stack gap
+apart. A `<pre>` in a
 section's body wraps and scrolls only
 in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
 region refreshed in place).

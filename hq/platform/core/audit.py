@@ -28,6 +28,7 @@ lazy from django.utils import timezone
 
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
+lazy from hq.platform.application.doors import Attribution
 lazy from hq.platform.application.request.identity import signed_in
 
 from . import speculation, tracing
@@ -514,11 +515,7 @@ def record_event(
     # Raised before the best-effort write below, so a path that reaches here
     # unbound fails where it runs rather than leaving a row nobody wrote.
     context = attributed(f"A {action} row was recorded")
-    # The request is what a context variable holds, never its lazy user:
-    # asgiref compares a variable's values when it restores a context
-    # (``asgiref.sync._restore_context``), and comparing the lazy user would
-    # load it from the session on the event loop's thread.
-    user = user or signed_in(request_context.current()) or (context.person() if context.person else None)
+    user = user or _signed_in(context)
     if user is not None and not user.is_authenticated:
         user = None
 
@@ -669,6 +666,25 @@ def work_ended(row: Model, outcome: Outcome) -> AuditLog | None:
         connection=_connection_of(_CONNECTIONS.get(model), row),
         required=True,
     )
+
+
+def _signed_in(context: OperationContext) -> Any:
+    # The request is what a context variable holds, never its lazy user:
+    # asgiref compares a variable's values when it restores a context
+    # (``asgiref.sync._restore_context``), and comparing the lazy user would
+    # load it from the session on the event loop's thread.
+    return signed_in(request_context.current()) or (context.person() if context.person else None)
+
+
+def bound_who() -> Attribution:
+    """Who a row written now names (``AuditLog.who``), before one is: a
+    sentence a row carries (``say_on_save``) names its actor as the row does."""
+
+    context = attributed("Who acts was asked")
+    user = _signed_in(context)
+    user = user if user is not None and user.is_authenticated else None
+    metadata = {"interface": context.interface, "actor": _actor(context, user, stamped_user=False)}
+    return AuditLog(user=user, metadata=metadata).who
 
 
 def _actor(context: OperationContext, user: AbstractBaseUser | None, *, stamped_user: bool) -> str:

@@ -660,7 +660,8 @@ what is wrong, with its count where it stands for several; the body says what
 it means. A domain whose items are also decided together on one page of its
 own names it in `PluginIntegration.attention_url`, and the Needs you page's
 heading for the domain links there. A page of its own draws the entries
-`plugin_attention_items` gathers as the queue:
+`plugin_attention_items` gathers as the queue, its own alone as
+`plugin_attention_items(plugin.id)`, which asks no other extension:
 `{% include "partials/_work_queue.html" with items=entries|queue_entries only %}`.
 
 An item's `key` (else its eyebrow and title) is what the queue knows it by:

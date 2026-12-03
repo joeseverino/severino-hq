@@ -514,6 +514,8 @@ def tailnet():
             "public_key": hexed("node", name),
             "lock_key": lock_key(name),
             "client_version": "1.76.6-t3b1a6e2c4-g5e7f9a1b3",
+            # One Tailscale release out for every device, which the queue says once.
+            "update_available": True,
             "last_handshake": (at - timedelta(minutes=1)).isoformat(),
             **extra,
         }

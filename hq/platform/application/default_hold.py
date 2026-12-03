@@ -10,7 +10,7 @@ from typing import Any
 from hq.domains.control_plane.models import ManagedResource
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approvals import DECLARATIONS
+from .approval_subjects import DECLARATIONS
 from .security import Principal, is_agent
 lazy from .adoption import ADOPT, ADOPT_SERVICE
 lazy from .zones import ADOPT_ZONE

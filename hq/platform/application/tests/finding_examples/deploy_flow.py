@@ -56,18 +56,27 @@ def delivery(stage: str, state: str, **said) -> Example:
     return Example(readings={KIND: ()}, given=lambda: delivered(stage, state, **said))
 
 
-def rehearsed(result: str) -> Example:
+def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Example:
     """Production's deploy of a host image under way, nothing behind on the
-    delivery, its rehearsal standing as ``result`` says."""
+    delivery, its rehearsal standing as ``result`` says; ``failing``, its
+    run failing the repository's main, as GitHub reads the run on its head;
+    ``outcome``, the end it reported (deploy/outcomes.json)."""
 
     image = f"ghcr.io/example/host@sha256:{'c' * 64}"
     deploy = {"environment": "production", "sha": "c" * 40, "image": image, "created_at": ago(minutes=5), "url": RUN}
+    if outcome:
+        deploy["outcome"] = outcome
     record = {
         "connection_ref": "github",
         "repository": "example/host",
         "head": {"sha": "c" * 40},
         "deployments": [deploy],
     }
+    if failing:
+        ran = {"name": "Deploy", "url": RUN, "status": "completed", "conclusion": "failure", "branch": "main"}
+        record["default_branch"] = "main"
+        record["checks"] = {"state": "failure", "total": 1, "failing": ["Deploy"]}
+        record["runs"] = [{**ran, "sha": "c" * 40}]
     checks = [{"name": "migrate", "outcome": "failed,4", "held": False}] if result == "fail" else []
     rehearsal = {"revision": "c" * 40, "image": image, "result": result, "checks": checks}
     return Example(
@@ -105,6 +114,13 @@ EXAMPLES = (
             ),
             # A rehearsal that refused the release, which leaves the deploy behind it waiting.
             raising(rehearsed("fail"), deploy("Rehearse failed", severity=Tone.SERIOUS)),
+            # Its run failing main is what follows from it, said beneath it.
+            raising(
+                rehearsed("fail", failing=True),
+                replace(deploy("Rehearse failed", severity=Tone.SERIOUS), beneath=("host: Failing on main",)),
+            ),
+            # A deploy that ended without going live is its step failing, said once.
+            raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),
         ),
         quiet=(WAITING, LIVE),
     ),

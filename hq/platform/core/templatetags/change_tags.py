@@ -115,7 +115,7 @@ def change_table(preview: ChangePreview) -> dict[str, Any]:
             TableColumn("Status", kind="status"),
         )
         if preview.compares
-        else (TableColumn("Field", kind="identifier"), TableColumn("Value"))
+        else (TableColumn("Field", kind="identifier"), TableColumn("Value", css="key-col"))
     )
     table = DataTable(preview.label, columns, groups=tuple(bodies), keeps_order=True)
     return {"preview": preview, "table": table if bodies else None}

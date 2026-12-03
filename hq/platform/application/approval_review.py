@@ -9,13 +9,16 @@ from dataclasses import dataclass, replace
 from difflib import unified_diff
 from typing import Any, NamedTuple
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS
 
-from .approvals import COMPARED, DECLARATIONS, NO_OFFER, WARNINGS, offers, said_by, shown_by
+from .approval_subjects import COMPARED, DECLARATIONS, WARNINGS, ends_by, said_by, shown_by
+from .approvals import NO_OFFER, offers
 from .contracts import Effect
-from .doors import NOBODY
+from .doors import NOBODY, Attribution
 from .payload_words import ChangeRow, changed_words, document, field_words, value_words
 from .security import Principal
 from .tone import Tone
@@ -23,9 +26,9 @@ lazy from . import capabilities
 lazy from .command_forms import switch_field
 lazy from .command_targets import item_name
 lazy from .entity_links import entity_link, kind_label, record_name
-lazy from .history import asking, who_did_each
+lazy from .history import asked_by, asking, who_did_each
 lazy from .integration_specs import TARGET, capability_fields
-lazy from .labels import human_label, lower_first
+lazy from .labels import lower_first
 lazy from .resource_capabilities import LIFECYCLE_VERBS
 lazy from .resource_operations import ACTION_CAPABILITY
 lazy from .tables import Cell
@@ -330,17 +333,20 @@ class Asked:
     whole: bool = False
 
     def __str__(self) -> str:
-        return f"{self.actor} {self.before}{self.target}{self.after}"
+        # An agent named after the person it acted for is set off from the verb.
+        return f"{self.actor}{',' if ', ' in self.actor else ''} {self.before}{self.target}{self.after}"
 
 
 # The longest value a sentence says inline; a longer one is left to the table.
 _SAID_INLINE = 60
 
 
-def asked(held: ApprovalRequest, shown: ChangePreview | None = None) -> Asked:
-    """The sentence for ``held``: what its capability says it wants
-    (``CapabilitySpec.wanted``), a switch as the side it sets, and a change of
-    one value as that change. ``shown`` is its preview, when already read."""
+def asked(held: ApprovalRequest, shown: ChangePreview | None = None, who: Attribution | None = None) -> Asked:
+    """The sentence for ``held``: who asked for it, as the audit row that
+    holds the ask names them (``Attribution.named``), and what its capability
+    says it wants (``CapabilitySpec.wanted``), a switch as the side it sets,
+    and a change of one value as that change. ``shown`` is its preview and
+    ``who`` its asker, each when already read."""
 
     shown = preview(held) if shown is None else shown
     spec = capabilities.capability_spec(held.capability)
@@ -358,8 +364,9 @@ def asked(held: ApprovalRequest, shown: ChangePreview | None = None) -> Asked:
     if not held.target:
         phrase = phrase.replace(f" {TARGET}", "").replace(TARGET, "")
     before, _, after = phrase.partition(TARGET)
+    who = who if who is not None else asked_by(ApprovalRequest, (held,)).get(str(held.pk), NOBODY)
     return Asked(
-        held.requested_actor,
+        who.named,
         f"wants to {before}",
         _named(held) if TARGET in phrase else "",
         after,
@@ -392,8 +399,9 @@ def title(held: ApprovalRequest) -> str:
 
 def _wanted(spec, held: ApprovalRequest) -> str:
     if spec is None:
-        phrase = lower_first(human_label(held.capability))
-        return f"{phrase} {TARGET}" if held.target else phrase
+        # A command HQ no longer registers is said by its name, as running it.
+        phrase = f"run “{capabilities.capability_title(held.capability)}”"
+        return f"{phrase} on {TARGET}" if held.target else phrase
     switch = switch_field(spec)
     if switch and isinstance(held.payload.get(switch), bool):
         return spec.wanted("on" if held.payload[switch] else "off")
@@ -423,8 +431,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
     # Whoever settled an approval or a rejection decided it; any other end
     # (lapsed, superseded, withdrawn) nobody decided.
     decided = held.state in (ApprovalRequest.State.APPROVED, ApprovalRequest.State.REJECTED)
-    # Its heading names whoever its audit row says asked.
-    sentence = replace(asked(held, shown), actor=who.actor) if who else asked(held, shown)
+    sentence = asked(held, shown, who)
     found = ManagedResource.objects.filter(key=held.resource_key).first() if held.resource_kind else None
     # The card opens the page the record lives on, which its own page would redirect to.
     record = replace(entity_link("resource", held.resource_key), url=found.get_absolute_url()) if found else None
@@ -438,6 +445,7 @@ def review(held: ApprovalRequest, principal: Principal) -> dict[str, Any]:
         "asked": sentence,
         "preview": shown,
         "warnings": warnings,
+        "ends": ends(held) if held.state == ApprovalRequest.State.PENDING else "",
         "resource_url": record.url if record else "",
         "resource_label": _resource_label(held, record, sentence),
     }
@@ -452,6 +460,20 @@ def _resource_label(held: ApprovalRequest, record: Any, sentence: Asked) -> str:
     if held.resource_kind == OPERATION_KIND:
         return capabilities.capability_title(held.capability)
     return sentence.target or (record.label if record.title else kind_label(held.resource_kind))
+
+
+# The fact a held request's card says what waiting elsewhere would end it under.
+ENDS_ON = "Ends on"
+
+
+def ends(held: ApprovalRequest) -> str:
+    """What waiting elsewhere would end ``held`` once done, as its handler
+    says it (``measured_by``'s ``ends``): "Adopting the waiting playbooks",
+    or "" when nothing waits."""
+
+    spec = capabilities.capability_spec(held.capability)
+    said = ends_by(spec) if spec is not None else None
+    return capfirst(said(held)) if said is not None else ""
 
 
 def _warnings(held: ApprovalRequest) -> tuple[str, ...]:

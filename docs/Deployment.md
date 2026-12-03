@@ -106,7 +106,11 @@ the checks `mise run build` runs (Build verify on a pull request), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
 synthetic estate at a scale whose search index is about twice production's
-(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). The candidate's release phase then migrates it,
+(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
+depends only on the release's image and the scale, so main's Upgrade estate job
+seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
+in the registry as `upgrade-estate:<image ID>-x<scale>`; the drill restores
+that copy, and seeds its own where none was kept. The candidate's release phase then migrates it,
 its web must come up healthy, and every stored value must load through its
 shapes (`manage.py stored_json`). The job's summary says how long the release
 phase and the start took; neither is held to a bound. `UPGRADE_FROM` names
@@ -616,10 +620,14 @@ nothing. `hq-host deploy`:
    unit, and what starts a controller pass last: the controller preflight is
    the release's first pass against the new bridge.
 
-A failure from step 6 on puts back the previous image, tree and units, then
-restarts what was held, what starts a controller pass last. A unit that was not active before the deploy is not
-started by it. A failure of that rollback ends the deploy with a status of its
-own, so its deployment says production's state is unknown.
+A failure from step 6 on puts back the previous image, tree and unit files,
+restarts HQ on them, then applies the previous tree's whole setup: it enables
+and starts every unit that release ships, those the failed setup disabled and
+those stopped with HQ (`PartOf=`) among them, retires each unit the failed
+release added, and starts what starts a controller pass last. When HQ does
+not come back, only what step 6 stopped is started again. A failure of that
+rollback ends the deploy with a status of its own, so its deployment says
+production's state is unknown.
 
 ### After a release
 

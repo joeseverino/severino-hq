@@ -463,9 +463,11 @@ derivations run on every call.
 `passed`, `since`, `whole` or `today` (and `expiry.days_until`), and each
 answer records the moment it stops being true. A stored value carries the
 earliest such moment and is derived again after it, so a certificate crosses
-its warning threshold and "3 hours ago" becomes "4 hours ago" on time, with no
-write. Ages a template prints (`|when`) are rendered per request from the
-stored timestamp.
+its warning threshold on time, with no write. An age `when`, `since_when` or a
+container's uptime words is a `moments.Age`, worded again each time a stored
+answer holding it is read back, so it holds nothing; words copied out of it
+into other text hold the answer until they next change. Ages a template prints
+(`|when`) are rendered per request from the stored timestamp.
 
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
@@ -1652,15 +1654,20 @@ or playbook's page, or from that refusal, and an agent only a run it asked
 for, another's reading as no run at all. A claimed run is left to its
 worker, and to its lease. A
 held run is measured against the manifest as supplied, its parameters as
-validated and its hosts as they resolve then (`approvals.measured_by`). So a
+validated and its hosts as they resolve then (`approval_subjects.measured_by`). So a
 new revision, a parameter that validates to another value, or a host that now
 resolves elsewhere stales the approval. Its card reads that baseline back
 (`playbook_about.run_preview`, declared as `measured_by`'s `shown`): the
 machines, whether it previews, the inputs by their form's labels, what it
 does, its access and the adopted commit, so a person approves what applying
-it runs. The playbook's command page, its `playbooks` read and its notes in
-`describe_capabilities` name the readings it declares, and a run's page names
-each one it has not stated, "Not stated" once it ended.
+it runs. Once its subject moved, its card offers no Approve and says so
+(`approvals.offers`). While a scan that changes its playbook waits, its card
+and its held answer say adopting it ends the request (`measured_by`'s `ends`,
+`automation_sources.waiting_changes`), and the scan's audit entry and the
+Playbooks page list each held run adopting ends. The playbook's command page,
+its `playbooks` read and its notes in `describe_capabilities` name the
+readings it declares, and a run's page names each one it has not stated, "Not
+stated" once it ended.
 
 ### Previewing a run
 

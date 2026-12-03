@@ -28,12 +28,13 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
-from .conditions import DEGRADED, held_since
+from .conditions import DEGRADED, REPORTED, held_since
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
+lazy from .findings.model import FindingEstate, matter_key
 
 # How long a run may compose, or a deploy run, before that is a problem.
 STALLED_AFTER = timedelta(minutes=30)
@@ -220,9 +221,13 @@ def _deploy(deploy: Deploy) -> Read | None:
     if release is None:
         return WAITING if deploy.going else None
     url = str(release.get("url") or "")
-    if deploy_outcomes.ended(release):
+    if deploy_outcomes.went_live(release):
         word, _tone = deploy_outcomes.said(release)
-        return Read(Standing(DONE if deploy_outcomes.went_live(release) else FAILED, word=word, url=url))
+        return Read(Standing(DONE, word=word, url=url))
+    if deploy_outcomes.ended(release):
+        # Said as the step failed, and what production runs after it as its sentence.
+        declared = deploy_outcomes.outcome(release) or {}
+        return Read(Standing(FAILED, str(declared.get("description") or ""), url=url))
     stage = deploy.stage or {}
     if stage.get("stage_state") == "failed":
         return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
@@ -286,7 +291,8 @@ DEPLOYS = SequenceSpec(
     record=KIND,
     subject=_subject,
     finds=ON_ITS_WAY,
-    explains=frozenset({"NotDelivered"}),
+    # Production behind what was approved, as its reconcile and its reading each say it.
+    explains=frozenset({"NotDelivered", REPORTED}),
     examples={
         "held": Example("standard", _DELIVERY, APPROVAL, QUEUED),
         "composing": Example("deploy-running", _DELIVERY, COMPOSE, RUNNING),
@@ -297,6 +303,27 @@ DEPLOYS = SequenceSpec(
 )
 
 RULES = DEPLOYS.rules()
+
+
+def failed_on(estate: FindingEstate, head: str, runs: tuple[str, ...]) -> tuple[str, ...]:
+    """The finding of each deploy that failed and is what fails a
+    repository's ``head``, by its key: every run failing there (``runs``) is
+    the deploy's, or, where none is, the head is a commit it carries, which
+    HQ's own check on it reports as not deployed."""
+
+    records = estate.by_key()
+    causes = []
+    for key, deploy in DEPLOYS.now().items():
+        lines = DEPLOYS.raised(deploy)
+        if lines is None or not lines.failed or not isinstance(lines.finds, Finds) or key not in records:
+            continue
+        said = (*deploy.behind, deploy.release or {})
+        ran = {str(each.get("run_url") or each.get("url") or "") for each in said} - {""}
+        carried = {str(each.get("admitted") or each.get("sha") or "") for each in said} - {""}
+        if (set(runs) <= ran) if runs else head in carried:
+            placed = records[key].placed
+            causes.append(matter_key(lines.finds.rule, placed["subject"], placed.get("part", "")))
+    return tuple(causes)
 
 
 def sequences() -> tuple[SequenceSpec, ...]:
