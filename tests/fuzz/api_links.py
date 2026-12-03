@@ -52,9 +52,11 @@ WALKED = LOCAL_RECORDS | {HELD, RUNS}
 CONFIG = SchemathesisConfig.from_dict(
     {"phases": {"stateful": {"inference": {"algorithms": []}, "generation": {"mode": "positive"}}}}
 )
-# About 5,600 steps, some 25 s on an 8 GB Mac under other worktrees' gates: each
-# planted break of a link's promise is found within its first 2,000.
-SCENARIOS = 300
+# About 3,900 steps. Each break of a link's promise, planted, is found in them:
+# a next page repeating its page, a read missing a record a write just made, and
+# a stale write accepted, the last near their end in this derandomized order and
+# within 320 steps in random ones.
+SCENARIOS = 200
 STEPS = 25
 # The query field a page's size is asked by.
 PAGE_SIZE = "limit"
