@@ -766,9 +766,9 @@ class AnsweredReadTests(TestCase):
         lifetime = read_requests.read_request_lifetime()
         now = self.start + lifetime
 
-        with mock.patch("django.utils.timezone.now", return_value=now):
+        with frozen(now):
             self.assertEqual(len(read_requests.forced_reads()), 1)
-        with mock.patch("django.utils.timezone.now", return_value=now + timedelta(seconds=1)):
+        with frozen(now + timedelta(seconds=1)):
             self.assertEqual(read_requests.forced_reads(), ())
 
 

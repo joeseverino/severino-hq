@@ -463,9 +463,11 @@ derivations run on every call.
 `passed`, `since`, `whole` or `today` (and `expiry.days_until`), and each
 answer records the moment it stops being true. A stored value carries the
 earliest such moment and is derived again after it, so a certificate crosses
-its warning threshold and "3 hours ago" becomes "4 hours ago" on time, with no
-write. Ages a template prints (`|when`) are rendered per request from the
-stored timestamp.
+its warning threshold on time, with no write. An age `when`, `since_when` or a
+container's uptime words is a `moments.Age`, worded again each time a stored
+answer holding it is read back, so it holds nothing; words copied out of it
+into other text hold the answer until they next change. Ages a template prints
+(`|when`) are rendered per request from the stored timestamp.
 
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ

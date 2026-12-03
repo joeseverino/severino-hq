@@ -10,13 +10,12 @@ those readings, and a page says when they were taken.
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from types import SimpleNamespace as Row
 from typing import Any
 
 from django.utils.text import capfirst
-lazy from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import (
     CONTAINER_KIND,
@@ -33,10 +32,9 @@ from hq.domains.control_plane.observations.public_registry import (
 )
 
 from ..display_words import as_members
-from ..figured import Figure
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
-from ..moments import Span, moment, when
+from ..moments import Age, moment, when
 from ..projection import projection_scope, read_once
 from ..standards import Check, Examples
 from ..tone import Phrase, Tone
@@ -95,9 +93,7 @@ def up_for(status: str, started_at: object, *, running: bool) -> str:
     started = moment(str(started_at or ""))
     if started is None or not running:
         return uptime_of(status)
-    up = timezone.now() - started
-    # Under a minute, a length of time reads "0 minutes".
-    return Figure("Just started" if up < timedelta(minutes=1) else f"Up {Span(up)}", up.total_seconds())
+    return Age("up", started)
 
 
 def started_at(machine: str, container: str) -> str:

@@ -505,6 +505,23 @@ class ClockTests(SimpleTestCase):
         )
         self.assertEqual(self._held(lambda: derivations.since(old))[1], old + timedelta(hours=8))
 
+    def test_a_stored_age_is_worded_as_of_its_reading_and_holds_only_text_made_from_it(self):
+        import pickle
+
+        from ..moments import when
+
+        seen = MOMENT - timedelta(minutes=5, seconds=20)
+        kept, until = self._held(lambda: (when(seen),))
+
+        # Kept as a value, the age holds nothing, and reads as of the moment it is read back.
+        self.assertIsNone(until)
+        with frozen(MOMENT + timedelta(hours=2)):
+            self.assertEqual(pickle.loads(pickle.dumps(kept)), ("2\xa0hours ago",))
+        # Written into other text, its words are fixed there, which holds until they change.
+        self.assertEqual(
+            self._held(lambda: f"Seen {when(seen)}"), ("Seen 5\xa0minutes ago", seen + timedelta(minutes=6))
+        )
+
     def test_today_holds_until_local_midnight(self):
         day, until = self._held(derivations.today)
 
