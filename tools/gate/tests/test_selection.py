@@ -32,7 +32,7 @@ class ReaderSelectionTests(SimpleTestCase):
                 self.assertEqual(labels, ["tests.test_example"])
 
             with (
-                patch.object(selection.ran, "recorded", return_value=None),
+                patch.object(selection.ran, "recorded", return_value=selection.ran.Found(None, "none kept")),
                 patch.object(selection, "at_base", return_value={str(shared): "def fixture(): return 1"}),
             ):
                 labels, _ = selection.selection([str(shared)], [], [shared, other], "HEAD")
@@ -258,7 +258,7 @@ RAN = {
 
 
 def kept_record(folder: Path, ran: dict[str, dict[str, set[int]]]):
-    """The record of a coverage run of NAMED that ran ``ran`` (test -> file -> lines), as fast:map keeps it."""
+    """The record of a coverage run of NAMED that ran ``ran`` (test -> file -> lines), as CI keeps it."""
 
     from coverage import CoverageData
 
@@ -305,7 +305,11 @@ class StaleRecordTests(SimpleTestCase):
                 # The base passed with the page as it is now; only the edit to limits is the change.
                 base = {"example/limits.py": limits, "example/page.py": since}
                 with (
-                    patch.object(selection.ran, "recorded", return_value=kept_record(root / "record", RAN)),
+                    patch.object(
+                        selection.ran,
+                        "recorded",
+                        return_value=selection.ran.Found(kept_record(root / "record", RAN), "kept"),
+                    ),
                     patch.object(
                         selection, "at_base", side_effect=lambda ref, paths, base=base: {p: base[p] for p in paths}
                     ),

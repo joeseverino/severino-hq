@@ -289,8 +289,8 @@ class CompositionRemoteRunner(RemoteTestRunner):
 
 
 def measuring(module: str) -> None:
-    """Under coverage with a core that keeps contexts (``mise run fast:map``'s), what runs from here on is
-    kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
+    """Under coverage with a core that keeps contexts (CI's suite run, mise-tasks/test/suite), what runs from
+    here on is kept under the test module's name: tools/gate/ran.py reads which tests ran which lines by it."""
 
     # Imported only by a run under coverage, which the image never makes.
     coverage = sys.modules.get("coverage")

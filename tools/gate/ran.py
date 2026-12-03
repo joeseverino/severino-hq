@@ -1,11 +1,13 @@
 """What each test module ran: the record fast selects tests from (docs/Development.md, What `fast` runs).
 
-A run of the suite under coverage.py keeps each line it runs under the test module running then (a dynamic
-context, switched as each class sets up: hq/platform/core/run_report.py ``measuring``). The record keeps,
-for each function body a test ran a line of, its module, its name and its fingerprint then (names.py
-``fingerprint``), pytest-testmon's model: a body whose fingerprint differs in the tree now, or that is gone,
-selects the tests that ran it, so the record answers on any tree. It is kept under the repository's common
-git directory, so every worktree reads the one record.
+CI's suite runs under coverage.py's C tracer, which keeps each line it runs under the test module running
+then (a dynamic context, switched as each class sets up: hq/platform/core/run_report.py ``measuring``). The
+record keeps, for each function body a test ran a line of, its module, its name and its fingerprint then
+(names.py ``fingerprint``), pytest-testmon's model: a body whose fingerprint differs in the tree now, or
+that is gone, selects the tests that ran it, so the record answers on any tree. CI keeps it as an artifact
+named by the tree it ran on (mise-tasks/test/suite), the way testmon's data file is shared from CI; fast
+fetches the one of the newest commit at or before its fork from the branch it lands on, keeping it under
+the repository's common git directory, so every worktree reads one download.
 """
 
 from __future__ import annotations
@@ -13,21 +15,31 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import shutil
+import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import NamedTuple
 
 from coverage import CoverageData
 
 from tools.gate import chain
+from tools.gate.landing import landing
 from tools.gate.names import Statement, at_base, fingerprint, functions, module_name
 from tools.gate.tree import working_tree
 
-# Where the record is kept, under the common git directory.
-RECORD = ("severino", "test-map.json")
-# The task that records it.
-TASK = "fast:map"
+# The artifact CI's suite keeps the record in, named by the tree the suite ran on.
+ARTIFACT = "test-record-{}"
+# Where fetched records are kept, under the common git directory, each named by its tree.
+RECORDS = "test-records"
+# How many fetched records are kept there, the newest fetched.
+KEPT = 8
+# How many commits back from the fork a record is looked for: a commit whose pull request left Test out
+# (a change to docs alone) has none.
+REACH = 10
+# How long GitHub has to answer each ask before the run goes on without it.
+GITHUB_WAIT = 20
 
 
 class Record:
@@ -96,50 +108,117 @@ def recorded_from(measured: CoverageData, texts: Mapping[str, str]) -> dict:
     return {"tests": tests, "bodies": bodies}
 
 
+class Found(NamedTuple):
+    """The record fast selects by, and where it came from, or why there is none."""
+
+    record: Record | None
+    said: str
+
+
+def recorded(base: str, root: Path = chain.ROOT) -> Found:
+    """The record CI kept for the newest commit within REACH back on first-parent history from where
+    ``base`` forks from the branch it lands on, fetched once for every worktree. A commit kept here is read
+    without asking GitHub; once GitHub fails to answer, only those are."""
+
+    folder = kept(root)
+    start = fork(base, root)
+    trees = chain.answered("log", "--first-parent", f"--max-count={REACH}", "--format=%T", start, root=root)
+    asking: str | None = None
+    for back, tree in enumerate(trees):
+        path = folder / f"{tree}.json"
+        if not path.is_file() and asking is None:
+            asking = fetch(tree, path, root)
+        if path.is_file():
+            return Found(Record(path), f"the record CI kept of tree {tree[:9]}, {back} back from {start[:9]}")
+    if asking:
+        return Found(None, asking)
+    return Found(None, f"CI kept none for the {len(trees)} commits back from {start[:9]}")
+
+
 def kept(root: Path = chain.ROOT) -> Path:
-    return chain.passes(root).parent.joinpath(*RECORD[1:])
+    """The folder of the records fetched from CI."""
+
+    return chain.passes(root).parent / RECORDS
 
 
-def recorded(root: Path = chain.ROOT) -> Record | None:
-    """The record, when one is kept."""
+def fork(base: str, root: Path) -> str:
+    """Where ``base`` forks from the branch the checkout lands on, or else from the default branch: the
+    commits CI ran on."""
 
-    return Record(path) if (path := kept(root)).is_file() else None
+    lands = landing(root)
+    for ref in (*([lands.ref] if lands else []), *chain.RELEASED):
+        if found := chain.answered("merge-base", base, ref, root=root):
+            return found[0]
+    return base
 
 
-def said(record: Record | None, described: int = 0, tests: int = 0) -> str:
+def fetch(tree: str, path: Path, root: Path) -> str | None:
+    """Keep at ``path`` the record CI kept of ``tree``, when it kept one. None unless GitHub failed to
+    answer, which is said in words. Only a run of this repository's own branches counts: a fork's pull
+    request runs no less than its own code."""
+
+    def gh(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["gh", *args], cwd=root, capture_output=True, text=True, timeout=GITHUB_WAIT, check=False)
+
+    name = ARTIFACT.format(tree)
+    endpoint = "repos/{owner}/{repo}/actions/artifacts"
+    try:
+        listed = gh("api", "--method", "GET", endpoint, "-f", f"name={name}", "-f", "per_page=10")
+        if listed.returncode:
+            return failed(listed)
+        runs = [
+            artifact["workflow_run"]
+            for artifact in json.loads(listed.stdout).get("artifacts", [])
+            if not artifact.get("expired")
+            and artifact["workflow_run"].get("head_repository_id") == artifact["workflow_run"].get("repository_id")
+        ]
+        if not runs:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+            got = gh("run", "download", str(runs[0]["id"]), "--name", name, "--dir", folder)
+            if got.returncode:
+                return failed(got)
+            # Renamed in place, so a worktree reading it at once reads all of it or none.
+            Path(folder, "record.json").replace(path)
+    except OSError, subprocess.TimeoutExpired:
+        return "GitHub did not answer"
+    for old in sorted(path.parent.glob("*.json"), key=lambda each: each.stat().st_mtime)[:-KEPT]:
+        old.unlink(missing_ok=True)
+    return None
+
+
+def failed(done: subprocess.CompletedProcess[str]) -> str:
+    return f"GitHub did not answer: {(done.stderr.strip().splitlines() or ['gh failed'])[-1]}"
+
+
+def said(found: Found, described: int = 0, tests: int = 0) -> str:
     """What fast's line on its selection says of the record it selected by."""
 
-    if record is None:
-        return f"no record of what each test ran, so the reach is read from the source alone: `mise run {TASK}`"
+    if found.record is None:
+        return f"no record of what each test ran ({found.said}), so the reach is read from the source alone"
     return (
-        f"selected by the record of what each test ran, which describes {described}/{tests} test modules; the"
-        f" rest, new or having run a body changed since, take the reach read from the source"
-        f" (`mise run {TASK}` renews it)"
+        f"selected by {found.said}, which describes {described}/{tests} test modules; the rest, new or having"
+        f" run a body changed since, take the reach read from the source"
     )
-
-
-def keep(record: Path, root: Path = chain.ROOT) -> None:
-    """Keep the file ``record`` as the record, in place of the one before it."""
-
-    # One the second machine sent back comes from a temporary folder, which may be another disk.
-    shutil.move(record, kept(root))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tree", action="store_true", help="print the tree of the checkout as its files stand")
-    parser.add_argument("--keep", nargs=2, metavar=("DATA", "TREE"), help="keep the record of DATA, run on TREE")
+    parser.add_argument(
+        "--write", nargs=3, metavar=("DATA", "TREE", "OUT"), help="write to OUT the record of DATA, run on TREE"
+    )
     asked = parser.parse_args()
     if asked.tree:
         print(working_tree(chain.ROOT))
-    elif asked.keep:
-        data, tree = Path(asked.keep[0]), asked.keep[1]
+    elif asked.write:
+        data, tree, out = Path(asked.write[0]), asked.write[1], Path(asked.write[2])
         measured = CoverageData(str(data))
         measured.read()
         record = recorded_from(measured, at_base(tree, sorted(measured.measured_files())))
-        written = data.with_name("record.json")
-        written.write_text(json.dumps(record), encoding="utf-8")
-        keep(written)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(record), encoding="utf-8")
         print(f"recorded what {len(set(record['tests']) - {''})} test modules ran, on tree {tree[:9]}")
     return 0
 

@@ -396,13 +396,17 @@ The tests it selects are:
   read the changed files are still selected. Editing a shared test fixture
   or base class in a module another imports takes the regular path below;
 - the test modules that ran a function body the change reaches, as the
-  record of what each test ran says. `mise run fast:map` makes it: the suite
-  fast runs, under coverage.py's C tracer, each class's lines kept under its
+  record of what each test ran says. CI's suite makes it on every run of the
+  Test job: under coverage.py's C tracer, each class's lines kept under its
   module's name (a dynamic context), read into the function bodies each test
   module ran, each by its module, its name and a fingerprint of its body as
-  it ran, kept under the common git directory for every worktree
-  (`tools/gate/ran.py`). Run it when fast's line says the record
-  describes few of the test modules. A
+  it ran, and kept as the artifact `test-record-<tree>`, named by the tree
+  the suite ran on. fast fetches the one of the newest commit within ten
+  back on first-parent history from where its base forks from the branch it
+  lands on, through `gh`, and keeps it under the common git directory for
+  every worktree (`tools/gate/ran.py`), the way pytest-testmon's data file is
+  shared from CI. Where GitHub does not answer and none is kept, fast's line
+  says so and the run takes the reach read from the source. A
   change reaches the bodies it edits, and the bodies and the top-level
   definitions (a function's defaults and decorators, a class's body, a
   constant, an import) that refer to a definition it edits as its module
@@ -980,7 +984,7 @@ made no progress ([Policy, fonts and stalls](#policy-fonts-and-stalls)). A measu
 ### Gates on a second machine
 
 A second machine you reach over SSH can take the gates a person types:
-`fast`, `fast:map`, `test` (the composed suite and `--at` included),
+`fast`, `test` (the composed suite and `--at` included),
 `dev:look`, `browser` and `perf`. One setting in the repository's git config, which every
 worktree shares however it was made, turns it on:
 
@@ -1071,8 +1075,7 @@ How a run goes (`tools/gate/remote.py`, and `tools/gate/remote-host.sh` there):
    (`runs.RUN`), since runs sent at once shoot in worktrees of their own
    there and land in this checkout's one `var/look/`.
    A pass fast recorded there is recorded here only then, its file naming the
-   machine it ran on, and so is the record of what each test ran that
-   `fast:map` kept there.
+   machine it ran on.
 
 One SSH connection carries every step (`ControlMaster`), with no agent or
 display forwarded. The machine needs mise, `flock` (util-linux), a `python3`

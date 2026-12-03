@@ -132,16 +132,14 @@ case "$step" in
             git diff --name-status "$sent" "$left"
             [ "$status" -ne 0 ] || status=1
         fi
-        # What the run wrote, and fast's pass of the tree and the record
-        # fast:map kept, while the worktree is still this run's.
+        # What the run wrote, and fast's pass of the tree, while the worktree
+        # is still this run's.
         severino="$(git rev-parse --path-format=absolute --git-common-dir)/severino"
         rm -rf var/back
-        for kept in "fast-passes/$sent" test-map.json; do
-            if [ -n "$(find "$severino/$kept" -newer var/remote-stamp 2>/dev/null)" ]; then
-                mkdir -p "$(dirname "var/back/$kept")"
-                cp "$severino/$kept" "var/back/$kept"
-            fi
-        done
+        if [ -n "$(find "$severino/fast-passes/$sent" -newer var/remote-stamp 2>/dev/null)" ]; then
+            mkdir -p var/back/fast-passes
+            cp "$severino/fast-passes/$sent" "var/back/fast-passes/$sent"
+        fi
         find var/gate var/look var/perf var/back -type f -newer var/remote-stamp >var/remote-written 2>/dev/null || true
         tar -cf "$gates/back/$id.tar" -T var/remote-written || status=$((status ? status : 1))
         exit "$status"
