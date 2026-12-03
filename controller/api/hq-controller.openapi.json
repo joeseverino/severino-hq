@@ -8020,6 +8020,9 @@
             "$ref": "#/components/schemas/StatedText"
           },
           {
+            "type": "integer"
+          },
+          {
             "type": "number"
           },
           {

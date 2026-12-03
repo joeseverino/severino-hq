@@ -69,7 +69,7 @@ type StatedMachine = Annotated[
 ]
 type StatedKind = Annotated[str, Field(max_length=100, description="A kind of reading, by its name.")]
 type StatedValue = Annotated[
-    StatedText | float | bool | list[StatedValue] | dict[StatedText, StatedValue] | None,
+    StatedText | int | float | bool | list[StatedValue] | dict[StatedText, StatedValue] | None,
     Field(description="A value in a stated record, at any depth.", json_schema_extra={"x-go-type": "any"}),
 ]
 type StatedRecord = Annotated[
