@@ -319,3 +319,17 @@ class StaleRecordTests(SimpleTestCase):
 
                 expected = {"example.tests.test_registry"} | {f"example.tests.test_{test}" for test in reached}
                 self.assertEqual(names.keys() & TESTS, expected)
+
+    def test_a_docstring_written_into_a_body_since_the_record_leaves_the_tests_that_ran_it_described(self):
+        from tools.gate.names import outline
+
+        page = NAMED["example/page.py"].replace("def get(self):\n", 'def get(self):\n        """The page."""\n')
+        modules = frozenset(selection.module_name(Path(path)) for path in NAMED)
+        now = {
+            selection.module_name(Path(p)): outline(ast.parse(page if p == "example/page.py" else t), Path(p), modules)
+            for p, t in NAMED.items()
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            record = kept_record(Path(folder), RAN)
+
+        self.assertEqual(record.changed(now), set())

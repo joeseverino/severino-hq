@@ -425,7 +425,8 @@ The tests it selects are:
   holds it (`COUNTS = (unread,)`), up to a statement that calls one as its
   module loads or a cache, which reach all that refers to them. The edit is
   read from the changed modules' text at the base, and a comment or the
-  module's docstring changes nothing. A change
+  module's docstring changes nothing. A function's docstring is set as its
+  definition loads, so it is no part of the body's fingerprint. A change
   with no Python module, migration or task definition starts from the files
   its readers name and the routes they render, so it skips the coverage record. The
   references are read from the source: a name an import binds, an attribute
