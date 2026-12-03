@@ -1,27 +1,19 @@
-"""What a held request is about, and the baseline a person compares it to.
+"""What a held request is about, and how a handler declares the baseline a
+person compares it to and the words its card reads.
 
-Shared by holding a call and approving it, whose fingerprints must match, and
-by a page drawing a held request, which asks whether it still measures as it
-did when it was asked (``moved``), so no page offers an approval the press
-would settle stale.
+The declarations alone, apart from ``approvals``, which measures a request and
+decides it, so a handler, a policy and a card read them without loading the
+gate.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ApprovalRequest, ManagedResource
 from hq.platform.core.digests import digest
-lazy from hq.domains.control_plane.providers import observed_spec
 
-from .contracts import Effect
-from .record_errors import RecordNotFound
-from .security import internal_principal
-lazy from . import resources
-lazy from .command_targets import item_name
-lazy from .integration_specs import capability_fields
-lazy from .resource_refusals import UnsupportedResourceOperation
-lazy from .resources import InvalidResourceInput
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ApprovalRequest
 
 DECLARATIONS = "infrastructure"
 
@@ -53,24 +45,6 @@ def fingerprint(capability: str, target: Any, payload: dict[str, Any], baseline:
             "baseline": baseline,
         }
     )
-
-
-def baseline_of(resource: ManagedResource) -> dict[str, Any]:
-    """The declaration as it stands, in the three terms a change moves, and the
-    live record as the spec it reproduces, which an apply is compared against.
-
-    The generation is in here deliberately. Two declarations can carry the same
-    spec with different histories, and an approval of "apply what is declared"
-    is an approval of the revision that was declared when it was asked for. The
-    live record is its spec alone: every sweep rewrites the rest of what it read.
-    """
-
-    return {
-        "spec": resource.spec,
-        "enabled": resource.enabled,
-        "generation": resource.generation,
-        "observed": observed_spec(resource) or {},
-    }
 
 
 # Where ``measured_by`` puts a handler's own reading of what it acts on, and
@@ -112,6 +86,12 @@ def measured_by[Handler: Callable[..., Any]](
         return handler
 
     return declare
+
+
+def subject_by(spec) -> Callable[[Any, Any], ApprovalSubject | None] | None:
+    """The handler's own reading of what a held call is about, when it declares one."""
+
+    return getattr(spec.handler, _MEASURED, None)
 
 
 def shown_by(spec) -> Callable[[ApprovalRequest], Any] | None:
@@ -175,70 +155,3 @@ def waits(spec) -> Callable[[Any], bool] | None:
     # Read from the handler's own attributes, so a stand-in that answers every
     # name (a mock) declares nothing.
     return vars(spec.handler).get(_WAITS) if hasattr(spec.handler, "__dict__") else None
-
-
-def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
-    """What a held call is about, and its baseline. Shared by hold and approve,
-    whose fingerprints must match. None for a read or a missing target.
-    """
-
-    # Reads never wait for anybody: an effect added later is held unless it says it changes nothing.
-    if not spec.effect.changes:
-        return None
-    if (measured := getattr(spec.handler, _MEASURED, None)) is not None:
-        return measured(command, target)
-    if spec.subject_resource == DECLARATIONS:
-        return _declaration_subject(command, target)
-    return _record_subject(spec, target)
-
-
-def moved(held: ApprovalRequest, spec, command: Any) -> bool:
-    """Whether what ``held`` acts on no longer measures as it did when it was
-    asked, so approving it would apply something other than its card shows:
-    the press settles it stale (``approvals._apply``), and no page offers its
-    approval (``approvals.refusals``)."""
-
-    target = held.target or None
-    current = approval_subject(spec, command, target)
-    baseline = current.baseline if current is not None else {}
-    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint
-
-
-def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:
-    if target is not None:
-        resource = ManagedResource.objects.filter(key=str(target)).first()
-        if resource is None:
-            return None
-        return ApprovalSubject(resource.kind, resource.key, baseline_of(resource))
-    # No target means a declaration being brought into existence, and the kind
-    # it will have is in the command.
-    return ApprovalSubject(str(getattr(command, "kind", "")), str(getattr(command, "key", "")), {})
-
-
-def _record_subject(spec, target: Any) -> ApprovalSubject | None:
-    """A record's baseline is its canonical read, taken internally: it is shown
-    to the person deciding, never returned to the caller.
-    """
-
-    kind = spec.subject_resource or spec.name
-    if target is None or not spec.subject_resource:
-        return ApprovalSubject(kind, "" if target is None else str(target), {})
-    try:
-        baseline = resources.get_resource(
-            spec.subject_resource,
-            target,
-            principal=internal_principal("approval-baseline"),
-            strict=False,
-        )
-    except RecordNotFound:
-        return None
-    except UnsupportedResourceOperation, InvalidResourceInput:
-        # No canonical read: still holdable, but staleness cannot be detected.
-        baseline = {}
-    if baseline and spec.effect is not Effect.DESTRUCTIVE:
-        # A change shows the fields it sends, as they are now, and the record's
-        # name; the rest of a read (a last push, open pulls) moves with sweeps.
-        read = baseline.get("resource", baseline)
-        sent = {key: baseline[key] for key in capability_fields(spec) if key in baseline}
-        baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
-    return ApprovalSubject(kind, str(target), baseline)

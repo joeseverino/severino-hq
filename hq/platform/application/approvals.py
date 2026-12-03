@@ -19,13 +19,14 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from pydantic import ValidationError as PydanticValidationError
 
-from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest
+from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
 from hq.platform.core.attribution import own_operation
+lazy from hq.domains.control_plane.providers import observed_spec
 lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
-from .approval_subjects import approval_subject, fingerprint, moved
+from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
 from .derivations import holds_until
@@ -45,11 +46,15 @@ from .security import (
 )
 from .titled import Titled
 from .workflow_contracts import ActionLink
-lazy from . import agent_access, capabilities, roles
+lazy from . import agent_access, capabilities, resources, roles
 lazy from .action_links import command_action
 lazy from .approval_review import asked, ends
 lazy from .capabilities import execute_approved, validate_command
+lazy from .command_targets import item_name
 lazy from .held_answer import ApprovalWithdrawn
+lazy from .integration_specs import capability_fields
+lazy from .resource_refusals import UnsupportedResourceOperation
+lazy from .resources import InvalidResourceInput
 lazy from .roles import Role
 lazy from .ui import counted
 
@@ -796,3 +801,88 @@ def awaiting_ids() -> tuple[str, ...]:
     """pending(), as audit object ids."""
 
     return tuple(str(held.pk) for held in pending(principal=internal_principal("approvals"), limit=None))
+
+
+def baseline_of(resource: ManagedResource) -> dict[str, Any]:
+    """The declaration as it stands, in the three terms a change moves, and the
+    live record as the spec it reproduces, which an apply is compared against.
+
+    The generation is in here deliberately. Two declarations can carry the same
+    spec with different histories, and an approval of "apply what is declared"
+    is an approval of the revision that was declared when it was asked for. The
+    live record is its spec alone: every sweep rewrites the rest of what it read.
+    """
+
+    return {
+        "spec": resource.spec,
+        "enabled": resource.enabled,
+        "generation": resource.generation,
+        "observed": observed_spec(resource) or {},
+    }
+
+
+def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
+    """What a held call is about, and its baseline. Shared by hold and approve,
+    whose fingerprints must match. None for a read or a missing target.
+    """
+
+    # Reads never wait for anybody: an effect added later is held unless it says it changes nothing.
+    if not spec.effect.changes:
+        return None
+    if (measured := subject_by(spec)) is not None:
+        return measured(command, target)
+    if spec.subject_resource == DECLARATIONS:
+        return _declaration_subject(command, target)
+    return _record_subject(spec, target)
+
+
+def moved(held: ApprovalRequest, spec, command: Any) -> bool:
+    """Whether what ``held`` acts on no longer measures as it did when it was
+    asked, so approving it would apply something other than its card shows:
+    the press settles it stale (``_apply``), and no page offers its
+    approval (``offers``)."""
+
+    target = held.target or None
+    current = approval_subject(spec, command, target)
+    baseline = current.baseline if current is not None else {}
+    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint
+
+
+def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:
+    if target is not None:
+        resource = ManagedResource.objects.filter(key=str(target)).first()
+        if resource is None:
+            return None
+        return ApprovalSubject(resource.kind, resource.key, baseline_of(resource))
+    # No target means a declaration being brought into existence, and the kind
+    # it will have is in the command.
+    return ApprovalSubject(str(getattr(command, "kind", "")), str(getattr(command, "key", "")), {})
+
+
+def _record_subject(spec, target: Any) -> ApprovalSubject | None:
+    """A record's baseline is its canonical read, taken internally: it is shown
+    to the person deciding, never returned to the caller.
+    """
+
+    kind = spec.subject_resource or spec.name
+    if target is None or not spec.subject_resource:
+        return ApprovalSubject(kind, "" if target is None else str(target), {})
+    try:
+        baseline = resources.get_resource(
+            spec.subject_resource,
+            target,
+            principal=internal_principal("approval-baseline"),
+            strict=False,
+        )
+    except RecordNotFound:
+        return None
+    except UnsupportedResourceOperation, InvalidResourceInput:
+        # No canonical read: still holdable, but staleness cannot be detected.
+        baseline = {}
+    if baseline and spec.effect is not Effect.DESTRUCTIVE:
+        # A change shows the fields it sends, as they are now, and the record's
+        # name; the rest of a read (a last push, open pulls) moves with sweeps.
+        read = baseline.get("resource", baseline)
+        sent = {key: baseline[key] for key in capability_fields(spec) if key in baseline}
+        baseline = {"name": item_name(read) if isinstance(read, dict) else "", **sent}
+    return ApprovalSubject(kind, str(target), baseline)
