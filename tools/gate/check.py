@@ -7,21 +7,19 @@ keeps its verdict: docs/Development.md, What `check` runs.
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.gate.verdict import Gate, Step, run
+from tools.pipeline.ci_timings import API, CI, Job, Typical, job
 from tools.task import RefError, git, usage
 
 ROOT = Path(__file__).resolve().parents[2]
 
-CI = ".github/workflows/ci.yml"
 COMPOSE = ".github/workflows/compose.yml"
 DEPLOY = ".github/workflows/deploy.yml"
 # Deploy waits for an approval this gate comes before.
@@ -43,6 +41,8 @@ HOST = ["mise", "run", "check:host"]
 class Summary:
     name: str
     rows: list[tuple[str, Step]] = field(default_factory=list)
+    # Said beside the verdict, which they leave as it is.
+    notes: list[str] = field(default_factory=list)
 
     def add(self, status: str, step: Step) -> None:
         step.ok = status == "passed"
@@ -62,18 +62,6 @@ def gh(*args: str) -> str:
     return subprocess.run(["gh", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-class API:
-    """GitHub's REST API, read through gh as its own login."""
-
-    def __init__(self, call: Callable[[list[str]], str] = lambda args: gh(*args)):
-        self._call = call
-
-    def pages(self, path: str, key: str | None = None) -> list:
-        """Every item of a listing, from every page."""
-        pages = json.loads(self._call(["api", "--paginate", "--slurp", path]))
-        return [item for page in pages for item in (page[key] if key else page)]
-
-
 class GitHub:
     """What GitHub ran on one commit, read until all of it has finished."""
 
@@ -82,6 +70,8 @@ class GitHub:
         self.api = API()
         self.runs: list[dict] = []
         self.checks: list[dict] = []
+        self.timed: dict[str, Job] = {}
+        self.grown: list[str] = []
 
     def read(self) -> None:
         newest: dict[str, dict] = {}
@@ -156,14 +146,34 @@ class GitHub:
         lines = watched.stderr.strip().splitlines()
         return lines[0] if lines else f"gh exited {watched.returncode}"
 
+    def timings(self) -> Typical:
+        """Each CI job's typical time, and in `grown` each job of this commit's
+        CI run that took well past it. A time load moves fails nothing, so a
+        read GitHub refuses leaves the verdict to the conclusions."""
+
+        ci = self.ci()
+        if ci is None:
+            return Typical({}, {})
+        try:
+            typical = self.api.typical(self.repository, ci["created_at"])
+            # The run's jobs carry the steps a check run lacks, by which a job is judged.
+            self.timed = {item.name: item for item in self.api.jobs(self.repository, ci["id"])}
+        except subprocess.CalledProcessError as error:
+            print(f"  typical job times could not be read: {(error.stderr or str(error)).strip()}")
+            return Typical({}, {})
+        self.grown = [line for item in self.timed.values() if (line := typical.grown(item))]
+        return typical
+
     def passed(self) -> bool:
         # CI concludes success only when its verdict job (Ready, or Release on main)
         # passed, and on main the Compose it starts must pass too.
         ok = True
+        typical = self.timings()
         for item in self.runs:
             print(f"  {item.get('conclusion') or '-'}  {item['path']} ({item['event']}, run {item['id']})")
         for item in self.checks:
-            print(f"  {item.get('conclusion') or '-'}  {item['name']}")
+            took = self.timed.get(item["name"]) or job(item)
+            print(f"  {item.get('conclusion') or '-'}  {item['name']}" + (f"  {typical.beside(took)}" if took else ""))
         if any(
             item.get("conclusion") != "success"
             if item["path"] in (CI, COMPOSE)
@@ -193,7 +203,7 @@ def checked_commit() -> str:
     return upstream if git("rev-parse", "HEAD^{tree}") == git("rev-parse", f"{upstream}^{{tree}}") else ""
 
 
-def github_gates() -> bool:
+def github_gates(notes: list[str]) -> bool:
     sha = checked_commit()
     if not sha:
         print(
@@ -207,10 +217,14 @@ def github_gates() -> bool:
     github = GitHub(sha, repository)
     deadline = time.monotonic() + int(os.environ.get("CHECK_REMOTE_TIMEOUT", "3600"))
     try:
-        return github.settle(deadline, int(os.environ.get("CHECK_REMOTE_POLL", "30"))) and github.passed()
+        if not github.settle(deadline, int(os.environ.get("CHECK_REMOTE_POLL", "30"))):
+            return False
+        ok = github.passed()
     except subprocess.CalledProcessError as error:
         print(f"GitHub could not be read: {error.stderr or error}", file=sys.stderr)
         return False
+    notes.extend(f"grown: {line}" for line in github.grown)
+    return ok
 
 
 def main() -> int:
@@ -227,7 +241,7 @@ def main() -> int:
             summary.add("passed", Step(f"committed tree at {head}"))
 
     if asked.switch("remote"):
-        summary.check("every GitHub check on this commit", github_gates)
+        summary.check("every GitHub check on this commit", lambda: github_gates(summary.notes))
     else:
         summary.command("every gate CI runs", GATES)
     if not release:
@@ -258,6 +272,8 @@ def report(summary: Summary, gate: Gate, passed: str = "", failed: str = "") -> 
     print(f"\n[{summary.name}] summary")
     for status, step in summary.rows:
         print(f"  {status:<8} {step.label}")
+    for note in summary.notes:
+        print(f"  {'note':<8} {note}")
     failures = [step for status, step in summary.rows if status == "FAILED"]
     if failures:
         gate.close(failures, failed=failed)

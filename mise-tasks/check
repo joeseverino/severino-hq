@@ -3,7 +3,7 @@
 #MISE raw=true
 #MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 #USAGE flag "--release" help="Then the deploy host, read-only, on the committed HEAD: exit 0 means ready to release (the composed suite is the pull request's Composition job's)"
-#USAGE flag "--remote" help="Read every check GitHub ran on this commit instead of running the gates here; the commit must be pushed"
+#USAGE flag "--remote" help="Read every check GitHub ran on this commit instead of running the gates here, each with its time beside its typical time on recent pull requests, and note a CI job that took well past it; the commit must be pushed"
 #USAGE flag "--skip-host" help="A release run without the deploy host, exiting 2: not a verdict on the release"
 
 # The verdict is tools/gate/check.py's. It holds no heavy turn of its own:
