@@ -649,6 +649,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _any_failed,
         gathered=True,
+        # A failed unit's record reports the same failure (its ``failure``),
+        # which this says with why and how to start it again.
+        subsumes=("reporting-a-fault",),
         operator_action="Read the job's log on the machine, fix what it names, then start it again.",
         no_help_reason=cannot_run_commands(),
         bars={

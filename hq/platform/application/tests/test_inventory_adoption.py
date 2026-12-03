@@ -493,6 +493,27 @@ class HQsOwnUnitsAreTheInstalledSetTests(TestCase):
         self.assertEqual(self.units(), {"example-job.service"})
         self.assertEqual(result["retired"], [timer.key])
 
+    def test_a_unit_of_any_type_that_failed_reads_failed_until_it_runs_again(self):
+        from ..findings.derived import findings
+        from ..infrastructure import ResourceState, resource_health
+
+        names = ("example-ring.path", "example-job.timer", "example-job.service", "example-unit.socket")
+        failed = {"active": "failed", "sub": "failed", "result": "unit-start-limit-hit"}
+
+        def health():
+            return {
+                r.spec["unit"]: resource_health(r)["state"] for r in ManagedResource.objects.filter(kind="host.unit")
+            }
+
+        self.sweep(*(a_unit(name, **failed) for name in names))
+        self.assertEqual(health(), dict.fromkeys(names, ResourceState.DEGRADED))
+        # Said once, by the rule that says why and how to start it again.
+        rules = [finding["rule"] for finding in findings(principal=cli_principal())["findings"]]
+        self.assertEqual((rules.count("unit-failed"), rules.count("reporting-a-fault")), (1, 0))
+
+        self.sweep(*(a_unit(name) for name in names))
+        self.assertEqual(health(), dict.fromkeys(names, ResourceState.HEALTHY))
+
 
 class ADeclarationCanAlwaysBeGotRidOfTests(TestCase):
     """Removing a declaration must not depend on HQ being able to delete the

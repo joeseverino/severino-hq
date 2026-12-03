@@ -21,7 +21,14 @@ lazy from django.utils.text import get_text_list
 
 from hq.domains.control_plane.models import ManagedResource, NotManaged, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
-from hq.domains.control_plane.providers import PROVIDERS, observation, record_spec, registry_label, service_facets
+from hq.domains.control_plane.providers import (
+    PROVIDERS,
+    observation,
+    record_spec,
+    registry_label,
+    reported_asks,
+    service_facets,
+)
 lazy from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS, connection_credential
 
 from .answer_fields import CallMessage
@@ -297,7 +304,7 @@ _seal, live_read = sealer(Live, LiveRead)
 
 
 def _live(kind: str, spec: dict[str, Any]) -> Live:
-    return _seal(LiveRead(kind, deepcopy(spec)))
+    return _seal(LiveRead(kind, deepcopy({**spec, **reported_asks(kind)})))
 
 
 def keeping(live: Live, declared: dict[str, Any]) -> Live:

@@ -176,6 +176,16 @@ def read_record[T](kind: str, record: Mapping[str, Any], read: Callable[[dict[st
     return None if spec is None else read_spec(kind, spec, read)
 
 
+def reported_asks(kind: str) -> dict[str, Any]:
+    """What every declaration of ``kind`` asks of its reported fields
+    (``ProviderSpec.reported_fields``): each one's default, since what is
+    there is the thing's own account and never a setting anyone writes down."""
+
+    provider = PROVIDERS[kind]
+    fields = provider.spec_type.model_fields
+    return {name: fields[name].default for name in provider.reported_fields}
+
+
 def record_spec(kind: str, record: Mapping[str, Any]) -> dict[str, Any] | None:
     """The spec a swept record reproduces (``ProviderSpec.record_spec``), or None."""
 

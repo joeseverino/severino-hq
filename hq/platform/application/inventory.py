@@ -29,6 +29,7 @@ from hq.domains.control_plane.providers import (
     read_spec,
     record_spec,
     registry_label,
+    reported_asks,
 )
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.labels import field_label
@@ -541,7 +542,7 @@ def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> 
     unobservable = PROVIDERS[kind].unobservable_fields
     return tuple(
         (field, value_words(value), value_words(found.get(field, "")))
-        for field, value in declared.items()
+        for field, value in {**declared, **reported_asks(kind)}.items()
         if field in found and field not in unobservable and _text(found.get(field, "")) != _text(value)
     )
 

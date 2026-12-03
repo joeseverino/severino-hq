@@ -1474,7 +1474,10 @@ Each unit HQ's release installs on its machine is a `host.unit` declaration
 (`provider_adapters/host.py`). The set is derived: a sweep takes on each unit
 the `host.unit` reading lists that is not `foreign`, and forgets one the
 reading no longer lists (`ProviderSpec.listed_whole`), so nobody adopts or
-removes one. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
+removes one. A unit of any type that systemd holds as failed reports it in its
+record's `failure` (`ProviderSpec.reported_fields`), so the record has a
+problem from the pass that reads it until one finds it running again, and
+`unit-failed` says it once. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
 Enable. Each is queued like a container's and handed to the same socket. The
 kind acts on its controller's own machine (`ProviderSpec.controller_machine`),
 so no connection's manages switch gates a verb: the socket's checks below do. A

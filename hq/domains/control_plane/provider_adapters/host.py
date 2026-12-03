@@ -8,7 +8,7 @@ controller acts on them through root's unit socket on its own machine
 itself; nothing here starts or enables a unit unasked.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -18,14 +18,29 @@ from ..provider_spec import ProviderModel, ProviderSpec, applies, key_from, lock
 
 
 class HostUnitSpec(ProviderModel):
-    """One unit HQ's release installs, by name: identity and nothing else,
-    since its unit file is the release's and HQ does not edit it."""
+    """One unit HQ's release installs, by name, asked only not to have
+    failed, since its unit file is the release's and HQ does not edit it."""
 
     unit: UnitName = Field(title="Unit", description="The unit's name, as systemd knows it.")
+    failure: Literal[""] = Field(
+        default="",
+        title="Failure",
+        description="How systemd holds the unit failed, with its result. A declaration asks for none.",
+    )
 
 
 def _unit_from_record(record: dict[str, Any]) -> dict[str, Any]:
-    return {"unit": record.get("unit", "")}
+    return {"unit": record.get("unit", ""), "failure": _failure(record)}
+
+
+def _failure(record: dict[str, Any]) -> str:
+    """The unit's own account of its failure: systemd holds a unit of any
+    type that failed as ActiveState failed, and says why in its Result."""
+
+    if record.get("active") != "failed":
+        return ""
+    result = record.get("result") or ""
+    return f"Failed: {result}" if result else "Failed"
 
 
 def _said(fields: dict[str, Any]) -> str:
@@ -57,6 +72,8 @@ UNIT = ProviderSpec(
     # A service of the machine's own, read because systemd restarted it, is
     # not HQ's to act on.
     adopts=lambda record: not record.get("foreign"),
+    # A failed unit is its own report, which nobody changed and no apply mends.
+    reported_fields=("failure",),
     controller_machine=True,
     listed_whole=lambda spec: "",
     sample_record={"unit": "example-job.service", "load": "loaded", "active": "active", "sub": "running"},

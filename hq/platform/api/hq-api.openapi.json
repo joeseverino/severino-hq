@@ -17281,8 +17281,15 @@
       },
       "HostUnitSpec": {
         "additionalProperties": false,
-        "description": "One unit HQ's release installs, by name: identity and nothing else,\nsince its unit file is the release's and HQ does not edit it.",
+        "description": "One unit HQ's release installs, by name, asked only not to have\nfailed, since its unit file is the release's and HQ does not edit it.",
         "properties": {
+          "failure": {
+            "const": "",
+            "default": "",
+            "description": "How systemd holds the unit failed, with its result. A declaration asks for none.",
+            "title": "Failure",
+            "type": "string"
+          },
           "unit": {
             "description": "The unit's name, as systemd knows it.",
             "maxLength": 255,
