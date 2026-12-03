@@ -102,10 +102,10 @@ async def payload_of(action: Action, request: Request) -> Any:
     payload, strikes = struck(payload, declared_names())
     for pointer, what in strikes:
         logger.warning("bridge.secret_struck action=%s at=%s held=%s", action.name, pointer, what)
-    problem = action.refusal(payload)
-    if problem is not None:
-        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
-    return payload
+    try:
+        return action.read(payload)
+    except ValueError as exc:
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, str(exc)) from exc
 
 
 def _refuse_secrets(action: Action, parameters: dict[str, Any]) -> None:

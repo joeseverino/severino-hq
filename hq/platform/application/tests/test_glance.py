@@ -251,7 +251,7 @@ class DashboardGlanceTests(TestCase):
             {**CLEAR, "hours": [{"time": "4 PM", "temperature": "84°"}]},
         ):
             # The bridge's door refuses it before the writer sees it.
-            with self.subTest(reading=reading), self.assertRaisesMessage(AssertionError, "The glance payload"):
+            with self.subTest(reading=reading), self.assertRaisesMessage(ValueError, "The glance payload"):
                 self._weather(reading)
         self.assertIsNone(kept_weather(POINT))
 

@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Any
 
 from django.test import TestCase
+from pydantic_core import to_jsonable_python
 
 from hq.domains.control_plane import bridge_application
 from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
@@ -34,7 +35,7 @@ def _kinds() -> set[str]:
 
 def _recording(ran: list[tuple[str, Any]]):
     def noted(name: str):
-        return lambda parameters, payload: ran.append((name, payload)) or {"ok": True}
+        return lambda parameters, payload: ran.append((name, to_jsonable_python(payload))) or {"ok": True}
 
     return bridge_application.bridge(tuple(replace(action, run=noted(action.name)) for action in ACTIONS))
 

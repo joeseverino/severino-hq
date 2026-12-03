@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Final, NotRequired, TypedDict
 
 from django.db.models import Q
 from django.utils.text import capfirst, get_text_list
-from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, WithJsonSchema, with_config
+from pydantic import AfterValidator, BaseModel, Field, WithJsonSchema, with_config
 from pydantic_core import PydanticCustomError
 
 from hq.domains.control_plane.models import InboundEvent, InboundSource, told_fact
@@ -108,8 +108,6 @@ class InboundBatch(TypedDict):
         ]
     ]
 
-
-BATCHES = TypeAdapter(InboundBatch)
 
 
 def unheard(source: InboundSource) -> WorkerState:

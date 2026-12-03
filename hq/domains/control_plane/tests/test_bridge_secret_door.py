@@ -6,6 +6,7 @@ from typing import Any
 
 from django.test import TestCase
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 
 from hq.domains.control_plane import bridge_application
 from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, EVENTS_ACTIONS
@@ -150,10 +151,10 @@ def _pointer(path: tuple[str | int, ...]) -> str:
 
 
 def _recording(ran: list[tuple[str, Any]]):
-    """The bridge with each action replaced by a note of the payload it was given."""
+    """The bridge with each action replaced by a note of the payload it was given, as JSON."""
 
     def noted(name: str):
-        return lambda parameters, payload: ran.append((name, payload)) or {"ok": True}
+        return lambda parameters, payload: ran.append((name, to_jsonable_python(payload))) or {"ok": True}
 
     return bridge_application.bridge(
         tuple(replace(action, run=noted(action.name)) for action in (*ACTIONS, *EVENTS_ACTIONS))
@@ -186,7 +187,9 @@ class InboundDoorTests(TestCase):
                 self.assertIsNone(DECLARED[action].refusal(payload))
                 answer = _send(action, payload, app)
                 self.assertEqual(answer.status, 200, answer.body)
-        self.assertEqual(ran, list(EXAMPLES.items()))
+        self.assertEqual(
+            ran, [(action, to_jsonable_python(DECLARED[action].read(payload))) for action, payload in EXAMPLES.items()]
+        )
 
     def test_a_secret_in_any_string_of_any_payload_is_struck_where_it_stands(self):
         # The actions where a planted string still conforms, so the action ran
@@ -215,7 +218,6 @@ class InboundDoorTests(TestCase):
                         self.assertEqual(name, action)
                         self.assertNotIn(secret, json.dumps(given))
                         self.assertIn(REDACTED, _at(given, path))
-                        self.assertIsNone(DECLARED[action].refusal(given))
         self.assertEqual(reached, set(EXAMPLES))
 
     def test_a_secret_in_a_query_parameter_is_refused(self):

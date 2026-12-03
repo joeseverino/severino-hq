@@ -4,7 +4,7 @@ and what its playbook stated beside it (``RunStated``)."""
 from enum import StrEnum
 from typing import Annotated, TypedDict
 
-from pydantic import Field, TypeAdapter, with_config
+from pydantic import Field, with_config
 
 
 class Ending(StrEnum):
@@ -113,17 +113,14 @@ type StatedBytes = Annotated[
     ),
 ]
 
-OUTCOMES = TypeAdapter(RunOutcome)
-STATEMENTS = TypeAdapter(RunStated)
-
 # Where an ended run's result holds how it ended (``ended_as``), and what its
 # worker's report left out of its tasks and statements, in a line.
 OUTCOME = "outcome"
 LEFT_OUT = "left_out"
 
 
-def ended_as(ending: Ending, *, task: str = "", host: str = "", message: str = "") -> dict[str, str]:
+def ended_as(ending: Ending, *, task: str = "", host: str = "", message: str = "") -> RunOutcome:
     """A ``RunOutcome``, as a worker reports one and as HQ records its own:
     the task and machine it failed on, and the ending's own words."""
 
-    return {"ending": ending.value, "task": task, "host": host, "message": message}
+    return RunOutcome(ending=ending, task=task, host=host, message=message)

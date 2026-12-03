@@ -17,7 +17,7 @@ from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.text import get_text_list
-from pydantic import Field, TypeAdapter, with_config
+from pydantic import Field, with_config
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
@@ -126,8 +126,6 @@ class RunProgress(TypedDict, total=False):
         ),
     ]
 
-
-PROGRESS = TypeAdapter(RunProgress)
 
 # Where a run's result holds its tasks so far, each a ``RunEvent``: written
 # by its worker's renewals alone (``controller.renew_operation``) and read by

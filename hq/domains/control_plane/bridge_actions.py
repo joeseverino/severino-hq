@@ -218,7 +218,6 @@ def _claim(lane: Lane) -> Run:
 
 def _renew(lane: Lane) -> Run:
     def run(parameters: Parameters, payload: Any) -> Any:
-        # Held to the contract's ``RunProgress`` before it arrives here.
         return renew_operation(
             lane.operation(parameters["operation"]),
             controller_id=parameters["controller-id"],
@@ -350,7 +349,6 @@ def _job(parameters: Parameters, payload: Any) -> Any:
 
 
 def _events(parameters: Parameters, payload: Any) -> Any:
-    # Held to the contract's ``InboundBatch`` before it arrives here.
     del parameters
     return apply_events(payload)
 
@@ -362,10 +360,9 @@ def _schedule(parameters: Parameters, payload: Any) -> Any:
 
 def _report(lane: Lane) -> Run:
     def run(parameters: Parameters, payload: Any) -> Any:
-        # Held to the contract's ``ControllerReport`` before it arrives here.
         return report_operation(
             lane.operation(parameters["operation"]),
-            ControllerReport(**payload),
+            payload,
             controller_id=parameters["controller-id"],
         )
 
@@ -619,13 +616,22 @@ class Action:
     query: type[Query] = Query
     body: Any = None
 
+    def read(self, payload: Any) -> Any:
+        """``payload`` as this action's body, the one value its run receives;
+        a ValueError, in words, when it is not one."""
+
+        try:
+            return _adapter(self.body).validate_json(json.dumps(payload), strict=True)
+        except PydanticError as exc:
+            raise ValueError(pydantic_refusal(f"The {self.name} payload", exc.errors()).message) from exc
+
     def refusal(self, payload: Any) -> str | None:
         """Why ``payload`` is not this action's, in words; None when it is."""
 
         try:
-            _adapter(self.body).validate_json(json.dumps(payload), strict=True)
-        except PydanticError as exc:
-            return pydantic_refusal(f"The {self.name} payload", exc.errors()).message
+            self.read(payload)
+        except ValueError as exc:
+            return str(exc)
         return None
 
 

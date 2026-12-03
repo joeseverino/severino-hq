@@ -27,10 +27,7 @@ _QUIET_CONNECTION = {
 def bridged(action: str, payload: Any, *, controller_id: str = "") -> Any:
     """``payload`` reported as the controller ``controller_id`` sends the bridge's ``action``."""
 
-    problem = DECLARED[action].refusal(payload)
-    if problem is not None:
-        raise AssertionError(problem)
-    return DECLARED[action].run({"controller-id": controller_id}, payload)
+    return DECLARED[action].run({"controller-id": controller_id}, DECLARED[action].read(payload))
 
 
 def connection_record(**members: Any) -> dict[str, Any]:

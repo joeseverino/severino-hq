@@ -44,7 +44,7 @@ from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
-from .run_outcome import LEFT_OUT, OUTCOME, OUTCOMES, STATED_BYTES, STATEMENTS, Ending, RunOutcome, RunStated, ended_as
+from .run_outcome import LEFT_OUT, OUTCOME, STATED_BYTES, Ending, RunOutcome, RunStated, ended_as
 lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
@@ -57,7 +57,7 @@ lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
-lazy from .work_runs import PROGRESS, RUN_EVENTS, run_said
+lazy from .work_runs import RUN_EVENTS, RunEvent, run_said
 
 
 @pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
@@ -592,7 +592,7 @@ def renew_operation(
     *,
     controller_id: str,
     lease_seconds: int = 300,
-    events: list[dict[str, Any]] | None = None,
+    events: list[RunEvent] | None = None,
 ) -> dict[str, Any]:
     """Extend the lease the claimant holds, hold a run's tasks so far, and say whether it may go on.
 
@@ -609,8 +609,6 @@ def renew_operation(
     """
 
     _check_lease(lease_seconds)
-    if events is not None:
-        PROGRESS.validate_python({"events": events})
     if not controller_id:
         raise ValueError("A renewal names the controller making it.")
     now = timezone.now()
@@ -677,7 +675,7 @@ def report_operation(
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
     if run != (report.outcome is not None):
         raise ValueError("A run reports how it ended, and nothing else does.")
-    if run and report.success != (OUTCOMES.validate_python(report.outcome)["ending"] == Ending.SUCCEEDED):
+    if run and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
     if report.stated is not None:
         if not run:
@@ -729,25 +727,23 @@ def _end(operation: OperationRequest, state: str, result: dict[str, Any]) -> Non
     follow(operation)
 
 
-def _hold_stated(operation: OperationRequest, stated: dict[str, Any]) -> None:
-    """Refuse what a run's playbook stated unless it keeps to ``RunStated``
-    and names only the run's own machines.
+def _hold_stated(operation: OperationRequest, stated: RunStated) -> None:
+    """Refuse what a run's playbook stated unless it names only the run's own
+    machines and fits ``StatedBytes``.
 
     So a run states nothing about a machine it was not asked on: a worker,
     even a compromised one, misstates only the machines of the runs it
-    claims. Held here as well as at the bridge's door, so a report built
-    outside a request keeps to the same bounds.
+    claims.
     """
 
-    held = STATEMENTS.validate_python(stated, strict=True)
     hosts = set((operation.input or {}).get("hosts") or ())
-    if (set(held.get("readings", {})) | set(held.get("preview", {}))) - hosts:
+    if (set(stated.get("readings", {})) | set(stated.get("preview", {}))) - hosts:
         raise ValueError("A run states only what it found on the machines it was run on.")
     if _stated_bytes(stated) > STATED_BYTES:
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
 
 
-def _stated_bytes(stated: dict[str, Any]) -> int:
+def _stated_bytes(stated: RunStated) -> int:
     """How many bytes ``stated`` is as ``StatedBytes`` measures it: compact JSON in UTF-8."""
 
     return len(json.dumps(stated, separators=(",", ":"), ensure_ascii=False).encode())

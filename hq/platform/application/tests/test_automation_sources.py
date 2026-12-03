@@ -136,11 +136,11 @@ class ScanTestCase(TestCase):
 
 class ScanDueTests(ScanTestCase):
     def test_a_push_to_the_source_makes_its_scan_due_and_hq_asks_for_it_itself(self):
-        from ..inbound import apply_events
+        from ..report_testing import bridged
 
         self.scanned(CATALOG)
         with patch(DOORBELL, return_value=True), self.captureOnCommitCallbacks(execute=True):
-            apply_events({"source": "worker", "events": [PUSH]})
+            bridged("events", {"source": "worker", "events": [PUSH]})
         self.assertIn(REPOSITORY_KIND, ReadRequest.objects.values_list("kind", flat=True))
 
         self.read("1" * 40)

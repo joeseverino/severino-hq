@@ -53,6 +53,7 @@ from hq.platform.application.security import (
     web_principal,
 )
 from hq.platform.application.tokens import token_principal
+from hq.platform.application.work_runs import RunEvent, TaskOutcome
 from hq.platform.core import bindings
 from hq.platform.core.audit import stamped
 from hq.platform.core.models import UpstreamReading
@@ -539,9 +540,9 @@ class Ended:
 
 def _events(
     host: str, events: tuple[tuple[str, str, str] | tuple[str, str, str, tuple[str, ...]], ...]
-) -> list[dict[str, Any]]:
+) -> list[RunEvent]:
     return [
-        {"host": host, "task": task, "outcome": outcome, "message": said, "warnings": list(warned), "data": ""}
+        RunEvent(host=host, task=task, outcome=TaskOutcome(outcome), message=said, warnings=list(warned), data="")
         for task, outcome, said, warned in ((*each, ())[:4] for each in events)
     ]
 

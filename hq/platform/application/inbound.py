@@ -43,7 +43,7 @@ from hq.domains.control_plane.models import InboundEvent, InboundOutcome, Inboun
 lazy from hq.domains.control_plane.provider_adapters import INBOUND
 
 from . import readings
-from .inbound_events import BATCHES, InboundArrival, arrives_by, channel
+from .inbound_events import InboundArrival, InboundBatch, arrives_by, channel
 from .moments import moment
 lazy from . import outbound_work
 lazy from .cadence import ask
@@ -66,8 +66,8 @@ def _carried(source: InboundSource) -> list[str]:
 
 
 @transaction.atomic
-def apply_events(sent: Any) -> dict[str, Any]:
-    """Store each new event in ``sent``, an ``InboundBatch``, and ask once
+def apply_events(batch: InboundBatch) -> dict[str, Any]:
+    """Store each new event in ``batch``, and ask once
     for every reading they make due, of what each names; how many were
     applied, repeated and ignored, and the kinds asked.
 
@@ -77,7 +77,6 @@ def apply_events(sent: Any) -> dict[str, Any]:
     gap is repaired by reading again, never by replaying what was missed.
     """
 
-    batch = BATCHES.validate_python(sent)
     source = batch["source"]
     readings.note(channel(source), every=_NOTED_EVERY)
     # The kinds asked of each subject; "" is all of each kind.
