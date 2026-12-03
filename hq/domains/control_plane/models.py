@@ -342,9 +342,10 @@ class InboundSource(models.TextChoices):
 
 class InboundOutcome(TonedChoices):
     """What an event made due: the readings it names, or nothing, for one HQ
-    does not take."""
+    does not take. Both are HQ's handling, never news of what the event
+    reports, whose words carry its tone (``InboundSpec.named``)."""
 
-    APPLIED = "applied", Tone.GOOD, "Applied"
+    APPLIED = "applied", Tone.NEUTRAL, "Applied"
     IGNORED = "ignored", Tone.NEUTRAL, "Ignored"
 
 

@@ -11,7 +11,7 @@ from pydantic_core import CoreSchema
 from hq.platform.application.command_fields import Choices, Reason, RequiredText, checked
 from hq.platform.application.describe import Describe
 from hq.platform.application.routes import reverse
-from hq.platform.application.tone import Tone, TonedChoices
+from hq.platform.application.tone import Phrase, Tone, TonedChoices
 
 from ..connection_shapes import API_TOKEN, ConnectionRef
 from ..consoles import cloudflare_dashboard
@@ -794,11 +794,14 @@ CONNECTIONS = {
 _ALERTED = {
     "universal_ssl_event_type": ("Universal certificate", (readings.EDGE_CERTIFICATE_KIND,)),
     "dedicated_ssl_certificate_event_type": ("Advanced certificate", (readings.EDGE_CERTIFICATE_KIND,)),
-    "access_custom_certificate_expiration_type": ("Access mTLS certificate expiring", ()),
-    "expiring_service_token_alert": ("Access service token expiring", (readings.ACCESS_SERVICE_TOKEN_KIND,)),
+    "access_custom_certificate_expiration_type": (Phrase("Access mTLS certificate expiring", Tone.ATTENTION), ()),
+    "expiring_service_token_alert": (
+        Phrase("Access service token expiring", Tone.ATTENTION),
+        (readings.ACCESS_SERVICE_TOKEN_KIND,),
+    ),
     "tunnel_health_event": ("Tunnel health", (readings.TUNNEL_KIND,)),
     "tunnel_update_event": ("Tunnel created or deleted", (readings.TUNNEL_KIND,)),
-    "workers_observability_real_time_issue": ("Worker issue", (readings.WORKER_KIND,)),
+    "workers_observability_real_time_issue": (Phrase("Worker issue", Tone.ATTENTION), (readings.WORKER_KIND,)),
 }
 INBOUND = {
     "cloudflare_api": InboundSpec(
