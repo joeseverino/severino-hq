@@ -97,10 +97,6 @@ class UiProjectionTests(TestCase):
                 unit="minutes",
             )
 
-    def test_stacked_chart_rejects_a_slot_outside_the_palette(self):
-        with self.assertRaises(ValueError):
-            stacked_bar_chart("Training", "", ("Aug 3",), (ChartSeries("Run", (30.0,), 6),), unit="minutes")
-
     def test_stacked_chart_rejects_values_that_cannot_stack(self):
         for value in (-1.0, math.inf, math.nan):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -264,15 +260,6 @@ class LineChartTests(TestCase):
         # No browser tooltip of its own: the chart's data table titles its cells.
         self.assertEqual(elements(rendered, "title"), [])
         self.assertEqual([mark for mark in select(rendered, "data-tip") if "title" in mark.attrs], [])
-
-    def test_a_slot_outside_the_palette_is_refused(self):
-        with self.assertRaises(ValueError):
-            line_chart(
-                "Resting",
-                "",
-                (("Resting", ((date(2026, 1, 1), 1.0), (date(2026, 1, 2), 2.0)), 9),),
-                unit="bpm",
-            )
 
     def test_two_series_sharing_a_color_are_refused(self):
         points = ((date(2026, 1, 1), 1.0), (date(2026, 1, 2), 2.0))

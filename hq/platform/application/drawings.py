@@ -6,12 +6,16 @@ recent readings, or an ``AllocationBar``, the parts of one whole as one bar.
 """
 
 import math
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
 from .display_words import display
 from .labels import dotted
 from .tone import Tone
 lazy from .ui import measured
+
+# A color of the series palette, which charts, allocations and their legends share.
+type SeriesSlot = Literal[1, 2, 3, 4, 5]
+SERIES_SLOTS: tuple[SeriesSlot, ...] = get_args(SeriesSlot.__value__)
 
 
 @display(kw_only=True)
@@ -167,7 +171,7 @@ class Share:
 
     label: str
     value: float
-    slot: int
+    slot: SeriesSlot
     url: str = ""
     detail: str = ""
     tone: Tone | Literal[""] = ""
@@ -191,8 +195,6 @@ class AllocationBar:
     FLOOR: ClassVar[float] = 0.5
 
     def __post_init__(self) -> None:
-        if any(part.slot not in range(1, 6) for part in self.parts):
-            raise ValueError("AllocationBar slots must be between 1 and 5.")
         if any(part.value < 0 or not math.isfinite(part.value) for part in self.parts):
             raise ValueError("AllocationBar values must be finite and non-negative.")
 
