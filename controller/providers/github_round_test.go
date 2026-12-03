@@ -78,9 +78,13 @@ func TestWhatTheCeilingStoppedIsReadFirstTheRoundAfter(t *testing.T) {
 			read = append(read, found.Repository)
 		}
 	}
-	for _, name := range stopped {
-		if !slices.Contains(read, name) {
-			t.Errorf("%s, stopped by the first round's ceiling, waited again behind %v", name, read)
+	// The first round may stop more than one round reads, so the promise is
+	// the order: no repository the first round read is read again while one
+	// it stopped still waits.
+	waiting := slices.DeleteFunc(slices.Clone(stopped), func(name string) bool { return slices.Contains(read, name) })
+	for _, record := range held {
+		if len(waiting) > 0 && slices.Contains(read, record.Repository) {
+			t.Errorf("%v, stopped by the first round's ceiling, waited again behind %s", waiting, record.Repository)
 		}
 	}
 }
