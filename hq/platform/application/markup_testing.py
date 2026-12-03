@@ -1,6 +1,7 @@
 """What a rendered page offers, read the way a browser reads it: links, hooks and text."""
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from html.parser import HTMLParser
 from typing import override
 
@@ -140,6 +141,9 @@ class _Page(HTMLParser):
         return not (self._edge or not self.words or self.words[-1][-1:].isspace() or data[:1].isspace())
 
 
+# A test asks many questions of the pages it holds, so each is parsed once: a
+# response by itself, markup by its text.
+@lru_cache(maxsize=8)
 def _page(html: Page) -> _Page:
     page = _Page()
     body = html.content if isinstance(html, HttpResponse) else html
@@ -157,7 +161,7 @@ def _shown(html: Page) -> list[Element]:
 def all_elements(html: Page) -> list[Element]:
     """Every element, in page order, the line beneath each row included."""
 
-    return _page(html).elements
+    return list(_page(html).elements)
 
 
 def select(html: Page, attribute: str, value: str | None = None) -> list[Element]:
