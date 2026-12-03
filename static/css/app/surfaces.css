@@ -354,6 +354,11 @@
   }
 }
 .section-body > * + :is(.section, .section-line), .section-body > :is(.section, .section-line) + * { margin-block-start: var(--stack-gap); }
+/* A dialog is the frame of the sections its body stacks: each draws none of
+   its own, as a section inside a section does, and they stand a stack gap
+   apart. */
+.modal-panel > .section { --surface-border: 0 none; --surface-edge: 0 none; --surface-radius: 0; --surface-bg: transparent; --surface-shadow: none; --surface-inset: 0; --surface-overflow: visible; }
+.modal-panel > .section + .section { margin-block-start: var(--stack-gap); }
 /* A reading a section holds (raw JSON, a provider's readout) has paths of any
    length: wrapped, so only its height scrolls and never the page sideways. */
 .section-body > pre { max-block-size: 18rem; white-space: pre-wrap; overflow-wrap: anywhere; }
