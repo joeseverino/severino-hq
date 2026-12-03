@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from hq.domains.control_plane.bridge_contract import contract, departs, limit
+from hq.domains.control_plane.bridge_contract import contract, limit
 from hq.domains.control_plane.models import DashboardConfiguration, ManagedResource, OperationRequest
 from hq.platform.application.glance import panel_specs
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
@@ -52,15 +52,6 @@ class ControllerContractTests(TestCase):
             set(CONTRACT["components"]["schemas"]["GlancePanelID"]["enum"]),
             {spec.id for spec in panel_specs(configuration)},
         )
-
-    def test_a_declared_spec_matches_the_contracts_schema(self):
-        from hq.domains.control_plane.providers import validate_spec
-
-        delivery = validate_spec("github.delivery", {"repository": "example/host"})
-        self.assertIsNone(departs("GitHubDeliverySpec", delivery))
-        route = {"domain": "app.example.com", "upstream": "app:8080"}
-        validate_spec("caddy.route", {"connection_ref": "example-edge", **route})
-        self.assertIsNone(departs("CaddyRouteInFile", route))
 
     def test_a_limit_the_contract_does_not_state_is_an_error(self):
         for path in (

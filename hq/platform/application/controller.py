@@ -27,7 +27,7 @@ from hq.domains.control_plane.providers import (
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
-lazy from hq.domains.control_plane.bridge_contract import declared_names, departs, limit
+lazy from hq.domains.control_plane.bridge_contract import declared_names, limit
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
@@ -39,7 +39,7 @@ from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
-from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
+from .run_outcome import LEFT_OUT, OUTCOME, OUTCOMES, STATEMENTS, Ending, ended_as
 lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
@@ -53,7 +53,7 @@ lazy from .freshness import freshness
 lazy from .github_profile import plan as github_profiles
 lazy from .github_repositories import plan as github_repositories
 lazy from .security import CONTROLLER_INTERFACE, cli_principal
-lazy from .work_runs import RUN_EVENTS, run_said
+lazy from .work_runs import PROGRESS, RUN_EVENTS, run_said
 
 
 @dataclass(frozen=True, slots=True)
@@ -597,8 +597,8 @@ def renew_operation(
     """
 
     _check_lease(lease_seconds)
-    if events is not None and (violation := departs("RunProgress", {"events": events})) is not None:
-        raise ValueError(violation)
+    if events is not None:
+        PROGRESS.validate_python({"events": events})
     if not controller_id:
         raise ValueError("A renewal names the controller making it.")
     now = timezone.now()
@@ -665,9 +665,7 @@ def report_operation(
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
     if run != (report.outcome is not None):
         raise ValueError("A run reports how it ended, and nothing else does.")
-    if run and (violation := departs("RunOutcome", report.outcome)) is not None:
-        raise ValueError(violation)
-    if run and report.success != ((report.outcome or {}).get("ending") == Ending.SUCCEEDED):
+    if run and report.success != (OUTCOMES.validate_python(report.outcome)["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
     if report.stated is not None:
         if not run:
@@ -729,11 +727,9 @@ def _hold_stated(operation: OperationRequest, stated: dict[str, Any]) -> None:
     outside a request keeps to the same bounds.
     """
 
-    violation = departs("RunStated", stated)
-    if violation is not None:
-        raise ValueError(violation)
+    held = STATEMENTS.validate_python(stated, strict=True)
     hosts = set((operation.input or {}).get("hosts") or ())
-    if any(set(stated.get(stat) or {}) - hosts for stat in ("readings", "preview")):
+    if (set(held.get("readings", {})) | set(held.get("preview", {}))) - hosts:
         raise ValueError("A run states only what it found on the machines it was run on.")
     if _stated_bytes(stated) > limit("StatedBytes", "maxLength"):
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")

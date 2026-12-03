@@ -204,8 +204,6 @@ class ClaimTests(LeasedRunTestCase):
         )
 
     def test_a_claimed_run_carries_what_it_was_asked_to_run_and_a_peek_does_not(self):
-        from hq.domains.control_plane.bridge_contract import departs
-
         from ..controller import peek_next_operation
         from .procedures import RESTART, REVISION
 
@@ -227,7 +225,6 @@ class ClaimTests(LeasedRunTestCase):
         )
 
         for answer in (claimed, again):
-            self.assertIsNone(departs("Pending", answer))
             self.assertEqual(answer["input"]["operation"], RESTART)
             self.assertEqual(answer["input"]["revision"], REVISION)
             self.assertEqual(answer["input"]["parameters"], {"service": "web"})

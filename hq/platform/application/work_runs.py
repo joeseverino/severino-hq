@@ -9,7 +9,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -17,6 +17,7 @@ from django.db.models.functions import Coalesce, Collate, Concat, NullIf
 from django.db.models.lookups import Exact
 from django.utils import timezone
 from django.utils.text import get_text_list
+from pydantic import Field, TypeAdapter, with_config
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
@@ -80,6 +81,53 @@ class TaskOutcome(Toned):
     # The machine answered and refused the login's key.
     REFUSED = "refused", Tone.SERIOUS
 
+
+@with_config(extra="forbid")
+class RunEvent(TypedDict):
+    """One task on one machine: started while it is under way, else how it ended."""
+
+    host: Annotated[str, Field(max_length=253)]
+    task: Annotated[str, Field(max_length=200)]
+    outcome: Annotated[
+        TaskOutcome,
+        Field(
+            description="How the task ended on its machine, or started while it is under way: refused where the "
+            "machine answered and refused the login's key, unreachable where it could not be reached at all."
+        ),
+    ]
+    message: Annotated[str, Field(max_length=500)]
+    warnings: Annotated[
+        list[Annotated[str, Field(max_length=500)]],
+        Field(
+            max_length=10,
+            description="Each warning Ansible gave of the task, each in one line; empty when it gave none.",
+        ),
+    ]
+    data: Annotated[
+        str,
+        Field(
+            max_length=500,
+            description="The task's message as JSON when it said data rather than words, with message empty; "
+            "empty when it said words or nothing.",
+        ),
+    ]
+
+
+@with_config(extra="forbid")
+class RunProgress(TypedDict, total=False):
+    """What a claimant says of its work as it renews the lease: a run's tasks so far."""
+
+    events: Annotated[
+        list[RunEvent],
+        Field(
+            max_length=200,
+            description="A run's tasks so far, in the order they started, replacing what HQ held of them; left "
+            "out, what HQ holds stands. An operation other than a run sends none.",
+        ),
+    ]
+
+
+PROGRESS = TypeAdapter(RunProgress)
 
 # Where a run's result holds its tasks so far, each a ``RunEvent``: written
 # by its worker's renewals alone (``controller.renew_operation``) and read by

@@ -1,8 +1,9 @@
 """The controller bridge's contract: what the bridge alone defines, joined to
 what the registry declares.
 
-``bridge_base.json`` holds the bridge's own messages, written by hand, and
-``bridge_registry`` builds the rest from the registry's declarations. The join
+``bridge_base.json`` holds the bridge's messages still written by hand, and
+``bridge_registry`` builds the rest from the declarations: the registry's, and
+the types HQ reads the other messages with. The join
 is held in memory, where the bridge application takes its routes and payload
 schemas from it: docs/Architecture.md#the-controller.
 """
@@ -203,18 +204,6 @@ def _registry() -> Registry:
     resource = Resource.from_contents(contract(), default_specification=DRAFT202012)
     registry: Registry = Registry().with_resource(CONTRACT_URI, resource)
     return registry
-
-
-def departs(name: str, value: Any) -> str | None:
-    """Where ``value`` departs from the component schema ``name``, or None.
-
-    For a value built outside a request, such as a report a test composes.
-    """
-
-    if name not in contract()["components"]["schemas"]:
-        raise ValueError(f"the bridge contract has no {name} schema")
-    validator = Draft202012Validator({"$ref": f"{CONTRACT_URI}#/components/schemas/{name}"}, registry=_registry())
-    return _violation(validator, name, value)
 
 
 def _body_validator(path: str, operation: dict[str, Any]) -> Any:

@@ -7,19 +7,23 @@ the bridge's own messages.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
+from types import GenericAlias
 from typing import Any
 
 from django.utils.text import capfirst
 from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic.config import JsonDict
 from pydantic.json_schema import JsonSchemaMode
 
 from hq.platform.application.json_schemas import json_schema
 from hq.platform.application.ui import ended
 lazy from hq.domains.jobs.models import ANSWERED_STATES
 lazy from hq.platform.application.cadence import swept
-lazy from hq.platform.application.inbound_events import CHANNEL_EVERY
+lazy from hq.platform.application.inbound_events import CHANNEL_EVERY, InboundBatch
+lazy from hq.platform.application.run_outcome import RunOutcome, RunStated
 lazy from hq.platform.application.sweep_verdict import SweepStep
+lazy from hq.platform.application.work_runs import RunProgress
 
 from . import connection_shapes, provider_spec
 from .connection_kinds import SHAPES
@@ -165,23 +169,32 @@ def _nullable(members: list[dict[str, Any]]) -> dict[str, Any] | None:
     return {**others[0], "type": [others[0]["type"], "null"]}
 
 
-def _clean(node: Any, rename: Mapping[str, str]) -> Any:
+def _clean(node: Any, rename: Mapping[str, str], inline: Mapping[str, Any] | None = None) -> Any:
     """A pydantic schema as the contract carries it.
 
     Titles are a form's, not the wire's. A nullable value states its type as a
     list, which the controller's generator reads as one type. A reference
-    follows ``rename`` to where its target is filed.
+    follows ``rename`` to where its target is filed, or is replaced by its
+    target where ``inline`` holds it.
     """
 
     if isinstance(node, list):
-        return [_clean(item, rename) for item in node]
+        return [_clean(item, rename, inline) for item in node]
     if not isinstance(node, dict):
         return node
-    found = {key: _clean(value, rename) for key, value in node.items() if key != "title" or not isinstance(value, str)}
+    found = {
+        key: _clean(value, rename, inline)
+        for key, value in node.items()
+        if key != "title" or not isinstance(value, str)
+    }
     reference = found.get("$ref")
     if isinstance(reference, str):
         target = reference.removeprefix(REFERENCE)
-        found["$ref"] = REFERENCE + rename.get(target, target)
+        if inline and target in inline:
+            del found["$ref"]
+            found = {**_clean(inline[target], rename), **found}
+        else:
+            found["$ref"] = REFERENCE + rename.get(target, target)
     if "anyOf" in found:
         nullable = _nullable(found["anyOf"])
         if nullable is not None:
@@ -197,23 +210,27 @@ def components(
     mode: JsonSchemaMode = "validation",
     description: str = "",
     owner: str | None = None,
+    refers: Collection[str] = (),
 ) -> dict[str, dict[str, Any]]:
     """One type as component schemas: itself under ``name``, and each type it
     is built from under the owner's name followed by its own.
 
-    An owner of "" keeps each type's own name, its description on one line, as
-    the bridge's own messages are filed.
+    An owner of "" keeps each type's own name and its description on one
+    line, and writes an enumeration where it is used, as the bridge's own
+    messages are filed. A type named in ``refers`` is another declaration's
+    component, which this one refers to.
     """
 
     raw = json_schema(schema, mode=mode, ref_template=REFERENCE + "{model}")
-    nested = raw.pop("$defs", {})
+    nested = {inner: definition for inner, definition in raw.pop("$defs", {}).items() if inner not in refers}
     prefix = name if owner is None else owner
+    inline = {} if prefix else {inner: nested.pop(inner) for inner in list(nested) if "enum" in nested[inner]}
     rename = {inner: prefix + inner for inner in nested}
-    found = {name: _clean(raw, rename)}
+    found = {name: _clean(raw, rename, inline)}
     if description:
         found[name]["description"] = description
     for inner, definition in nested.items():
-        found[rename[inner]] = _clean(definition, rename)
+        found[rename[inner]] = _clean(definition, rename, inline)
     for schema in found.values():
         if mode == "serialization" and "properties" in schema:
             # What HQ sends is a validated model written out: every field is there.
@@ -267,12 +284,16 @@ def _heartbeat() -> dict[str, dict[str, Any]]:
 
 
 def _declared() -> Iterable[dict[str, dict[str, Any]]]:
-    yield _enumerations()
+    enumerations = _enumerations()
+    yield enumerations
     yield _heartbeat()
     for module in (provider_spec, connection_shapes, *ADMITTED):
         for value in getattr(module, "SHARED", ()):
             yield _shared(value)
     yield from _records()
+    # The bridge's own messages HQ reads, from the types it validates them with.
+    for message in (InboundBatch, RunOutcome, RunProgress, RunStated):
+        yield components(message.__name__, message, owner="", refers=enumerations)
 
 
 def schemas() -> dict[str, dict[str, Any]]:
@@ -302,7 +323,7 @@ def setting_key(name: str) -> str:
 
 
 # A secret setting's Go type, which prints and encodes redacted.
-SECRET_GO_TYPE = {
+SECRET_GO_TYPE: JsonDict = {
     "x-go-type": "secret.Value",
     "x-go-type-import": {"path": "github.com/joeseverino/severino-hq/controller/internal/secret"},
 }
@@ -320,10 +341,11 @@ class Store(BaseModel):
 
 
 def _setting(setting: Setting) -> Any:
-    extra = {"x-go-name": go_name(setting.name), "x-oapi-codegen-extra-tags": {"setting": setting.name}}
+    extra: JsonDict = {"x-go-name": go_name(setting.name), "x-oapi-codegen-extra-tags": {"setting": setting.name}}
     if setting.secret:
         extra |= SECRET_GO_TYPE
-    return (str, Field("" if setting.optional else ..., description=setting.holds or None, json_schema_extra=extra))
+    default: Any = "" if setting.optional else ...
+    return (str, Field(default, description=setting.holds or None, json_schema_extra=extra))
 
 
 def _document() -> type[BaseModel]:
@@ -337,7 +359,7 @@ def _document() -> type[BaseModel]:
             __doc__=f"The settings a connection of the {shape.name} shape arrives with.",
             **{setting_key(setting.name): _setting(setting) for setting in shape.settings},
         )
-        member = {"x-go-name": go_name(name), "x-go-type-skip-optional-pointer": False}
+        member: JsonDict = {"x-go-name": go_name(name), "x-go-type-skip-optional-pointer": False}
         return (settings, Field(None, json_schema_extra=member))
 
     connection = create_model(
@@ -351,12 +373,14 @@ def _document() -> type[BaseModel]:
         store=Store,
         **{each.name: shape(name, each) for name, each in SHAPES.items()},
     )
+    # A list of a type built here, which no annotation can name.
+    connections: Any = GenericAlias(list, (connection,))
     return create_model(
         "Document",
         __config__=ConfigDict(extra="forbid"),
         __doc__="Every connection the controller may open.",
         schema_version=int,
-        connections=list[connection],
+        connections=connections,
     )
 
 

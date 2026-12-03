@@ -17,7 +17,7 @@ from pathlib import Path
 
 lazy import django
 
-lazy from hq.domains.control_plane.bridge_contract import departs
+lazy from hq.domains.control_plane.bridge_contract import operations
 lazy from hq.platform.application.automation_adoption import refusals
 lazy from hq_runner import ansible, catalog, procedures
 lazy from hq_runner.ansible import Modules, RoleSpec
@@ -72,7 +72,8 @@ def check(tip: procedures.Tip, *, role_spec: RoleSpec, modules: Modules) -> tupl
         }
     except Refused as refused:
         return (refused.message,)
-    departed = departs("SourceCatalog", found)
+    # Held as the bridge's door holds the scan's report.
+    departed = operations()["report"].violation({"success": True, "observed_generation": 0, "catalog": found})
     return (f"The scan departs from the bridge contract: {departed}",) if departed else refusals(found)
 
 

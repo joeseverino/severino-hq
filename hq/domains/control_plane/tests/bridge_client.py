@@ -14,8 +14,14 @@ from urllib.parse import urlencode
 
 from asgiref.sync import async_to_sync
 
+# jsonschema ships without inline type information.
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import best_match
+from referencing import Registry, Resource
+from referencing.jsonschema import DRAFT202012
+
 from hq.domains.control_plane.bridge_application import application
-from hq.domains.control_plane.bridge_contract import contract, departs
+from hq.domains.control_plane.bridge_contract import CONTRACT_URI, contract
 
 UNIX_LISTENER = ("/run/example/bridge.sock", None)
 
@@ -103,8 +109,12 @@ def call(action: str, payload: Any = None, *, app: Any = application, **query: A
     if answer.status != 200:
         raise AssertionError(f"bridge {action} answered {answer.status}: {answer.body.decode()}")
     answered = answer.json()
-    schema = contract()["paths"][f"/{action}"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]
-    problem = departs(schema["$ref"].rsplit("/", 1)[-1], answered)
+    escaped = f"/{action}".replace("/", "~1")
+    pointer = f"{CONTRACT_URI}#/paths/{escaped}/post/responses/200/content/application~1json/schema"
+    registry: Registry = Registry().with_resource(
+        CONTRACT_URI, Resource.from_contents(contract(), default_specification=DRAFT202012)
+    )
+    problem = best_match(Draft202012Validator({"$ref": pointer}, registry=registry).iter_errors(answered))
     if problem is not None:
-        raise AssertionError(problem)
+        raise AssertionError(f"bridge {action} answered off its contract: {problem.message}")
     return answered

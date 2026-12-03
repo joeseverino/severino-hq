@@ -31,8 +31,8 @@ from hq.domains.control_plane.bridge_contract import (
 )
 from hq.domains.control_plane.secret_shapes import struck
 from hq.platform.application import refused_reports
+from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.security import CONTROLLER_INTERFACE
-from hq.platform.application.ui import ended
 from hq.platform.core import bindings
 from hq.platform.core.outside_requests import thread_of_its_own
 
@@ -144,16 +144,6 @@ def _refuse_secrets(operation: Operation, parameters: dict[str, Any]) -> None:
         )
 
 
-def _locations(exc: ValidationError) -> str:
-    """Where a validation error's input failed and how, without the input."""
-
-    said = "; ".join(
-        f"{'.'.join(str(part) for part in error['loc']) or 'input'} ({error['type']})"
-        for error in exc.errors(include_url=False, include_context=False, include_input=False)[:5]
-    )
-    return ended(f"The input does not validate at {said}")
-
-
 def _run(action: Action, parameters: dict[str, Any], payload: Any) -> bytes:
     # The bridge's door: whatever an action writes is the controller's.
     with bindings.operation_context(
@@ -198,8 +188,8 @@ def endpoint(action: Action, operation: Operation) -> Callable[[Request], Awaita
         except ClientDisconnect:
             return problem(HTTPStatus.BAD_REQUEST, "The caller went away.")
         except ValidationError as exc:
-            # Its text repeats the input it refused.
-            return problem(HTTPStatus.BAD_REQUEST, _locations(exc))
+            # Its text repeats the input it refused; its refusal never does.
+            return problem(HTTPStatus.BAD_REQUEST, pydantic_refusal(action.name, exc.errors()).message)
         except ValueError as exc:
             # What an action raises for input it will not take, said in its
             # own words. A value it repeats is one the controller sent, struck

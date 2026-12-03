@@ -1185,8 +1185,8 @@ fuse by hand. Bridge messages decode into types generated from
 
 | Half | Written by | Holds |
 |---|---|---|
-| What the bridge alone defines | hand, in `hq/domains/control_plane/bridge_base.json` | each action's path, parameters and payload; the messages that are not registry facts (claims, reports, sweep verdicts, problems) |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
+| What the bridge alone defines | hand, in `hq/domains/control_plane/bridge_base.json` | each action's path, parameters and payload; the messages not yet declared as types (claims, reports, sweep verdicts, problems) |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), the values both sides check, and the messages HQ reads typed (a run's progress, outcome and statements, an event batch) |
 
 A module that owns such a value (a Caddyfile token pattern, the
 `github.delivery` defaults, a certificate name) declares it once in `SHARED`.
@@ -1199,7 +1199,8 @@ fails the join.
 
 HQ never reads the written file. Its bridge application builds routes and
 parses requests from the same join in memory, so an action, parameter or limit
-exists once.
+exists once. A message declared as a type is validated by its `TypeAdapter`
+where HQ reads it, and a refusal is worded by `input_errors`.
 
 What the Go generator does not emit (a pattern, a default, a bound) the
 controller reads from the copy embedded in its binary
