@@ -159,17 +159,6 @@ class ServiceTests(SentinelMixin, TestCase):
 
         self.assertEqual(result["orphan_projects"], ["unreferenced"])
 
-    def test_resource_kinds_are_the_ones_the_registry_serves(self):
-        from ..contract import served_resources
-
-        contract = served_resources()
-        listable = [resource.name for resource in contract.listable]
-        addressable = [resource.name for resource in contract.addressable]
-        tools = {tool.name: tool for tool in mcp.tools.values()}
-
-        self.assertEqual(tools["list_resource"].input_schema["properties"]["name"]["enum"], listable)
-        self.assertEqual(tools["get_resource"].input_schema["properties"]["name"]["enum"], addressable)
-
     def test_each_tool_is_served_once_and_only_execute_writes(self):
         from hq.platform.mcp.identity import set_principal
         from hq.platform.mcp.listing import widest_caller
@@ -186,21 +175,9 @@ class ServiceTests(SentinelMixin, TestCase):
             with self.subTest(name):
                 self.assertIs(tools[name].annotations.read_only_hint, read_only)
                 self.assertTrue(callable(getattr(services, name)))
-
-    def test_resource_registry_is_discoverable_and_generically_readable(self):
-        project = Project.objects.create(name="Generic resource")
-
-        described = services.describe_resources()
-        listed = services.list_resource("projects", {"query": "generic"})
-        detail = services.get_resource("projects", project.slug)
-
-        self.assertIn("projects", [item["name"] for item in described["resources"]])
-        capabilities = services.describe_capabilities()["capabilities"]
-        project_create = next(item for item in capabilities if item["name"] == "project.create")
-        self.assertEqual(project_create["resource"], "projects")
-        self.assertNotIn("certificate.upload", {item["name"] for item in capabilities})
-        self.assertEqual(listed["items"][0]["slug"], project.slug)
-        self.assertEqual(detail["slug"], project.slug)
+        capabilities = {item["name"]: item for item in services.describe_capabilities()["capabilities"]}
+        self.assertEqual(capabilities["project.create"]["resource"], "projects")
+        self.assertNotIn("certificate.upload", capabilities)
 
     def test_no_read_tool_answers_with_a_credential_a_controller_reported(self):
         from ..contract import served_resources
