@@ -172,8 +172,9 @@ def _swept_since() -> None:
     """The controller's next sweep, after the machine restarted for its
     updates, a build's leftovers were cleared from its root, the service
     systemd kept restarting was fixed, which leaves it off the reading, the
-    edge's failed update job started again, each
-    device whose tailnet key runs out was signed in again, the certificates
+    edge's failed update job started again, each device updated to the
+    Tailscale release out and each whose tailnet key runs out signed in
+    again, the certificates
     Nginx Proxy Manager held for no name were deleted, the events Worker was
     deployed again with Tailscale's secret, and the App's webhook secret set
     to the one the Worker checks."""
@@ -186,7 +187,8 @@ def _swept_since() -> None:
         EDGE_REBOOT_KIND: lambda record: {**record, **restarted},
         FILESYSTEM_KIND: lambda record: {**record, "free_bytes": max(record["free_bytes"], record["total_bytes"] // 2)},
         UNIT_KIND: lambda record: None if record.get("foreign") else record,
-        TAILNET_KIND: lambda record: {**record, "key_expires": renewed} if record.get("key_expires") else record,
+        TAILNET_KIND: lambda record: {**record, "update_available": False}
+        | ({"key_expires": renewed} if record.get("key_expires") else {}),
         PROXY_CERTIFICATE_KIND: lambda record: record if record["serves"] else None,
         WORKER_KIND: _deployed_worker,
         WEBHOOK_KIND: lambda record: {**record, "failing": 0, "newest": {**record["newest"], **_DELIVERED}},
