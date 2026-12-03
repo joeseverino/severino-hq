@@ -175,9 +175,11 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 }
 
 // SetupDrift is what an apply of the playbook in tree would change on this
-// host, one line for each file, by the task that writes it: the playbook run
-// in check mode, in a container that reads and cannot write. It is the one
-// check of the setup, which verify, the rehearsal and `install --check` read.
+// host, one line for each file, by the task that writes it, and one for each
+// directory it would make, which stands for the files beneath it: the
+// playbook run in check mode, in a container that reads and cannot write. It
+// is the one check of the setup, which verify, the rehearsal and `install
+// --check` read.
 func (m *Machine) SetupDrift(ctx context.Context, tree string) ([]string, error) {
 	image, err := pinnedRunner(tree)
 	if err != nil {

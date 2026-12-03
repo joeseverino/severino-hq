@@ -14,7 +14,8 @@
 # the drop-ins every HQ service shares, so the drill proves HQ serves inside
 # its sandbox and comes back however often it is started.
 # The setup is `hq-host setup`, the half of `hq-host install` after it verifies
-# and pulls the runner, since CI's images carry no Compose signature: applied
+# and pulls the runner, since CI's images carry no Compose signature: checked
+# first, it must name the drop-in directories it would make; applied
 # through nsenter on this systemd, it must then check clean, and verify must
 # name a unit edited after it. Connect and the render are stand-ins of the
 # drill's own, a unit and a host drop-in beside the shipped renderer.
@@ -252,6 +253,21 @@ setup_failed() {
   sudo tail -n 120 /var/log/severino-hq/setup.log || true
   fail "Setup: $1"
 }
+# Before the apply the host lacks most of the release's drop-in directories,
+# as a host does when a release adds one: the check must run to its end and
+# name each as a directory to make.
+status=0
+check=$(sudo "$lib/deploy/bin/hq-host" install --check 2>&1) || status=$?
+[ "$status" -eq 1 ] || setup_failed "a check before the apply exited $status, not with what it would change: $check"
+missing=0
+for dir in "$root"/deploy/systemd/*.d; do
+  [ -d "$units/${dir##*/}" ] && continue
+  missing=$((missing + 1))
+  grep -qxF "drift: Make the drop-in directories: $units/${dir##*/}" <<<"$check" \
+    || setup_failed "a check before the apply did not name $units/${dir##*/} as a directory to make: $check"
+done
+[ "$missing" -gt 0 ] || setup_failed "every drop-in directory was there before the apply, so the check of a host lacking one did not run."
+echo "Setup: a check before the apply names each drop-in directory the host lacks."
 sudo "$lib/deploy/bin/hq-host" setup "$runner_pinned" || setup_failed "the playbook did not apply through the runner image."
 for unit in severino-hq-secrets.timer severino-hq-controller.timer severino-hq-unit.socket; do
   systemctl is-active --quiet "$unit" || setup_failed "$unit is not started."
