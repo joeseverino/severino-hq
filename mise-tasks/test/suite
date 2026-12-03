@@ -34,8 +34,9 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
 fi
 uv run coverage run manage.py test --noinput --parallel auto --durations 10 >"$log" 2>&1 || status=$?
 cat "$log"
-# The runner's slowest classes, kept per Python whether or not the run passed,
-# so where a run's time went is read from data rather than gate totals.
+# Every class's seconds and the run's CPU beside its wall, kept per Python
+# whether or not the run passed, so where a run's time went is read from data
+# rather than gate totals. The runner writes the same table to the job summary.
 classes="$(awk '/^Slowest test classes/ { on = 1; print; next } on && /^  / { print; next } { on = 0 }' "$log")"
 if [ -n "$classes" ]; then
     mkdir -p var/gate
@@ -55,17 +56,6 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             | sed -E 's/^([0-9.]+)s +[^ ]+ \(([^)]+)\).*/| \1 | <code>\2<\/code> |/'
         echo
         echo "</details>"
-        if [ -n "$classes" ]; then
-            echo
-            echo "<details><summary>${classes%%
-*}</summary>"
-            echo
-            echo "| Seconds | Class |"
-            echo "| ---: | --- |"
-            printf '%s\n' "$classes" | sed -nE 's/^ +([0-9.]+)s +(.+)$/| \1 | <code>\2<\/code> |/p'
-            echo
-            echo "</details>"
-        fi
     } >>"$GITHUB_STEP_SUMMARY"
 fi
 total="$(uv run coverage report --format=total --precision=2)" || {
