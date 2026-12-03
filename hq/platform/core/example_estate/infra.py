@@ -57,6 +57,7 @@ from .names import (
     PROXY_REF,
     PUBLIC,
     SERVICES,
+    SOCKET_PROXY,
     SSH,
     TAILNET,
     TAILNET6,
@@ -96,7 +97,7 @@ def declare():
         ManagedResource.objects.create(key=f"{container}-proxy", kind="npm.proxy_host", spec=_route(hostname, port))
     for container, _port, _image in CONTAINERS:
         spec = {"connection_ref": PORTAINER, "host": MACHINE, "name": container}
-        if container == "portainer":
+        if container == SOCKET_PROXY:
             spec["holds_docker_socket"] = True
         ManagedResource.objects.create(key=f"{container}-container", kind="portainer.container", spec=spec)
     ManagedResource.objects.create(

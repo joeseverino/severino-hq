@@ -26,6 +26,7 @@ from .names import (
     MACHINE,
     NEWER,
     PORTAINER,
+    SOCKET_PROXY,
     SOURCES,
     container_id,
     digest,
@@ -185,7 +186,7 @@ def _pulled(name, image):
 
 def _runtime(name, port):
     mounts = [{"type": "volume", "source": f"{name}_data", "destination": "/data", "read_only": False}]
-    if name == "portainer":
+    if name == SOCKET_PROXY:
         mounts.append(
             {"type": "bind", "source": "/var/run/docker.sock", "destination": "/var/run/docker.sock", "read_only": True}
         )
