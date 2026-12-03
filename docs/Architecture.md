@@ -1033,7 +1033,11 @@ follow, each held by `controller/providers/github_spend_test.go`:
   carried where HQ holds it. The repositories' read spends what a round
   leaves (`Registry.leftover`), so it comes after every other kind of its
   provider, and it reads what moved in HQ's plan order, read longest ago
-  first: what the ceiling stopped leads the next round.
+  first: what the ceiling stopped leads the next round. It reads in waves,
+  each starting once the one before has ended, and every repository HQ
+  holds no record of before any it holds, so the ceiling never stops a read
+  while one in a later wave spends. A part the ceiling stops refuses the
+  whole repository, so a partial record never stands as read.
 - A read refused for an allowance names it, with when it lifts ("rate limited
   until 18:06 UTC, the last reading stands"), never as a permission to grant.
   An operation it refuses is reported `limited` over the bridge, and HQ
