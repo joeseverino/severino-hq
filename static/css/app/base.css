@@ -55,7 +55,8 @@ button { margin: 0; padding: 0; background: none; color: inherit; font: inherit;
 /* A link among words (below) is as tall as its letters, where a ring inside
    would cross them: it is marked by a fill behind its words and a full
    underline instead, inside it all the same. */
-:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):focus-visible {
+:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):focus-visible,
+:where(.prose) a:where(.toned:not(.toned-alone)):focus-visible {
   outline: none;
   border-radius: var(--radius-sm);
   background: var(--accent-tint);
@@ -74,8 +75,11 @@ a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline;
    control, so both read by their color and underline on hover and focus. An
    external link keeps its class and its place among words; a bold link
    already stands out from them, and a link drawn as a chip is marked by its
-   frame. */
-:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip)) {
+   frame. A state's words in their tone (`.toned`) are words as well where
+   HQ found them among others (`.prose`, link_words); its pill and a mark
+   standing alone keep their own form. */
+:where(p, small, .muted:not(.dot-list), .prose, [data-cell~=prose]) a:where(:not([class]), .external-link):not(strong a, :has(> strong:only-child), :has(> .scope-chip)),
+:where(.prose) a:where(.toned:not(.toned-alone)) {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-decoration-thickness: 1px;
