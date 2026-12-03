@@ -120,16 +120,20 @@ def landing(ask: Callable[[str], Any], address: str) -> str:
     A navigation entry may be a stop on the way (Domains goes straight to a domain), and a list
     of pages names the page a reader reaches, which is the one a gate draws and perf measures."""
 
-    landed, _, to = redirects.follow(ask, address)
-    if to:
-        raise Redirected(f"{address} lands on no page of HQ's: {landed} redirects to {to}")
+    return next(iter(landings(ask, [address])))
+
+
+def landings[T](ask: Callable[[str], T], addresses: Sequence[str]) -> dict[str, T]:
+    """Each of ``addresses`` as the page it lands on, once each, in order, with
+    the answer it landed on, so a page is asked for once."""
+
+    landed: dict[str, T] = {}
+    for address in addresses:
+        page, answer, to = redirects.follow(ask, address)
+        if to:
+            raise Redirected(f"{address} lands on no page of HQ's: {page} redirects to {to}")
+        landed.setdefault(page, answer)
     return landed
-
-
-def landings(ask: Callable[[str], Any], addresses: Sequence[str]) -> list[str]:
-    """Each of ``addresses`` as the page it lands on, once each, in order."""
-
-    return list(dict.fromkeys(landing(ask, address) for address in addresses))
 
 
 def ask_as_production(client, url, **headers):
@@ -211,14 +215,16 @@ def render_estate():
     links: dict[str, list[str]] = {}
     with owner_client() as client:
 
-        def drawn(path):
-            """Whether ``path`` is a page, asked unfollowed: a page in the list
-            is the page itself, never a redirect to one, nor a part another
-            page fetches, whose answer the browser is handed as it is."""
+        def drawn(path, response=None):
+            """Whether ``path`` is a page, asked unfollowed (or its answer so
+            asked): a page in the list is the page itself, never a redirect to
+            one, nor a part another page fetches, whose answer the browser is
+            handed as it is."""
 
             if (path, "") in answers:
                 return False
-            response = ask_as_production(client, path)
+            if response is None:
+                response = ask_as_production(client, path)
             if response.status_code != 200 or "html" not in response.get("Content-Type", ""):
                 # A file it streams stays open until read to its end, where the
                 # test client closes it and keeps the database the estate is
@@ -231,9 +237,10 @@ def render_estate():
             links[path] = links_in(path, [answers[path, ""], *(answers[key] for key in answers.keys() - held)])
             return True
 
-        paths = landings(lambda address: ask_as_production(client, address), estate_pages())
-        for path in paths:
-            if not drawn(path):
+        landed = landings(lambda address: ask_as_production(client, address), estate_pages())
+        paths = list(landed)
+        for path, response in landed.items():
+            if not drawn(path, response):
                 raise AssertionError(f"{path} answered with no page")
         # Each record the walk names is drawn as it is named, before the walk asks for its links.
         paths += [path for path in each_route(paths, lambda address: links.get(address, ())) if drawn(path)]
