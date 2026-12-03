@@ -32,5 +32,3 @@
 **/*.sqlite3
 **/*.sqlite3-journal
 deploy/bin/
-# The host playbook's Molecule scenarios, which run from a checkout on CI.
-deploy/ansible/molecule/

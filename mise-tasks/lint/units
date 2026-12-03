@@ -26,6 +26,7 @@ bar() {
         severino-hq-events.service) echo 7 ;;
         severino-hq-glance.service) echo 12 ;;
         severino-hq-listener.service) echo 19 ;;
+        severino-hq-listener-restart.service) echo 7 ;;
         severino-hq-renovate.service) echo 14 ;;
         severino-hq-script-drift.service) echo 9 ;;
         severino-hq-secrets.service) echo 19 ;;

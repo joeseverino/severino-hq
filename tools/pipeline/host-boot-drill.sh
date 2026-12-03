@@ -121,8 +121,8 @@ boot "Reboot"
 # A release whose health check fails: the restart onto it fails, then the
 # previous release is recorded and comes back.
 printf 'FROM %s\nHEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]\n' "$pinned" |
-  sudo docker build --quiet --tag localhost:5000/severino-hq:broken - >/dev/null
-broken=$(local_registry_pin localhost:5000/severino-hq:broken severino-hq:broken)
+  sudo docker build --quiet --tag severino-hq:broken - >/dev/null
+broken=$(local_registry_pin severino-hq:broken severino-hq:broken)
 printf '%s\n' "$broken" | sudo tee /var/lib/severino-hq/release >/dev/null
 if sudo systemctl restart severino-hq-web.service; then
   fail "Rollback: a release that cannot serve started."
@@ -162,9 +162,9 @@ FROM $pinned
 COPY 9999_drill_schema_change.py hq/platform/core/migrations/
 HEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]
 EOF
-sudo docker build --quiet --tag localhost:5000/severino-hq:migrating "$context" >/dev/null
+sudo docker build --quiet --tag severino-hq:migrating "$context" >/dev/null
 rm -rf "$context"
-migrating=$(local_registry_pin localhost:5000/severino-hq:migrating severino-hq:migrating)
+migrating=$(local_registry_pin severino-hq:migrating severino-hq:migrating)
 sudo systemctl stop severino-hq-web.service
 before=$(applied)
 # As Release does: a copy an earlier boot kept (the first boot kept the empty
