@@ -685,6 +685,43 @@ jobs:
         # Every gate named image:verify:* (mise-tasks/image.toml).
         run: mise run build
 
+  # The one writer of the seeded databases the upgrade drill restores
+  # (image:verify:upgrade): each main commit's host image seeds its own at
+  # the drill's scale once, kept beside it in the registry, so the drill of
+  # every pull request while it runs in production takes that copy. As with
+  # the layer cache, a copy is kept on its writer's word, so no pull request
+  # writes one. Release does not wait for it.
+  upgrade-estate:
+    name: Upgrade estate
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Pull the image by its tag
+        # The tag the drill pulls a release by, which Build pushed or promoted.
+        id: image
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$GITHUB_REPOSITORY:sha-${GITHUB_SHA::12}"
+          docker pull --quiet "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/toolchain
+      - name: Seed and keep its database
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: mise run image:verify:upgrade --publish
+
   # A pull request's composition: this image plus every admitted extension,
   # each extension's tests run inside it (compose.yml), the one run of the
   # composed suite a release gets. What it verified it pushes under a pr- tag

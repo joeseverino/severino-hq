@@ -106,7 +106,11 @@ the checks `mise run build` runs (Build verify on a pull request), pulls the
 host image of the commit production runs (`tools/pipeline/production.py
 running`). That release migrates a new volume and seeds it with the bench's
 synthetic estate at a scale whose search index is about twice production's
-(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). The candidate's release phase then migrates it,
+(`manage.py seed scale --scale`, `hq/platform/core/bench.py`). That database
+depends only on the release's image and the scale, so main's Upgrade estate job
+seeds each main commit's once (`image:verify:upgrade --publish`) and keeps it
+in the registry as `upgrade-estate:<image ID>-x<scale>`; the drill restores
+that copy, and seeds its own where none was kept. The candidate's release phase then migrates it,
 its web must come up healthy, and every stored value must load through its
 shapes (`manage.py stored_json`). The job's summary says how long the release
 phase and the start took; neither is held to a bound. `UPGRADE_FROM` names

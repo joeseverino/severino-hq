@@ -23,7 +23,10 @@
 # serves at UPGRADE_SCALE times the bench's counts (`manage.py seed scale`,
 # hq/platform/core/bench.py), which IMAGE's release phase migrates and its web
 # loads the same way, saying how long the release phase and the start took and
-# failing on neither.
+# failing on neither. That database is restored from UPGRADE_ESTATE (a
+# registry repository), where a copy of it is kept for UPGRADE_FROM's image
+# and the scale, and is seeded where none is; with UPGRADE_ESTATE_PUBLISH the
+# one seeded here is pushed there, and nothing is checked.
 set -euo pipefail
 
 image="${1:?usage: image-health.sh IMAGE}"
@@ -37,7 +40,7 @@ mkdir -p "$root/var"
 scratch=$(mktemp -d "$root/var/image-health.XXXXXX")
 # shellcheck disable=SC2329  # invoked by the EXIT trap below
 cleanup() {
-  docker rm --force --volumes "$name" "$name-release" >/dev/null 2>&1 || true
+  docker rm --force --volumes "$name" "$name-release" "$name-estate" >/dev/null 2>&1 || true
   docker volume rm --force "$data" "$examples" >/dev/null 2>&1 || true
   rm -rf "$scratch"
 }
@@ -91,10 +94,37 @@ if [ -n "${UPGRADE_FROM:-}" ]; then
   host_run release "$UPGRADE_FROM" python manage.py seed --help
   case "$(docker "${run[@]}" 2>/dev/null)" in
     *--scale*)
-      started=$SECONDS
-      host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
-      docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
-      echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s"
+      # The kept copy, by the release's image ID, which names the same image
+      # by any tag or digest it was pulled by.
+      release_id=$(docker image inspect --format '{{.Id}}' "$UPGRADE_FROM")
+      estate="${UPGRADE_ESTATE:?UPGRADE_ESTATE names the registry repository the seeded databases are kept in}:${release_id/:/-}-x$scale"
+      # The volume's files as tar writes and reads them, by the release's own
+      # tar, as root so each keeps its owner.
+      mkdir "$scratch/estate"
+      volume_tar() {
+        docker run --rm --network none --user 0 --entrypoint tar \
+          --mount "type=volume,source=$data,target=/data" --mount "type=bind,source=$scratch/estate,target=/estate" \
+          "$UPGRADE_FROM" "$@"
+      }
+      if [ -z "${UPGRADE_ESTATE_PUBLISH:-}" ] && docker pull --quiet --platform linux/amd64 "$estate" >/dev/null 2>&1; then
+        docker create --name "$name-estate" "$estate" none >/dev/null
+        docker cp "$name-estate:/estate.tar" "$scratch/estate/estate.tar"
+        docker rm "$name-estate" >/dev/null
+        volume_tar -xpf /estate/estate.tar -C /data
+        echo "$UPGRADE_FROM's database at ${scale}x the bench's counts, as it seeded it once: $estate"
+      else
+        started=$SECONDS
+        host_run release "$UPGRADE_FROM" python manage.py seed scale --owner drill --scale "$scale"
+        docker "${run[@]}" >"$log" 2>&1 || failed "Not seeded" "$UPGRADE_FROM did not seed its database."
+        echo "$UPGRADE_FROM seeded its database at ${scale}x the bench's counts in $((SECONDS - started))s, none kept at $estate"
+      fi
+      if [ -n "${UPGRADE_ESTATE_PUBLISH:-}" ]; then
+        volume_tar -cpf /estate/estate.tar -C /data .
+        printf 'FROM scratch\nCOPY estate.tar /\n' | docker build --quiet --tag "$estate" --file - "$scratch/estate" >/dev/null
+        docker push --quiet "$estate" >/dev/null
+        echo "Kept it for each release after $UPGRADE_FROM to drill on: $estate"
+        exit 0
+      fi
       ;;
     *)
       echo "$UPGRADE_FROM seeds no scaled estate, so its example estate alone is drilled."
