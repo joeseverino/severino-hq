@@ -247,6 +247,9 @@ def kind_label(kind: str) -> str:
     # A reading only HQ's own work takes is called what that work is.
     if kind not in PROVIDERS and kind not in OBSERVATIONS and (reader := reader_of(kind)):
         return job_names()[reader]
+    # A connection's records are of the kind its provider is, called what its connection is.
+    if kind in CONNECTION_LABELS:
+        return provider_label(kind)
     return registry_label(kind)
 
 
