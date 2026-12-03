@@ -256,7 +256,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "consequences": [
             {
                 **_queue_item(source_id, source, each, findings_url),
-                "beneath": [written_fact(*fact) for fact in said_beneath(each)],
+                "beneath": [written_fact(*fact) for fact in said_beneath(each, finding)],
             }
             for each in finding.consequences
         ],
