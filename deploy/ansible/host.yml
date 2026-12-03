@@ -23,6 +23,15 @@
     # copy and template refuse a file whose directory does not exist, so a file
     # into one is skipped: the directory's own change stands for it.
     unmade: "{{ directories.results | selectattr('changed') | map(attribute='item') | list if ansible_check_mode else [] }}"
+    # The units that can be enabled by name, a template's instances aside, each
+    # paired with its state once read.
+    installable: "{{ units | reject('search', '@\\.') | list }}"
+    unit_file_states: "{{ installable | zip(unit_files.stdout_lines) | list }}"
+    # The units that install and the instances they want, in a fixed order its
+    # read of their states pairs with.
+    startable: >-
+      {{ (unit_file_states | rejectattr('1', 'equalto', 'static') | map(attribute='0') | list + wanted)
+         | unique | reject('in', pass_starters + [secrets_unit]) | list }}
   tasks:
     # Every variable comes from the file setup_vars names, through a lookup:
     # Ansible renders a template in a value given on its command line or in a
@@ -183,34 +192,48 @@
         daemon_reload: true
       changed_when: false
 
-    # systemd reads a unit with no [Install] section as static, which the
-    # module counts as enabled already, so only the rest change.
-    - name: Enable the release's units
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        enabled: true
-      loop: "{{ units | reject('search', '@\\.') | list }}"
-      register: enabled
+    # systemd_service takes one unit a call, so the units are read and acted
+    # on by systemctl, each verb once for all of them. is-enabled and
+    # is-active print one state a unit, in the order named (systemctl(1)); a
+    # unit systemd cannot find prints none, or not-found, and fails the read,
+    # as the module fails a missing unit.
+    - name: Read which of the release's units are enabled
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-enabled'] + installable }}"
+      register: unit_files
+      changed_when: false
+      failed_when: unit_files.stdout_lines | length != installable | length or 'not-found' in unit_files.stdout_lines
 
-    # A controller pass reads every unit's state, so what starts one is left
-    # to hq-host, which starts it once this has started the rest. The renderer
-    # rendered above.
-    - name: Start every unit that installs
-      ansible.builtin.systemd_service:
-        name: "{{ item.item }}"
-        state: started
-      loop: "{{ enabled.results | rejectattr('status.UnitFileState', 'equalto', 'static') | rejectattr('item', 'in', pass_starters + [secrets_unit]) | list }}"
-      loop_control:
-        label: "{{ item.item }}"
+    # The states systemd_service counts as enabled already: a unit with no
+    # [Install] section is static, and only the rest change.
+    - name: Enable the release's units
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'enable'] + disabled }}"
+      when: disabled | length > 0
+      changed_when: true
+      vars:
+        disabled: "{{ unit_file_states | rejectattr('1', 'in', ['enabled', 'static', 'generated', 'transient']) | map(attribute='0') | list }}"
 
     # An instance a shipped drop-in wants has no file of its own to enable:
-    # what wants it starts it at boot, and this on an install. What starts a
-    # controller pass is again left to hq-host.
-    - name: Start every instance the release's units want
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        state: started
-      loop: "{{ wanted | difference(pass_starters) }}"
+    # what wants it starts it at boot, and this on an install. A controller
+    # pass reads every unit's state, so what starts one is left to hq-host,
+    # which starts it once this has started the rest. The renderer rendered
+    # above.
+    - name: Read which units that install and instances they want run
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'is-active'] + startable }}"
+      register: activity
+      changed_when: false
+      failed_when: activity.stdout_lines | length != startable | length
+
+    # systemd_service starts a unit neither active nor activating.
+    - name: Start every unit that installs and every instance the release's units want
+      ansible.builtin.command:
+        argv: "{{ ['systemctl', 'start'] + stopped }}"
+      when: stopped | length > 0
+      changed_when: true
+      vars:
+        stopped: "{{ startable | zip(activity.stdout_lines) | rejectattr('1', 'in', ['active', 'activating']) | map(attribute='0') | list }}"
 
     # A run queued while host.json named no automation entry rang a doorbell
     # that started a worker that took nothing, and nothing rings it again. The
