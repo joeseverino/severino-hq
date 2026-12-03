@@ -46,7 +46,6 @@ lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
 lazy from .dependency_updates import plan as dependency_updates
-lazy from .derivations import clock
 lazy from .expiry import certificate_expiry
 lazy from .findings.derived import auto_remediable
 lazy from .freshness import freshness
@@ -345,7 +344,7 @@ def schedules() -> list[Scheduled]:
     A pass is due for it (``cadence.pass_due``) exactly when the schedule
     would queue it, so work held or ended at its key rings nothing."""
 
-    due = _automatic_due(ManagedResource.objects.all(), clock())
+    due = _automatic_due(ManagedResource.objects.all(), timezone.now())
     answered = answering((resource, action, key) for resource, action, _reason, key in due)
     return [each for each in due if each[3] not in answered]
 
@@ -353,7 +352,7 @@ def schedules() -> list[Scheduled]:
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
-    now = clock()
+    now = timezone.now()
     for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
         operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
         if created:

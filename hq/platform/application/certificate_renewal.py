@@ -11,6 +11,7 @@ from datetime import datetime
 from functools import cached_property
 
 from django.db.models import OuterRef, Subquery
+from django.utils import timezone
 from django.utils.text import capfirst
 
 from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
@@ -18,7 +19,7 @@ from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .certificate_expiry import SERIOUS_DAYS
-from .derivations import clock, holds_until, reached
+from .derivations import reached
 from .entity_links import record_name
 from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
 from .labels import dotted, lower_first
@@ -89,11 +90,11 @@ def _renewals() -> dict[int, tuple[OperationRequest, Standing]]:
 
     renewals = OperationRequest.objects.filter(action=OperationRequest.Action.RENEW)
     newest = renewals.filter(resource=OuterRef("resource")).order_by("-created_at").values("pk")[:1]
-    now, newest_runs = clock(), renewals.filter(pk=Subquery(newest)).select_related("resource")
+    now, newest_runs = timezone.now(), renewals.filter(pk=Subquery(newest)).select_related("resource")
     found = list(seen_as_runs(newest_runs, now))
     # A taken renewal is seen lost once its lease runs out.
     if (lapses := OPERATION_LAPSE.next(newest_runs, now)) is not None:
-        holds_until(lapses)
+        reached(lapses)
     return {each.resource_id: (each, run) for each, run in zip(found, standings(found, now), strict=True)}
 
 

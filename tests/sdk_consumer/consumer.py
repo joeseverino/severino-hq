@@ -41,7 +41,6 @@ from hq_sdk import (
 
 def the_clock(moment: datetime) -> None:
     reads.reached("2026-01-01")  # type: ignore[arg-type]
-    reads.whole(moment)  # type: ignore[call-arg]
     reads.day_span(date(2026, 1, 1), last=3)  # type: ignore[arg-type]
 
 

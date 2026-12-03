@@ -17,9 +17,8 @@ from django.utils import timezone
 from hq.domains.projects.models import Project
 from hq.platform.application import agent_admission, agent_limits, agent_registry
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.derivations import since
 from hq.platform.application.freshness import Age, last_read
-from hq.platform.application.moments import Span, expiry_words, when
+from hq.platform.application.moments import expiry_words, length, when
 from hq.platform.core import ahead
 from hq.platform.core.models import AuditLog
 
@@ -105,7 +104,7 @@ class ListenWorkTests(TransactionTestCase):
                 "read": last_read(moment),
                 "age": Age("stale", at=moment, lead="Out of date").words,
                 "expires": expiry_words(moment + timedelta(days=3)),
-                "for": str(Span(since(moment))),
+                "for": length(moment),
             }
 
         asked = _listen(1, resourceSubscriptions=[NAMED, COUNTED])
@@ -144,8 +143,8 @@ class ListenWorkTests(TransactionTestCase):
                 reading["now"] += 1
                 reading["most"] = max(reading["most"], reading["now"])
                 first_again = self.read.count(uri) == 1
-                # Opened, read again and found moved, read as it now is: the next is the fold.
-                if self.read.count(uri) == 3:
+                # Opened, then read again and found moved: the next is the fold.
+                if self.read.count(uri) == 2:
                     folded.set()
             try:
                 said = self.answer(uri, principal)

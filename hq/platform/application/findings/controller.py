@@ -3,7 +3,7 @@
 import re
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 
 lazy from django.utils.text import get_text_list
 
@@ -15,12 +15,11 @@ from hq.domains.control_plane.providers import PROVIDERS, unswept
 from ..absence import NotRead
 from ..cadence import CONTROLLER_REFRESH, sweep_interval
 from ..connections.credential_findings import UNREPORTED
-from ..derivations import since
 from ..entity_links import kind_label, node_link, node_name
 from ..freshness import LAST_READ, OUT_OF_DATE, behind, freshness
 from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
-from ..moments import Span, when
+from ..moments import Reworded, Span, length, when
 from ..reading_facts import refusals
 from ..references import Kind
 from ..tone import Tone
@@ -46,6 +45,10 @@ lazy from ..moments import moment
 lazy from ..sequences import spoken_for
 lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
+
+
+def _unread_for(many: str, newest: datetime) -> str:
+    return f"{many} have not been read for {length(newest)}"
 
 
 def _many(kind_key: str) -> str:
@@ -259,7 +262,6 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
     for kind_key, newest in sorted(estate.latest_by_kind.items()):
         if not freshness(kind_key, newest).stale or unswept(kind_key):
             continue
-        silent = since(newest)
         # Staleness is a statement about declarations, and a kind HQ declares
         # nothing of has none to be stale. An inventory also carries rows
         # written on their own schedule by something that is not the sweep;
@@ -271,7 +273,8 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                 rule="kind-never-swept",
                 subject="",
                 scope=kind_key,
-                claim=f"{_many(kind_key)} have not been read for {Span(silent)}",
+                # Reworded, so the age it quotes never holds the findings.
+                claim=Reworded(_unread_for, _many(kind_key), newest),
                 severity=Tone.SERIOUS,
                 explanation=REFRESH_OR_FIX,
                 evidence=(

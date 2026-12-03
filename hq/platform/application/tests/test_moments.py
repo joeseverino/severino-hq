@@ -11,7 +11,6 @@ from hq.platform.application.markup_testing import elements, text, with_class
 
 from ..absence import DoesNotApply
 from ..derivation_testing import frozen
-from ..derivations import clock as clock_now
 from ..moments import (
     clock,
     length,
@@ -64,7 +63,7 @@ class PhrasingTests(SimpleTestCase):
 
     @frozen()
     def test_within_a_day_a_moment_is_how_far_it_lies_and_past_it_its_day_and_time(self):
-        now = clock_now()
+        now = timezone.now()
         cases = {
             timedelta(seconds=59): "just now",
             timedelta(seconds=60): "1\xa0minute ago",
@@ -118,7 +117,7 @@ class PhrasingTests(SimpleTestCase):
 
     @frozen()
     def test_a_length_is_one_unit_either_way(self):
-        now = clock_now()
+        now = timezone.now()
 
         self.assertEqual(length(now - timedelta(hours=3, minutes=40)), "3\xa0hours")
         self.assertEqual(length(now + timedelta(minutes=12, seconds=30)), "12\xa0minutes")

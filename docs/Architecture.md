@@ -459,15 +459,17 @@ creates the cache table. Reading the revisions also reads which triggers exist,
 in one statement. A table without its triggers has no revision, and its
 derivations run on every call.
 
-**The clock.** A derivation does not read the clock. It asks `reached`,
-`passed`, `since`, `whole` or `today` (and `expiry.days_until`), and each
-answer records the moment it stops being true. A stored value carries the
-earliest such moment and is derived again after it, so a certificate crosses
-its warning threshold on time, with no write. An age `when`, `since_when` or a
-container's uptime words is a `moments.Age`, worded again each time a stored
-answer holding it is read back, so it holds nothing; words copied out of it
-into other text hold the answer until they next change. Ages a template prints
-(`|when`) are rendered per request from the stored timestamp.
+**The clock.** A threshold is asked of `reached` (and through it
+`expiry.days_until`, `moments.today`), which records the moment the answer
+stops being true. The value is stored with Django's cache `timeout=` ending at
+the earliest such moment, so a certificate crosses its warning threshold on
+time, with no write. An age `when`, `since_when`, `length` or a container's
+uptime words is a `moments.Age`, and text that quotes ages (a finding's why,
+`last_read`, `expiry_words`) is a `moments.Reworded`: each is worded again
+each time a stored answer holding it is read back, so it holds nothing. Words
+copied out of an age into plain text hold the answer until they next change.
+Ages a template prints (`|when`) are rendered per request from the stored
+timestamp.
 
 **What else it varies by.** `estate_variant`: the reader (a projection is
 narrowed to what they may see), the address and port the request reached HQ
@@ -485,8 +487,7 @@ call raises, unless its own reads are learned. What one derivation reads and
 how long it stands passes to whatever asks it, on every call.
 
 `test_derivations` holds every declared derivation to its `reads` over the
-bench estate. It forbids a direct clock read inside one, and writes a row every
-way Django can to show the revision moves.
+bench estate, and writes a row every way Django can to show the revision moves.
 
 **An extension's part.** What an extension contributes to a shared composition
 (attention items, dashboard cards, overview, each calendar source's events) is
@@ -496,7 +497,8 @@ learned from the statements the provider runs, in a projection of its own. It
 varies by whether the reader asked for a demo and by which function answers.
 
 An extension's code is not the host's to hold to the clock functions above,
-so Django's own clock says what it was asked. Read inside a derivation, the day
+so Django's own clock says what it was asked. Read inside a learning
+derivation, an extension's, the day
 (`timezone.localdate()`) holds the answer until local midnight, and the instant
 (`timezone.now()`, `localtime()`) for one minute (`UNSEEN`), the finest unit
 HQ words an age in, never past local midnight. What reads neither stands until

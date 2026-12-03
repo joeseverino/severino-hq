@@ -1150,6 +1150,8 @@ its readings are dated by, and draws each one step after the one before.
 which a test holds with `derivation_testing.frozen`.
 `PLUGIN_API_VERSION` 38 retires `NotRead`'s `after`: a value never read
 says when its first read comes in `due`, where that is known.
+`PLUGIN_API_VERSION` 39 retires `hq_sdk.reads.whole`: an age is worded
+where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1470,7 +1472,7 @@ def overview():
 
 HQ counts writes to every model table in the writing transaction, an
 extension's included, so nothing is invalidated by hand and nothing is served
-older than its rows. Asking `today`, `reached` or `whole`
+older than its rows. Asking `today` or `reached`
 also derives the answer again when one of them would change. An extension keeps
 no process-level cache, `cache.set` or timestamp table beside this; the
 extension check refuses `django.core.cache` in its source.
@@ -1482,7 +1484,8 @@ its providers, is derived and stored in the writer's own process, so no request
 after the write derives one.
 
 A test of an answer that turns on the day holds the clock those reads ask with
-`with hq_sdk.testing.frozen(moment):`. Patching `timezone.now` misses it.
+`with hq_sdk.testing.frozen(moment):`, which holds the derived cache's expiry
+too. Patching `timezone.now` misses it.
 
 ### How old a reading may get
 

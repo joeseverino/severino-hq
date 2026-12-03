@@ -26,7 +26,7 @@ lazy from hq.domains.control_plane.provider_spec import InboundSpec
 
 from . import readings, workers
 from .card_items import Answer, Kpi
-from .derivations import passed
+from .derivations import reached
 from .entity_links import provider_label
 from .projection import read_once
 from .record_errors import worded
@@ -142,7 +142,7 @@ def channel_standing(source: InboundSource) -> WorkerStanding:
     seen_at = readings.heard(channel(source))
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False, named=named, unheard=unheard(source))
-    silent = passed(seen_at + SILENT_AFTER)
+    silent = reached(seen_at + SILENT_AFTER)
     return WorkerStanding(seen_at=seen_at, silent=silent, here=True, named=named)
 
 

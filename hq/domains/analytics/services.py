@@ -26,7 +26,7 @@ from hq.domains.control_plane.names import normalized_hostname
 from hq.platform.application.absence import Unreadable
 from hq.platform.application.cadence import sweep_interval
 from hq.platform.application.card_items import Answer
-from hq.platform.application.derivations import clock, holds_until
+from hq.platform.application.derivations import reached
 from hq.platform.application.display_words import Code
 from hq.platform.application.freshness import freshness
 from hq.platform.application.moments import Span, stamp_day
@@ -221,8 +221,8 @@ def _window(days: int) -> tuple[date, date]:
     derivation's answer until the next UTC day begins.
     """
 
-    day = clock().astimezone(UTC).date()
-    holds_until(datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC))
+    day = timezone.now().astimezone(UTC).date()
+    reached(datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC))
     return completed_window(days, today=day)
 
 

@@ -55,8 +55,8 @@ from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 lazy from hq.platform.application import references, security
-lazy from hq.platform.application.derivations import this_year
 lazy from hq.platform.application.freshness import LAST_READ, age_of
+lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
 lazy from hq.platform.application.request import identity as request_identity

@@ -22,7 +22,7 @@ from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule, LookInto
 from .steps import Do
 lazy from ..connections.rows import connection_rows
-lazy from ..derivations import passed
+lazy from ..derivations import reached
 lazy from ..entity_links import entity_link
 lazy from ..facts import loaded, stored_snapshot
 lazy from .unit import unit_causes, unit_machine
@@ -69,7 +69,7 @@ class OffSiteCopy:
 
         if self.uploaded_at is None and not self.answered:
             return False
-        return passed((self.uploaded_at or self.set_up_at) + COPIED_WITHIN)
+        return reached((self.uploaded_at or self.set_up_at) + COPIED_WITHIN)
 
 
 def off_site_copies() -> tuple[OffSiteCopy, ...]:

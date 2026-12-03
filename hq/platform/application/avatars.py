@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 
 import httpx2
 from django.db import transaction
+from django.utils import timezone
 
 from hq.platform.core.models import Avatar
 lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
-from .derivations import clock
 from .freshness import AVATAR, freshness
 from .http_read import UNREACHABLE, fetch
 lazy from .entity_links import web_url
@@ -89,7 +89,7 @@ def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "")
     fetch just now leaves the kept one alone.
     """
 
-    now = clock()
+    now = timezone.now()
     kept = Avatar.objects.filter(user=user).only("digest", "source", "fetched_at").first()
     if not url:
         if kept is not None:

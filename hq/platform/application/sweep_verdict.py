@@ -19,7 +19,7 @@ from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
-from .derivations import passed
+from .derivations import reached
 from .moments import Span
 from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
@@ -107,7 +107,7 @@ def _forced() -> tuple[ForcedRead, ...]:
     (``release_snapshots.settles_at``)."""
 
     at = release_snapshots.settles_at()
-    if at is None or not passed(at):
+    if at is None or not reached(at):
         return forced_reads()
     settling = unanswered(ForcedRead("", kind, at, forced_kinds("", kind)) for kind in release_snapshots.READS)
     return (*forced_reads(), *settling)
@@ -184,13 +184,13 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     if _asks_everything(forced):
         return None
     every = [(name, read_at) for name, read_at in held if _on_sweep(name)]
-    near = {name for name, read_at in every if passed(read_at + interval / 2)}
+    near = {name for name, read_at in every if reached(read_at + interval / 2)}
     if len(near) == len(every):
         return None
     return near | {
         kind
         for kind, read_at in held
-        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and passed(read_at + clock)
+        if cadence.swept(kind) and (clock := cadence.own_clock(kind)) is not None and reached(read_at + clock)
     }
 
 
@@ -208,7 +208,7 @@ def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...
         if kind not in asked
         and covers(kind)
         and (every := cadence.own_clock(kind)) is not None
-        and not passed(read_at + every)
+        and not reached(read_at + every)
     )
 
 

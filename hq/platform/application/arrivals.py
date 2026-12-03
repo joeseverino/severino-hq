@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.hq import ARRIVAL_KIND, ArrivalRecord
 from hq.platform.core.write_bounds import Bound
 lazy from hq.platform.core.network import client_ip
 
-from .derivations import passed
+from .derivations import reached
 from .reach import NETWORKS, network_of
 lazy from . import tailnet
 lazy from .facts import loaded, stored_snapshot
@@ -181,7 +181,7 @@ def _key(item: dict[str, Any]) -> str:
 
 
 def _current(seen: datetime | None) -> bool:
-    return seen is not None and not passed(seen + WINDOW)
+    return seen is not None and not reached(seen + WINDOW)
 
 
 # ----- Reading it back -----------------------------------------------------------

@@ -69,9 +69,9 @@ NOT_WRITTEN = (
 )
 UNHELD = "A module that names Sentence is held to return-value and assignment; name it in tools/lint/mypy-reach.toml"
 # What an f-string may say beside words: a value HQ writes in its own form.
-# A length of time HQ worded (moments.Span) is a sentence of its own.
-SPAN = "hq.platform.application.moments.Span"
-FACTS = ("builtins.int", "builtins.float", "decimal.Decimal", "datetime.date", "datetime.timedelta", SPAN)
+# A length of time or an age HQ worded (moments.Span, moments.Age) is a sentence of its own.
+WORDED = ("hq.platform.application.moments.Span", "hq.platform.application.moments.Age")
+FACTS = ("builtins.int", "builtins.float", "decimal.Decimal", "datetime.date", "datetime.timedelta", *WORDED)
 CASE = frozenset({"lower", "capitalize"})
 CHOICE_LABEL = re.compile(r"get_\w+_display")
 # ``counted`` says a number with the words it is given, which a page's may be
@@ -197,7 +197,7 @@ def _is_written(kind: ProperType) -> bool:
         case Instance():
             return (
                 kind.type.fullname == WRITTEN
-                or kind.type.has_base(SPAN)
+                or any(kind.type.has_base(worded) for worded in WORDED)
                 or (kind.type.fullname == "builtins.str" and kind.last_known_value is not None)
             )
     return False

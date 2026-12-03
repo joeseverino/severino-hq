@@ -19,7 +19,8 @@ lazy from hq.domains.projects.specs import UPDATES_ON
 
 from .card_items import Counted
 from .cost_sums import cost_totals
-from .derivations import passed, today as local_today
+from .derivations import reached
+from .moments import today as local_today
 from .money import money
 from .projection import iso, read_once
 from .ui import counted
@@ -259,7 +260,7 @@ def watching() -> tuple[Card, ...]:
 
     def recent(stamp: str) -> bool:
         when = moment(stamp) if stamp else None
-        return when is not None and not passed(when + month)
+        return when is not None and not reached(when + month)
 
     advisories = sum(1 for repo in found["watched"] for item in repo["advisories"] if recent(item["published_at"]))
     releases = sum(1 for repo in found["watched"] if repo["release"] and recent(repo["release"]["published_at"]))

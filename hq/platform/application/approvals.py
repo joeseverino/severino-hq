@@ -25,11 +25,10 @@ lazy from hq.domains.control_plane.providers import observed_spec
 lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
-from . import derivations
 from .approval_subjects import DECLARATIONS, ApprovalSubject, fingerprint, subject_by
 from .command_fields import Describe
 from .contracts import Effect
-from .derivations import holds_until
+from .derivations import reached
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .refusal_codes import Code
@@ -302,7 +301,7 @@ def outcome(held: ApprovalRequest) -> dict[str, Any] | None:
     """
 
     state = held.state
-    if APPROVAL_LAPSE.holds(held, derivations.clock()):
+    if APPROVAL_LAPSE.holds(held, timezone.now()):
         state = ApprovalRequest.State.EXPIRED
     if state == ApprovalRequest.State.PENDING:
         return None
@@ -368,7 +367,7 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
     """
 
     waiting = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING).exclude(
-        APPROVAL_LAPSE.q(derivations.clock())
+        APPROVAL_LAPSE.q(timezone.now())
     )
     if capability:
         waiting = waiting.filter(capability=capability)
@@ -381,7 +380,7 @@ def pending(*, principal: Principal, limit: int | None = 50, capability: str = "
     waiting = tuple(waiting.order_by("created_at")[:limit])
     # The answer changes as the first of them expires.
     for held in waiting:
-        holds_until(held.expires_at)
+        reached(held.expires_at)
     return waiting
 
 
@@ -580,7 +579,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
 
     if held.state != ApprovalRequest.State.PENDING:
         return _said(_decided(held))
-    if APPROVAL_LAPSE.holds(held, derivations.clock()):
+    if APPROVAL_LAPSE.holds(held, timezone.now()):
         return _said(ApprovalError("That request expired before it was decided."))
     need = [*capabilities.capability_spec(decision).required_capabilities]
     if decision == APPROVE:

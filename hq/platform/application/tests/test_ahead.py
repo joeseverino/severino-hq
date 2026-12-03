@@ -245,6 +245,13 @@ class AskedAgainTests(Remembering):
         self.assertEqual(seen, [(False, False), (True, True)])
 
 
+def _until_of(name: str) -> datetime | None:
+    """When the answer this projection was given for ``name`` stops standing."""
+
+    answered = read_once("derivation.answered", dict)
+    return next(until for key, until in answered.items() if key.startswith(f"{name}:"))
+
+
 def _instant() -> int:
     timezone.now()
     return _readings()
@@ -261,7 +268,7 @@ class ClockReadTests(Remembering):
             read = register(compute)
             with projection_scope():
                 read()
-                return derivations.standing(read).until
+                return _until_of("test.clock.read")
 
     def test_an_instant_holds_it_a_minute_and_a_day_until_local_midnight(self):
         midnight = timezone.make_aware(
@@ -288,7 +295,7 @@ class AskedTwiceTests(Remembering):
             with projection_scope():
                 part()
                 whole()
-                until = derivations.standing(whole).until
+                until = _until_of("test.twice.whole")
 
         self.assertEqual(until, MOMENT + derivations.UNSEEN)
 

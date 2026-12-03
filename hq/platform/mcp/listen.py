@@ -12,10 +12,9 @@ tables its read read (``derivations.tables_read``). The stream hears the tables
 each change wrote from the hub the pages hear (``core.live``), reads again as
 its caller only each resource that read one of them, and is told
 ``notifications/resources/updated`` for each whose answer moved. Moved
-is decided by reading it again with HQ's clock pinned at the moment its last
-reading was taken (``derivations.pinned``), so an answer whose words follow the
-clock alone ("5 minutes ago", an age, an expiry) is no change, whichever
-sentence says it. The spec leaves bounding this to the server: an update is a hint the client
+is decided with each age in it read as the moment it counts from
+(``moments.Age``, ``moments.Reworded``), so words that follow the clock alone
+("5 minutes ago") are no change, whichever sentence says it. The spec leaves bounding this to the server: an update is a hint the client
 answers with ``resources/read``, so one per change is enough, and a filter is
 params like any other, refused with ``-32602`` when HQ will not take it.
 
@@ -41,11 +40,10 @@ import asyncio
 import hashlib
 import logging
 import threading
-from collections.abc import Callable, Coroutine, Iterable, Iterator
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Annotated, Any
 
 from asgiref.sync import sync_to_async
@@ -58,6 +56,7 @@ from pydantic import ConfigDict, Field, TypeAdapter
 from hq.platform.application import agent_access, agent_admission, derivations
 from hq.platform.application.agent_limits import StreamSlot
 from hq.platform.application.agent_registry import STANDING_CHANGED, TOOLS_CHANGED, Aimed
+from hq.platform.application.moments import Age, Reworded
 from hq.platform.application.record_errors import HostRefusal
 from hq.platform.application.resource_refusals import ResourceError
 from hq.platform.application.security import AuthorizationError, Principal
@@ -114,22 +113,34 @@ _ANSWER = TypeAdapter(Any)
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-    """What one resource answered its stream's caller at ``at``, hashed, and
-    the tables that read read: a write to none of them leaves it standing."""
+    """What one resource answered its stream's caller, hashed, and the tables
+    that read read: a write to none of them leaves it standing."""
 
     said: str
     reads: frozenset[str]
-    at: datetime
 
 
-def reading(uri: str, principal: Principal, at: datetime | None = None) -> Reading:
-    """What ``uri`` answers ``principal`` with the clock at ``at`` (now, when
-    not given): the read ``resources/read`` answers with, or its refusal."""
+def reading(uri: str, principal: Principal) -> Reading:
+    """What ``uri`` answers ``principal`` now: the read ``resources/read``
+    answers with, or its refusal."""
 
-    moment = at or derivations.clock()
-    with derivations.pinned(moment), derivations.tables_read() as tables:
-        found = _ANSWER.dump_json(resources.read(uri, principal), by_alias=True, fallback=str)
-    return Reading(hashlib.sha256(found).hexdigest(), frozenset(tables), moment)
+    with derivations.tables_read() as tables:
+        found = _ANSWER.dump_json(_steady(resources.read(uri, principal)), by_alias=True, fallback=str)
+    return Reading(hashlib.sha256(found).hexdigest(), frozenset(tables))
+
+
+def _steady(value: Any) -> Any:
+    """``value`` with each age as the moment it counts from, so the clock alone moves no hash."""
+
+    if isinstance(value, Age):
+        return (value.form, value.at.isoformat())
+    if isinstance(value, Reworded):
+        return (value.words.__qualname__, _steady(value.args))
+    if isinstance(value, Mapping):
+        return {key: _steady(each) for key, each in value.items()}
+    if isinstance(value, list | tuple):
+        return [_steady(each) for each in value]
+    return value
 
 
 def readings(uris: Iterable[str], principal: Principal) -> dict[str, Reading]:
@@ -310,10 +321,8 @@ class Streams:
         if was is None:
             return False
         try:
-            # At the last reading's moment, so only what it says can differ.
-            again = reading(uri, stream.principal, was.at)
-            moved = again.said != was.said
-            now = reading(uri, stream.principal) if moved else again
+            now = reading(uri, stream.principal)
+            moved = now.said != was.said
         except REFUSED:
             with self._lock:
                 stream.watched.pop(uri, None)

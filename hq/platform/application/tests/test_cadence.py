@@ -620,7 +620,7 @@ class DefaultCadenceTests(TestCase):
             note_activity()
             self.assertFalse(wake.called)
 
-            clock.shift(timedelta(minutes=15))
+            clock.shift(timedelta(minutes=15) - timedelta(seconds=1))
             self.assertTrue(recently_used())
             clock.shift(timedelta(seconds=1))
             self.assertFalse(recently_used())
@@ -766,9 +766,9 @@ class AnsweredReadTests(TestCase):
         lifetime = read_requests.read_request_lifetime()
         now = self.start + lifetime
 
-        with frozen(now):
+        with frozen(now - timedelta(seconds=1)):
             self.assertEqual(len(read_requests.forced_reads()), 1)
-        with frozen(now + timedelta(seconds=1)):
+        with frozen(now):
             self.assertEqual(read_requests.forced_reads(), ())
 
 
@@ -777,7 +777,7 @@ class ControllerSilenceTests(TestCase):
         cadence.note_controller()
         seen = cadence.controller_standing().seen_at
 
-        with frozen(seen + timedelta(minutes=30)):
+        with frozen(seen + timedelta(minutes=29, seconds=59)):
             self.assertFalse(cadence.controller_standing().silent)
-        with frozen(seen + timedelta(minutes=30, seconds=1)):
+        with frozen(seen + timedelta(minutes=30)):
             self.assertTrue(cadence.controller_standing().silent)

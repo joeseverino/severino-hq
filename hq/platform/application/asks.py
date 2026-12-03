@@ -26,7 +26,6 @@ lazy from hq.domains.control_plane.models import ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
-from .derivations import clock
 from .derived_inputs import region
 from .describe import Describe, listed
 from .moments import Span
@@ -150,13 +149,13 @@ class Standing:
     def seconds(self) -> int:
         if self.since is None:
             return 0
-        return max(0, int((clock() - self.since).total_seconds()))
+        return max(0, int((timezone.now() - self.since).total_seconds()))
 
     @property
     def left(self) -> int | None:
         """Whole seconds until ``until``, where it is set; the page asks again then."""
 
-        return None if self.until is None else max(1, ceil((self.until - clock()).total_seconds()))
+        return None if self.until is None else max(1, ceil((self.until - timezone.now()).total_seconds()))
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:

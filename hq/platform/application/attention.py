@@ -12,15 +12,17 @@ from datetime import timedelta
 from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
+from django.utils import timezone
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.routes import reverse
 
 from .findings.derived import estate_findings
-from .findings.model import Finding, FindingRule, opens, written_fact
+from .findings.model import Fact, Finding, FindingRule, opens, written_fact
 from .findings.rules import finding_rules, rule_for
 from .infrastructure import ResourceState, enabled_resources, resource_health
 from .labels import lower_first
+from .moments import Reworded
 from .projection import read_once
 from .references import Kind
 from .security import cli_principal, internal_principal
@@ -30,7 +32,6 @@ lazy from .agent_devices import awaiting, device_anchor
 lazy from .approval_review import ENDS_ON, asked, ends, preview
 lazy from .approvals import Offer, decided_since, offers, pending, reads_every_hold
 lazy from .asks import FAILED
-lazy from .derivations import clock
 lazy from .domains import host_domains
 lazy from .held_answer import applying
 lazy from .history import asked_by
@@ -53,13 +54,17 @@ def finding_why(finding: Finding, rule: FindingRule | None) -> str:
 
     if rule is None and finding.why:
         return finding.why
-    quoted = finding.evidence[:_WHY_EVIDENCE]
-    read = "; ".join(f"{label}: {value}" for label, value in quoted) or finding.said
-    more = len(finding.evidence) - len(quoted)
-    if more:
-        read += f" (and {more} more)"
     bar = rule.bars.get(finding.severity, "") if rule is not None else ""
-    return ended(f"{read}; {rated(finding.severity, bar)}" if bar else read)
+    # Reworded, so an age among the evidence never holds what quotes it.
+    return Reworded(_why, finding.evidence, finding.said, finding.severity, bar)
+
+
+def _why(evidence: tuple[Fact, ...], said: str, severity: str, bar: str) -> str:
+    shown = evidence[:_WHY_EVIDENCE]
+    read = "; ".join(f"{label}: {value}" for label, value in shown) or said
+    if more := len(evidence) - len(shown):
+        read += f" (and {more} more)"
+    return ended(f"{read}; {rated(severity, bar)}" if bar else read)
 
 
 def rated(severity: str, bar: str) -> str:
@@ -175,7 +180,7 @@ def _applying() -> tuple[Finding, ...]:
     it ends (``Finding.under_way``), then its outcome linked to its page for
     ``OUTCOME_SHOWN``, so an approval is answered on the card it was given on."""
 
-    now = clock()
+    now = timezone.now()
     items = []
     decided = decided_since(now - _APPROVED_FOR)
     askers = asked_by(ApprovalRequest, decided)
