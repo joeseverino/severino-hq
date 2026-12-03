@@ -5164,7 +5164,7 @@
             "items": {
               "$ref": "#/components/schemas/HostRehearsalRehearsedCheck"
             },
-            "maxItems": 13,
+            "maxItems": 14,
             "type": "array"
           },
           "reason": {
@@ -5235,6 +5235,7 @@
             "description": "The check, as the Deploy job's log line names it.",
             "enum": [
               "sandbox",
+              "setup",
               "env",
               "copy",
               "migrate",

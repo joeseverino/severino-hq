@@ -464,10 +464,11 @@ REHEARSAL_EXTENSIONS = 100
 # The image a rehearsal ran, digest-pinned, as its deployment's payload names it.
 REHEARSAL_IMAGE = r"^[!-~]+@sha256:[0-9a-f]{64}$"
 REHEARSAL_IMAGE_LENGTH = 255
-# Each check a rehearsal runs, in the order it runs them, and what one found:
-# a short word of printable ASCII, as the Deploy job's log line gives it.
+# Each check a stored rehearsal names, in the order they run, and what one
+# found: a short word of printable ASCII, as the Deploy job's log line gives it.
 RehearsalCheckName = Literal[
     "sandbox",
+    "setup",
     "env",
     "copy",
     "migrate",
