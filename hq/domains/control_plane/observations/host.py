@@ -468,7 +468,6 @@ REHEARSAL_IMAGE_LENGTH = 255
 # a short word of printable ASCII, as the Deploy job's log line gives it.
 RehearsalCheckName = Literal[
     "sandbox",
-    "setup",
     "env",
     "copy",
     "migrate",

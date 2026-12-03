@@ -600,7 +600,6 @@ const (
 	Plan      HostRehearsalRehearsedCheckName = "plan"
 	Ready     HostRehearsalRehearsedCheckName = "ready"
 	Sandbox   HostRehearsalRehearsedCheckName = "sandbox"
-	Setup     HostRehearsalRehearsedCheckName = "setup"
 	Socket    HostRehearsalRehearsedCheckName = "socket"
 	Stored    HostRehearsalRehearsedCheckName = "stored"
 )
@@ -629,8 +628,6 @@ func (e HostRehearsalRehearsedCheckName) Valid() bool {
 	case Ready:
 		return true
 	case Sandbox:
-		return true
-	case Setup:
 		return true
 	case Socket:
 		return true
