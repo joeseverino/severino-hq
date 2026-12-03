@@ -189,6 +189,14 @@ def _fix_from_finding(owner) -> None:
     example_estate.automation.fixed_from_finding(owner)
 
 
+def _held_run_moved(owner) -> None:
+    """The example estate once the newest commit was adopted past the runs
+    an agent asked for, so each held run says it changed and offers no
+    Approve."""
+
+    example_estate.automation.moved_since_asked(owner)
+
+
 def _worker_image_missing(owner) -> None:
     """The example estate once a release stopped short on HQ's machine: the
     playbook worker's image is not there, so its unit failed and it stopped
@@ -463,6 +471,7 @@ SEEDS: dict[str, Seed] = {
     "told-again": Seed(_told_again),
     "worker-image-missing": _on_estate(_worker_image_missing),
     "fix-from-finding": _on_estate(_fix_from_finding),
+    "held-run-moved": _on_estate(_held_run_moved),
     # The same on a fresh install, so the dashboard's Needs you card holds what it raises.
     "worker-image-missing-alone": Seed(lambda _owner: _short_release()),
     "policy-change": _on_estate(_policy_change),

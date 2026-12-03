@@ -180,6 +180,18 @@ def approval_subject(spec, command: Any, target: Any) -> ApprovalSubject | None:
     return _record_subject(spec, target)
 
 
+def moved(held: ApprovalRequest, spec, command: Any) -> bool:
+    """Whether what ``held`` acts on no longer measures as it did when it was
+    asked, so approving it would apply something other than its card shows:
+    the press settles it stale (``approvals._apply``), and no page offers its
+    approval (``approvals.refusals``)."""
+
+    target = held.target or None
+    current = approval_subject(spec, command, target)
+    baseline = current.baseline if current is not None else {}
+    return fingerprint(held.capability, target, held.payload, baseline) != held.content_fingerprint
+
+
 def _declaration_subject(command: Any, target: Any) -> ApprovalSubject | None:
     if target is not None:
         resource = ManagedResource.objects.filter(key=str(target)).first()

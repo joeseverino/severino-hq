@@ -442,16 +442,33 @@ def fixed_from_finding(owner) -> None:
     (``finding_flow``)."""
 
     person = web_principal(owner)
-    proposal = SourceProposal.objects.get(revision=WIDENED_REVISION)
-    with doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": proposal.pk}, principal=person, key="example-adopt-widened")
-    catch_up()
+    _adopt_widened(person)
     for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
         _outlived(working)
     found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
     cleanup = operation_registry()["homelab.disk_cleanup"]
     with numbered(_FIXES):
         _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
+
+
+def moved_since_asked(owner) -> None:
+    """The agent's run of the cache flush held for ``owner``, then the newest
+    commit adopted, which escalates the flush and retires the upgrade: the
+    held flush no longer measures as it was asked, nor does the held upgrade
+    the estate's agent asked for."""
+
+    agent = token_principal(CLAIMS, MCP_INTERFACE)
+    _held(operation_registry()[CACHE_FLUSH], MACHINE, agent, owner)
+    _adopt_widened(web_principal(owner))
+
+
+def _adopt_widened(person: Principal) -> None:
+    """The newest commit, which waits for a person, adopted by ``person``."""
+
+    proposal = SourceProposal.objects.get(revision=WIDENED_REVISION)
+    with doors.page("command", name="automation.source.adopt"):
+        _ran(ADOPT, {"proposal": proposal.pk}, principal=person, key="example-adopt-widened")
+    catch_up()
 
 
 def rescanned() -> None:

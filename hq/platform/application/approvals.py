@@ -17,6 +17,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
+from pydantic import ValidationError as PydanticValidationError
 
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest
 from hq.platform.core.attribution import own_operation
@@ -24,12 +25,12 @@ lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
-from .approval_subjects import approval_subject, fingerprint
+from .approval_subjects import approval_subject, fingerprint, moved
 from .command_fields import Describe
 from .contracts import Effect
 from .derivations import holds_until
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
-from .record_errors import PolicyError, RecordNotFound
+from .record_errors import HostRefusal, PolicyError, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import refusal_of, refuse
 from .sealing import Sealed, sealer
@@ -437,6 +438,9 @@ _LAPSED_NOTE = "It expired without an answer."
 # Each decision a person takes on a held request, by its command: its path
 # in the decide route.
 DECISIONS: Final = {APPROVE: "approve", REJECT: "reject"}
+# Why a request whose subject moved since it was asked is not approved: where
+# its Approve would be, and what its press answers.
+MOVED: Final = "This changed after the agent asked. Ask the agent to request it again."
 
 
 @dataclass(frozen=True, slots=True)
@@ -502,14 +506,36 @@ def decided_since(since: datetime) -> tuple[ApprovalRequest, ...]:
 
 def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, Offer]:
     """What each of ``rows`` offers ``principal``, by its id: the only place a
-    decision's button is made, and only for a decision the rule allows."""
+    decision's button is made, and only for a decision the rule allows.
 
+    Never an Approve of one whose subject moved since it was asked
+    (``moved``), which says so in its place: its press would settle it
+    stale. That stays the press's own check (``_apply``), so a read writes
+    nothing, and this is measured only where the rule would offer Approve.
+    """
+
+    rows = tuple(rows)
+    asked = {row.pk: row for row in rows}
     offered = {}
     for pk, refused in refusals(principal, rows).items():
+        if refused[APPROVE] is None and not _still_asked(asked[pk]):
+            refused = {**refused, APPROVE: Refusal(MOVED)}
         actions = tuple(_decision_link(pk, decision) for decision in DECISIONS if refused[decision] is None)
         withheld = next((refusal.words for refusal in refused.values() if refusal is not None), "")
         offered[pk] = Offer(actions, withheld)
     return offered
+
+
+def _still_asked(held: ApprovalRequest) -> bool:
+    """Whether ``held`` measures as it was asked. A call that no longer
+    validates or measures (a machine gone, a playbook that no longer admits
+    it) reads as moved, since its press could not apply it either."""
+
+    spec = capabilities.capability_spec(held.capability)
+    try:
+        return not moved(held, spec, validate_command(spec, held.payload, held.target or None))
+    except HostRefusal, PydanticValidationError:
+        return False
 
 
 def _decision_link(approval_id: Any, decision: str) -> ActionLink:
@@ -651,9 +677,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
     require_decidable(principal, held, APPROVE)
     spec = capabilities.capability_spec(held.capability)
     command = validate_command(spec, held.payload, held.target or None)
-    current = approval_subject(spec, command, held.target or None)
-    baseline = current.baseline if current is not None else {}
-    if fingerprint(held.capability, held.target or None, held.payload, baseline) != (held.content_fingerprint):
+    if moved(held, spec, command):
         _settle(
             held,
             ApprovalRequest.State.STALE,
@@ -661,10 +685,7 @@ def _apply(held: ApprovalRequest, principal: Principal) -> ApprovalApplied:
             operation=APPROVE,
             principal=principal,
         )
-        raise Settled(
-            "This changed after the agent asked, so approving it would apply "
-            "something other than what is shown. Ask the agent to request it again."
-        )
+        raise Settled(MOVED)
     acting = Principal(
         held.requested_actor,
         held.requested_interface,
