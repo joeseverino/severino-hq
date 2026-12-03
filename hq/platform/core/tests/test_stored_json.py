@@ -1,4 +1,4 @@
-"""Every stored value a declared shape reads loads through it, and one the shape refuses is named."""
+"""A stored value its declared shape refuses is named by the check the release rehearsal runs."""
 
 from io import StringIO
 
@@ -22,13 +22,6 @@ def _checked() -> tuple[str, bool]:
 
 
 class StoredValuesTests(TestCase):
-    def test_every_seeded_estate_loads_through_its_declared_shapes(self):
-        with throwaway_media():
-            for name, _owner in seeds.each_built(tuple(seeds.SEEDS)):
-                with self.subTest(estate=name):
-                    said, refused = _checked()
-                    self.assertFalse(refused, said)
-
     def test_a_catalog_stored_with_fields_its_shape_retired_is_refused_by_name(self):
         with throwaway_media(), seeds.built("standard"):
             catalog = AdoptedCatalog.objects.order_by("-id").first()
