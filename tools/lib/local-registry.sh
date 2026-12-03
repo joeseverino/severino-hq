@@ -6,16 +6,18 @@
 #   local_registry_start
 #   pinned="$(local_registry_pin IMAGE NAME)"
 #   local_registry_stop
-# Each docker call runs through sudo, as the drills' do. Each drill that
-# sources this runs its own registry, named for its process on a port Docker
-# picks, so drills that run at once never share one.
+# Each docker call runs through sudo, as the drills' do. image:verify:playbook
+# alone starts it, and the boot drill it runs pins beside it, so it has one
+# name and one address.
 
-local_registry="severino-hq-drill-registry-$$"
+local_registry=severino-hq-drill-registry
+local_registry_address=localhost:5000
 local_registry_image=registry:3@sha256:38907510915c3f1604c7e83d6ab602ab3020d092f73bdaed8696773693ff768c
 
+# A registry a run cut short left behind is replaced.
 local_registry_start() {
-    sudo docker run --detach --name "${local_registry}" --publish 127.0.0.1::5000 "${local_registry_image}" >/dev/null
-    local_registry_address="localhost:$(sudo docker port "${local_registry}" 5000/tcp | sed -n '1s/.*://p')"
+    sudo docker rm --force "${local_registry}" >/dev/null
+    sudo docker run --detach --name "${local_registry}" --publish "127.0.0.1:5000:5000" "${local_registry_image}" >/dev/null
 }
 
 local_registry_stop() {

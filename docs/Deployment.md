@@ -738,9 +738,9 @@ directory is not its account's alone. The design is in
 ## A new host
 
 [Install](Install.md) brings up a new host, step by step.
-`tools/pipeline/host-boot-drill.sh` does the web unit's part of it, and the
-playbook's Molecule scenarios the setup past its signature checks, on every
-image CI builds.
+The playbook's Molecule scenario does the setup past its signature checks,
+and `tools/pipeline/host-boot-drill.sh` the web unit's part on the host it
+set up, on every image CI builds.
 
 Every later change arrives through Deploy, which sets the host up again from
 `host.json`. Rerun `hq-host install` when `host.json` changes between

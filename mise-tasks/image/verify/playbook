@@ -1,6 +1,6 @@
 #!/bin/sh
-#MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: checked before the apply, set up, set up again to no change, set up as a deploy does, and checked clean with what an earlier release shipped retired"
-#MISE lock=["gate", "heavy", "host"]
+#MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: checked before the apply, set up, set up again to no change, set up as a deploy does, and checked clean with what an earlier release shipped retired; and on the fresh host, HQ under its unit waits for its environment, survives a crash and a reboot, and a release that cannot serve rolls back, schema and all (tools/pipeline/host-boot-drill.sh)"
+#MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
@@ -40,15 +40,22 @@ else
     echo "No release of HQ is live, so there is no upgrade to set up."
 fi
 
-# Each host runs; the last line names every one that failed.
+# Each run goes on; the last line names every one that failed. The fresh host
+# stays up past its scenario for the boot drill, then comes down.
 cd deploy/ansible
 failed=""
-uv run --group molecule molecule test || failed=" fresh"
+uv run --group molecule molecule destroy
+if uv run --group molecule molecule test --destroy never; then
+    ../../tools/pipeline/host-boot-drill.sh || failed=" boot"
+else
+    failed=" fresh"
+fi
+uv run --group molecule molecule destroy
 if [ -n "${previous_image:-}" ]; then
     HQ_PREVIOUS_IMAGE="${previous_image}" HQ_PREVIOUS_RUNNER="${previous_runner}" uv run --group molecule molecule test \
         || failed="${failed} upgrade"
 fi
 if [ -n "${failed}" ]; then
-    echo "::error title=Host playbook::Its scenario failed on the host:${failed}" >&2
+    echo "::error title=Host playbook::These failed:${failed}" >&2
     exit 1
 fi
