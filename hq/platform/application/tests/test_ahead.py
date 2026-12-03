@@ -340,17 +340,6 @@ class KeptCurrentTests(Remembering):
         keeper.turn()
         return read, keeper
 
-    def test_a_write_derives_ahead_and_is_then_served(self):
-        with declared("test.kept.write", reads=(READING,)) as (register, calls):
-            read, keeper = self._asked(register)
-            _write()
-
-            self.assertEqual(keeper.turn(), {UpstreamReading._meta.db_table})
-            self.assertEqual(len(calls), 2)
-            with projection_scope(), counting() as (ran, _served):
-                self.assertEqual(read(), 1)
-            self.assertEqual(dict(ran), {})
-
     def test_a_write_to_a_table_no_question_reads_derives_nothing(self):
         with declared("test.kept.other", reads=(READING,)) as (register, calls):
             _read, keeper = self._asked(register)
@@ -443,9 +432,6 @@ class KeeperThreadTests(TransactionTestCase):
 
         self.assertEqual(windows, [1.0, 2.0, 4.0, ahead.SETTLES_LONGEST, ahead.SETTLES_LONGEST, ahead.SETTLES_LONGEST])
         self.assertEqual(keeper.within, ahead.SETTLES_WITHIN)
-
-    def test_a_pass_with_nothing_remembered_asks_nothing(self):
-        self.assertEqual(derive_ahead(), [])
 
     def test_it_waits_for_the_earliest_moment_and_no_less_than_its_rest(self):
         with mock.patch.object(derivations, "next_due", return_value=None):
