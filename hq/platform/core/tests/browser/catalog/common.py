@@ -9,12 +9,12 @@ from django.template import Context
 from django.template.defaulttags import CsrfTokenNode
 from django.template.loader import render_to_string
 from django.test import RequestFactory, override_settings
-from django.utils import timezone
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 
 from hq.platform.application import references
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.entity_links import EntityLink
 from hq.platform.application.pages import Page
 from hq.platform.core import held_values
@@ -55,7 +55,7 @@ def alone(example: Example, name: str) -> str:
         override_settings(**example.settings),
         mock.patch.object(write_tags, "new_key", return_value=EXAMPLE_KEY),
         mock.patch.object(write_tags, "CsrfTokenNode", _NoToken),
-        mock.patch.object(timezone, "now", return_value=DRAWN_AT),
+        frozen(DRAWN_AT),
         mock.patch.object(references, "referenced_by", return_value=EXAMPLE_MENTIONS),
     ):
         given = example.given()

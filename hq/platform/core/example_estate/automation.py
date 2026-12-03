@@ -41,6 +41,7 @@ from hq.platform.application.automation_sources import SCAN, queue_scan
 from hq.platform.application.cadence import AUTOMATION_WORK, automation_heartbeat, note_automation
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.controller import ControllerReport, claim_next_operation, renew_operation, report_operation
+from hq.platform.application.derivation_testing import frozen
 from hq.platform.application.machines import machine_catalog
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.refusal_status import refused
@@ -61,7 +62,6 @@ from hq.platform.core.models import UpstreamReading
 from . import doors
 from .agents import CLAIMS, ruled
 from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
-from .testing import clock_at
 
 # The automation worker, as it names itself when it claims.
 WORKER = "playbook-worker"
@@ -796,7 +796,7 @@ def _asked(
         # The decision's own time is the clock's when it is written, and its row says it.
         with (
             stamped(lambda *_: {"created_at": queued}),
-            clock_at(queued),
+            frozen(queued),
             doors.page("core:approval_entry", approval_id=held),
         ):
             answer = _ran(APPROVE, {"approval_id": held}, principal=approver, key=f"{key}-approved")["result"]

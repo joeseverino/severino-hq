@@ -2,11 +2,9 @@
 on its ResourceSpec, the whole record a detail read or ``fields`` away."""
 
 from typing import TypedDict
-from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 
 from hq.platform.application.projection import page_of
 from hq.platform.core import seeds
@@ -39,10 +37,9 @@ class ListFieldTests(TestCase):
         with throwaway_media(), seeds.built("standard"):
             pass
 
-    # Both clocks held still, so a standing's age (``asks.Standing.seconds``) reads the same in both reads.
+    # The clock held still, so a standing's age (``asks.Standing.seconds``) reads the same in both reads.
     @frozen()
-    @mock.patch("django.utils.timezone.now", return_value=timezone.now())
-    def test_a_star_keeps_every_field(self, _now):
+    def test_a_star_keeps_every_field(self):
         for name, spec in _declaring().items():
             page = list_resource(name, {}, principal=OPERATOR)
             whole = list_resource(name, {}, principal=OPERATOR, fields=["*"])

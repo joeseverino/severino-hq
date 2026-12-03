@@ -10,7 +10,6 @@ import json
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from unittest import mock
 
 from django.conf import settings
 from django.db import transaction
@@ -22,6 +21,7 @@ from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import channel_heard, connection
 
 from .. import readings
+from ..derivation_testing import frozen
 from ..inventory_testing import store, whole_sweep
 from ..sweep_verdict import sweep_due
 
@@ -79,7 +79,7 @@ ARRANGEMENTS: dict[str, Callable[[], None]] = {
 )
 class SweepVerdictsGoldenTests(TestCase):
     def setUp(self):
-        self.enterContext(mock.patch("django.utils.timezone.now", return_value=timezone.now()))
+        self.enterContext(frozen())
 
     def test_the_golden_file_is_the_verdict_hq_derives_for_each_arrangement(self):
         derived = {}

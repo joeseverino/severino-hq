@@ -22,6 +22,7 @@ from hq.domains.control_plane.tests import bridge_client
 from hq.platform.core.audit import audited_labels
 from hq.platform.core.models import AuditLog
 
+from ..derivation_testing import frozen
 from ..report_testing import bridged
 
 RECORDED = Path(__file__).resolve().parents[4] / "hq_runner" / "tests" / "recorded_scan.json"
@@ -173,7 +174,7 @@ class ScanDueTests(ScanTestCase):
         self.read("1" * 40)
         self.assertEqual(len(scans()), 2)
 
-        with patch("django.utils.timezone.now", return_value=scans()[-1].created_at + timedelta(days=1)):
+        with frozen(scans()[-1].created_at + timedelta(days=1)):
             # The worker still arrives each pass, so what is asked of it is taken.
             self.claim()
             self.read("1" * 40)

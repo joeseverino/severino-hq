@@ -489,13 +489,13 @@ class PassDueTests(TestCase):
         lease = timezone.now() + timedelta(minutes=5)
         self.operation(state=OperationRequest.State.CLAIMED, claimed_by="example-controller", lease_expires_at=lease)
         self.assertEqual(cadence.next_due(), lease)
-        with mock.patch("django.utils.timezone.now", return_value=lease):
+        with frozen(lease):
             self.assertEqual(cadence.pass_due(), "Work a controller took did not finish in time.")
 
         OperationRequest.objects.all().delete()
         sweep = cadence.next_due()
         for moment, due in ((sweep - timedelta(seconds=1), False), (sweep, True)):
-            with self.subTest(due=due), mock.patch("django.utils.timezone.now", return_value=moment):
+            with self.subTest(due=due), frozen(moment):
                 self.assertIs(sweep_due()["due"], due)
 
     def test_a_dashboard_reading_asked_for_belongs_to_the_glance_pass_alone(self):
@@ -609,7 +609,7 @@ class AnsweredReadTests(TestCase):
 
     @contextmanager
     def at(self, seconds):
-        with mock.patch("django.utils.timezone.now", return_value=self.start + timedelta(seconds=seconds)):
+        with frozen(self.start + timedelta(seconds=seconds)):
             yield
 
     def ask(self, **subject):

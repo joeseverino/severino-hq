@@ -8,7 +8,6 @@ from unittest import mock
 
 from django.db import transaction
 from django.test import TestCase
-from django.utils import timezone
 
 from hq.domains.contacts.inbox import Inbox
 from hq.domains.control_plane.models import ManagedResource
@@ -111,11 +110,9 @@ class EveryPageNamesTheOnesBesideItTests(TestCase):
         rows = tuple({"id": n, "name": f"Example {n}", "email": "a@example.com", "status": "new"} for n in range(3))
         self.assertTrue(paged)
         walked_past = set()
-        # Both clocks held, Django's and the one derivations read, since a row that says
-        # how long ago its work began reads the same on each page.
+        # The clock held, since a row that says how long ago its work began reads the same on each page.
         with (
             mock.patch("hq.domains.contacts.inbox.current", return_value=Inbox("ok", rows=rows)),
-            mock.patch("django.utils.timezone.now", return_value=timezone.now()),
             frozen(),
         ):
             for name in sorted(paged):
