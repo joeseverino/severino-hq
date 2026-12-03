@@ -265,16 +265,17 @@ def run_claimed(
     secrets = learned(run.parameters) | frozenset(secrets) | {str(target.identity) for target in run.logins.values()}
     hold = _Hold(bridge, controller_id, run, clock, secrets)
     said: list[Stated] = []
-    stopped = Stopped(run.procedure.project_dir, secrets)
+    stopped = Stopped(run.procedure.project_dir)
 
     def on_event(event: Mapping[str, Any]) -> None:
+        event = struck_all(event, secrets)
         stopped.read(event)
-        if (found_stated := stated(event, run.hosts, secrets)) is not None:
+        if (found_stated := stated(event, run.hosts)) is not None:
             said.append(found_stated)
-        found = from_ansible(event, run.logins, secrets)
+        found = from_ansible(event, run.logins)
         if found is not None:
             hold.tasks.add(found)
-            # The struck outcome's host, task and outcome; never its message.
+            # The outcome's host, task and outcome; never its message.
             if found.outcome != STARTED:
                 tracing.event(hold.span, found.outcome, **{"ansible.host": found.host, "ansible.task": found.task})
 
