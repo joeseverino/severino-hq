@@ -19,6 +19,9 @@
 # through nsenter on this systemd, it must then check clean, and verify must
 # name a unit edited after it. Connect and the render are stand-ins of the
 # drill's own, a unit and a host drop-in beside the shipped renderer.
+# The setup is an upgrade: the host runs units an earlier release shipped and
+# this one does not, a template with an instance running and a path and a
+# timer enabled and started, and the setup must stop, disable and remove each.
 #
 # Needs systemd as PID 1, docker, and passwordless sudo: a CI runner, not a
 # laptop. Elsewhere it says it did not run and passes, unless CI is set.
@@ -59,7 +62,7 @@ cleanup() {
     # A drop-in directory runs nothing, and a template runs as its instances.
     case $name in *.d) ;; *) running+=("${name/@./@*.}") ;; esac
   done
-  sudo systemctl stop "${running[@]}" drill-connect.service 2>/dev/null || true
+  sudo systemctl stop "${running[@]}" 'severino-hq-retired*' drill-connect.service 2>/dev/null || true
   sudo rm -rf "${shipped[@]/#/$units/}"
   sudo find "$units" \( -name 'severino-hq*' -o -name drill-connect.service \
     -o -name 'actions.runner.example.service.d' \) -prune -exec rm -rf {} +
@@ -247,7 +250,16 @@ printf '%s\n' '{"vault": "Example Vault", "env_item": "example env",' \
 printf '[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n' | sudo tee "$units/drill-connect.service" >/dev/null
 printf '[Service]\nLoadCredentialEncrypted=\nExecStart=\nExecStart=/bin/sh %s/render\n' "$drill" |
   sudo tee "$units/severino-hq-secrets.service.d/90-drill.conf" >/dev/null
+# What an earlier release left running that this one does not ship. The
+# setup finds them by the name every unit of HQ's carries.
+printf '[Service]\nExecStart=/bin/sleep infinity\n' | sudo tee "$units/severino-hq-retired@.service" >/dev/null
+printf '[Path]\nPathExists=/run/severino-hq-retired-doorbell\nUnit=severino-hq-retired@ring.service\n\n[Install]\nWantedBy=paths.target\n' |
+  sudo tee "$units/severino-hq-retired.path" >/dev/null
+printf '[Timer]\nOnCalendar=2099-01-01\nUnit=severino-hq-retired@due.service\n\n[Install]\nWantedBy=timers.target\n' |
+  sudo tee "$units/severino-hq-retired.timer" >/dev/null
 sudo systemctl daemon-reload
+sudo systemctl enable --quiet --now severino-hq-retired.path severino-hq-retired.timer
+sudo systemctl start severino-hq-retired@due.service
 
 setup_failed() {
   sudo tail -n 120 /var/log/severino-hq/setup.log || true
@@ -272,6 +284,11 @@ sudo "$lib/deploy/bin/hq-host" setup "$runner_pinned" || setup_failed "the playb
 for unit in severino-hq-secrets.timer severino-hq-controller.timer severino-hq-unit.socket; do
   systemctl is-active --quiet "$unit" || setup_failed "$unit is not started."
 done
+left=$(systemctl list-units --plain --no-legend --state=active 'severino-hq-retired*')
+[ -z "$left" ] || setup_failed "units the release no longer ships still run: $left"
+left=$(sudo find "$units" -name 'severino-hq-retired*')
+[ -z "$left" ] || setup_failed "units the release no longer ships are still installed or enabled: $left"
+echo "Setup: the units an earlier release shipped and this one does not are stopped, disabled and removed."
 sudo test -f /etc/sudoers.d/severino-hq-deploy || setup_failed "the deploy rule is not installed."
 check=$(sudo "$lib/deploy/bin/hq-host" install --check 2>&1) || setup_failed "a check right after the apply would change something, or did not run: $check"
 echo "Setup: the playbook applied through the runner image and nsenter, and a check finds nothing to change."
