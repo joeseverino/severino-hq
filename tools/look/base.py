@@ -53,7 +53,7 @@ LENS = (AUDIT.resolve(), Path(probes.__file__).resolve().parent)
 # to one while it draws (`changed_since`): the whole tree less what neither
 # reads, with the look's own Python and shell added back (`look_reads`). It
 # excludes rather than lists, since pages read files all over the tree (the
-# controller's JSON contracts, a systemd timer, bridge_base.json): a path an
+# controller's JSON contracts, a systemd timer): a path an
 # exclusion misses costs a needless line, while one a list misses hides a
 # change to what was drawn. Out are the tests and the tools, lint and type
 # config (pyproject.toml, since uv.lock holds what a request imports), the

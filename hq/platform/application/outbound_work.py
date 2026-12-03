@@ -13,11 +13,13 @@ from annotationlib import Format
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any, NotRequired, cast
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from django.core.exceptions import ImproperlyConfigured
 lazy from django.utils import timezone
 
+from hq.domains.control_plane.bridge_names import JobState as StateName
+from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.jobs.models import Job, JobState
 lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
 lazy from hq.platform.core import bindings
@@ -537,3 +539,13 @@ def ask(
         compact=compact,
         disabled=bool(reason),
     )
+
+
+@MESSAGE
+class JobOutcome(TypedDict):
+    """How one piece of scheduled work ended. Running means a job of this kind was already live."""
+
+    name: str
+    state: StateName
+    note: str
+    job: NotRequired[str]

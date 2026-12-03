@@ -9,9 +9,12 @@ GitHub rations calls by the hour (its ``every``, ``observations.github``).
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypedDict
+
+from pydantic import Field
 
 from hq.domains.control_plane.observations.github import PROFILE_KIND as KIND, ProfileRecord
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core.models import LinkedAccount
 
 from .asks import AskedAnswer, Standing, asked_read, kind_read_standing
@@ -175,3 +178,15 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
             verb=CONTROLLER_REFRESH.words(),
         ),
     )
+
+
+@MESSAGE
+class GitHubProfilePlan(TypedDict):
+    """Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's
+    sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old
+    enough or an operator asked.
+    """
+
+    accounts: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{1,39}$")]]
+    """GitHub logins."""
+    due: bool

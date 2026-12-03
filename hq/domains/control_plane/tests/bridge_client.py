@@ -13,15 +13,10 @@ from typing import Any
 from urllib.parse import urlencode
 
 from asgiref.sync import async_to_sync
+from pydantic import TypeAdapter, ValidationError
 
-# jsonschema ships without inline type information.
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
-from referencing import Registry, Resource
-from referencing.jsonschema import DRAFT202012
-
+from hq.domains.control_plane.bridge_actions import DECLARED
 from hq.domains.control_plane.bridge_application import application
-from hq.domains.control_plane.bridge_contract import CONTRACT_URI, contract
 
 UNIX_LISTENER = ("/run/example/bridge.sock", None)
 
@@ -108,13 +103,8 @@ def call(action: str, payload: Any = None, *, app: Any = application, **query: A
     )
     if answer.status != 200:
         raise AssertionError(f"bridge {action} answered {answer.status}: {answer.body.decode()}")
-    answered = answer.json()
-    escaped = f"/{action}".replace("/", "~1")
-    pointer = f"{CONTRACT_URI}#/paths/{escaped}/post/responses/200/content/application~1json/schema"
-    registry: Registry = Registry().with_resource(
-        CONTRACT_URI, Resource.from_contents(contract(), default_specification=DRAFT202012)
-    )
-    problem = best_match(Draft202012Validator({"$ref": pointer}, registry=registry).iter_errors(answered))
-    if problem is not None:
-        raise AssertionError(f"bridge {action} answered off its contract: {problem.message}")
-    return answered
+    try:
+        TypeAdapter(DECLARED[action].answer).validate_json(answer.body, strict=True)
+    except ValidationError as exc:
+        raise AssertionError(f"bridge {action} answered off its contract: {exc}") from exc
+    return answer.json()

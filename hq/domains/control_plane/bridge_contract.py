@@ -1,81 +1,65 @@
-"""The controller bridge's contract: what the bridge alone defines, joined to
-what the registry declares.
+"""The controller bridge's contract, emitted whole from HQ's declarations.
 
-``bridge_base.json`` holds the bridge's messages still written by hand, and
-``bridge_registry`` builds the rest from the declarations: the registry's, and
-the types HQ reads the other messages with. The join
-is held in memory, where the bridge application takes its routes and payload
-schemas from it: docs/Architecture.md#the-controller.
+``bridge_registry`` builds the registry's schemas, and the bridge's paths and
+the messages they carry from its actions (``bridge_actions``) and the types
+HQ reads and answers them with. The document is held in memory and written
+for the controller's generator: docs/Architecture.md#the-controller.
 """
 
 import json
-from collections.abc import Iterator, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from django.conf import settings
 
-# jsonschema ships without inline type information.
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import ValidationError, best_match
-from referencing import Registry, Resource
-from referencing.jsonschema import DRAFT202012
+lazy from hq.platform.application.run_outcome import StatedBytes
 
-from hq.platform.application.ui import ended
-
-lazy from .bridge_actions import DECLARED
-lazy from .bridge_registry import connections_document, paths, schemas
+lazy from .bridge_actions import DECLARED, LINES, BridgeBody, Problem
+lazy from .bridge_registry import REFERENCE, connections_document, paths, schemas
 lazy from .connection_shapes import renderer_registry
 lazy from .observations.contract import member_names, schema_nodes
 
-# What the bridge alone defines, written by hand.
-BASE_PATH = Path(__file__).with_name("bridge_base.json")
-# The name the contract's own references resolve against.
-CONTRACT_URI = "urn:hq:controller-bridge"
-_REFERENCE = "#/components/schemas/"
-
-
-def _references(node: Any) -> Iterator[str]:
-    """Every component a document refers to."""
-
-    for found in schema_nodes(node):
-        reference = found.get("$ref")
-        if isinstance(reference, str):
-            yield reference
-
-
-def joined(base: dict[str, Any], declared: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """The base with the registry's schemas among its components.
-
-    A name both state, or a reference to a component neither states, is an
-    error: a fact has one owner, and a message cannot name a schema that is
-    not there.
-    """
-
-    own: dict[str, Any] = base["components"]["schemas"]
-    twice = sorted(set(own) & set(declared))
-    if twice:
-        raise ValueError(f"the bridge base restates what the registry declares: {twice}")
-    schemas = {**own, **declared}
-    missing = sorted(
-        {
-            reference
-            for reference in _references({"paths": base["paths"], "schemas": schemas})
-            if reference.removeprefix(_REFERENCE) not in schemas
-        }
-    )
-    if missing:
-        raise ValueError(f"the bridge contract refers to schemas nothing declares: {missing}")
-    return {**base, "components": {**base["components"], "schemas": schemas}}
+INFO = {
+    "title": "HQ controller bridge",
+    "version": "1.0.0",
+    "description": (
+        "The contract between Severino HQ and its infrastructure controller. Each path is one bridge action: a "
+        "POST over HTTP on HQ's private Unix socket, parameters in the query, the payload as the JSON body, the "
+        "answer as JSON, and a refusal as an RFC 9457 problem. HQ emits it whole from its declarations: each "
+        "action's, the types it reads and answers the messages with, and its provider registry's. Go types and "
+        "the controller's client are generated from this document."
+    ),
+}
 
 
 @cache
 def contract() -> dict[str, Any]:
-    with BASE_PATH.open(encoding="utf-8") as source:
-        base: dict[str, Any] = json.load(source)
-    found, defined = paths(DECLARED.values())
-    return joined({**base, "paths": found}, {**schemas(), **defined})
+    """The bridge's OpenAPI document.
+
+    A reference to a component nothing declares is an error: a message cannot
+    name a schema that is not there.
+    """
+
+    registry = schemas()
+    found, messages = paths(DECLARED.values(), (Problem, BridgeBody, StatedBytes, *LINES), registry)
+    document: dict[str, Any] = {
+        "openapi": "3.2.0",
+        "info": INFO,
+        "paths": found,
+        "components": {"schemas": dict(sorted({**registry, **messages}.items()))},
+    }
+    declared = document["components"]["schemas"]
+    missing = sorted(
+        {
+            reference
+            for node in schema_nodes(document)
+            if isinstance(reference := node.get("$ref"), str) and reference.removeprefix(REFERENCE) not in declared
+        }
+    )
+    if missing:
+        raise ValueError(f"the bridge contract refers to schemas nothing declares: {missing}")
+    return document
 
 
 def render(document: dict[str, Any]) -> str:
@@ -99,88 +83,6 @@ def emitted() -> dict[Path, str]:
     }
 
 
-def limit(schema: str, *path: str | int) -> int:
-    """One positive integer keyword of a component schema, such as a ``maxLength``."""
-
-    node: Any = contract()["components"]["schemas"][schema]
-    for key in path:
-        node = node[key]
-    if isinstance(node, bool) or not isinstance(node, int) or node <= 0:
-        raise ValueError(f"the bridge contract's {'.'.join(map(str, (schema, *path)))} is not a limit")
-    return node
-
-
-# What a violation says, by the keyword that failed. The rejected value is
-# never repeated: a report carries what a provider holds.
-_REASONS = {
-    "type": "is not of type {expected}",
-    "enum": "is not one of the values the contract allows",
-    "minimum": "is less than {expected}",
-    "maximum": "is more than {expected}",
-    "maxLength": "is longer than {expected}",
-    "maxItems": "has more than {expected} items",
-    "pattern": "is not spelled as the contract's pattern allows",
-    "required": "lacks a required member",
-    "additionalProperties": "has a member the contract does not declare",
-}
-
-
-def violation(action: str, payload: Any) -> str | None:
-    """Where ``payload`` first departs from the schema of ``action``'s
-    payload, or None when it conforms.
-
-    Named by its JSON Pointer into the payload, so the sender can find the
-    member; the whole payload is refused, as the controller refuses an answer
-    it cannot decode.
-    """
-
-    pointer = f"{CONTRACT_URI}#/paths/~1{action}/post/requestBody/content/application~1json/schema"
-    return _violation(Draft202012Validator({"$ref": pointer}, registry=_registry()), f"{action} payload", payload)
-
-
-def _violation(validator: Any, subject: str, value: Any) -> str | None:
-    """Where ``value`` first departs from the validator's schema, in words."""
-
-    error: ValidationError | None = best_match(validator.iter_errors(value))
-    if error is None:
-        return None
-    pointer = "".join("/" + str(part).replace("~", "~0").replace("/", "~1") for part in error.absolute_path)
-    expected = error.validator_value
-    # A best match always names the keyword it failed; an error without one
-    # is still a departure, said without its reason.
-    keyword = error.validator if isinstance(error.validator, str) else ""
-    if keyword in ("required", "additionalProperties"):
-        # Member names only, which the contract itself publishes.
-        reason = f"{_REASONS[keyword]}: {_members(error)}"
-    else:
-        reason = _REASONS.get(keyword, "does not match the contract").format(
-            expected=" or ".join(expected) if isinstance(expected, list) else expected
-        )
-    return ended(f"The {subject} at {pointer or '/'} {reason}")
-
-
-def _members(error: ValidationError) -> str:
-    """The members a ``required`` or ``additionalProperties`` failure is about."""
-
-    held = set(error.instance) if isinstance(error.instance, dict) else set()
-    if error.validator == "required":
-        required = error.validator_value if isinstance(error.validator_value, list) else []
-        names = [name for name in required if name not in held]
-    else:
-        schema = error.schema if isinstance(error.schema, Mapping) else {}
-        names = sorted(held - set(schema.get("properties", ())))
-    return ", ".join(str(name)[:80] for name in names[:5])
-
-
-@cache
-def _registry() -> Registry:
-    """The contract as the resource its own references resolve in."""
-
-    resource = Resource.from_contents(contract(), default_specification=DRAFT202012)
-    registry: Registry = Registry().with_resource(CONTRACT_URI, resource)
-    return registry
-
-
 @cache
 def declared_names() -> frozenset[str]:
     """Every name the contract gives a member or a key: its properties, its
@@ -198,9 +100,3 @@ def declared_names() -> frozenset[str]:
         parameter["name"] for item in contract()["paths"].values() for parameter in item["post"].get("parameters", ())
     )
     return frozenset((*member_names(schemas), *kinds, *parameters))
-
-
-def max_body_bytes() -> int:
-    """The most bytes one bridge request or answer may be."""
-
-    return limit("BridgeBody", "maxLength")

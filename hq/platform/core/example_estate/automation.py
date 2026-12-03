@@ -260,10 +260,17 @@ WIDENED = (
         title="Free space on <mount>",
         preconditions=["The mount point exists on the machine, and its old logs and caches may be deleted."],
         verification=["The mount has more free space than before the run."],
-        argument_spec={
-            "short_description": "Free space on one mount",
-            "options": {"mount": {"type": "path", "default": "/", "description": "The mount point to free space on."}},
-        },
+        roles=[
+            {
+                **_REPORT["roles"][0],
+                "argument_spec": {
+                    "short_description": "Free space on one mount",
+                    "options": {
+                        "mount": {"type": "path", "default": "/", "description": "The mount point to free space on."}
+                    },
+                },
+            }
+        ],
     ),
 )
 WIDENED_REVISION = _commit("Escalate the cache flush; add a disk cleanup; retire the upgrade.")

@@ -20,8 +20,15 @@ from starlette.responses import Response
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from hq.domains.control_plane.bridge_actions import ACTIONS, CONTROLLER, EVENTS_ACTIONS, WORKER_ACTIONS, Action
-from hq.domains.control_plane.bridge_contract import declared_names, max_body_bytes
+from hq.domains.control_plane.bridge_actions import (
+    ACTIONS,
+    CONTROLLER,
+    EVENTS_ACTIONS,
+    MAX_BODY_BYTES,
+    WORKER_ACTIONS,
+    Action,
+)
+from hq.domains.control_plane.bridge_contract import declared_names
 from hq.domains.control_plane.secret_shapes import struck
 from hq.platform.application import refused_reports
 from hq.platform.application.input_errors import pydantic_refusal
@@ -79,7 +86,7 @@ async def _body(request: Request, limit: int) -> bytes:
 
 
 async def payload_of(action: Action, request: Request) -> Any:
-    raw = await _body(request, max_body_bytes())
+    raw = await _body(request, MAX_BODY_BYTES)
     if action.body is None:
         if raw:
             raise Refused(HTTPStatus.BAD_REQUEST, f"{action.name} takes no payload.")
@@ -169,7 +176,7 @@ def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
             # Its text can be anything inside HQ: a query, a path, a value.
             logger.exception("bridge.action_failed action=%s", action.name)
             return problem(HTTPStatus.INTERNAL_SERVER_ERROR, f"HQ failed running {action.name}; its log holds why.")
-        if len(answer) > max_body_bytes():
+        if len(answer) > MAX_BODY_BYTES:
             return problem(HTTPStatus.INTERNAL_SERVER_ERROR, "The answer is larger than the bridge sends.")
         return Response(answer, media_type="application/json")
 

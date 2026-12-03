@@ -11,11 +11,14 @@ no step waits on a pass that reads everything.
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import cast
+from typing import Annotated, NotRequired, TypedDict, cast
 
 from django.utils import timezone
+from pydantic import Field
 
+from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.observations.contract import read_together
+from hq.platform.application.json_schemas import MESSAGE
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
@@ -245,3 +248,33 @@ def _some(kinds: set[str], forced: tuple[ForcedRead, ...], *, whole: set[str]) -
         if asked and all(asked):
             subjects[kind] = sorted(set(asked))
     return {"every_kind": False, "kinds": sorted(kinds), "subjects": subjects}
+
+
+@MESSAGE
+class SweepRead(TypedDict):
+    """What a pass reads of the kinds."""
+
+    every_kind: bool
+    """The pass reads every kind it has a reader for; when false, it reads kinds."""
+    kinds: list[ResourceKind]
+    """The kinds a pass that does not read every kind reads, and none beside them."""
+    carry_kinds: list[ResourceKind]
+    """Kinds events keep current that the sweep reports as carried, asking nothing of their provider."""
+    subjects: dict[str, list[Annotated[str, Field(max_length=255)]]]
+    """Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a
+    repository; a kind not named is read in full.
+    """
+
+
+@MESSAGE
+class SweepVerdict(TypedDict):
+    ok: bool
+    interval_seconds: int
+    carry: list[str]
+    read: SweepRead
+    steps: list[SweepStep]
+    """What the pass does beside reading kinds."""
+    due: bool
+    reason: str
+    age_seconds: NotRequired[int]
+    """Absent before anything has been swept."""

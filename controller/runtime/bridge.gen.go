@@ -2160,13 +2160,13 @@ type ControllerRegistry struct {
 	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
 	ControllerMachine []ResourceKind `json:"controller_machine"`
 
-	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 
 	// Extensions Each admitted extension the running image composes, which delivery follows.
 	Extensions []AdmittedExtension `json:"extensions"`
 
-	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
+	// GithubProfiles Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
 	GithubProfiles GitHubProfilePlan `json:"github_profiles"`
 
 	// GithubRepositories Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
@@ -2223,7 +2223,7 @@ type DependencyUpdatesOwner struct {
 	Repositories []string `json:"repositories"`
 }
 
-// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
+// DependencyUpdatesPlan Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 type DependencyUpdatesPlan struct {
 	Due           bool                     `json:"due"`
 	LastStartedAt string                   `json:"last_started_at"`
@@ -2435,7 +2435,7 @@ type GitHubOpenPullRequestWithheldLog struct {
 	Name string   `json:"name,omitempty"`
 }
 
-// GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.
+// GitHubProfilePlan Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.
 type GitHubProfilePlan struct {
 	// Accounts GitHub logins.
 	Accounts []string `json:"accounts"`
@@ -3231,7 +3231,7 @@ type InboundProvider string
 // InboundSource Who was told an event happened: the listener on the Worker's socket, or HQ's own host jobs.
 type InboundSource string
 
-// Inventory One sweep: each kind read, by kind name.
+// Inventory One pass's readings, by kind name.
 type Inventory map[string]KindReport
 
 // JobOutcome How one piece of scheduled work ended. Running means a job of this kind was already live.
@@ -3777,7 +3777,7 @@ type ScannedProcedure struct {
 	Verification  []string      `json:"verification"`
 }
 
-// ScannedRole A role a procedure's plays list, and its main entry point's argument spec as ansible-doc read it.
+// ScannedRole A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.
 type ScannedRole struct {
 	// ArgumentSpec Null when the role declares none or could not be found.
 	ArgumentSpec any    `json:"argument_spec"`
@@ -3790,7 +3790,7 @@ type SecretRenderer string
 // SettingName A setting's name, as a vault item's projection states it.
 type SettingName = string
 
-// SourceCatalog The procedures an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a proposal and judges it.
+// SourceCatalog The playbooks an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a scan result and judges it.
 type SourceCatalog struct {
 	Branch     string             `json:"branch"`
 	Files      []ScannedFile      `json:"files"`

@@ -1,33 +1,32 @@
-"""What the registry states, as the schemas the controller is generated from.
+"""What HQ declares, as the schemas the controller is generated from.
 
 Each fact the registry declares once (a value both sides check is ``SHARED`` on
-the module that owns it) becomes component schemas here, built from the
-declaration every time and never read back; ``bridge_contract`` joins them to
-the bridge's own messages.
+the module that owns it) becomes component schemas here, and so do the
+bridge's paths and the messages they carry, from the actions and types that
+declare them, built every time and never read back (``bridge_contract``).
 """
 
 import re
 from collections.abc import Collection, Iterable, Mapping
 from types import GenericAlias
-from typing import Any, get_args, get_origin
+from typing import Any
 
 from django.utils.text import capfirst
 from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.config import JsonDict
 from pydantic.json_schema import JsonSchemaMode
 
-from hq.platform.application.json_schemas import json_schema
+from hq.platform.application.json_schemas import json_schema, json_schemas
 from hq.platform.application.ui import ended
 lazy from hq.domains.jobs.models import ANSWERED_STATES
 lazy from hq.platform.application.cadence import swept
-lazy from hq.platform.application.inbound_events import CHANNEL_EVERY, InboundBatch
-lazy from hq.platform.application.run_outcome import RunOutcome, RunStated
+lazy from hq.platform.application.inbound_events import CHANNEL_EVERY
 lazy from hq.platform.application.sweep_verdict import SweepStep
-lazy from hq.platform.application.work_runs import RunProgress
 
 from . import connection_shapes, provider_spec
 from .connection_kinds import SHAPES
 from .observations import OBSERVATIONS
+from .observations.contract import schema_nodes
 from .provider_adapters import ADMITTED, CONNECTIONS, INBOUND
 from .provider_adapters.contracts import FAILURES, REFUSALS
 from .provider_spec import ConnectionShape, Setting, SharedValue
@@ -291,9 +290,6 @@ def _declared() -> Iterable[dict[str, dict[str, Any]]]:
         for value in getattr(module, "SHARED", ()):
             yield _shared(value)
     yield from _records()
-    # The bridge's own messages HQ reads, from the types it validates them with.
-    for message in (InboundBatch, RunOutcome, RunProgress, RunStated):
-        yield components(message.__name__, message, owner="", refers=enumerations)
 
 
 def schemas() -> dict[str, dict[str, Any]]:
@@ -320,51 +316,82 @@ _REFUSED = {
 }
 
 
-def _message(message: Any) -> dict[str, Any]:
-    """A message as a path states it: its component, or an array of one."""
-
-    if get_origin(message) is list or isinstance(message, list):
-        return {"type": "array", "items": _message((get_args(message) or message)[0])}
-    return {"$ref": REFERENCE + (message if isinstance(message, str) else message.__name__)}
+def _json(schema: dict[str, Any]) -> dict[str, Any]:
+    return {"content": {"application/json": {"schema": schema}}}
 
 
-def _json(message: Any) -> dict[str, Any]:
-    return {"content": {"application/json": {"schema": _message(message)}}}
+def _one_line(node: Any) -> Any:
+    """``node`` with each description on one line, as a Go comment carries it."""
+
+    if isinstance(node, list):
+        return [_one_line(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    found = {key: _one_line(value) for key, value in node.items()}
+    if isinstance(found.get("description"), str):
+        found["description"] = " ".join(found["description"].split())
+    return found
 
 
-def _parameters(query: type[BaseModel], defined: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """Each member of ``query`` as a query parameter, adding the types they refer to to ``defined``."""
+def paths(
+    actions: Iterable[Any], roots: Iterable[Any], registry: Collection[str]
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The contract's paths, one POST per action, and every component they and
+    ``roots`` name beside the ``registry``'s, from the types that declare them.
 
-    raw = json_schema(query, ref_template=REFERENCE + "{model}")
-    defined |= {name: _clean(definition, {}) for name, definition in raw.pop("$defs", {}).items()}
-    parameters = []
-    for name, member in raw["properties"].items():
-        # A default is the component's or HQ's, never the caller's to send.
-        schema = {key: value for key, value in _clean(member, {}).items() if key not in ("description", "default")}
-        required = name in raw.get("required", ())
-        parameters.append(
-            {"name": name, "in": "query", "required": required, "description": member["description"], "schema": schema}
-        )
-    return parameters
+    A type filed under a registry component's name is that component. An
+    enumeration the controller names no constants of is written where it is
+    used.
+    """
 
-
-def paths(actions: Iterable[Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """The contract's paths, one POST per action, and the components their parameters refer to."""
-
-    found: dict[str, Any] = {}
-    defined: dict[str, dict[str, Any]] = {}
-    for action in sorted(actions, key=lambda action: action.name):
-        operation: dict[str, Any] = {"operationId": action.name, "summary": action.summary}
-        if action.query.model_fields:
-            operation["parameters"] = _parameters(action.query, defined)
+    actions = sorted(actions, key=lambda action: action.name)
+    kinds: dict[str, Any] = {f"root {index}": root for index, root in enumerate(roots)}
+    for action in actions:
+        kinds |= {f"{action.name} answer": action.answer, f"{action.name} query": action.query}
         if action.body is not None:
-            operation["requestBody"] = {"required": True, **_json(action.body)}
+            kinds[f"{action.name} payload"] = action.body
+    said, defined = json_schemas(kinds, mode="validation", ref_template=REFERENCE + "{model}")
+    inline = {
+        name: schema
+        for name, schema in defined.items()
+        if "enum" in schema and "x-enum-varnames" not in schema and name not in registry
+    }
+    found: dict[str, Any] = {}
+    for action in actions:
+        operation: dict[str, Any] = {"operationId": action.name, "summary": action.summary}
+        query = defined[action.query.__name__]
+        if query.get("properties"):
+            operation["parameters"] = [
+                {
+                    "name": name,
+                    "in": "query",
+                    "required": name in query.get("required", ()),
+                    "description": member["description"],
+                    # A default is the component's or HQ's, never the caller's to send.
+                    "schema": {
+                        key: value for key, value in _clean(member, {}).items() if key not in ("description", "default")
+                    },
+                }
+                for name, member in query["properties"].items()
+            ]
+        if action.body is not None:
+            operation["requestBody"] = {"required": True, **_json(_clean(said[f"{action.name} payload"], {}, inline))}
         operation["responses"] = {
-            "200": {"description": "The action's answer.", **_json(action.answer)},
+            "200": {"description": "The action's answer.", **_json(_clean(said[f"{action.name} answer"], {}, inline))},
             "default": _REFUSED,
         }
         found[f"/{action.name}"] = {"post": operation}
-    return found, defined
+    # Only what the paths and roots reach: a query is said as its parameters,
+    # and a registry component's own parts are the registry's.
+    reached: dict[str, dict[str, Any]] = {}
+    waiting = [found, *(said[key] for key in said if key.startswith("root "))]
+    while waiting:
+        for node in schema_nodes(waiting.pop()):
+            name = str(node.get("$ref", "")).removeprefix(REFERENCE)
+            if name in defined and name not in registry and name not in inline and name not in reached:
+                reached[name] = _clean(defined[name], {}, inline)
+                waiting.append(reached[name])
+    return _one_line(found), _one_line(reached)
 
 
 # ---------------------------------------------------------------- connections

@@ -15,7 +15,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, TypedDict
 
 from django.utils import timezone
 
@@ -27,7 +27,10 @@ from hq.domains.control_plane.observations.github import (
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
+    CheckRun,
+    JobFailure,
 )
+from hq.platform.application.json_schemas import MESSAGE
 
 lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
@@ -137,3 +140,47 @@ def plan(now: datetime | None = None) -> dict[str, Any]:
         )
     held.sort(key=lambda entry: entry.pop("read_at"))
     return {"held": held}
+
+
+# The parts of an open pull request's record a plan carries, by the names the
+# record's own declaration files them under.
+type GitHubOpenPullRequestCheckRun = CheckRun
+type GitHubOpenPullRequestJobFailure = JobFailure
+
+
+@MESSAGE
+class GitHubPullHeld(TypedDict):
+    """One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge
+    ref by severity, as the read that saw them found them. While its head and checks are what they were, and every
+    check has ended, no analysis since could have moved its alerts.
+    """
+
+    number: int
+    head: str
+    check_runs: list[GitHubOpenPullRequestCheckRun]
+    code_scanning: dict[str, int]
+
+
+@MESSAGE
+class GitHubRepositoryHeld(TypedDict):
+    """One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a
+    full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and
+    each open pull request whose code scanning was read.
+    """
+
+    repository: str
+    """owner/name, as GitHubRepositoryRecord's repository."""
+    fingerprint: str
+    due: bool
+    failures: list[GitHubOpenPullRequestJobFailure]
+    pulls: list[GitHubPullHeld]
+
+
+@MESSAGE
+class GitHubRepositoriesPlan(TypedDict):
+    """Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when
+    that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that
+    fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.
+    """
+
+    held: list[GitHubRepositoryHeld]

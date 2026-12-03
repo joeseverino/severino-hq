@@ -6,15 +6,14 @@ from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import Resolver404, resolve
-from jsonschema import Draft202012Validator
+from pydantic import TypeAdapter
 
 from hq.domains.control_plane import bridge_application
-from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
-from hq.domains.control_plane.bridge_contract import contract, max_body_bytes
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED, Problem
 
 from . import bridge_client
 
-PROBLEM = contract()["components"]["schemas"]["Problem"]
+PROBLEM = TypeAdapter(Problem)
 
 
 def recording(ran: list[str]):
@@ -34,7 +33,7 @@ class RefusalTests(TestCase):
         self.assertEqual(answer.status, status, answer.body)
         self.assertEqual(answer.media_type, "application/problem+json")
         problem = answer.json()
-        Draft202012Validator(PROBLEM).validate(problem)
+        PROBLEM.validate_python(problem, strict=True)
         self.assertEqual(problem["status"], status)
         self.assertIn(detail, problem["detail"])
 
@@ -97,7 +96,7 @@ class RefusalTests(TestCase):
     def test_a_payload_over_the_limit_is_refused_before_it_is_read_or_run(self):
         ran = []
         app = recording(ran)
-        with patch.object(bridge_application, "max_body_bytes", return_value=8):
+        with patch.object(bridge_application, "MAX_BODY_BYTES", 8):
             # Declared too large, and too large without declaring it.
             self.refused(
                 413,
@@ -119,7 +118,7 @@ class RefusalTests(TestCase):
         self.assertEqual(ran, [])
 
     def test_an_answer_over_the_limit_is_not_sent(self):
-        with patch.object(bridge_application, "max_body_bytes", return_value=8):
+        with patch.object(bridge_application, "MAX_BODY_BYTES", 8):
             self.refused(500, "larger than the bridge sends", "/registry")
 
     def test_an_action_that_fails_says_which_and_leaves_why_to_the_log(self):
@@ -137,9 +136,6 @@ class RefusalTests(TestCase):
         self.assertNotIn("example_inside_detail", detail)
         self.assertNotIn("RuntimeError", detail)
         self.assertIn("example_inside_detail", "\n".join(logged.output))
-
-    def test_the_limit_is_the_contracts(self):
-        self.assertEqual(max_body_bytes(), 64 * 1024 * 1024)
 
 
 A_CONNECTION = {
@@ -181,51 +177,51 @@ class PayloadContractTests(TestCase):
 
     # Each case is one a field-by-field coercion would take as something else.
     DEPARTURES = (
-        ("inventory", {"adguard.rewrite": {"ok": "false", "records": []}}, "/adguard.rewrite/ok", "boolean"),
-        ("inventory", {"adguard.rewrite": {"ok": True, "records": None}}, "/adguard.rewrite/records", "array"),
-        ("inventory", {"adguard.rewrite": {"ok": False}}, "/adguard.rewrite", "records"),
+        ("inventory", {"adguard.rewrite": {"ok": "false", "records": []}}, "adguard.rewrite.ok", "boolean"),
+        ("inventory", {"adguard.rewrite": {"ok": True, "records": None}}, "adguard.rewrite.records", "array"),
+        ("inventory", {"adguard.rewrite": {"ok": False}}, "adguard.rewrite.records", "required"),
         (
             "inventory",
             {"adguard.rewrite": {"ok": False, "records": [], "refusal": "other"}},
-            "/adguard.rewrite/refusal",
-            "not one of the values",
+            "adguard.rewrite.refusal",
+            "one of",
         ),
         (
             "inventory",
             {"adguard.rewrite": {"ok": True, "records": [], "refused_parts": ["rewrites"]}},
-            "/adguard.rewrite/refused_parts/0",
+            "adguard.rewrite.refused_parts[0]",
             "object",
         ),
         (
             "inventory",
             {"adguard.rewrite": {"ok": True, "records": ["a record"]}},
-            "/adguard.rewrite/records/0",
+            "adguard.rewrite.records[0]",
             "object",
         ),
-        ("connections", [{**A_CONNECTION, "manages": "1"}], "/0/manages", "boolean"),
-        ("connections", [{**A_CONNECTION, "ok": "false"}], "/0/ok", "boolean"),
-        ("connections", [{**A_CONNECTION, "reaches": [7]}], "/0/reaches/0", "string"),
-        ("connections", [{**A_CONNECTION, "ok": False, "failure": "gremlins"}], "/0/failure", "not one of the values"),
-        ("connections", [A_CONNECTION, {"provider": "npm"}], "/1", "connection_ref"),
-        ("connections", [{**A_CONNECTION, "password": "x"}], "/0", "password"),
-        ("steps", ["a string"], "/0", "object"),
-        ("steps", [{"subject": "example-npm", "step": 4, "reason": ""}], "/0/step", "string"),
-        ("analytics", _analytics(pageviews="many"), "/sites/0/rows/0/pageviews", "integer"),
-        ("analytics", _analytics(pageviews=-1), "/sites/0/rows/0/pageviews", "less than 0"),
-        ("analytics", _analytics(sample_interval=0), "/sites/0/rows/0/sample_interval", "less than 1"),
-        ("analytics", _analytics(dimension="fingerprint"), "/sites/0/rows/0/dimension", "not one of the values"),
-        ("analytics", _analytics(value="x" * 513), "/sites/0/rows/0/value", "longer than 512"),
-        ("analytics", {"sites": None}, "/sites", "array"),
-        ("analytics-plan", [{"site_tag": "tag"}], "/0", "connection_ref"),
-        ("report", {"success": "maybe", "observed_generation": 1}, "/success", "boolean"),
-        ("report", {"success": True}, "/", "observed_generation"),
+        ("connections", [{**A_CONNECTION, "manages": "1"}], "[0].manages", "boolean"),
+        ("connections", [{**A_CONNECTION, "ok": "false"}], "[0].ok", "boolean"),
+        ("connections", [{**A_CONNECTION, "reaches": [7]}], "[0].reaches[0]", "string"),
+        ("connections", [{**A_CONNECTION, "ok": False, "failure": "gremlins"}], "[0].failure", "one of"),
+        ("connections", [A_CONNECTION, {"provider": "npm"}], "[1].connection_ref", "required"),
+        ("connections", [{**A_CONNECTION, "password": "x"}], "[0].password", "not a known field"),
+        ("steps", ["a string"], "[0]", "object"),
+        ("steps", [{"subject": "example-npm", "step": 4, "reason": ""}], "[0].step", "string"),
+        ("analytics", _analytics(pageviews="many"), "sites[0].rows[0].pageviews", "integer"),
+        ("analytics", _analytics(pageviews=-1), "sites[0].rows[0].pageviews", "at least 0"),
+        ("analytics", _analytics(sample_interval=0), "sites[0].rows[0].sample_interval", "at least 1"),
+        ("analytics", _analytics(dimension="fingerprint"), "sites[0].rows[0].dimension", "one of"),
+        ("analytics", _analytics(value="x" * 513), "sites[0].rows[0].value", "at most 512"),
+        ("analytics", {"sites": None}, "sites", "array"),
+        ("analytics-plan", [{"site_tag": "tag"}], "[0].connection_ref", "required"),
+        ("report", {"success": "maybe", "observed_generation": 1}, "success", "boolean"),
+        ("report", {"success": True}, "observed_generation", "required"),
     )
 
     def test_each_departure_is_refused_with_its_path_and_runs_nothing(self):
         ran = []
         app = recording(ran)
-        for action, payload, pointer, reason in self.DEPARTURES:
-            with self.subTest(action=action, pointer=pointer):
+        for action, payload, path, reason in self.DEPARTURES:
+            with self.subTest(action=action, path=path):
                 query = {"controller-id": "x", "operation": "1"} if action == "report" else {"controller-id": "x"}
                 answer = bridge_client.request(
                     f"/{action}",
@@ -236,8 +232,8 @@ class PayloadContractTests(TestCase):
                 self.assertEqual(answer.status, 422, answer.body)
                 self.assertEqual(answer.media_type, "application/problem+json")
                 problem = answer.json()
-                Draft202012Validator(PROBLEM).validate(problem)
-                self.assertIn(f"The {action} payload at {pointer} ", problem["detail"])
+                PROBLEM.validate_python(problem, strict=True)
+                self.assertIn(f"The {action} payload: {path} ", problem["detail"])
                 self.assertIn(reason, problem["detail"])
         self.assertEqual(ran, [])
 

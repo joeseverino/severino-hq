@@ -5,9 +5,11 @@ import os
 import re
 from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
-from typing import Any, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured
+
+from hq.platform.application.json_schemas import MESSAGE
 
 
 class AdmittedPlugin(Protocol):
@@ -201,3 +203,16 @@ def admitted_sources() -> tuple[dict[str, str], ...]:
         return ()
     fields = ("plugin", "source_repository", "source_workflow", "source_commit")
     return tuple({field: str(approval.get(field, "")) for field in fields} for approval in _load_lock())
+
+
+@MESSAGE
+class AdmittedExtension(TypedDict):
+    """One admitted extension's source, from the plugin lock the image carries."""
+
+    plugin: str
+    source_repository: str
+    """owner/name of the repository the extension is built from."""
+    source_workflow: str
+    """The workflow whose successful run on main admits it."""
+    source_commit: str
+    """The commit the image runs."""

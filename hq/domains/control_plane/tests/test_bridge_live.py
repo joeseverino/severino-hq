@@ -126,7 +126,7 @@ class ConcurrentCallTests(LiveBridge):
 
     def test_a_refusal_arrives_as_a_problem_over_the_socket(self):
         status, body = self.call("/claim")
-        self.assertEqual((status, body["detail"]), (400, "controller-id is required."))
+        self.assertEqual((status, body["detail"]), (400, "The claim query: controller-id is required."))
         status, body = post(self.socket, "/nothing")
         self.assertEqual(status, 404)
 

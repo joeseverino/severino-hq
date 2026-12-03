@@ -20,6 +20,7 @@ from pydantic import Field
 from hq.domains.control_plane.desired_state import desired_fingerprint
 from hq.domains.control_plane.models import CertificateMaterial, ManagedResource
 from hq.domains.control_plane.providers import PROVIDERS
+from hq.platform.application.json_schemas import MESSAGE
 from hq.platform.core import secrets
 from hq.platform.core.secrets import NO_SEAL_KEY
 
@@ -188,3 +189,16 @@ def material_for(key: str) -> dict[str, Any]:
         "domains": list(material.domains or ()),
         "slots": sealed_slots(key),
     }
+
+
+@MESSAGE
+class Material(TypedDict):
+    """A stored certificate's material, released only to the controller applying it. Its secrets cross sealed."""
+
+    fullchain: str
+    """The certificate and its chain, PEM-encoded, which are public."""
+    domains: list[str]
+    slots: dict[str, Annotated[str, Field(pattern=r"^hq2\.")]]
+    """Each secret the resource holds, by slot, sealed to the controller: only the controller opens one, and only for
+    this resource and slot.
+    """

@@ -3,1894 +3,936 @@
   "info": {
     "title": "HQ controller bridge",
     "version": "1.0.0",
-    "description": "The contract between Severino HQ and its infrastructure controller. Each path is one bridge action: a POST over HTTP on HQ's private Unix socket, parameters in the query, the payload as the JSON body, the answer as JSON, and a refusal as an RFC 9457 problem. The actions and the bridge's own messages are written by hand; every schema HQ's registry owns is generated from its declarations and joined to them. Go types and the controller's client are generated from this document; HQ's bridge application takes its routes, parameters and limits from the same joined document, and Django's tests validate every action against it."
+    "description": "The contract between Severino HQ and its infrastructure controller. Each path is one bridge action: a POST over HTTP on HQ's private Unix socket, parameters in the query, the payload as the JSON body, the answer as JSON, and a refusal as an RFC 9457 problem. HQ emits it whole from its declarations: each action's, the types it reads and answers the messages with, and its provider registry's. Go types and the controller's client are generated from this document."
+  },
+  "paths": {
+    "/analytics": {
+      "post": {
+        "operationId": "analytics",
+        "summary": "Record site analytics.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsReadings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analytics-plan": {
+      "post": {
+        "operationId": "analytics-plan",
+        "summary": "The window to read for each site.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AnalyticsSiteIdentity"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsPlan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/claim": {
+      "post": {
+        "operationId": "claim",
+        "summary": "Lease the next compatible operation.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lease-seconds",
+            "in": "query",
+            "required": false,
+            "description": "Lease length in seconds.",
+            "schema": {
+              "$ref": "#/components/schemas/LeaseSeconds"
+            }
+          },
+          {
+            "name": "capability",
+            "in": "query",
+            "required": false,
+            "description": "A kind:action the controller can perform.",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "description": "The privilege profile of the logins the claiming automation worker holds, the read profile when it names none: it is offered that profile's playbook runs alone.",
+            "schema": {
+              "maxLength": 160,
+              "pattern": "^$|^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
+              "type": "string"
+            }
+          },
+          {
+            "name": "attempt",
+            "in": "query",
+            "required": false,
+            "description": "The claimant's name for this claim. A claim retried with the same name is answered the operation it already leased.",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pending"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections": {
+      "post": {
+        "operationId": "connections",
+        "summary": "Record the connections this controller carries.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ConnectionRecord"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "post": {
+        "operationId": "events",
+        "summary": "Record the events a source reports, and ask for the readings they make due.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InboundBatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/export": {
+      "post": {
+        "operationId": "export",
+        "summary": "The contract for one resource.",
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "query",
+            "required": true,
+            "description": "Managed resource key.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Contract"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/glance": {
+      "post": {
+        "operationId": "glance",
+        "summary": "Record dashboard observations.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GlanceObservations"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/glance-plan": {
+      "post": {
+        "operationId": "glance-plan",
+        "summary": "The dashboard panels to refresh.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlancePlan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/inventory": {
+      "post": {
+        "operationId": "inventory",
+        "summary": "Record one sweep.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Inventory"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/job": {
+      "post": {
+        "operationId": "job",
+        "summary": "Do one piece of scheduled work to its end, as a job.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "The scheduled work, as HQ declares it.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOutcome"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/material": {
+      "post": {
+        "operationId": "material",
+        "summary": "Certificate material for one resource, its key sealed.",
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "query",
+            "required": true,
+            "description": "Managed resource key.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Material"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pass-due": {
+      "post": {
+        "operationId": "pass-due",
+        "summary": "Say whether a controller pass would find anything to do now, and why.",
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassDue"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/peek": {
+      "post": {
+        "operationId": "peek",
+        "summary": "Read the next compatible operation without leasing it.",
+        "parameters": [
+          {
+            "name": "capability",
+            "in": "query",
+            "required": false,
+            "description": "A kind:action the controller can perform.",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pending"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/registry": {
+      "post": {
+        "operationId": "registry",
+        "summary": "The provider declarations the controller acts on.",
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControllerRegistry"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/renew": {
+      "post": {
+        "operationId": "renew",
+        "summary": "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": true,
+            "description": "Operation id.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lease-seconds",
+            "in": "query",
+            "required": false,
+            "description": "Lease length in seconds, from now.",
+            "schema": {
+              "$ref": "#/components/schemas/LeaseSeconds"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunProgress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Renewal"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/report": {
+      "post": {
+        "operationId": "report",
+        "summary": "Report an operation's result.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": true,
+            "description": "Operation id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControllerReport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/schedule": {
+      "post": {
+        "operationId": "schedule",
+        "summary": "Queue the operations the contracts call for.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/steps": {
+      "post": {
+        "operationId": "steps",
+        "summary": "Record the work one pass could not finish.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StepFailure"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledgement"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sweep-due": {
+      "post": {
+        "operationId": "sweep-due",
+        "summary": "Whether to sweep now, and why.",
+        "parameters": [
+          {
+            "name": "controller-id",
+            "in": "query",
+            "required": true,
+            "description": "The reporting controller.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SweepVerdict"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/waiting": {
+      "post": {
+        "operationId": "waiting",
+        "summary": "Name which of the host's worker profiles have queued work their claim would take.",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "description": "A privilege profile the host runs a playbook worker for.",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The action's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Waiting"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "The action was refused or failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   },
   "components": {
     "schemas": {
-      "Operation": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": true,
-        "required": [
-          "id",
-          "action"
-        ],
-        "description": "The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action."
-      },
-      "Resource": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/ResourceKind"
-          },
-          "generation": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "spec": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Desired state, resolved for the kind. Each provider decodes it into its own type."
-          },
-          "observed": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "What the provider was last seen holding for this resource."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "key",
-          "kind",
-          "generation",
-          "enabled",
-          "spec",
-          "observed"
-        ]
-      },
-      "Contract": {
-        "type": "object",
-        "properties": {
-          "schema_version": {
-            "type": "integer"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/Resource"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "schema_version",
-          "resource"
-        ],
-        "description": "The desired-only contract for one resource (export)."
-      },
-      "Pending": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "operation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Operation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type-skip-optional-pointer": false
-          },
-          "schema_version": {
-            "type": "integer"
-          },
-          "resource": {
-            "$ref": "#/components/schemas/Resource"
-          },
-          "unresolvable": {
-            "type": "string"
-          },
-          "verification": {
-            "$ref": "#/components/schemas/Verification",
-            "description": "The operation's action's verification policy, when it declares one.",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "input": {
-            "$ref": "#/components/schemas/RunInput",
-            "description": "What a claimed run binds to; a claim of any other work, and a peek, carry none.",
-            "x-go-type-skip-optional-pointer": false
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "operation"
-        ],
-        "description": "The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to."
-      },
-      "RunInput": {
-        "type": "object",
-        "properties": {
-          "generation": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The procedure record's generation the run was asked of, which its report names."
-          },
-          "operation": {
-            "type": "string",
-            "description": "The manifest's id."
-          },
-          "revision": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{40}$",
-            "description": "The reviewed commit the run was asked of."
-          },
-          "parameters": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "The run's parameters, as the manifest's input type validated them."
-          },
-          "hosts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The machines it runs on, as HQ resolved them."
-          },
-          "correlation": {
-            "type": "string",
-            "description": "The asker's own id for finding it later; empty for none."
-          },
-          "approved_by": {
-            "type": "string",
-            "description": "The person who approved a held run; absent for one nobody held."
-          },
-          "check": {
-            "type": "boolean",
-            "description": "Whether the run is a preview, run in Ansible's check mode; absent for a run that acts."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "generation",
-          "operation",
-          "revision",
-          "parameters",
-          "hosts",
-          "correlation"
-        ],
-        "description": "What a claimed run binds to, as it was asked for and approved."
-      },
-      "Material": {
-        "type": "object",
-        "properties": {
-          "fullchain": {
-            "type": "string",
-            "description": "The certificate and its chain, PEM-encoded, which are public."
-          },
-          "domains": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "slots": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string",
-              "pattern": "^hq2\\."
-            },
-            "description": "Each secret the resource holds, by slot, sealed to the controller: only the controller opens one, and only for this resource and slot."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "fullchain",
-          "domains",
-          "slots"
-        ],
-        "description": "A stored certificate's material, released only to the controller applying it. Its secrets cross sealed."
-      },
-      "Condition": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/ConditionType"
-          },
-          "status": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "type",
-          "status",
-          "reason",
-          "message"
-        ]
-      },
-      "ControllerReport": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "observed_generation": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "status": {
-            "type": "object",
-            "additionalProperties": true,
-            "x-go-type": "any",
-            "description": "The provider's status for the resource; its shape belongs to the kind."
-          },
-          "conditions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Condition"
-            }
-          },
-          "message": {
-            "type": "string",
-            "description": "How the work ended, in a line; a run says only what its report leaves out, beside its outcome."
-          },
-          "detail": {
-            "type": "string",
-            "description": "A refused operation's cause in its own text, kept apart from the message; empty for none."
-          },
-          "catalog": {
-            "$ref": "#/components/schemas/SourceCatalog",
-            "description": "What a scan of an automation source found; an operation other than a scan reports none.",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "stated": {
-            "$ref": "#/components/schemas/RunStated",
-            "description": "What a run's playbook stated beside its result; an operation other than a run reports none.",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "outcome": {
-            "$ref": "#/components/schemas/RunOutcome",
-            "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "logins": {
-            "type": "array",
-            "maxItems": 1000,
-            "items": {
-              "$ref": "#/components/schemas/AutomationLoginRecord"
-            },
-            "description": "Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "success",
-          "observed_generation"
-        ]
-      },
-      "StatedBytes": {
-        "type": "string",
-        "maxLength": 65536,
-        "description": "What a run's playbook stated (RunStated) as compact JSON in UTF-8: maxLength is the most bytes it may be."
-      },
-      "Renewal": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "continue": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "",
-              "Held",
-              "Cancelled"
-            ],
-            "description": "Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while it goes on."
-          },
-          "lease_expires_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "x-go-type-skip-optional-pointer": false
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "continue",
-          "reason",
-          "lease_expires_at"
-        ],
-        "description": "A renewed lease. continue false tells the claimant to stop; a held operation's lease is still extended so it can report what it did."
-      },
-      "ConnectionRecord": {
-        "type": "object",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "endpoint": {
-            "type": "string"
-          },
-          "manages": {
-            "type": "boolean"
-          },
-          "probed": {
-            "type": "boolean"
-          },
-          "ok": {
-            "type": "boolean"
-          },
-          "detail": {
-            "type": "string",
-            "description": "What the probe found, or HQ's words for why it failed."
-          },
-          "cause": {
-            "type": "string",
-            "description": "A failed probe's cause in its own text, kept apart from the detail; empty for none."
-          },
-          "reaches": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "failure": {
-            "$ref": "#/components/schemas/FailureClass"
-          },
-          "carried": {
-            "type": "boolean"
-          },
-          "expires_at": {
-            "type": "string",
-            "description": "Credential expiry the probe read, when it read one."
-          },
-          "store": {
-            "x-go-type": "any",
-            "description": "Where the connection's credentials are stored, as connection_env reports it."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "connection_ref",
-          "provider",
-          "endpoint",
-          "manages",
-          "probed",
-          "ok",
-          "detail",
-          "reaches"
-        ],
-        "description": "One connection the controller carries and what its probe found."
-      },
-      "StepFailure": {
-        "type": "object",
-        "properties": {
-          "step": {
-            "type": "string"
-          },
-          "subject": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "step",
-          "subject",
-          "reason"
-        ],
-        "description": "Work one pass could not finish; subject is the connection ref it used."
-      },
-      "RefusedPart": {
-        "type": "object",
-        "properties": {
-          "part": {
-            "$ref": "#/components/schemas/ReadingPartName"
-          },
-          "connection_ref": {
-            "type": "string"
-          },
-          "scope": {
-            "type": "string"
-          },
-          "refusal": {
-            "$ref": "#/components/schemas/FailureClass"
-          },
-          "reason": {
-            "type": "string",
-            "description": "HQ's words for what failed."
-          },
-          "detail": {
-            "type": "string",
-            "description": "The cause's own text, kept apart from the reason; empty for none."
-          },
-          "address": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "part",
-          "refusal",
-          "reason",
-          "scope",
-          "connection_ref"
-        ],
-        "description": "One declared part of a reading that was refused: which part, why, and on what (\"\" scope for all of it)."
-      },
-      "KindReport": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "connected": {
-            "type": "boolean",
-            "description": "False when nothing this controller holds can read the kind; absent means it was read.",
-            "x-go-type-skip-optional-pointer": false
-          },
-          "records": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true,
-              "description": "One record of the kind; Django validates it against that kind's observation schema.",
-              "x-go-type": "any"
-            }
-          },
-          "error": {
-            "type": "string",
-            "description": "HQ's words for what failed."
-          },
-          "detail": {
-            "type": "string",
-            "description": "The cause's own text, kept apart from the error; empty for none."
-          },
-          "refusal": {
-            "$ref": "#/components/schemas/Refusal"
-          },
-          "refused_parts": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RefusedPart"
-            }
-          },
-          "carried": {
-            "type": "boolean",
-            "description": "True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and HQ keeps the last records and when they were read."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "records"
-        ]
-      },
-      "Inventory": {
-        "type": "object",
-        "additionalProperties": {
-          "$ref": "#/components/schemas/KindReport"
-        },
-        "description": "One sweep: each kind read, by kind name."
-      },
-      "AnalyticsSiteIdentity": {
-        "type": "object",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "site_tag": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "connection_ref",
-          "site_tag"
-        ]
-      },
-      "AnalyticsWindow": {
-        "type": "object",
-        "properties": {
-          "connection_ref": {
-            "type": "string"
-          },
-          "site_tag": {
-            "type": "string"
-          },
-          "start": {
-            "type": "string",
-            "format": "date",
-            "x-go-type": "string"
-          },
-          "end": {
-            "type": "string",
-            "format": "date",
-            "x-go-type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "backfill",
-              "refresh"
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "connection_ref",
-          "site_tag",
-          "start",
-          "end",
-          "reason"
-        ]
-      },
-      "AnalyticsPlan": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "windows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AnalyticsWindow"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "windows"
-        ]
-      },
-      "AnalyticsReadings": {
-        "type": "object",
-        "additionalProperties": false,
-        "description": "One controller's reading of every analytics site it can see (record_analytics).",
-        "properties": {
-          "sites": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AnalyticsSiteReading"
-            }
-          }
-        },
-        "required": [
-          "sites"
-        ]
-      },
-      "GlanceMachineTarget": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "connections": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "request_id": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "key",
-          "connections",
-          "request_id"
-        ]
-      },
-      "GlanceWeatherTarget": {
-        "type": "object",
-        "properties": {
-          "point": {
-            "type": "string"
-          },
-          "endpoint": {
-            "type": "string",
-            "description": "The National Weather Service API the forecast is read from, as HQ's connection states it."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "point",
-          "endpoint"
-        ]
-      },
-      "GlancePlanTargets": {
-        "type": "object",
-        "properties": {
-          "infrastructure": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GlanceMachineTarget"
-            }
-          },
-          "weather": {
-            "$ref": "#/components/schemas/GlanceWeatherTarget"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "infrastructure",
-          "weather"
-        ]
-      },
-      "GlancePlan": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "panels": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GlancePanelID"
-            }
-          },
-          "targets": {
-            "$ref": "#/components/schemas/GlancePlanTargets"
-          },
-          "as_of": {
-            "type": "string",
-            "description": "When HQ made the plan. The controller returns it on each observation unchanged, and the observation answers only the requests made by then."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "panels",
-          "targets",
-          "as_of"
-        ]
-      },
-      "GlanceObservations": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/GlanceObservation"
-        }
-      },
-      "SweepRead": {
-        "type": "object",
-        "properties": {
-          "every_kind": {
-            "type": "boolean",
-            "description": "The pass reads every kind it has a reader for; when false, it reads kinds."
-          },
-          "kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "The kinds a pass that does not read every kind reads, and none beside them."
-          },
-          "carry_kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider."
-          },
-          "subjects": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "maxLength": 255
-              }
-            },
-            "description": "Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "every_kind",
-          "kinds",
-          "carry_kinds",
-          "subjects"
-        ],
-        "description": "What a pass reads of the kinds."
-      },
-      "SweepVerdict": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "interval_seconds": {
-            "type": "integer"
-          },
-          "carry": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "read": {
-            "$ref": "#/components/schemas/SweepRead"
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SweepStep"
-            },
-            "description": "What the pass does beside reading kinds."
-          },
-          "due": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "age_seconds": {
-            "type": "integer",
-            "description": "Absent before anything has been swept."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "interval_seconds",
-          "carry",
-          "read",
-          "steps",
-          "due",
-          "reason"
-        ]
-      },
       "Acknowledgement": {
-        "type": "object",
+        "additionalProperties": {
+          "x-go-type": "any"
+        },
+        "description": "Django's answer to a report; the controller reads only ok.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        },
         "required": [
           "ok"
         ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": true,
-        "description": "Django's answer to a report; the controller reads only ok."
-      },
-      "Capability": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/ResourceKind"
-          },
-          "action": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "kind",
-          "action"
-        ]
-      },
-      "LockedAction": {
-        "type": "object",
-        "description": "An action the registry refuses, and the reason it gives.",
-        "properties": {
-          "kind": {
-            "$ref": "#/components/schemas/ResourceKind"
-          },
-          "action": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "kind",
-          "action",
-          "reason"
-        ]
-      },
-      "AdmittedExtension": {
-        "type": "object",
-        "description": "One admitted extension's source, from the plugin lock the image carries.",
-        "properties": {
-          "plugin": {
-            "type": "string"
-          },
-          "source_repository": {
-            "type": "string",
-            "description": "owner/name of the repository the extension is built from."
-          },
-          "source_workflow": {
-            "type": "string",
-            "description": "The workflow whose successful run on main admits it."
-          },
-          "source_commit": {
-            "type": "string",
-            "description": "The commit the image runs."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "plugin",
-          "source_repository",
-          "source_workflow",
-          "source_commit"
-        ]
-      },
-      "ControllerRegistry": {
-        "type": "object",
-        "description": "What the controller may do and where each kind is read, from HQ's provider declarations.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "capabilities": {
-            "type": "array",
-            "description": "Actions the controller may apply.",
-            "items": {
-              "$ref": "#/components/schemas/Capability"
-            }
-          },
-          "locked": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LockedAction"
-            }
-          },
-          "material_kinds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "Kinds whose work needs material HQ holds."
-          },
-          "connection_providers": {
-            "type": "object",
-            "description": "Each resource kind's connection providers.",
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/ConnectionProvider"
-              }
-            }
-          },
-          "controller_machine": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between."
-          },
-          "observations": {
-            "type": "object",
-            "description": "Each reading kind's provider.",
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "connection_credentials": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConnectionProvider"
-            },
-            "description": "Providers a connection credential is modeled for."
-          },
-          "logging_in": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceKind"
-            },
-            "description": "Kinds read by logging in to a machine: the only readers the controller lets open a shell."
-          },
-          "extensions": {
-            "type": "array",
-            "description": "Each admitted extension the running image composes, which delivery follows.",
-            "items": {
-              "$ref": "#/components/schemas/AdmittedExtension"
-            }
-          },
-          "github_profiles": {
-            "$ref": "#/components/schemas/GitHubProfilePlan"
-          },
-          "github_repositories": {
-            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
-          },
-          "dependency_updates": {
-            "$ref": "#/components/schemas/DependencyUpdatesPlan"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "capabilities",
-          "locked",
-          "material_kinds",
-          "connection_providers",
-          "controller_machine",
-          "observations",
-          "connection_credentials",
-          "logging_in",
-          "extensions",
-          "github_profiles",
-          "github_repositories",
-          "dependency_updates"
-        ]
-      },
-      "AnalyticsSiteReading": {
-        "type": "object",
-        "description": "One site's traffic and vitals over whole UTC days, start to end inclusive.",
-        "properties": {
-          "site_tag": {
-            "type": "string"
-          },
-          "host": {
-            "type": "string"
-          },
-          "connection_ref": {
-            "type": "string"
-          },
-          "start": {
-            "type": "string",
-            "format": "date",
-            "x-go-type": "string"
-          },
-          "end": {
-            "type": "string",
-            "format": "date",
-            "x-go-type": "string"
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AnalyticsRow"
-            }
-          },
-          "vitals": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AnalyticsVitals"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "site_tag",
-          "host",
-          "connection_ref",
-          "start",
-          "end",
-          "rows",
-          "vitals"
-        ]
-      },
-      "AnalyticsRow": {
-        "type": "object",
-        "description": "One day's count for one value of one breakdown.",
-        "properties": {
-          "dimension": {
-            "type": "string",
-            "enum": [
-              "path",
-              "referrer",
-              "country",
-              "device",
-              "browser",
-              "os"
-            ]
-          },
-          "value": {
-            "type": "string",
-            "maxLength": 512
-          },
-          "date": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false
-          },
-          "pageviews": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "visits": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "sample_interval": {
-            "type": "integer",
-            "minimum": 1
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "dimension",
-          "value",
-          "date",
-          "pageviews",
-          "visits",
-          "sample_interval"
-        ]
-      },
-      "AnalyticsVitals": {
-        "type": "object",
-        "description": "One day's site-wide Core Web Vitals.",
-        "properties": {
-          "date": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false
-          },
-          "sample_interval": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "cumulative_layout_shift": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "x-go-type": "float64"
-          },
-          "largest_contentful_paint_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "minimum": 0
-          },
-          "interaction_to_next_paint_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "minimum": 0
-          },
-          "first_contentful_paint_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "minimum": 0
-          },
-          "time_to_first_byte_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "x-go-type-skip-optional-pointer": false,
-            "description": "p75 in milliseconds; null when there were no samples.",
-            "minimum": 0
-          },
-          "lcp_good": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "lcp_needs_improvement": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "lcp_poor": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "inp_good": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "inp_needs_improvement": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "inp_poor": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cls_good": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cls_needs_improvement": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "cls_poor": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "date",
-          "sample_interval",
-          "cumulative_layout_shift",
-          "largest_contentful_paint_ms",
-          "interaction_to_next_paint_ms",
-          "first_contentful_paint_ms",
-          "time_to_first_byte_ms",
-          "lcp_good",
-          "lcp_needs_improvement",
-          "lcp_poor",
-          "inp_good",
-          "inp_needs_improvement",
-          "inp_poor",
-          "cls_good",
-          "cls_needs_improvement",
-          "cls_poor"
-        ]
-      },
-      "PassMode": {
-        "type": "string",
-        "enum": [
-          "plan",
-          "apply"
-        ],
-        "x-enum-varnames": [
-          "PassModePlan",
-          "PassModeApply"
-        ],
-        "description": "Whether a pass only looked (plan) or claimed and executed work (apply)."
-      },
-      "PlannedOperation": {
-        "type": "object",
-        "description": "The operation a plan pass would run next and what it would change.",
-        "properties": {
-          "operation": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
-          "action": {
-            "type": "string"
-          },
-          "would_change": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation",
-          "resource",
-          "action",
-          "would_change",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "PlanPassOutput": {
-        "type": "object",
-        "description": "The line a plan pass prints on stdout.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/PassMode"
-          },
-          "claimed": {
-            "type": "boolean"
-          },
-          "connections": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ConnectionRecord"
-            }
-          },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "plan": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlannedOperation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "x-go-type": "PlannedOperation",
-            "x-go-type-skip-optional-pointer": false
-          }
-        },
-        "required": [
-          "ok",
-          "mode",
-          "claimed",
-          "connections",
-          "warnings",
-          "plan"
-        ],
-        "additionalProperties": false
-      },
-      "IdlePassOutput": {
-        "type": "object",
-        "description": "The line an apply pass prints when it found nothing to claim.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/PassMode"
-          },
-          "claimed": {
-            "type": "boolean"
-          },
-          "phases": {
-            "$ref": "#/components/schemas/PassPhases"
-          }
-        },
-        "required": [
-          "ok",
-          "mode",
-          "claimed",
-          "phases"
-        ],
-        "additionalProperties": false
-      },
-      "PassPhases": {
-        "type": "object",
-        "description": "The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.",
-        "properties": {
-          "drain": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "sweep": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "schedule": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "claim": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "steps": {
-            "type": "integer",
-            "format": "int64"
-          }
-        },
-        "required": [
-          "drain",
-          "sweep",
-          "schedule",
-          "claim",
-          "steps"
-        ],
-        "additionalProperties": false
-      },
-      "AppliedOperationOutput": {
-        "type": "object",
-        "description": "The line an apply pass prints for one operation it ran.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "operation": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
-          "changed": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "ok",
-          "operation",
-          "resource",
-          "changed"
-        ],
-        "additionalProperties": false
-      },
-      "RefusedOperationOutput": {
-        "type": "object",
-        "description": "The line an apply pass prints for one operation a provider refused.",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "operation": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          },
-          "detail": {
-            "type": "string",
-            "description": "The refusal's cause in its own text, kept apart from the message; empty for none."
-          }
-        },
-        "required": [
-          "ok",
-          "operation",
-          "resource",
-          "message"
-        ],
-        "additionalProperties": false
-      },
-      "GlancePanelID": {
-        "type": "string",
-        "description": "A dashboard panel the glance plan can ask the controller to read.",
-        "enum": [
-          "infrastructure",
-          "weather"
-        ],
-        "x-enum-varnames": [
-          "GlancePanelIDInfrastructure",
-          "GlancePanelIDWeather"
-        ]
-      },
-      "GitHubProfilePlan": {
-        "type": "object",
-        "description": "Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones a person's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or somebody asked.",
-        "properties": {
-          "accounts": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9-]{1,39}$"
-            },
-            "description": "GitHub logins."
-          },
-          "due": {
-            "type": "boolean"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "accounts",
-          "due"
-        ]
-      },
-      "GitHubRepositoriesPlan": {
-        "type": "object",
-        "description": "Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.",
-        "properties": {
-          "held": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GitHubRepositoryHeld"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "held"
-        ]
-      },
-      "GitHubRepositoryHeld": {
-        "type": "object",
-        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.",
-        "properties": {
-          "repository": {
-            "type": "string",
-            "description": "owner/name, as GitHubRepositoryRecord's repository."
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "due": {
-            "type": "boolean"
-          },
-          "failures": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
-            }
-          },
-          "pulls": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GitHubPullHeld"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "repository",
-          "fingerprint",
-          "due",
-          "failures",
-          "pulls"
-        ]
-      },
-      "GitHubPullHeld": {
-        "type": "object",
-        "description": "One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.",
-        "properties": {
-          "number": {
-            "type": "integer"
-          },
-          "head": {
-            "type": "string"
-          },
-          "check_runs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
-            }
-          },
-          "code_scanning": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "integer"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "number",
-          "head",
-          "check_runs",
-          "code_scanning"
-        ]
-      },
-      "DependencyUpdatesPlan": {
-        "type": "object",
-        "description": "Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.",
-        "properties": {
-          "owners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DependencyUpdatesOwner"
-            }
-          },
-          "due": {
-            "type": "boolean"
-          },
-          "last_started_at": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "owners",
-          "due",
-          "last_started_at"
-        ]
-      },
-      "DependencyUpdatesOwner": {
-        "type": "object",
-        "description": "One account's opted-in repositories, each as owner/name under that account: what one token names.",
-        "properties": {
-          "owner": {
-            "type": "string",
-            "description": "A GitHub login, lower-cased, as GitHubDependencyRunRecord's owner."
-          },
-          "repositories": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "string"
-            },
-            "description": "Repositories as owner/name, lower-cased, as GitHubDependencyRunRecord's repositories."
-          },
-          "branches": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "string"
-            },
-            "description": "The branches Renovate is to open, as if their boxes on the Dependency Dashboard were ticked (its checkedBranches), each as GitHubDependencyRunRecord's branches name one, in the one repository a run that names any covers; empty for a run of every repository named."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "owner",
-          "repositories",
-          "branches"
-        ]
-      },
-      "TLSCertificateDomain": {
-        "type": "string",
-        "description": "A domain a certificate order asks for: DNS labels, optionally under one wildcard. The controller checks it again before it reaches an order or a challenge record name.",
-        "pattern": "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"
-      },
-      "ConditionType": {
-        "type": "string",
-        "description": "What a condition says of a resource: it is as declared, it differs from the declaration, or it needs attention.",
-        "enum": [
-          "Ready",
-          "Drifted",
-          "Degraded"
-        ],
-        "x-enum-varnames": [
-          "ConditionReady",
-          "ConditionDrifted",
-          "ConditionDegraded"
-        ]
-      },
-      "Problem": {
-        "type": "object",
-        "description": "An RFC 9457 problem: why HQ refused or failed a bridge call.",
-        "required": [
-          "title",
-          "status",
-          "detail"
-        ],
-        "properties": {
-          "type": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "minimum": 400,
-            "maximum": 599
-          },
-          "detail": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "BridgeBody": {
-        "type": "string",
-        "maxLength": 67108864,
-        "description": "One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer."
-      },
-      "JobOutcome": {
-        "type": "object",
-        "description": "How one piece of scheduled work ended. Running means a job of this kind was already live.",
-        "required": [
-          "name",
-          "state",
-          "note"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/JobState"
-          },
-          "note": {
-            "type": "string"
-          },
-          "job": {
-            "type": "string"
-          }
-        }
-      },
-      "SourceCatalog": {
-        "type": "object",
-        "description": "The procedures an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a proposal and judges it.",
-        "properties": {
-          "repository": {
-            "type": "string",
-            "maxLength": 140,
-            "description": "The repository read, owner/name, as the host's configuration names it."
-          },
-          "branch": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "revision": {
-            "type": "string",
-            "maxLength": 40
-          },
-          "verification": {
-            "$ref": "#/components/schemas/CommitVerification"
-          },
-          "procedures": {
-            "type": "array",
-            "maxItems": 200,
-            "items": {
-              "$ref": "#/components/schemas/ScannedProcedure"
-            }
-          },
-          "files": {
-            "type": "array",
-            "maxItems": 10000,
-            "items": {
-              "$ref": "#/components/schemas/ScannedFile"
-            }
-          },
-          "unpinned": {
-            "type": "array",
-            "maxItems": 10000,
-            "items": {
-              "$ref": "#/components/schemas/UnpinnedPath"
-            }
-          },
-          "reaches": {
-            "type": "array",
-            "maxItems": 1000,
-            "items": {
-              "$ref": "#/components/schemas/RunnerReach"
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "repository",
-          "branch",
-          "revision",
-          "verification",
-          "procedures",
-          "files",
-          "unpinned",
-          "reaches"
-        ]
-      },
-      "CommitVerification": {
-        "type": "object",
-        "description": "Whether GitHub verified the commit's signature, and the GitHub account that committed it.",
-        "properties": {
-          "verified": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string",
-            "maxLength": 40
-          },
-          "committer": {
-            "type": "string",
-            "maxLength": 39
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "verified",
-          "reason",
-          "committer"
-        ]
-      },
-      "ScannedProcedure": {
-        "type": "object",
-        "description": "One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.",
-        "properties": {
-          "sidecar": {
-            "type": "string",
-            "maxLength": 4096
-          },
-          "playbook": {
-            "type": "string",
-            "maxLength": 4096
-          },
-          "declaration": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": true,
-            "x-go-type": "any",
-            "description": "The sidecar as YAML read it, unjudged; null when it could not be read."
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "roles": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "$ref": "#/components/schemas/ScannedRole"
-            }
-          },
-          "preconditions": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "maxLength": 500
-            }
-          },
-          "verification": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "type": "string",
-              "maxLength": 500
-            }
-          },
-          "problems": {
-            "type": "array",
-            "maxItems": 20,
-            "items": {
-              "type": "string",
-              "maxLength": 500
-            }
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "sidecar",
-          "playbook",
-          "declaration",
-          "title",
-          "roles",
-          "preconditions",
-          "verification",
-          "problems"
-        ]
-      },
-      "ScannedRole": {
-        "type": "object",
-        "description": "A role a procedure's plays list, and its main entry point's argument spec as ansible-doc read it.",
-        "properties": {
-          "role": {
-            "type": "string",
-            "maxLength": 200
-          },
-          "argument_spec": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": true,
-            "x-go-type": "any",
-            "description": "Null when the role declares none or could not be found."
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "role",
-          "argument_spec"
-        ]
-      },
-      "ScannedFile": {
-        "type": "object",
-        "description": "A file of the repository, by its path and the git object id that names its content.",
-        "properties": {
-          "path": {
-            "type": "string",
-            "maxLength": 4096
-          },
-          "object": {
-            "type": "string",
-            "maxLength": 64
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "path",
-          "object"
-        ]
-      },
-      "UnpinnedPath": {
-        "type": "object",
-        "description": "A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.",
-        "properties": {
-          "path": {
-            "type": "string",
-            "maxLength": 4096
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "config",
-              "plugins",
-              "variables"
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "path",
-          "kind"
-        ]
-      },
-      "RunnerReach": {
-        "type": "object",
-        "description": "One login the automation worker has: the machine it reaches, by its name in HQ, and the privilege profile the login is. Never its address, user or key.",
-        "properties": {
-          "machine": {
-            "type": "string",
-            "maxLength": 253
-          },
-          "profile": {
-            "type": "string",
-            "maxLength": 160
-          }
-        },
-        "additionalProperties": false,
-        "required": [
-          "machine",
-          "profile"
-        ]
-      },
-      "Waiting": {
-        "type": "object",
-        "description": "The profiles asked about that have queued work, in the order asked.",
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "profiles"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "profiles": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "PassDue": {
-        "type": "object",
-        "description": "Whether a controller pass is due, and why; the reason is empty when none is.",
-        "additionalProperties": false,
-        "required": [
-          "ok",
-          "due",
-          "reason"
-        ],
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "due": {
-            "type": "boolean"
-          },
-          "reason": {
-            "type": "string"
-          }
-        }
+        "type": "object"
       },
       "AdGuardClientRecord": {
         "properties": {
@@ -2127,6 +1169,358 @@
         ],
         "type": "object"
       },
+      "AdmittedExtension": {
+        "additionalProperties": false,
+        "description": "One admitted extension's source, from the plugin lock the image carries.",
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "source_repository": {
+            "description": "owner/name of the repository the extension is built from.",
+            "type": "string"
+          },
+          "source_workflow": {
+            "description": "The workflow whose successful run on main admits it.",
+            "type": "string"
+          },
+          "source_commit": {
+            "description": "The commit the image runs.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plugin",
+          "source_repository",
+          "source_workflow",
+          "source_commit"
+        ],
+        "type": "object"
+      },
+      "AnalyticsPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsWindow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "windows"
+        ],
+        "type": "object"
+      },
+      "AnalyticsReadings": {
+        "additionalProperties": false,
+        "description": "One controller's reading of every analytics site it can see (record_analytics).",
+        "properties": {
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsSiteReading"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sites"
+        ],
+        "type": "object"
+      },
+      "AnalyticsRow": {
+        "additionalProperties": false,
+        "description": "One day's count for one value of one breakdown.",
+        "properties": {
+          "dimension": {
+            "enum": [
+              "path",
+              "referrer",
+              "country",
+              "device",
+              "browser",
+              "os"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "pageviews": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "visits": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sample_interval": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dimension",
+          "value",
+          "date",
+          "pageviews",
+          "visits",
+          "sample_interval"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSiteIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "site_tag": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "site_tag"
+        ],
+        "type": "object"
+      },
+      "AnalyticsSiteReading": {
+        "additionalProperties": false,
+        "description": "One site's traffic and vitals over whole UTC days, start to end inclusive.",
+        "properties": {
+          "site_tag": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "connection_ref": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "type": "string",
+            "x-go-type": "string"
+          },
+          "end": {
+            "format": "date",
+            "type": "string",
+            "x-go-type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsRow"
+            },
+            "type": "array"
+          },
+          "vitals": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsVitals"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "site_tag",
+          "host",
+          "connection_ref",
+          "start",
+          "end",
+          "rows",
+          "vitals"
+        ],
+        "type": "object"
+      },
+      "AnalyticsVitals": {
+        "additionalProperties": false,
+        "description": "One day's site-wide Core Web Vitals.",
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "sample_interval": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "cumulative_layout_shift": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "x-go-type": "float64",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "largest_contentful_paint_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "p75 in milliseconds; null when there were no samples.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "interaction_to_next_paint_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "p75 in milliseconds; null when there were no samples.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "first_contentful_paint_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "p75 in milliseconds; null when there were no samples.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "time_to_first_byte_ms": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "p75 in milliseconds; null when there were no samples.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "lcp_good": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lcp_needs_improvement": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lcp_poor": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inp_good": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inp_needs_improvement": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inp_poor": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cls_good": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cls_needs_improvement": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cls_poor": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "sample_interval",
+          "cumulative_layout_shift",
+          "largest_contentful_paint_ms",
+          "interaction_to_next_paint_ms",
+          "first_contentful_paint_ms",
+          "time_to_first_byte_ms",
+          "lcp_good",
+          "lcp_needs_improvement",
+          "lcp_poor",
+          "inp_good",
+          "inp_needs_improvement",
+          "inp_poor",
+          "cls_good",
+          "cls_needs_improvement",
+          "cls_poor"
+        ],
+        "type": "object"
+      },
+      "AnalyticsWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "site_tag": {
+            "type": "string"
+          },
+          "start": {
+            "format": "date",
+            "type": "string",
+            "x-go-type": "string"
+          },
+          "end": {
+            "format": "date",
+            "type": "string",
+            "x-go-type": "string"
+          },
+          "reason": {
+            "enum": [
+              "backfill",
+              "refresh"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "site_tag",
+          "start",
+          "end",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AppliedOperationOutput": {
+        "additionalProperties": false,
+        "description": "The line an apply pass prints for one operation it ran.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "operation",
+          "resource",
+          "changed"
+        ],
+        "type": "object"
+      },
       "AutomationLoginRecord": {
         "description": "One login HQ's playbook worker plays as, tried from the worker's own machine by its key alone: the machine by its name in HQ, the privilege profile, the account and public key the login is, and what the machine did with it, in OpenSSH's words where it was not let in; the worker's connection it tried, where it holds one.",
         "properties": {
@@ -2180,6 +1574,11 @@
         ],
         "type": "object"
       },
+      "BridgeBody": {
+        "description": "One bridge message as sent: maxLength is the most bytes either side accepts as a request or an answer.",
+        "maxLength": 67108864,
+        "type": "string"
+      },
       "CaddyCertificateDirectory": {
         "maxLength": 500,
         "pattern": "^(?:/[A-Za-z0-9._-]+)+/?$",
@@ -2213,6 +1612,22 @@
         ],
         "type": "object",
         "description": "One route in the file HQ writes on a Caddy edge. The file is text, so each value is one token: a hostname (a wildcard allowed) and an upstream as host:port or scheme://host:port. HQ validates a declaration with these patterns and the controller checks them again on the line that writes the file."
+      },
+      "Capability": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ResourceKind"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "action"
+        ],
+        "type": "object"
       },
       "CloudflareAccessAppAccessPolicyRecord": {
         "properties": {
@@ -2935,6 +2350,67 @@
         ],
         "type": "object"
       },
+      "CommitVerification": {
+        "additionalProperties": false,
+        "description": "Whether GitHub verified the commit's signature, and the GitHub account that committed it.",
+        "properties": {
+          "verified": {
+            "type": "boolean"
+          },
+          "reason": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "committer": {
+            "maxLength": 39,
+            "type": "string"
+          }
+        },
+        "required": [
+          "verified",
+          "reason",
+          "committer"
+        ],
+        "type": "object"
+      },
+      "Condition": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "$ref": "#/components/schemas/ConditionType"
+          },
+          "status": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "status",
+          "reason",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ConditionType": {
+        "description": "What a condition says of a resource: it is as declared, it differs from the declaration, or it needs attention.",
+        "enum": [
+          "Ready",
+          "Drifted",
+          "Degraded"
+        ],
+        "type": "string",
+        "x-enum-varnames": [
+          "ConditionReady",
+          "ConditionDrifted",
+          "ConditionDegraded"
+        ]
+      },
       "ConnectionProvider": {
         "type": "string",
         "description": "A connection provider HQ's registry declares: what a credential is for.",
@@ -2967,6 +2443,69 @@
           "ConnectionProviderTailscale"
         ]
       },
+      "ConnectionRecord": {
+        "additionalProperties": false,
+        "description": "One connection the controller carries and what its probe found.",
+        "properties": {
+          "connection_ref": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "manages": {
+            "type": "boolean"
+          },
+          "probed": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "detail": {
+            "description": "What the probe found, or HQ's words for why it failed.",
+            "type": "string"
+          },
+          "cause": {
+            "description": "A failed probe's cause in its own text, kept apart from the detail; empty for none.",
+            "type": "string"
+          },
+          "reaches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/FailureClass"
+          },
+          "carried": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "description": "Credential expiry the probe read, when it read one.",
+            "type": "string"
+          },
+          "store": {
+            "description": "Where the connection's credentials are stored, as connection_env reports it.",
+            "x-go-type": "any"
+          }
+        },
+        "required": [
+          "connection_ref",
+          "provider",
+          "endpoint",
+          "manages",
+          "probed",
+          "ok",
+          "detail",
+          "reaches"
+        ],
+        "type": "object"
+      },
       "ConnectionRef": {
         "maxLength": 160,
         "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
@@ -2985,6 +2524,243 @@
         "const": 2,
         "type": "integer",
         "description": "The only connections document version either side accepts."
+      },
+      "Contract": {
+        "additionalProperties": false,
+        "description": "The desired-only contract for one resource (export).",
+        "properties": {
+          "schema_version": {
+            "type": "integer"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/Resource"
+          }
+        },
+        "required": [
+          "schema_version",
+          "resource"
+        ],
+        "type": "object"
+      },
+      "ControllerRegistry": {
+        "additionalProperties": false,
+        "description": "What the controller may do and where each kind is read, from HQ's provider declarations.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "description": "Actions the controller may apply.",
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "type": "array"
+          },
+          "locked": {
+            "items": {
+              "$ref": "#/components/schemas/LockedAction"
+            },
+            "type": "array"
+          },
+          "material_kinds": {
+            "description": "Kinds whose work needs material HQ holds.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
+          "connection_providers": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ConnectionProvider"
+              },
+              "type": "array"
+            },
+            "description": "Each resource kind's connection providers.",
+            "type": "object"
+          },
+          "controller_machine": {
+            "description": "Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
+          "observations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each reading kind's provider.",
+            "type": "object"
+          },
+          "connection_credentials": {
+            "description": "Providers a connection credential is modeled for.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionProvider"
+            },
+            "type": "array"
+          },
+          "logging_in": {
+            "description": "Kinds read by logging in to a machine: the only readers the controller lets open a shell.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
+          "extensions": {
+            "description": "Each admitted extension the running image composes, which delivery follows.",
+            "items": {
+              "$ref": "#/components/schemas/AdmittedExtension"
+            },
+            "type": "array"
+          },
+          "github_profiles": {
+            "$ref": "#/components/schemas/GitHubProfilePlan"
+          },
+          "github_repositories": {
+            "$ref": "#/components/schemas/GitHubRepositoriesPlan"
+          },
+          "dependency_updates": {
+            "$ref": "#/components/schemas/DependencyUpdatesPlan"
+          }
+        },
+        "required": [
+          "ok",
+          "capabilities",
+          "locked",
+          "material_kinds",
+          "connection_providers",
+          "controller_machine",
+          "observations",
+          "connection_credentials",
+          "logging_in",
+          "extensions",
+          "github_profiles",
+          "github_repositories",
+          "dependency_updates"
+        ],
+        "type": "object"
+      },
+      "ControllerReport": {
+        "additionalProperties": false,
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "observed_generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "The provider's status for the resource; its shape belongs to the kind.",
+            "type": "object",
+            "x-go-type": "any"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": "array"
+          },
+          "message": {
+            "default": "",
+            "description": "How the work ended, in a line; a run says only what its report leaves out, beside its outcome.",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "description": "A refused operation's cause in its own text, kept apart from the message; empty for none.",
+            "type": "string"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/SourceCatalog",
+            "default": null,
+            "description": "What a scan of an automation source found; an operation other than a scan reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "stated": {
+            "$ref": "#/components/schemas/RunStated",
+            "default": null,
+            "description": "What a run's playbook stated beside its result; an operation other than a run reports none.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/RunOutcome",
+            "default": null,
+            "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "logins": {
+            "default": null,
+            "description": "Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.",
+            "items": {
+              "$ref": "#/components/schemas/AutomationLoginRecord"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "success",
+          "observed_generation"
+        ],
+        "type": "object"
+      },
+      "DependencyUpdatesOwner": {
+        "additionalProperties": false,
+        "description": "One account's opted-in repositories, each as owner/name under that account: what one token names.",
+        "properties": {
+          "owner": {
+            "description": "A GitHub login, lower-cased, as GitHubDependencyRunRecord's owner.",
+            "type": "string"
+          },
+          "repositories": {
+            "description": "Repositories as owner/name, lower-cased, as GitHubDependencyRunRecord's repositories.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "branches": {
+            "description": "The branches Renovate is to open, as if their boxes on the Dependency Dashboard were ticked (its checkedBranches), each as GitHubDependencyRunRecord's branches name one, in the one repository a run that names any covers; empty for a run of every repository named.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          }
+        },
+        "required": [
+          "owner",
+          "repositories",
+          "branches"
+        ],
+        "type": "object"
+      },
+      "DependencyUpdatesPlan": {
+        "additionalProperties": false,
+        "description": "Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or an operator asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.",
+        "properties": {
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyUpdatesOwner"
+            },
+            "type": "array"
+          },
+          "due": {
+            "type": "boolean"
+          },
+          "last_started_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owners",
+          "due",
+          "last_started_at"
+        ],
+        "type": "object"
       },
       "FailureClass": {
         "type": "string",
@@ -3689,6 +3465,28 @@
         },
         "type": "object"
       },
+      "GitHubProfilePlan": {
+        "additionalProperties": false,
+        "description": "Whose public GitHub profile the controller reads, and whether to read now. The accounts are the ones an operator's sign-in names. The profile keeps a slower clock than the sweep, which HQ holds: due says the reading is old enough or an operator asked.",
+        "properties": {
+          "accounts": {
+            "description": "GitHub logins.",
+            "items": {
+              "pattern": "^[A-Za-z0-9-]{1,39}$",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "due": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accounts",
+          "due"
+        ],
+        "type": "object"
+      },
       "GitHubProfileRecord": {
         "properties": {
           "login": {
@@ -3773,6 +3571,37 @@
         "type": "object",
         "description": "One github.profile record: GitHub profile."
       },
+      "GitHubPullHeld": {
+        "additionalProperties": false,
+        "description": "One open pull request as HQ holds it: its head, the checks on it, and the open code scanning alerts on its merge ref by severity, as the read that saw them found them. While its head and checks are what they were, and every check has ended, no analysis since could have moved its alerts.",
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "head": {
+            "type": "string"
+          },
+          "check_runs": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestCheckRun"
+            },
+            "type": "array"
+          },
+          "code_scanning": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "number",
+          "head",
+          "check_runs",
+          "code_scanning"
+        ],
+        "type": "object"
+      },
       "GitHubPullRequestSpec": {
         "additionalProperties": false,
         "description": "A github.pull_request declaration: what a merge merges.",
@@ -3803,6 +3632,22 @@
         "description": "The repository, as owner/name.",
         "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
         "type": "string"
+      },
+      "GitHubRepositoriesPlan": {
+        "additionalProperties": false,
+        "description": "Each GitHub repository HQ holds a record of, with the fingerprint of what GitHub's change query answered when that record was read, and whether its full read is due on HQ's clock. A repository whose answer still has that fingerprint, and is not due, is carried: the controller sends only its name and HQ keeps the record.",
+        "properties": {
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubRepositoryHeld"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "held"
+        ],
+        "type": "object"
       },
       "GitHubRepositoryAnnotation": {
         "description": "One annotation of a failing job's check run: the file and line it\nnames, its level (``failure``, ``warning``, ``notice``) and its message,\nin GitHub's words.",
@@ -3906,6 +3751,42 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "GitHubRepositoryHeld": {
+        "additionalProperties": false,
+        "description": "One repository's record as HQ holds it: its owner/name, its fingerprint (empty when none was taken), whether a full read is due, and what a full read need not ask GitHub again: each failure HQ holds of a job, by its id, and each open pull request whose code scanning was read.",
+        "properties": {
+          "repository": {
+            "description": "owner/name, as GitHubRepositoryRecord's repository.",
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "due": {
+            "type": "boolean"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubOpenPullRequestJobFailure"
+            },
+            "type": "array"
+          },
+          "pulls": {
+            "items": {
+              "$ref": "#/components/schemas/GitHubPullHeld"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository",
+          "fingerprint",
+          "due",
+          "failures",
+          "pulls"
+        ],
         "type": "object"
       },
       "GitHubRepositoryJobFailure": {
@@ -4641,6 +4522,29 @@
         },
         "type": "object"
       },
+      "GlanceMachineTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "connections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "connections",
+          "request_id"
+        ],
+        "type": "object"
+      },
       "GlanceObservation": {
         "additionalProperties": false,
         "description": "One dashboard panel the controller read (record_dashboard_observations), carrying the as_of of the plan it answers. Numbers, instants and states only: HQ words them.",
@@ -4876,6 +4780,88 @@
         },
         "required": [
           "point"
+        ],
+        "type": "object"
+      },
+      "GlanceObservations": {
+        "items": {
+          "$ref": "#/components/schemas/GlanceObservation"
+        },
+        "type": "array"
+      },
+      "GlancePanelID": {
+        "description": "A dashboard panel the glance plan can ask the controller to read.",
+        "enum": [
+          "infrastructure",
+          "weather"
+        ],
+        "type": "string",
+        "x-enum-varnames": [
+          "GlancePanelIDInfrastructure",
+          "GlancePanelIDWeather"
+        ]
+      },
+      "GlancePlan": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/GlancePanelID"
+            },
+            "type": "array"
+          },
+          "targets": {
+            "$ref": "#/components/schemas/GlancePlanTargets"
+          },
+          "as_of": {
+            "description": "When HQ made the plan. The controller returns it on each observation unchanged, and the observation answers only the requests made by then.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "panels",
+          "targets",
+          "as_of"
+        ],
+        "type": "object"
+      },
+      "GlancePlanTargets": {
+        "additionalProperties": false,
+        "properties": {
+          "infrastructure": {
+            "items": {
+              "$ref": "#/components/schemas/GlanceMachineTarget"
+            },
+            "type": "array"
+          },
+          "weather": {
+            "$ref": "#/components/schemas/GlanceWeatherTarget"
+          }
+        },
+        "required": [
+          "infrastructure",
+          "weather"
+        ],
+        "type": "object"
+      },
+      "GlanceWeatherTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "type": "string"
+          },
+          "endpoint": {
+            "description": "The National Weather Service API the forecast is read from, as HQ's connection states it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "point",
+          "endpoint"
         ],
         "type": "object"
       },
@@ -5770,6 +5756,31 @@
         ],
         "type": "object"
       },
+      "IdlePassOutput": {
+        "additionalProperties": false,
+        "description": "The line an apply pass prints when it found nothing to claim.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PassMode"
+          },
+          "claimed": {
+            "type": "boolean"
+          },
+          "phases": {
+            "$ref": "#/components/schemas/PassPhases"
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "claimed",
+          "phases"
+        ],
+        "type": "object"
+      },
       "InboundArrival": {
         "additionalProperties": false,
         "description": "One event by its names: the provider's event, and its action after a dot; what it is about; the sender's delivery ID, which a repeat keeps; when it arrived; and, for an event its declaration gives one, its fact: the text at each of the declaration's pointers into the signed body, never the body.",
@@ -5882,6 +5893,37 @@
           "InboundSourceHost"
         ]
       },
+      "Inventory": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/KindReport"
+        },
+        "description": "One pass's readings, by kind name.",
+        "type": "object"
+      },
+      "JobOutcome": {
+        "additionalProperties": false,
+        "description": "How one piece of scheduled work ended. Running means a job of this kind was already live.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "note": {
+            "type": "string"
+          },
+          "job": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "note"
+        ],
+        "type": "object"
+      },
       "JobState": {
         "type": "string",
         "description": "How a job stands when HQ answers for it.",
@@ -5897,6 +5939,111 @@
           "JobStateLost",
           "JobStateRunning"
         ]
+      },
+      "KindReport": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "connected": {
+            "description": "False when nothing this controller holds can read the kind; absent means it was read.",
+            "type": "boolean",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "records": {
+            "items": {
+              "description": "One record of the kind; Django validates it against that kind's observation schema.",
+              "type": "object",
+              "x-go-type": "any"
+            },
+            "type": "array"
+          },
+          "error": {
+            "description": "HQ's words for what failed.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The cause's own text, kept apart from the error; empty for none.",
+            "type": "string"
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/Refusal"
+          },
+          "refused_parts": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedPart"
+            },
+            "type": "array"
+          },
+          "carried": {
+            "description": "True when the kind keeps its own clock and was neither due nor asked for: nothing was asked of the provider, and HQ keeps the last records and when they were read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "records"
+        ],
+        "type": "object"
+      },
+      "LeaseSeconds": {
+        "default": 300,
+        "description": "How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.",
+        "maximum": 3600,
+        "minimum": 30,
+        "type": "integer"
+      },
+      "LockedAction": {
+        "additionalProperties": false,
+        "description": "An action the registry refuses, and the reason it gives.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ResourceKind"
+          },
+          "action": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "Material": {
+        "additionalProperties": false,
+        "description": "A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.",
+        "properties": {
+          "fullchain": {
+            "description": "The certificate and its chain, PEM-encoded, which are public.",
+            "type": "string"
+          },
+          "domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "slots": {
+            "additionalProperties": {
+              "pattern": "^hq2\\.",
+              "type": "string"
+            },
+            "description": "Each secret the resource holds, by slot, sealed to the controller: only the controller opens one, and only for this resource and slot.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fullchain",
+          "domains",
+          "slots"
+        ],
+        "type": "object"
       },
       "NPMAccessListAccessRule": {
         "properties": {
@@ -6138,6 +6285,213 @@
         ],
         "type": "object",
         "description": "One npm.stream record: NPM stream."
+      },
+      "Operation": {
+        "additionalProperties": {
+          "x-go-type": "any"
+        },
+        "description": "The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action"
+        ],
+        "type": "object"
+      },
+      "PassDue": {
+        "additionalProperties": false,
+        "description": "Whether a controller pass is due, and why; the reason is empty when none is.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "due": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "due",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "PassMode": {
+        "description": "Whether a pass only looked (plan) or claimed and executed work (apply).",
+        "enum": [
+          "plan",
+          "apply"
+        ],
+        "type": "string",
+        "x-enum-varnames": [
+          "PassModePlan",
+          "PassModeApply"
+        ]
+      },
+      "PassPhases": {
+        "additionalProperties": false,
+        "description": "The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.",
+        "properties": {
+          "drain": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sweep": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "schedule": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "claim": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "steps": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "drain",
+          "sweep",
+          "schedule",
+          "claim",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "Pending": {
+        "additionalProperties": false,
+        "description": "The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "operation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Operation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type-skip-optional-pointer": false
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "resource": {
+            "$ref": "#/components/schemas/Resource"
+          },
+          "unresolvable": {
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/Verification",
+            "description": "The operation's action's verification policy, when it declares one.",
+            "x-go-type-skip-optional-pointer": false
+          },
+          "input": {
+            "$ref": "#/components/schemas/RunInput",
+            "description": "What a claimed run binds to; a claim of any other work, and a peek, carry none.",
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "ok",
+          "operation"
+        ],
+        "type": "object"
+      },
+      "PlanPassOutput": {
+        "additionalProperties": false,
+        "description": "The line a plan pass prints on stdout.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PassMode"
+          },
+          "claimed": {
+            "type": "boolean"
+          },
+          "connections": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionRecord"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedOperation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-go-type": "PlannedOperation",
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "ok",
+          "mode",
+          "claimed",
+          "connections",
+          "warnings",
+          "plan"
+        ],
+        "type": "object"
+      },
+      "PlannedOperation": {
+        "additionalProperties": false,
+        "description": "The operation a plan pass would run next and what it would change.",
+        "properties": {
+          "operation": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "would_change": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "resource",
+          "action",
+          "would_change",
+          "message"
+        ],
+        "type": "object"
       },
       "PortainerComposeProjectRecord": {
         "properties": {
@@ -6694,6 +7048,32 @@
         "type": "string",
         "description": "A runner transport's privilege profile, as a procedure names its privilege."
       },
+      "Problem": {
+        "additionalProperties": false,
+        "description": "An RFC 9457 problem: why HQ refused or failed a bridge call.",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "maximum": 599,
+            "minimum": 400,
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
       "R2BackupRecord": {
         "additionalProperties": false,
         "description": "The newest backup archive in a connection's bucket, as the bucket's own listing states it: the r2.backup reading's one record per connection. The controller uploads the host's newest archive first when the bucket lacks it, so this is the last off-site copy.",
@@ -6845,6 +7225,72 @@
           "RefusalPermission"
         ]
       },
+      "RefusedOperationOutput": {
+        "additionalProperties": false,
+        "description": "The line an apply pass prints for one operation a provider refused.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "detail": {
+            "description": "The refusal's cause in its own text, kept apart from the message; empty for none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "operation",
+          "resource",
+          "message"
+        ],
+        "type": "object"
+      },
+      "RefusedPart": {
+        "additionalProperties": false,
+        "description": "One declared part of a reading that was refused: which part, why, and on what (\"\" scope for all of it).",
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/ReadingPartName"
+          },
+          "connection_ref": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/FailureClass"
+          },
+          "reason": {
+            "description": "HQ's words for what failed.",
+            "type": "string"
+          },
+          "detail": {
+            "description": "The cause's own text, kept apart from the reason; empty for none.",
+            "type": "string"
+          },
+          "address": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "connection_ref",
+          "scope",
+          "refusal",
+          "reason"
+        ],
+        "type": "object"
+      },
       "RenderFailure": {
         "type": "string",
         "description": "A word a secret renderer files a failed run under.",
@@ -6880,6 +7326,77 @@
         "const": 2,
         "type": "integer",
         "description": "The only renderer registry version the renderer reads."
+      },
+      "Renewal": {
+        "additionalProperties": false,
+        "description": "A renewed lease. continue false tells the claimant to stop; a held operation's lease is still extended so it can report what it did.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "continue": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while it goes on.",
+            "enum": [
+              "",
+              "Held",
+              "Cancelled"
+            ],
+            "type": "string"
+          },
+          "lease_expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-go-type-skip-optional-pointer": false
+          }
+        },
+        "required": [
+          "ok",
+          "continue",
+          "reason",
+          "lease_expires_at"
+        ],
+        "type": "object"
+      },
+      "Resource": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ResourceKind"
+          },
+          "generation": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "spec": {
+            "description": "Desired state, resolved for the kind. Each provider decodes it into its own type.",
+            "type": "object"
+          },
+          "observed": {
+            "description": "What the provider was last seen holding for this resource.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "generation",
+          "enabled",
+          "spec",
+          "observed"
+        ],
+        "type": "object"
       },
       "ResourceKind": {
         "type": "string",
@@ -7095,6 +7612,58 @@
         ],
         "type": "object"
       },
+      "RunInput": {
+        "additionalProperties": false,
+        "description": "What a claimed run binds to, as it was asked for and approved.",
+        "properties": {
+          "generation": {
+            "description": "The procedure record's generation the run was asked of, which its report names.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "operation": {
+            "description": "The manifest's id.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The reviewed commit the run was asked of.",
+            "pattern": "^[0-9a-f]{40}$",
+            "type": "string"
+          },
+          "parameters": {
+            "description": "The run's parameters, as the manifest's input type validated them.",
+            "type": "object"
+          },
+          "hosts": {
+            "description": "The machines it runs on, as HQ resolved them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "correlation": {
+            "description": "The asker's own id for finding it later; empty for none.",
+            "type": "string"
+          },
+          "approved_by": {
+            "description": "The person who approved a held run; absent for one nobody held.",
+            "type": "string"
+          },
+          "check": {
+            "description": "Whether the run is a preview, run in Ansible's check mode; absent for a run that acts.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generation",
+          "operation",
+          "revision",
+          "parameters",
+          "hosts",
+          "correlation"
+        ],
+        "type": "object"
+      },
       "RunOutcome": {
         "additionalProperties": false,
         "description": "How a run ended, as its worker saw it, which HQ words its result from.",
@@ -7203,10 +7772,139 @@
         "type": "string",
         "description": "The machine a runner transport reaches, by its name in HQ."
       },
+      "RunnerReach": {
+        "additionalProperties": false,
+        "description": "One login the automation worker has: the machine it reaches, by its name in HQ, and the privilege profile the login is. Never its address, user or key.",
+        "properties": {
+          "machine": {
+            "maxLength": 253,
+            "type": "string"
+          },
+          "profile": {
+            "maxLength": 160,
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "profile"
+        ],
+        "type": "object"
+      },
       "RunnerRole": {
         "const": "runner",
         "type": "string",
         "description": "The role of an SSH transport the automation worker runs playbooks through."
+      },
+      "ScannedFile": {
+        "additionalProperties": false,
+        "description": "A file of the repository, by its path and the git object id that names its content.",
+        "properties": {
+          "path": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "object": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "object"
+        ],
+        "type": "object"
+      },
+      "ScannedProcedure": {
+        "additionalProperties": false,
+        "description": "One sidecar and the playbook of the same name beside it: the sidecar as parsed, the play's title and assertions, each role's argument spec, and what could not be read.",
+        "properties": {
+          "sidecar": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "playbook": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "declaration": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The sidecar as YAML read it, unjudged; null when it could not be read.",
+            "x-go-type": "any"
+          },
+          "title": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/ScannedRole"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "preconditions": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "verification": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array"
+          }
+        },
+        "required": [
+          "sidecar",
+          "playbook",
+          "declaration",
+          "title",
+          "roles",
+          "preconditions",
+          "verification",
+          "problems"
+        ],
+        "type": "object"
+      },
+      "ScannedRole": {
+        "additionalProperties": false,
+        "description": "A role a playbook's plays list, and its main entry point's argument spec as ansible-doc read it.",
+        "properties": {
+          "role": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "argument_spec": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Null when the role declares none or could not be found.",
+            "x-go-type": "any"
+          }
+        },
+        "required": [
+          "role",
+          "argument_spec"
+        ],
+        "type": "object"
       },
       "SecretRenderer": {
         "type": "string",
@@ -7222,6 +7920,72 @@
         "pattern": "^[A-Z][A-Z0-9_]*$",
         "type": "string",
         "description": "A setting's name, as a vault item's projection states it."
+      },
+      "SourceCatalog": {
+        "additionalProperties": false,
+        "description": "The playbooks an automation source's repository declares at the tip of its default branch, as the automation worker read them without running any: HQ stores it as a scan result and judges it.",
+        "properties": {
+          "repository": {
+            "description": "The repository read, owner/name, as the host's configuration names it.",
+            "maxLength": 140,
+            "type": "string"
+          },
+          "branch": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "revision": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/CommitVerification"
+          },
+          "procedures": {
+            "items": {
+              "$ref": "#/components/schemas/ScannedProcedure"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ScannedFile"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "unpinned": {
+            "items": {
+              "$ref": "#/components/schemas/UnpinnedPath"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "reaches": {
+            "items": {
+              "$ref": "#/components/schemas/RunnerReach"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "repository",
+          "branch",
+          "revision",
+          "verification",
+          "procedures",
+          "files",
+          "unpinned",
+          "reaches"
+        ],
+        "type": "object"
+      },
+      "StatedBytes": {
+        "description": "What a run's playbook stated (RunStated) as compact JSON in UTF-8: maxLength is the most bytes it may be.",
+        "maxLength": 65536,
+        "type": "string"
       },
       "StatedKind": {
         "description": "A kind of reading, by its name.",
@@ -7287,6 +8051,69 @@
         "type": "string",
         "description": "Every string a secret renderer's status document carries besides its times."
       },
+      "StepFailure": {
+        "additionalProperties": false,
+        "description": "Work one pass could not finish; subject is the connection ref it used.",
+        "properties": {
+          "step": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "subject",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SweepRead": {
+        "additionalProperties": false,
+        "description": "What a pass reads of the kinds.",
+        "properties": {
+          "every_kind": {
+            "description": "The pass reads every kind it has a reader for; when false, it reads kinds.",
+            "type": "boolean"
+          },
+          "kinds": {
+            "description": "The kinds a pass that does not read every kind reads, and none beside them.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
+          "carry_kinds": {
+            "description": "Kinds events keep current that the sweep reports as carried, asking nothing of their provider.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceKind"
+            },
+            "type": "array"
+          },
+          "subjects": {
+            "additionalProperties": {
+              "items": {
+                "maxLength": 255,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "every_kind",
+          "kinds",
+          "carry_kinds",
+          "subjects"
+        ],
+        "type": "object"
+      },
       "SweepStep": {
         "type": "string",
         "description": "A step of a pass beside reading kinds, each on the sweep's clock.",
@@ -7298,6 +8125,53 @@
           "SweepStepConnections",
           "SweepStepAnalytics"
         ]
+      },
+      "SweepVerdict": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "interval_seconds": {
+            "type": "integer"
+          },
+          "carry": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read": {
+            "$ref": "#/components/schemas/SweepRead"
+          },
+          "steps": {
+            "description": "What the pass does beside reading kinds.",
+            "items": {
+              "$ref": "#/components/schemas/SweepStep"
+            },
+            "type": "array"
+          },
+          "due": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "age_seconds": {
+            "description": "Absent before anything has been swept.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "interval_seconds",
+          "carry",
+          "read",
+          "steps",
+          "due",
+          "reason"
+        ],
+        "type": "object"
       },
       "SweptKind": {
         "type": "string",
@@ -7412,6 +8286,11 @@
           "SweptTailscaleSettings",
           "SweptTailscaleUser"
         ]
+      },
+      "TLSCertificateDomain": {
+        "pattern": "^(\\*\\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$",
+        "type": "string",
+        "description": "A domain a certificate order asks for: DNS labels, optionally under one wildcard. The controller checks it again before it reaches an order or a challenge record name."
       },
       "TLSCertificateName": {
         "maxLength": 160,
@@ -7625,6 +8504,29 @@
         "type": "object",
         "description": "One tailscale.user record: Tailnet user."
       },
+      "UnpinnedPath": {
+        "additionalProperties": false,
+        "description": "A path Ansible would read beyond a playbook and its roles: a configuration, plugins or shared variables.",
+        "properties": {
+          "path": {
+            "maxLength": 4096,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "config",
+              "plugins",
+              "variables"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ],
+        "type": "object"
+      },
       "Verification": {
         "additionalProperties": false,
         "properties": {
@@ -7646,6 +8548,26 @@
         "type": "object",
         "description": "How long the controller keeps checking that an applied change is actually served, declared by the action it belongs to."
       },
+      "Waiting": {
+        "additionalProperties": false,
+        "description": "The profiles asked about that have queued work, in the order asked.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "profiles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "profiles"
+        ],
+        "type": "object"
+      },
       "WorkerAnswersDataset": {
         "type": "string",
         "description": "The Analytics Engine dataset HQ's events Worker writes each request it answers to, its route's path the first blob and its status the first double. The controller counts it for a Worker whose serving version binds it.",
@@ -7655,925 +8577,6 @@
         "x-enum-varnames": [
           "WorkerAnswersDatasetHQEvents"
         ]
-      },
-      "LeaseSeconds": {
-        "default": 300,
-        "description": "How long a claimed operation is leased, in seconds. The controller sends the default; HQ applies it when none is sent.",
-        "maximum": 3600,
-        "minimum": 30,
-        "type": "integer"
-      }
-    }
-  },
-  "paths": {
-    "/analytics": {
-      "post": {
-        "operationId": "analytics",
-        "summary": "Record site analytics.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnalyticsReadings"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/analytics-plan": {
-      "post": {
-        "operationId": "analytics-plan",
-        "summary": "The window to read for each site.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/AnalyticsSiteIdentity"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnalyticsPlan"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/claim": {
-      "post": {
-        "operationId": "claim",
-        "summary": "Lease the next compatible operation.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "lease-seconds",
-            "in": "query",
-            "required": false,
-            "description": "Lease length in seconds.",
-            "schema": {
-              "$ref": "#/components/schemas/LeaseSeconds"
-            }
-          },
-          {
-            "name": "capability",
-            "in": "query",
-            "required": false,
-            "description": "A kind:action the controller can perform.",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          {
-            "name": "profile",
-            "in": "query",
-            "required": false,
-            "description": "The privilege profile of the logins the claiming automation worker holds, the read profile when it names none: it is offered that profile's playbook runs alone.",
-            "schema": {
-              "maxLength": 160,
-              "pattern": "^[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*$",
-              "type": "string"
-            }
-          },
-          {
-            "name": "attempt",
-            "in": "query",
-            "required": false,
-            "description": "The claimant's name for this claim. A claim retried with the same name is answered the operation it already leased.",
-            "schema": {
-              "maxLength": 64,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Pending"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/connections": {
-      "post": {
-        "operationId": "connections",
-        "summary": "Record the connections this controller carries.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ConnectionRecord"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/events": {
-      "post": {
-        "operationId": "events",
-        "summary": "Record the events a source reports, and ask for the readings they make due.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InboundBatch"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/export": {
-      "post": {
-        "operationId": "export",
-        "summary": "The contract for one resource.",
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "query",
-            "required": true,
-            "description": "Managed resource key.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Contract"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/glance": {
-      "post": {
-        "operationId": "glance",
-        "summary": "Record dashboard observations.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GlanceObservations"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/glance-plan": {
-      "post": {
-        "operationId": "glance-plan",
-        "summary": "The dashboard panels to refresh.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GlancePlan"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/inventory": {
-      "post": {
-        "operationId": "inventory",
-        "summary": "Record one sweep.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Inventory"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/job": {
-      "post": {
-        "operationId": "job",
-        "summary": "Do one piece of scheduled work to its end, as a job.",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "required": true,
-            "description": "The scheduled work, as HQ declares it.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobOutcome"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/material": {
-      "post": {
-        "operationId": "material",
-        "summary": "Certificate material for one resource, its key sealed.",
-        "parameters": [
-          {
-            "name": "resource",
-            "in": "query",
-            "required": true,
-            "description": "Managed resource key.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Material"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/pass-due": {
-      "post": {
-        "operationId": "pass-due",
-        "summary": "Say whether a controller pass would find anything to do now, and why.",
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PassDue"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/peek": {
-      "post": {
-        "operationId": "peek",
-        "summary": "Read the next compatible operation without leasing it.",
-        "parameters": [
-          {
-            "name": "capability",
-            "in": "query",
-            "required": false,
-            "description": "A kind:action the controller can perform.",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Pending"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/registry": {
-      "post": {
-        "operationId": "registry",
-        "summary": "The provider declarations the controller acts on.",
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControllerRegistry"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/renew": {
-      "post": {
-        "operationId": "renew",
-        "summary": "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "operation",
-            "in": "query",
-            "required": true,
-            "description": "Operation id.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "lease-seconds",
-            "in": "query",
-            "required": false,
-            "description": "Lease length in seconds, from now.",
-            "schema": {
-              "$ref": "#/components/schemas/LeaseSeconds"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RunProgress"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Renewal"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/report": {
-      "post": {
-        "operationId": "report",
-        "summary": "Report an operation's result.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "operation",
-            "in": "query",
-            "required": true,
-            "description": "Operation id.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ControllerReport"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/schedule": {
-      "post": {
-        "operationId": "schedule",
-        "summary": "Queue the operations the contracts call for.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/steps": {
-      "post": {
-        "operationId": "steps",
-        "summary": "Record the work one pass could not finish.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/StepFailure"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Acknowledgement"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/sweep-due": {
-      "post": {
-        "operationId": "sweep-due",
-        "summary": "Whether to sweep now, and why.",
-        "parameters": [
-          {
-            "name": "controller-id",
-            "in": "query",
-            "required": true,
-            "description": "The reporting controller.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SweepVerdict"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/waiting": {
-      "post": {
-        "operationId": "waiting",
-        "summary": "Name which of the host's worker profiles have queued work their claim would take.",
-        "parameters": [
-          {
-            "name": "profile",
-            "in": "query",
-            "required": false,
-            "description": "A privilege profile the host runs a playbook worker for.",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Waiting"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "The action was refused or failed.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
       }
     }
   }

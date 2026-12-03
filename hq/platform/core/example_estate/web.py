@@ -2,7 +2,6 @@
 Cloudflare counted, and what people sent through its contact form."""
 
 from datetime import UTC, timedelta
-from decimal import Decimal
 from uuid import UUID
 
 from django.utils import timezone
@@ -138,7 +137,7 @@ def _vitals(day):
         "interaction_to_next_paint_ms": 64 + int(hexed("inp", day), 16) % 60,
         "first_contentful_paint_ms": 620 + int(hexed("fcp", day), 16) % 200,
         "time_to_first_byte_ms": 140 + int(hexed("ttfb", day), 16) % 90,
-        "cumulative_layout_shift": Decimal("0.0200"),
+        "cumulative_layout_shift": 0.02,
         "lcp_good": beacons - 3,
         "lcp_needs_improvement": 2,
         "lcp_poor": 1,

@@ -12,19 +12,25 @@ a request itself.
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cache
-from typing import Annotated, Any, final
+from typing import Annotated, Any, Literal, NotRequired, Required, TypedDict, final
 
 from django.core.exceptions import ValidationError
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError as PydanticError
 from pydantic.fields import FieldInfo
 
+from hq.domains.analytics.contracts import AnalyticsPlan, AnalyticsReadings, AnalyticsSiteIdentity
 from hq.domains.analytics.services import analytics_plan, record_analytics
+from hq.domains.control_plane.bridge_names import ConnectionProvider, ResourceKind
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
+from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePlan
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
+from hq.domains.control_plane.provider_spec import ControllerVerification
+from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
-from hq.platform.application.certificates import material_for
+from hq.platform.application.certificates import Material, material_for
 from hq.platform.application.contracts import DOTTED_NAME
 from hq.platform.application.controller import (
     ControllerReport,
@@ -36,21 +42,25 @@ from hq.platform.application.controller import (
     schedule_automatic_operations,
     waiting_profiles,
 )
+from hq.platform.application.dependency_updates import DependencyUpdatesPlan
+from hq.platform.application.github_profile import GitHubProfilePlan
+from hq.platform.application.github_repositories import GitHubRepositoriesPlan
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
 from hq.platform.application.inbound_events import InboundBatch
-from hq.platform.application.infrastructure import controller_contract
+from hq.platform.application.infrastructure import Contract, Resource, controller_contract
 from hq.platform.application.input_errors import pydantic_refusal
-from hq.platform.application.inventory import record_connections, record_step_failures
-from hq.platform.application.outbound_work import run_for_host
+from hq.platform.application.inventory import ConnectionRecord, StepFailure, record_connections, record_step_failures
+from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER, Int64
+from hq.platform.application.outbound_work import JobOutcome, run_for_host
+from hq.platform.application.plugin_admission import AdmittedExtension
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
-from hq.platform.application.sweep import record_sweep
-from hq.platform.application.sweep_verdict import begin
+from hq.platform.application.sweep import Inventory, record_sweep
+from hq.platform.application.sweep_verdict import SweepVerdict, begin
 from hq.platform.application.work_runs import RunProgress
-lazy from hq.domains.control_plane.bridge_contract import violation
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
@@ -110,7 +120,8 @@ class Claiming(Reporting):
     profile: str = Field(
         "",
         max_length=160,
-        pattern=DOTTED_NAME.pattern,
+        # Empty is what the controller's client sends when it names none.
+        pattern=f"^$|{DOTTED_NAME.pattern}",
         description="The privilege profile of the logins the claiming automation worker holds, the read "
         "profile when it names none: it is offered that profile's playbook runs alone.",
     )
@@ -126,7 +137,7 @@ class Profiles(Query):
     profile: list[str] = Field([], description="A privilege profile the host runs a playbook worker for.")
 
 
-class Resource(Query):
+class OneResource(Query):
     resource: str = Field(description="Managed resource key.")
 
 
@@ -362,15 +373,230 @@ def _report(lane: Lane) -> Run:
     return run
 
 
+@OPEN_MESSAGE
+class Acknowledgement(TypedDict):
+    """Django's answer to a report; the controller reads only ok."""
+
+    ok: bool
+
+
+@MESSAGE
+class Waiting(TypedDict):
+    """The profiles asked about that have queued work, in the order asked."""
+
+    ok: bool
+    profiles: list[str]
+
+
+@MESSAGE
+class PassDue(TypedDict):
+    """Whether a controller pass is due, and why; the reason is empty when none is."""
+
+    ok: bool
+    due: bool
+    reason: str
+
+
+@OPEN_MESSAGE
+class Operation(TypedDict):
+    """The operation a worker holds, as HQ's API says one (its OperationItem): a worker reads its id and action."""
+
+    id: str
+    action: str
+
+
+type Verification = ControllerVerification
+
+
+@MESSAGE
+class Pending(TypedDict, total=False):
+    """The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved;
+    unresolvable explains one that did not (peek only); verification is the action's declared verification policy,
+    when it has one; input is what a claimed run binds to.
+    """
+
+    ok: Required[bool]
+    operation: Required[Annotated[Operation | None, POINTER]]
+    schema_version: int
+    resource: Resource
+    unresolvable: str
+    verification: Annotated[Verification, POINTER]
+    """The operation's action's verification policy, when it declares one."""
+    input: Annotated[RunInput, POINTER]
+    """What a claimed run binds to; a claim of any other work, and a peek, carry none."""
+
+
+class Renewal(BaseModel):
+    """A renewed lease. continue false tells the claimant to stop; a held operation's lease is still extended so it can
+    report what it did.
+    """
+
+    model_config = ConfigDict(extra="forbid", use_attribute_docstrings=True)
+
+    ok: bool
+    continue_: bool = Field(alias="continue")
+    reason: Literal["", "Held", "Cancelled"]
+    """Why the claimant stops: its asker is held by the pause or a block, or the operation was cancelled. Empty while
+    it goes on.
+    """
+    lease_expires_at: Annotated[datetime | None, POINTER]
+
+
+@MESSAGE
+class Capability(TypedDict):
+    kind: ResourceKind
+    action: str
+
+
+@MESSAGE
+class LockedAction(TypedDict):
+    """An action the registry refuses, and the reason it gives."""
+
+    kind: ResourceKind
+    action: str
+    reason: str
+
+
+@MESSAGE
+class ControllerRegistry(TypedDict):
+    """What the controller may do and where each kind is read, from HQ's provider declarations."""
+
+    ok: bool
+    capabilities: list[Capability]
+    """Actions the controller may apply."""
+    locked: list[LockedAction]
+    material_kinds: list[ResourceKind]
+    """Kinds whose work needs material HQ holds."""
+    connection_providers: dict[str, list[ConnectionProvider]]
+    """Each resource kind's connection providers."""
+    controller_machine: list[ResourceKind]
+    """Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between."""
+    observations: dict[str, str]
+    """Each reading kind's provider."""
+    connection_credentials: list[ConnectionProvider]
+    """Providers a connection credential is modeled for."""
+    logging_in: list[ResourceKind]
+    """Kinds read by logging in to a machine: the only readers the controller lets open a shell."""
+    extensions: list[AdmittedExtension]
+    """Each admitted extension the running image composes, which delivery follows."""
+    github_profiles: GitHubProfilePlan
+    github_repositories: GitHubRepositoriesPlan
+    dependency_updates: DependencyUpdatesPlan
+
+
+# ---------------------------------------------------------------- pass lines
+# What a controller pass prints, one JSON line, declared with the bridge's
+# messages so its Go types are generated with theirs.
+
+type PassMode = Annotated[
+    Literal["plan", "apply"],
+    Field(
+        description="Whether a pass only looked (plan) or claimed and executed work (apply).",
+        json_schema_extra={"x-enum-varnames": ["PassModePlan", "PassModeApply"]},
+    ),
+]
+
+
+@MESSAGE
+class PlannedOperation(TypedDict):
+    """The operation a plan pass would run next and what it would change."""
+
+    operation: str
+    resource: str
+    action: str
+    would_change: bool
+    message: str
+
+
+@MESSAGE
+class PlanPassOutput(TypedDict):
+    """The line a plan pass prints on stdout."""
+
+    ok: bool
+    mode: PassMode
+    claimed: bool
+    connections: list[ConnectionRecord]
+    warnings: list[str]
+    plan: Annotated[PlannedOperation | None, POINTER, Field(json_schema_extra={"x-go-type": "PlannedOperation"})]
+
+
+@MESSAGE
+class PassPhases(TypedDict):
+    """The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the
+    claim after it, and the steps report.
+    """
+
+    drain: Int64
+    sweep: Int64
+    schedule: Int64
+    claim: Int64
+    steps: Int64
+
+
+@MESSAGE
+class IdlePassOutput(TypedDict):
+    """The line an apply pass prints when it found nothing to claim."""
+
+    ok: bool
+    mode: PassMode
+    claimed: bool
+    phases: PassPhases
+
+
+@MESSAGE
+class AppliedOperationOutput(TypedDict):
+    """The line an apply pass prints for one operation it ran."""
+
+    ok: bool
+    operation: str
+    resource: str
+    changed: bool
+
+
+@MESSAGE
+class RefusedOperationOutput(TypedDict):
+    """The line an apply pass prints for one operation a provider refused."""
+
+    ok: bool
+    operation: str
+    resource: str
+    message: str
+    detail: NotRequired[str]
+    """The refusal's cause in its own text, kept apart from the message; empty for none."""
+
+
+# The lines a pass prints, each a root of the contract no path names.
+LINES = (PlanPassOutput, IdlePassOutput, AppliedOperationOutput, RefusedOperationOutput)
+
+
+# The most bytes one bridge request or answer may be.
+MAX_BODY_BYTES = 64 * 1024 * 1024
+type BridgeBody = Annotated[
+    str,
+    Field(
+        max_length=MAX_BODY_BYTES,
+        description="One bridge message as sent: maxLength is the most bytes either side accepts as a request or an "
+        "answer.",
+    ),
+]
+
+
+@MESSAGE
+class Problem(TypedDict):
+    """An RFC 9457 problem: why HQ refused or failed a bridge call."""
+
+    type: NotRequired[str]
+    title: str
+    status: Annotated[int, Field(ge=400, le=599)]
+    detail: str
+
+
 @dataclass(frozen=True, slots=True)
 class Action:
     """One thing the controller may ask: its path, what it takes and answers,
     and what a person calls its asking, the title of every audit row written
     while it runs (``audit_words.title_of``). The contract's paths are emitted
     from these (``bridge_registry.paths``).
-
-    A message is a type, or the name of a component ``bridge_base.json``
-    still writes, or a list of one such name for an array of it.
     """
 
     name: str
@@ -384,8 +610,6 @@ class Action:
     def refusal(self, payload: Any) -> str | None:
         """Why ``payload`` is not this action's, in words; None when it is."""
 
-        if isinstance(self.body, (str, list)):
-            return violation(self.name, payload)
         try:
             _adapter(self.body).validate_json(json.dumps(payload), strict=True)
         except PydanticError as exc:
@@ -402,7 +626,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             "The controller took the next queued work",
             _claim(lane),
             "Lease the next compatible operation.",
-            "Pending",
+            Pending,
             Claiming,
         ),
         Action(
@@ -410,7 +634,7 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             "A worker said how far it is on queued work",
             _renew(lane),
             "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
-            "Renewal",
+            Renewal,
             Renewing,
             RunProgress,
         ),
@@ -419,9 +643,9 @@ def _queue(lane: Lane) -> tuple[Action, ...]:
             "The controller said how queued work ended",
             _report(lane),
             "Report an operation's result.",
-            "Acknowledgement",
+            Acknowledgement,
             Operating,
-            "ControllerReport",
+            ControllerReport,
         ),
     )
 
@@ -434,7 +658,7 @@ ACTIONS: tuple[Action, ...] = (
         "The controller looked for queued work",
         _peek,
         "Read the next compatible operation without leasing it.",
-        "Pending",
+        Pending,
         Capable,
     ),
     Action(
@@ -442,15 +666,15 @@ ACTIONS: tuple[Action, ...] = (
         "The controller read what a record declares",
         _export,
         "The contract for one resource.",
-        "Contract",
-        Resource,
+        Contract,
+        OneResource,
     ),
     Action(
         "schedule",
         "The controller queued the automatic work",
         _schedule,
         "Queue the operations the contracts call for.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
     ),
     Action(
@@ -458,59 +682,59 @@ ACTIONS: tuple[Action, ...] = (
         "The controller fetched a certificate's key",
         _material,
         "Certificate material for one resource, its key sealed.",
-        "Material",
-        Resource,
+        Material,
+        OneResource,
     ),
     Action(
         READINGS_ACTION,
         "The controller read what exists",
         _sweep,
         "Record one sweep.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
-        "Inventory",
+        Inventory,
     ),
     Action(
         "connections",
         "The controller said what it can reach",
         _connections,
         "Record the connections this controller carries.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
-        ["ConnectionRecord"],
+        list[ConnectionRecord],
     ),
     Action(
         "steps",
         "The controller said what it could not finish",
         _steps,
         "Record the work one pass could not finish.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
-        ["StepFailure"],
+        list[StepFailure],
     ),
     Action(
         "analytics",
         "The controller sent site analytics",
         _analytics,
         "Record site analytics.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
-        "AnalyticsReadings",
+        AnalyticsReadings,
     ),
     Action(
         "analytics-plan",
         "The controller asked which analytics to read",
         _analytics_plan,
         "The window to read for each site.",
-        "AnalyticsPlan",
-        body=["AnalyticsSiteIdentity"],
+        AnalyticsPlan,
+        body=list[AnalyticsSiteIdentity],
     ),
     Action(
         "sweep-due",
         "The controller asked which readings are due",
         _sweep_due,
         "Whether to sweep now, and why.",
-        "SweepVerdict",
+        SweepVerdict,
         Reporting,
     ),
     Action(
@@ -518,14 +742,14 @@ ACTIONS: tuple[Action, ...] = (
         "The controller's host asked whether a pass is due",
         _pass_due,
         "Say whether a controller pass would find anything to do now, and why.",
-        "PassDue",
+        PassDue,
     ),
     Action(
         "glance-plan",
         "The controller asked which panels to refresh",
         _glance_plan,
         "The dashboard panels to refresh.",
-        "GlancePlan",
+        GlancePlan,
         Reporting,
     ),
     Action(
@@ -533,23 +757,23 @@ ACTIONS: tuple[Action, ...] = (
         "The controller refreshed the dashboard",
         _glance,
         "Record dashboard observations.",
-        "Acknowledgement",
+        Acknowledgement,
         Reporting,
-        "GlanceObservations",
+        GlanceObservations,
     ),
     Action(
         "registry",
         "The controller read what each provider declares",
         _registry,
         "The provider declarations the controller acts on.",
-        "ControllerRegistry",
+        ControllerRegistry,
     ),
     Action(
         "job",
         "The controller ran scheduled work",
         _job,
         "Do one piece of scheduled work to its end, as a job.",
-        "JobOutcome",
+        JobOutcome,
         Job,
     ),
 )
@@ -562,7 +786,7 @@ WORKER_ACTIONS: tuple[Action, ...] = (
         "The automation host asked which workers have work",
         _waiting,
         "Name which of the host's worker profiles have queued work their claim would take.",
-        "Waiting",
+        Waiting,
         Profiles,
     ),
 )
@@ -574,7 +798,7 @@ EVENTS_ACTIONS: tuple[Action, ...] = (
         "The listener said what happened outside",
         _events,
         "Record the events a source reports, and ask for the readings they make due.",
-        "Acknowledgement",
+        Acknowledgement,
         body=InboundBatch,
     ),
 )

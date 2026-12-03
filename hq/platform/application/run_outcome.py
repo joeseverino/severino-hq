@@ -102,6 +102,17 @@ class RunStated(TypedDict, total=False):
     ]
 
 
+# The most bytes of compact JSON a run's statement may be.
+STATED_BYTES = 65536
+type StatedBytes = Annotated[
+    str,
+    Field(
+        max_length=STATED_BYTES,
+        description="What a run's playbook stated (RunStated) as compact JSON in UTF-8: maxLength is the most bytes "
+        "it may be.",
+    ),
+]
+
 OUTCOMES = TypeAdapter(RunOutcome)
 STATEMENTS = TypeAdapter(RunStated)
 

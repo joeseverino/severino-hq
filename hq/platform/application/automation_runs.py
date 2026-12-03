@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, make_dataclass, replace
 from datetime import timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
+from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, NotRequired, TypedDict
 
 from django.core.exceptions import ImproperlyConfigured, ValidationError as DjangoValidationError
 from django.db import transaction
@@ -20,6 +20,7 @@ from django.utils.text import get_text_list
 from pydantic import Field, StrictBool, StrictStr, StringConstraints
 
 from hq.domains.control_plane.names import HOSTNAME_LENGTH, HOSTNAME_PATTERN, normalized_hostname
+from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.models import (
@@ -858,3 +859,25 @@ def capability_specs(generation: str | None = None) -> tuple[CapabilitySpec, ...
         _cancel_spec(),
         *(_capability(manifest, titles) for manifest in operation_registry(digest).values()),
     )
+
+
+@MESSAGE
+class RunInput(TypedDict):
+    """What a claimed run binds to, as it was asked for and approved."""
+
+    generation: Int64
+    """The procedure record's generation the run was asked of, which its report names."""
+    operation: str
+    """The manifest's id."""
+    revision: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
+    """The reviewed commit the run was asked of."""
+    parameters: dict[str, Any]
+    """The run's parameters, as the manifest's input type validated them."""
+    hosts: list[str]
+    """The machines it runs on, as HQ resolved them."""
+    correlation: str
+    """The asker's own id for finding it later; empty for none."""
+    approved_by: NotRequired[str]
+    """The person who approved a held run; absent for one nobody held."""
+    check: NotRequired[bool]
+    """Whether the run is a preview, run in Ansible's check mode; absent for a run that acts."""

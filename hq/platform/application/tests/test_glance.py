@@ -250,7 +250,8 @@ class DashboardGlanceTests(TestCase):
             {**CLEAR, "summary": "Words the controller chose"},
             {**CLEAR, "hours": [{"time": "4 PM", "temperature": "84°"}]},
         ):
-            with self.subTest(reading=reading), self.assertRaisesMessage(ValueError, "not the shape the contract"):
+            # The bridge's door refuses it before the writer sees it.
+            with self.subTest(reading=reading), self.assertRaisesMessage(AssertionError, "The glance payload"):
                 self._weather(reading)
         self.assertIsNone(kept_weather(POINT))
 
@@ -441,7 +442,7 @@ class DashboardGlanceTests(TestCase):
     def test_an_observation_that_does_not_say_when_its_plan_was_made_is_refused(self):
         DashboardRefreshRequest.objects.create(panel_id=self.machine_request_id)
 
-        for as_of in (None, "", "yesterday", "2026-01-01T00:00:00"):
+        for as_of in ("", "yesterday", "2026-01-01T00:00:00"):
             with self.subTest(as_of=as_of), self.assertRaisesMessage(ValueError, "does not say when its plan was made"):
                 self._report_machine(as_of)
 

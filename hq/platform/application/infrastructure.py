@@ -10,6 +10,7 @@ from django.utils import timezone
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationInfo, ValidatorFunctionWrapHandler, with_config
 lazy from django.utils.text import capfirst, slugify
 
+from hq.domains.control_plane.bridge_names import ResourceKind
 from hq.domains.control_plane.desired_state import advance_dependents, desired_fingerprint
 from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.caddy import CADDY_ROUTE_KIND
@@ -27,6 +28,7 @@ from hq.domains.control_plane.providers import (
     unswept,
     validate_spec,
 )
+from hq.platform.application.json_schemas import MESSAGE, Int64
 lazy from hq.domains.control_plane.provider_spec import ProviderResolutionContext
 
 from .adoption import Live, live_read, require_writable
@@ -667,3 +669,23 @@ def _apply_saved(resource: ManagedResource, replaced: dict[str, Any], *, consent
         return None
     ask(reads=(resource.kind,))
     return queue_reconcile(resource, consented=consented, reason=SAVED_REASON, replaces=replaced)["operation"]
+
+
+@MESSAGE
+class Resource(TypedDict):
+    key: str
+    kind: ResourceKind
+    generation: Int64
+    enabled: bool
+    spec: dict[str, Any]
+    """Desired state, resolved for the kind. Each provider decodes it into its own type."""
+    observed: dict[str, Any]
+    """What the provider was last seen holding for this resource."""
+
+
+@MESSAGE
+class Contract(TypedDict):
+    """The desired-only contract for one resource (export)."""
+
+    schema_version: int
+    resource: Resource

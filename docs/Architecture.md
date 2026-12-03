@@ -1181,24 +1181,27 @@ fuse by hand. Bridge messages decode into types generated from
 
 **The bridge contract is emitted, and each fact in it has one owner.**
 
-| Half | Written by | Holds |
+| Part | Declared by | Holds |
 |---|---|---|
-| What the bridge alone defines | hand, in `hq/domains/control_plane/bridge_base.json` | each action's path, parameters and payload; the messages not yet declared as types (claims, reports, sweep verdicts, problems) |
-| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), the values both sides check, and the messages HQ reads typed (a run's progress, outcome and statements, an event batch) |
+| The paths | `bridge_actions`, one `Action` per path | each action's name, summary, query (a closed model), payload type and answer type |
+| The messages | the type HQ reads or answers each with, in the domain module that owns it | claims, reports, sweeps, readings, plans, verdicts, problems |
+| Everything the registry owns | `bridge_registry`, from the registry's declarations | resource kinds, swept kinds, connection providers, failure classes, reading parts, the job states HQ answers a unit with, the host units and secret renderers HQ names, the record of every reading (from the Pydantic model HQ validates it with), and the values both sides check |
 
 A module that owns such a value (a Caddyfile token pattern, the
 `github.delivery` defaults, a certificate name) declares it once in `SHARED`.
-It uses the same type in its own models.
+It uses the same type in its own models. A message's member typed with an
+alias named for a registry component (`ResourceKind`, `FailureClass`) refers
+to that component.
 
-`manage.py bridge_contract` joins the two and writes the document; `--check` is
-a gate. `go generate` regenerates the controller's types under its own no-diff
-gate. A name both halves state, or a reference to a schema neither states,
-fails the join.
+`manage.py bridge_contract` writes the document from one schema pass over every
+action's types; `--check` is a gate. `go generate` regenerates the controller's
+types under its own no-diff gate. A reference to a schema nothing declares
+fails the build of the document.
 
-HQ never reads the written file. Its bridge application builds routes and
-parses requests from the same join in memory, so an action, parameter or limit
-exists once. A message declared as a type is validated by its `TypeAdapter`
-where HQ reads it, and a refusal is worded by `input_errors`.
+HQ never reads the written file. Its bridge application routes each action and
+reads its query through the action's model, and holds the payload to the
+action's type with its `TypeAdapter`, strictly, before the action sees it; a
+refusal is worded by `input_errors`.
 
 What the Go generator does not emit (a pattern, a default, a bound) the
 controller reads from the copy embedded in its binary

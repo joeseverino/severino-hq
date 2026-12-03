@@ -1,8 +1,8 @@
 """The controller bridge honors its OpenAPI contract.
 
-The contract is the bridge's own messages joined to what the registry declares
-(``test_bridge_registry`` holds the join and the files written from it); the Go
-controller's types and client are generated from it. Each test here runs a
+The contract is emitted from the bridge's actions, the types they carry and
+what the registry declares (``test_bridge_registry`` holds the files written
+from it); the Go controller's types and client are generated from it. Each test here runs a
 bridge action through ``bridge_client.call``, which holds its answer to the
 action's response schema; the application holds every payload to its request
 schema. A field changed on either side without the contract fails here or in
@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from hq.domains.control_plane.bridge_contract import contract, limit
+from hq.domains.control_plane.bridge_contract import contract
 from hq.domains.control_plane.models import DashboardConfiguration, ManagedResource, OperationRequest
 from hq.platform.application.glance import panel_specs
 from hq.platform.application.infrastructure import ManagedResourceCommand, save_managed_resource
@@ -52,15 +52,6 @@ class ControllerContractTests(TestCase):
             set(CONTRACT["components"]["schemas"]["GlancePanelID"]["enum"]),
             {spec.id for spec in panel_specs(configuration)},
         )
-
-    def test_a_limit_the_contract_does_not_state_is_an_error(self):
-        for path in (
-            ("NoSuchSchema", "maxLength"),
-            ("CaddyRouteInFile", "properties", "domain", "minimum"),
-            ("CaddyRouteInFile", "properties", "domain", "pattern"),
-        ):
-            with self.subTest(path=path), self.assertRaises((LookupError, ValueError)):
-                limit(*path)
 
     def test_an_empty_queue(self):
         self.assertIsNone(bridge_client.call("peek", capability=CERTIFICATE)["operation"])

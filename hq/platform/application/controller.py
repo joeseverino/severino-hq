@@ -2,15 +2,18 @@
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import field
 from datetime import datetime, timedelta
 from functools import partial
-from typing import Any
+from typing import Annotated, Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
+from pydantic import ConfigDict, Field, WithJsonSchema
+from pydantic.dataclasses import dataclass as pydantic_dataclass
+from pydantic.json_schema import SkipJsonSchema
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
@@ -24,22 +27,24 @@ from hq.domains.control_plane.providers import (
     enabled_controller_actions,
     observed_by_sweep,
 )
+from hq.platform.application.json_schemas import POINTER, Int64
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.audit import Outcome, work_ended
 from hq.platform.core.facets import Failure
-lazy from hq.domains.control_plane.bridge_contract import declared_names, limit
+lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.provider_adapters.declarations import DELIVERY_TARGET_KIND
 lazy from hq.domains.control_plane.secret_shapes import struck
 
 from . import agent_access
 from .adoption import manages_through, observes_only
-from .conditions import DRIFTED, PROBLEMS, holding, stamped
+from .automation_catalog import SourceCatalog
+from .conditions import DRIFTED, PROBLEMS, Condition, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
 from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
 from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
-from .run_outcome import LEFT_OUT, OUTCOME, OUTCOMES, STATEMENTS, Ending, ended_as
+from .run_outcome import LEFT_OUT, OUTCOME, OUTCOMES, STATED_BYTES, STATEMENTS, Ending, RunOutcome, RunStated, ended_as
 lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
 lazy from .automation_sources import propose
@@ -55,25 +60,33 @@ lazy from .security import CONTROLLER_INTERFACE, cli_principal
 lazy from .work_runs import PROGRESS, RUN_EVENTS, run_said
 
 
-@dataclass(frozen=True, slots=True)
+@pydantic_dataclass(frozen=True, slots=True, config=ConfigDict(extra="forbid", use_attribute_docstrings=True))
 class ControllerReport:
     success: bool
-    observed_generation: int
-    status: dict[str, Any] = field(default_factory=dict)
-    conditions: list[dict[str, Any]] = field(default_factory=list)
+    observed_generation: Int64
+    status: Annotated[dict[str, Any], Field(json_schema_extra={"x-go-type": "any"})] = field(default_factory=dict)
+    """The provider's status for the resource; its shape belongs to the kind."""
+    conditions: list[Condition] = field(default_factory=list)
     message: str = ""
-    # A refused operation's cause in its own text, kept apart from ``message``.
+    """How the work ended, in a line; a run says only what its report leaves out, beside its outcome."""
     detail: str = ""
-    # What a scan found (``SourceCatalog``); no other operation reports one.
-    catalog: dict[str, Any] | None = None
-    # What a run's playbook stated beside its result (``RunStated``); no other
-    # operation reports any.
-    stated: dict[str, Any] | None = None
-    # How a run ended (``RunOutcome``); every run reports one, nothing else does.
-    outcome: dict[str, Any] | None = None
-    # What each login a try of a playbook's logins tried found
-    # (``AutomationLoginRecord``); no other operation reports any.
-    logins: list[dict[str, Any]] | None = None
+    """A refused operation's cause in its own text, kept apart from the message; empty for none."""
+    catalog: Annotated[SourceCatalog | SkipJsonSchema[None], POINTER] = None
+    """What a scan of an automation source found; an operation other than a scan reports none."""
+    stated: Annotated[RunStated | SkipJsonSchema[None], POINTER] = None
+    """What a run's playbook stated beside its result; an operation other than a run reports none."""
+    outcome: Annotated[RunOutcome | SkipJsonSchema[None], POINTER] = None
+    """How a run ended; HQ refuses a run's report without one, and any other operation's with one."""
+    # Each record is held to its kind's declaration by the writer that keeps it.
+    logins: Annotated[
+        list[dict[str, Any]] | SkipJsonSchema[None],
+        WithJsonSchema(
+            {"type": "array", "maxItems": 1000, "items": {"$ref": "#/components/schemas/AutomationLoginRecord"}}
+        ),
+    ] = None
+    """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
+    other than a try reports none.
+    """
 
 
 def _confirm_delivery_targets(resource: ManagedResource, status: dict[str, Any]) -> None:
@@ -730,7 +743,7 @@ def _hold_stated(operation: OperationRequest, stated: dict[str, Any]) -> None:
     hosts = set((operation.input or {}).get("hosts") or ())
     if (set(held.get("readings", {})) | set(held.get("preview", {}))) - hosts:
         raise ValueError("A run states only what it found on the machines it was run on.")
-    if _stated_bytes(stated) > limit("StatedBytes", "maxLength"):
+    if _stated_bytes(stated) > STATED_BYTES:
         raise ValueError("What the run's playbook stated is larger than the bridge accepts.")
 
 

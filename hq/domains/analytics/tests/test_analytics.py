@@ -309,7 +309,7 @@ class VitalsTests(TestCase):
             "interaction_to_next_paint_ms": None,
             "first_contentful_paint_ms": 1200,
             "time_to_first_byte_ms": 1721,
-            "cumulative_layout_shift": "0.0000",
+            "cumulative_layout_shift": 0.0,
             "lcp_good": 0,
             "lcp_needs_improvement": 100,
             "lcp_poor": 0,
