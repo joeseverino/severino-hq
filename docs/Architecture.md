@@ -526,7 +526,8 @@ changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
 
 The same wake settles each of the keeper's duties, work that is no derived
-answer (`core.duties`). Whether a controller pass is due is one
+answer (`core.duties`), before it derives anything, and settles one asked
+meanwhile between two questions, so a ring never waits on deriving. Whether a controller pass is due is one
 (`cadence.ring_when_due`): asked when a write to queued work, a managed record
 or a read request commits, when the moment the last ask named comes
 (`cadence.next_due`), and when a capability's write asks for it

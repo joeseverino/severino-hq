@@ -414,6 +414,62 @@ class KeeperThreadTests(TransactionTestCase):
                 self.assertEqual(read(), 1)
             self.assertEqual(dict(ran), {})
 
+    def test_a_duty_never_waits_for_the_thread_to_derive(self):
+        # What makes the duty due: an ask from inside the pass's first
+        # question while a request derives (a press landing mid-pass, its
+        # page drawing), or the write that starts the pass.
+        for case, asked in (("asked mid-pass", True), ("its table written", False)):
+            with self.subTest(case):
+                self.assertTrue(self._settled_while_deriving(asked=asked), "The duty waited for the pass to derive.")
+
+    def _settled_while_deriving(self, *, asked: bool) -> bool:
+        """Whether a duty made due as the keeper's pass begins is settled
+        before the pass's second question."""
+
+        from hq.platform.core.duties import Duty
+
+        derivations.forget()
+        armed, registered, settled, answered = (threading.Event() for _ in range(4))
+        reads = frozenset() if asked else frozenset({UpstreamReading._meta.db_table})
+        duty = Duty(lambda: reads, lambda: settled.set() if armed.is_set() else None)
+        seen: list[bool] = []
+
+        def request() -> None:
+            with derivations._for_a_request():
+                registered.set()
+                # Still deriving until the pass has asked both questions.
+                answered.wait(30)
+
+        def question() -> int:
+            if armed.is_set():
+                if asked and not seen:
+                    threading.Thread(target=request).start()
+                    registered.wait(10)
+                    duty.ask()
+                    seen.append(True)
+                else:
+                    seen.append(settled.is_set())
+                if len(seen) == 2:
+                    answered.set()
+            return _readings()
+
+        with (
+            declared("test.keeper.first", reads=(READING,)) as (first, _),
+            declared("test.keeper.second", reads=(READING,)) as (second, _),
+            # Longer than the wait below: a pass that gave way in full never
+            # reaches its second question in time.
+            mock.patch.object(derivations, "GIVES_WAY", 60.0),
+        ):
+            questions = (first(question), second(question))
+            with projection_scope():
+                for ask in questions:
+                    ask()
+            with ahead.keeping((duty,)):
+                armed.set()
+                _write("asked" if asked else "written")
+                self.assertTrue(answered.wait(30), "The pass never asked both questions.")
+        return seen[-1]
+
     def test_writes_that_land_together_are_one_pass(self):
         # Two more commits land while the window is open, then none.
         landing = iter((True, True, False))
@@ -616,24 +672,24 @@ class OneThreadDerivesTests(TransactionTestCase):
             found: list[int] = []
             asking = self._ask_from_another_thread(request, found)
             self.assertTrue(started.wait(10))
-            self.assertFalse(derivations._NO_REQUEST.is_set())
+            self.assertTrue(derivations._REQUESTS)
 
             waited = []
-            wait = derivations._NO_REQUEST.wait
+            give_way = derivations._give_way
 
-            def giving_way(timeout=None):
-                waited.append((timeout, wait(timeout)))
-                return waited[-1][1]
+            def giving_way():
+                waited.append(give_way())
+                return waited[-1]
 
             with (
                 mock.patch.object(derivations, "GIVES_WAY", 0.2),
-                mock.patch.object(derivations._NO_REQUEST, "wait", giving_way),
+                mock.patch.object(derivations, "_give_way", giving_way),
             ):
                 derive_ahead()
             release.set()
             asking.join(10)
 
         # The pass waited its turn behind the request still deriving, and was not let in.
-        self.assertIn((0.2, False), waited)
+        self.assertIn(False, waited)
         self.assertEqual(len(calls), 2)
-        self.assertTrue(derivations._NO_REQUEST.is_set())
+        self.assertFalse(derivations._REQUESTS)

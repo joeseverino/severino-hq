@@ -345,16 +345,36 @@ def _awaited(key: str | None) -> tuple[Any, datetime | None] | None:
     return pickle.loads(flight.answer)  # noqa: S301 - pickled by this process, as the cache's values are
 
 
-# Set unless a request is deriving for itself. Two threads deriving at once
-# each run at half speed, so the pass waits between two questions for requests
-# to finish; a request never waits on the pass, only on a thread deriving the
-# very answer it needs (``_awaited``).
-_NO_REQUEST = threading.Event()
-_NO_REQUEST.set()
-# The requests deriving for themselves, each by a token of its own, under _IN_FLIGHT_LOCK.
+# The requests deriving for themselves, each by a token of its own. Two threads
+# deriving at once each run at half speed, so the pass waits between two
+# questions for requests to finish; a request never waits on the pass, only on
+# a thread deriving the very answer it needs (``_awaited``). Their end, or the
+# keeper asked meanwhile (``stop_giving_way``), ends the pass's wait.
 _REQUESTS: set[object] = set()
+_GIVE_WAY = threading.Condition()
+_CUT_SHORT = threading.Event()
 # The longest a pass waits between questions for requests to finish, in seconds.
 GIVES_WAY = 2.0
+
+
+def _give_way() -> bool:
+    """Wait for the requests deriving to finish, at most ``GIVES_WAY``, or
+    until the keeper is asked meanwhile; whether none is deriving now."""
+
+    with _GIVE_WAY:
+        _GIVE_WAY.wait_for(lambda: not _REQUESTS or _CUT_SHORT.is_set(), GIVES_WAY)
+        none = not _REQUESTS
+    _CUT_SHORT.clear()
+    return none
+
+
+def stop_giving_way() -> None:
+    """End the pass's wait for requests, so what the keeper was asked is
+    settled before the next question."""
+
+    _CUT_SHORT.set()
+    with _GIVE_WAY:
+        _GIVE_WAY.notify_all()
 
 
 @contextmanager
@@ -365,16 +385,15 @@ def _for_a_request() -> Iterator[None]:
         yield
         return
     request = object()
-    with _IN_FLIGHT_LOCK:
+    with _GIVE_WAY:
         _REQUESTS.add(request)
-        _NO_REQUEST.clear()
     try:
         yield
     finally:
-        with _IN_FLIGHT_LOCK:
+        with _GIVE_WAY:
             _REQUESTS.discard(request)
             if not _REQUESTS:
-                _NO_REQUEST.set()
+                _GIVE_WAY.notify_all()
 
 
 @contextmanager
@@ -644,18 +663,21 @@ def _remembered() -> list[tuple[str, str, _Ask]]:
         return [(name, variant, ask) for name, asks in _ASKS.items() for variant, ask in asks.items()]
 
 
-def derive_ahead() -> list[str]:
+def derive_ahead(between: Callable[[], None] = lambda: None) -> list[str]:
     """Ask again every remembered question whose answer no longer stands; the
     derivations asked.
 
     One that fails is forgotten and logged: the next request asks it afresh and
     is told what went wrong. Between two questions the pass waits for requests
-    that are deriving for themselves, and finds what they stored standing.
+    that are deriving for themselves, and finds what they stored standing, and
+    then runs ``between``, where the keeper settles what was asked of it
+    meanwhile.
     """
 
     asked: list[str] = []
     for name, variant, ask in _remembered():
-        _NO_REQUEST.wait(GIVES_WAY)
+        _give_way()
+        between()
         derived, _key = _ask_once(name, variant, ask)
         if derived:
             asked.append(name)
