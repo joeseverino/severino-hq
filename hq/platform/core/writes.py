@@ -105,7 +105,8 @@ class _RecordWrite(PostedOnce):
 
     if TYPE_CHECKING:
 
-        def get_object(self, queryset: Any = None) -> Any: ...
+        def get_object(self, queryset: Any = None) -> Any:
+            """The record the view is on, as its model view finds it."""
 
     @property
     def record_model(self) -> Any:

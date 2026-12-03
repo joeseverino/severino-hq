@@ -66,7 +66,8 @@ class Named(Protocol):
     """A contribution indexed by its name."""
 
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        """What it is indexed by."""
 
 
 def _index[Spec: Named](
