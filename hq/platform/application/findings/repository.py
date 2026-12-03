@@ -82,7 +82,9 @@ def _as_read(repo: Repository, found: Said) -> Finding:
     return replace(finding, claim=was, severity=Tone.ATTENTION, notice=Notice(repo.observed_at or "unread"))
 
 
-def _each(said: Callable[[Repository, FindingEstate], Iterator[Said]]) -> Callable[[FindingEstate], tuple[Finding, ...]]:
+def _each(
+    said: Callable[[Repository, FindingEstate], Iterator[Said]],
+) -> Callable[[FindingEstate], tuple[Finding, ...]]:
     def detect(estate: FindingEstate) -> tuple[Finding, ...]:
         return tuple(
             _as_read(repo, found)

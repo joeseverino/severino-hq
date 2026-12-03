@@ -59,3 +59,23 @@ class HoldsBelongToTheirAskerTests(TestCase):
         self.assertTrue(answered["repeated"])
         self.assertEqual(answered["approval"]["id"], str(written[0].pk))
         self.assertEqual(ApprovalRequest.objects.count(), 1)
+
+    def test_who_asked_reads_alike_on_every_surface_that_lists_the_hold(self):
+        from hq.platform.core.models import AuditLog, LinkedAccount
+        from hq.platform.core.testing import operator
+
+        from ..attention import waiting_for_approval
+        from ..held_reads import list_held
+        from ..linked_accounts import SIGN_IN
+
+        LinkedAccount.objects.create(user=operator(), provider=SIGN_IN, login="example-key")
+        agent = Principal("example-agent", "mcp", GRANT, person_key="example-key")
+        answered = ask_reconcile(agent)
+        self.assertEqual(answered["status"], "awaiting_approval")
+
+        (listed,) = list_held(principal=agent)["items"]
+        (card,) = waiting_for_approval()
+        record = AuditLog.objects.get(object_id=answered["approval"]["id"])
+        for said in (listed["asks"], card.claim, record.message):
+            with self.subTest(said=said):
+                self.assertTrue(said.startswith("operator, through example-agent, wants to "))

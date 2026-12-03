@@ -56,13 +56,16 @@ def delivery(stage: str, state: str, **said) -> Example:
     return Example(readings={KIND: ()}, given=lambda: delivered(stage, state, **said))
 
 
-def rehearsed(result: str, *, failing: bool = False) -> Example:
+def rehearsed(result: str, *, failing: bool = False, outcome: str = "") -> Example:
     """Production's deploy of a host image under way, nothing behind on the
     delivery, its rehearsal standing as ``result`` says; ``failing``, its
-    run failing the repository's main, as GitHub reads the run on its head."""
+    run failing the repository's main, as GitHub reads the run on its head;
+    ``outcome``, the end it reported (deploy/outcomes.json)."""
 
     image = f"ghcr.io/example/host@sha256:{'c' * 64}"
     deploy = {"environment": "production", "sha": "c" * 40, "image": image, "created_at": ago(minutes=5), "url": RUN}
+    if outcome:
+        deploy["outcome"] = outcome
     record = {
         "connection_ref": "github",
         "repository": "example/host",
@@ -116,6 +119,8 @@ EXAMPLES = (
                 rehearsed("fail", failing=True),
                 replace(deploy("Rehearse failed", severity=Tone.SERIOUS), beneath=("host: Failing on main",)),
             ),
+            # A deploy that ended without going live is its step failing, said once.
+            raising(rehearsed("pass", outcome="not-deployed"), deploy("Deploy failed", severity=Tone.SERIOUS)),
         ),
         quiet=(WAITING, LIVE),
     ),

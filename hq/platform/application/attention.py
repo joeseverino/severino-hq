@@ -13,6 +13,7 @@ from typing import Any, cast
 
 from django.core.exceptions import ImproperlyConfigured
 
+from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.routes import reverse
 
 from .findings.derived import estate_findings
@@ -32,6 +33,7 @@ lazy from .asks import FAILED
 lazy from .derivations import clock
 lazy from .domains import host_domains
 lazy from .held_answer import applying
+lazy from .history import asked_by
 lazy from .work_runs import run_row, standing_of
 
 # The section that raises a finding about the estate, which its subject gates.
@@ -175,7 +177,9 @@ def _applying() -> tuple[Finding, ...]:
 
     now = clock()
     items = []
-    for held in decided_since(now - _APPROVED_FOR):
+    decided = decided_since(now - _APPROVED_FOR)
+    askers = asked_by(ApprovalRequest, decided)
+    for held in decided:
         queued = applying(held)
         if queued is None:
             continue
@@ -190,7 +194,7 @@ def _applying() -> tuple[Finding, ...]:
                 rule=APPROVAL,
                 subject=str(held.id),
                 severity=Tone.SERIOUS if standing.state == FAILED else Tone.ATTENTION,
-                claim=str(asked(held)),
+                claim=str(asked(held, who=askers.get(str(held.pk)))),
                 explanation=APPROVED,
                 why="An operator approved this change. " + APPROVED,
                 primary=page,
@@ -209,9 +213,11 @@ _APPROVED_FOR = timedelta(days=1)
 
 def _pending() -> tuple[Finding, ...]:
     items = []
-    for held in pending(principal=internal_principal("action-queue")):
+    held_now = pending(principal=internal_principal("action-queue"))
+    askers = asked_by(ApprovalRequest, held_now)
+    for held in held_now:
         shown = preview(held)
-        sentence = asked(held, shown)
+        sentence = asked(held, shown, askers.get(str(held.pk)))
         ending = ends(held)
         items.append(
             Finding(

@@ -123,7 +123,9 @@ def said_beneath(consequence: Finding, cause: Finding) -> tuple[Fact, ...]:
     if (kind := _kind(consequence)) and (consequence.rule, consequence.claim) == (cause.rule, cause.claim):
         name = consequence.subject_link.label if consequence.subject_link else consequence.subject
         own = consequence.explanation != cause.explanation
-        return ((capfirst(NODE_KINDS[kind].noun), EntityLink(f"{name}: {consequence.explanation}" if own else name, url)),)
+        return (
+            (capfirst(NODE_KINDS[kind].noun), EntityLink(f"{name}: {consequence.explanation}" if own else name, url)),
+        )
     return (CAUSES, EntityLink(consequence.said, url)), (WHY, consequence.explanation)
 
 
@@ -193,4 +195,3 @@ def _one(members: list[Finding]) -> Finding:
         read_capabilities=first.read_capabilities,
     )
     return _with(cause, members)
-

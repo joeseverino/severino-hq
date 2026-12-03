@@ -22,7 +22,7 @@ from pydantic import ValidationError as PydanticValidationError
 from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, ManagedResource
 from hq.platform.core.attribution import own_operation
 lazy from hq.domains.control_plane.providers import observed_spec
-lazy from hq.platform.core.audit import say_on_save
+lazy from hq.platform.core.audit import bound_who, say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
@@ -188,7 +188,7 @@ def hold_for_approval(
     )
     with own_operation(held, operation=REQUEST, principal=principal):
         # The audit says it as the card does.
-        say_on_save(held, str(asked(held)))
+        say_on_save(held, str(asked(held, who=bound_who())))
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
