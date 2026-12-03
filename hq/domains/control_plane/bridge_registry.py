@@ -11,6 +11,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from django.utils.text import capfirst
+from pydantic import BaseModel, ConfigDict, Field, create_model
 from pydantic.json_schema import JsonSchemaMode
 
 from hq.platform.application.json_schemas import json_schema
@@ -25,7 +26,7 @@ from .connection_kinds import SHAPES
 from .observations import OBSERVATIONS
 from .provider_adapters import ADMITTED, CONNECTIONS, INBOUND
 from .provider_adapters.contracts import FAILURES, REFUSALS
-from .provider_spec import ConnectionShape, SharedValue
+from .provider_spec import ConnectionShape, Setting, SharedValue
 from .providers import STORED_KINDS
 from .reading_parts import parts_of
 lazy from .models import InboundSource
@@ -179,7 +180,8 @@ def _clean(node: Any, rename: Mapping[str, str]) -> Any:
     found = {key: _clean(value, rename) for key, value in node.items() if key != "title" or not isinstance(value, str)}
     reference = found.get("$ref")
     if isinstance(reference, str):
-        found["$ref"] = REFERENCE + rename[reference.removeprefix(REFERENCE)]
+        target = reference.removeprefix(REFERENCE)
+        found["$ref"] = REFERENCE + rename.get(target, target)
     if "anyOf" in found:
         nullable = _nullable(found["anyOf"])
         if nullable is not None:
@@ -194,25 +196,30 @@ def components(
     *,
     mode: JsonSchemaMode = "validation",
     description: str = "",
-    owner: str = "",
+    owner: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """One type as component schemas: itself under ``name``, and each type it
-    is built from under the owner's name followed by its own."""
+    is built from under the owner's name followed by its own.
+
+    An owner of "" keeps each type's own name, its description on one line, as
+    the bridge's own messages are filed.
+    """
 
     raw = json_schema(schema, mode=mode, ref_template=REFERENCE + "{model}")
     nested = raw.pop("$defs", {})
-    prefix = owner or name
+    prefix = name if owner is None else owner
     rename = {inner: prefix + inner for inner in nested}
     found = {name: _clean(raw, rename)}
     if description:
         found[name]["description"] = description
     for inner, definition in nested.items():
         found[rename[inner]] = _clean(definition, rename)
-    if mode == "serialization":
-        # What HQ sends is a validated model written out: every field is there.
-        for schema in found.values():
-            if "properties" in schema:
-                schema["required"] = list(schema["properties"])
+    for schema in found.values():
+        if mode == "serialization" and "properties" in schema:
+            # What HQ sends is a validated model written out: every field is there.
+            schema["required"] = list(schema["properties"])
+        if not prefix and "description" in schema:
+            schema["description"] = " ".join(schema["description"].split())
     return found
 
 
@@ -301,85 +308,65 @@ SECRET_GO_TYPE = {
 }
 
 
-def _shape(shape: ConnectionShape) -> dict[str, Any]:
-    properties: dict[str, Any] = {}
-    for setting in shape.settings:
-        properties[setting_key(setting.name)] = {
-            "type": "string",
-            "x-go-name": go_name(setting.name),
-            "x-oapi-codegen-extra-tags": {"setting": setting.name},
-            **({"description": setting.holds} if setting.holds else {}),
-            **(SECRET_GO_TYPE if setting.secret else {}),
-        }
-    return {
-        "type": "object",
-        "description": f"The settings a connection of the {shape.name} shape arrives with.",
-        "properties": properties,
-        "required": [setting_key(setting.name) for setting in shape.settings if not setting.optional],
-        "additionalProperties": False,
-    }
+class Store(BaseModel):
+    """References to a connection's credential: its vault, its item, and the
+    bootstrap item that mints a replacement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vault: str
+    item: str
+    bootstrap: str = ""
+
+
+def _setting(setting: Setting) -> Any:
+    extra = {"x-go-name": go_name(setting.name), "x-oapi-codegen-extra-tags": {"setting": setting.name}}
+    if setting.secret:
+        extra |= SECRET_GO_TYPE
+    return (str, Field("" if setting.optional else ..., description=setting.holds or None, json_schema_extra=extra))
+
+
+def _document() -> type[BaseModel]:
+    """The connections document: a connection states who it is for and holds
+    its settings under the one shape it arrived in."""
+
+    def shape(name: str, shape: ConnectionShape) -> Any:
+        settings = create_model(
+            go_name(name),
+            __config__=ConfigDict(extra="forbid"),
+            __doc__=f"The settings a connection of the {shape.name} shape arrives with.",
+            **{setting_key(setting.name): _setting(setting) for setting in shape.settings},
+        )
+        member = {"x-go-name": go_name(name), "x-go-type-skip-optional-pointer": False}
+        return (settings, Field(None, json_schema_extra=member))
+
+    connection = create_model(
+        "Connection",
+        __config__=ConfigDict(extra="forbid"),
+        __doc__="One connection: its reference, provider, credential store and settings, "
+        "and whether HQ may change things through it.",
+        ref=str,
+        provider=str,
+        manages=bool,
+        store=Store,
+        **{each.name: shape(name, each) for name, each in SHAPES.items()},
+    )
+    return create_model(
+        "Document",
+        __config__=ConfigDict(extra="forbid"),
+        __doc__="Every connection the controller may open.",
+        schema_version=int,
+        connections=list[connection],
+    )
 
 
 def connections_document() -> dict[str, Any]:
     """The schema of the document that carries connections to the controller.
 
     The renderer writes the document and the controller reads it, both through
-    the types generated from this. A connection states who it is for and holds
-    its settings under the one shape it arrived in.
+    the types generated from this.
     """
 
-    shapes = {go_name(name): shape for name, shape in SHAPES.items()}
-    members = {
-        shape.name: {
-            "$ref": REFERENCE + name,
-            "x-go-name": name,
-            "x-go-type-skip-optional-pointer": False,
-        }
-        for name, shape in shapes.items()
-    }
-    connection = {
-        "type": "object",
-        "description": (
-            "One connection: its reference, provider, credential store and settings, "
-            "and whether HQ may change things through it."
-        ),
-        "properties": {
-            "ref": {"type": "string"},
-            "provider": {"type": "string"},
-            "manages": {"type": "boolean"},
-            "store": {"$ref": REFERENCE + "Store"},
-            **members,
-        },
-        "required": ["ref", "provider", "manages", "store"],
-        "additionalProperties": False,
-    }
-    store = {
-        "type": "object",
-        "description": (
-            "References to a connection's credential: its vault, its item, and the "
-            "bootstrap item that mints a replacement."
-        ),
-        "properties": {
-            "vault": {"type": "string"},
-            "item": {"type": "string"},
-            "bootstrap": {"type": "string"},
-        },
-        "required": ["vault", "item"],
-        "additionalProperties": False,
-    }
-    document = {
-        "type": "object",
-        "description": "Every connection the controller may open.",
-        "properties": {
-            "schema_version": {"type": "integer"},
-            "connections": {
-                "type": "array",
-                "items": {"$ref": REFERENCE + "Connection"},
-            },
-        },
-        "required": ["schema_version", "connections"],
-        "additionalProperties": False,
-    }
     return {
         "openapi": "3.2.0",
         "info": {
@@ -393,12 +380,5 @@ def connections_document() -> dict[str, Any]:
             ),
         },
         "paths": {},
-        "components": {
-            "schemas": {
-                "Connection": connection,
-                "Document": document,
-                "Store": store,
-                **{name: _shape(shape) for name, shape in sorted(shapes.items())},
-            }
-        },
+        "components": {"schemas": dict(sorted(components("Document", _document(), owner="").items()))},
     }
