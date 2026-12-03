@@ -220,9 +220,13 @@ def _deploy(deploy: Deploy) -> Read | None:
     if release is None:
         return WAITING if deploy.going else None
     url = str(release.get("url") or "")
-    if deploy_outcomes.ended(release):
+    if deploy_outcomes.went_live(release):
         word, _tone = deploy_outcomes.said(release)
-        return Read(Standing(DONE if deploy_outcomes.went_live(release) else FAILED, word=word, url=url))
+        return Read(Standing(DONE, word=word, url=url))
+    if deploy_outcomes.ended(release):
+        # Said as the step failed, and what production runs after it as its sentence.
+        declared = deploy_outcomes.outcome(release) or {}
+        return Read(Standing(FAILED, str(declared.get("description") or ""), url=url))
     stage = deploy.stage or {}
     if stage.get("stage_state") == "failed":
         return Read(Standing(FAILED, str(stage.get("stage", "")), word="Failed", url=url))
