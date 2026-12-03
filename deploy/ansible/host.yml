@@ -18,6 +18,10 @@
     first: "{{ shipped | select('search', '/|\\.mount$') | list + [secrets_unit, web_unit] }}"
     # The units an earlier release installed and this one dropped, once found.
     retired: "{{ installed.files | map(attribute='path') | map('basename') | difference(units) }}"
+    # The drop-in directories a check finds missing. Check mode makes none, and
+    # copy and template refuse a file whose directory does not exist, so a file
+    # into one is skipped: the directory's own change stands for it.
+    unmade: "{{ directories.results | selectattr('changed') | map(attribute='item') | list if ansible_check_mode else [] }}"
   tasks:
     # Every variable comes from the file setup_vars names, through a lookup:
     # Ansible renders a template in a value given on its command line or in a
@@ -43,6 +47,7 @@
       loop: "{{ (shipped | select('search', '/') | map('dirname') + [secrets_unit ~ '.d', host.runner.unit ~ '.d']) | unique }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
+      register: directories
       tags: [web, files]
 
     - name: Install every drop-in and the units the restart needs
@@ -54,6 +59,7 @@
       loop: "{{ first }}"
       loop_control:
         label: "{{ systemd_dir }}/{{ item }}"
+      when: item | dirname not in unmade
       tags: [web, files]
 
     - name: Render the drop-ins host.json decides
@@ -67,6 +73,7 @@
         - {template: runner-identity.conf.j2, dest: "{{ host.runner.unit }}.d/10-runner-identity.conf"}
       loop_control:
         label: "{{ systemd_dir }}/{{ item.dest }}"
+      when: item.dest | dirname not in unmade
       tags: [web, files]
 
     - name: Reload systemd for the restart
