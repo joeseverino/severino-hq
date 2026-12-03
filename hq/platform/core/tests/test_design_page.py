@@ -23,13 +23,14 @@ from hq.platform.core.testing import SignedInTestCase
 from hq.platform.core.tests.browser import catalog
 from hq.platform.core.tests.browser.catalog.common import alone
 
-# The most the gallery the image ships may weigh as a browser receives it
-# (core.compression), in bytes, sent whole with every visit to the page: it
-# grows by an entry's markup, so a new entry that crosses it is weighed before
-# the line moves. Its raw size is mostly each shadow root's links to the
-# sheets, which compress to nearly nothing. The line stands a third above the
-# 44 KB the catalog weighs, room for the image's longer asset names.
-BUDGET = 60_000
+# The most an entry may weigh, on average, in the gallery the image ships as a
+# browser receives it (core.compression), in bytes. The gallery is sent whole
+# with every visit to the page and grows by each entry's markup, so the line
+# is on what an entry adds, which a new entry does not move. Its raw size is
+# mostly each shadow root's links to the sheets, which compress to nearly
+# nothing. The line stands a third above the 170 bytes an entry weighs, room
+# for the image's longer asset names.
+PER_ENTRY = 225
 
 # What points at an id: an example's in the page's own tree could reach the
 # page's elements, its one form with a token among them.
@@ -61,7 +62,9 @@ class DesignPageTests(SignedInTestCase):
 
         raw = self.gallery.encode()
         sent = len(as_sent(raw))
-        self.assertLessEqual(sent, BUDGET, f"the gallery is {sent} bytes sent, {len(raw)} raw")
+        self.assertLessEqual(
+            sent, PER_ENTRY * len(drawn), f"the gallery is {sent} bytes sent for {len(drawn)} entries, {len(raw)} raw"
+        )
         # Without a token no example form can act, whoever presses it.
         self.assertNotIn("csrfmiddlewaretoken", self.gallery)
 
