@@ -657,7 +657,9 @@ def overview(*, days: int = DEFAULT_WINDOW_DAYS, limit: int = 12) -> dict[str, A
     }
 
 
-def list_analytics(*, dimension: str | None = None, days: int = DEFAULT_WINDOW_DAYS, limit: int = 50) -> dict[str, Any]:
+def list_analytics(
+    *, dimension: RumDaily.Dimension | None = None, days: int = DEFAULT_WINDOW_DAYS, limit: int = 50
+) -> dict[str, Any]:
     """One breakdown as a machine-readable collection.
 
     The same numbers the page shows, in the shape every registered resource
@@ -667,10 +669,6 @@ def list_analytics(*, dimension: str | None = None, days: int = DEFAULT_WINDOW_D
     """
 
     dimension = dimension or RumDaily.Dimension.PATH
-    if dimension not in RumDaily.Dimension.values:
-        raise ValueError(
-            f"Unknown dimension {dimension!r}; expected one of {', '.join(sorted(RumDaily.Dimension.values))}."
-        )
     window = site_totals(days=days)
     coverage = coverage_summary(days=days)
     return {

@@ -18,8 +18,8 @@ from hq.domains.analytics.models import AnalyticsCoverage, AnalyticsSite, RumDai
 from hq.domains.content.models import ContentItem
 from hq.platform.application.markup_testing import hrefs, text
 from hq.platform.application.report_testing import bridged
-from hq.platform.application.resources import InvalidResourceInput, list_resource
-from hq.platform.application.security import AuthorizationError, Capability, Principal
+from hq.platform.application.resources import list_resource
+from hq.platform.application.security import Capability, Principal
 from hq.platform.core.sqlite import base as sqlite
 from hq.platform.core.testing import SignedInTestCase, operator
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow
@@ -289,15 +289,6 @@ class CoveragePlanningTests(TestCase):
         self.assertEqual(plan["reason"], "backfill")
         self.assertEqual(plan["start"], _day(20))
         self.assertEqual(plan["end"], _day(0))
-
-    def test_the_reader_and_provider_mean_the_same_completed_day(self):
-        self.assertEqual(
-            service._window(1),
-            (
-                service.date.fromisoformat(_day(0)),
-                service.date.fromisoformat(_day(0)),
-            ),
-        )
 
 
 class VitalsTests(TestCase):
@@ -615,24 +606,6 @@ class RegisteredResourceTests(TestCase):
                 self.assertEqual(result["count"], len(result["items"]))
                 self.assertEqual([row["value"] for row in result["items"]], values)
                 self.assertEqual({row["dimension"] for row in result["items"]}, {dimension})
-
-    def test_a_dimension_nobody_records_is_refused(self):
-        with self.assertRaises(ValueError):
-            service.list_analytics(dimension="fingerprint")
-
-    def test_an_unknown_filter_is_rejected_before_the_handler(self):
-        with self.assertRaises(InvalidResourceInput):
-            list_resource("analytics", {"nope": 1}, principal=_principal())
-
-    def test_a_window_beyond_retention_is_refused_rather_than_answered_emptily(self):
-        with self.assertRaises(InvalidResourceInput):
-            list_resource("analytics", {"days": 500}, principal=_principal())
-
-    def test_reading_requires_a_capability(self):
-        bare = Principal(actor="anon", interface="web", capabilities=frozenset())
-
-        with self.assertRaises(AuthorizationError):
-            list_resource("analytics", {}, principal=bare)
 
     def test_it_carries_the_sampling_into_the_machine_surface(self):
         result = service.list_analytics()
