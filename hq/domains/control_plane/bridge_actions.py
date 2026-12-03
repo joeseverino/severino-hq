@@ -53,7 +53,6 @@ from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.inventory import ConnectionRecord, StepFailure, record_connections, record_step_failures
 from hq.platform.application.json_schemas import MESSAGE, OPEN_MESSAGE, POINTER, Int64
 from hq.platform.application.outbound_work import JobOutcome, run_for_host
-from hq.platform.application.plugin_admission import AdmittedExtension
 from hq.platform.application.record_errors import CertificateError
 from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.sealing import Sealed, sealer
@@ -378,6 +377,19 @@ class Acknowledgement(TypedDict):
     """Django's answer to a report; the controller reads only ok."""
 
     ok: bool
+
+
+@MESSAGE
+class AdmittedExtension(TypedDict):
+    """One admitted extension's source, from the plugin lock the image carries."""
+
+    plugin: str
+    source_repository: str
+    """owner/name of the repository the extension is built from."""
+    source_workflow: str
+    """The workflow whose successful run on main admits it."""
+    source_commit: str
+    """The commit the image runs."""
 
 
 @MESSAGE
