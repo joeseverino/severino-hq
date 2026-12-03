@@ -8,9 +8,10 @@
 #
 # A boot starts HQ before its environment is rendered: the unit must wait,
 # start nothing, and leave the file's path alone, then come up healthy once
-# the file is there. A crash and a reboot must bring it back the same way. A
-# release that cannot serve must fail its start, and the previous release
-# must come back, as a deploy's rollback brings it back. The unit runs as the
+# the file is there. The setup started HQ already, so this boot is a reboot. A
+# crash must bring it back. A release that migrates and cannot serve must
+# fail its start, and the previous release must come back on the schema it
+# knows, as a deploy's rollback brings it back. The unit runs as the
 # playbook installed it, with the drop-ins every HQ service shares, so the
 # drill proves HQ serves inside its sandbox and comes back however often it
 # is started.
@@ -67,7 +68,7 @@ boot() {
 # The image's own start period rather than a host's: a release that cannot
 # serve fails its start after this, and a healthy one is ready well inside it.
 sudo install -d -m 0755 "$dropin"
-printf '[Service]\nEnvironment=SEVERINO_HQ_HEALTH_START_PERIOD=20s\n' | sudo tee "$dropin/drill.conf" >/dev/null
+printf '[Service]\nEnvironment=SEVERINO_HQ_HEALTH_START_PERIOD=10s\n' | sudo tee "$dropin/drill.conf" >/dev/null
 sudo systemctl daemon-reload
 
 boot "Boot"
@@ -76,23 +77,6 @@ sudo docker kill severino-hq >/dev/null
 await activating 30 || await active 1 || fail "Crash: the unit did not notice the container died."
 await active 180 || fail "Crash: HQ did not come back."
 echo "Crash: the unit brought HQ back."
-
-boot "Reboot"
-
-# A release whose health check fails: the restart onto it fails, then the
-# previous release is recorded and comes back.
-printf 'FROM %s\nHEALTHCHECK --interval=2s --timeout=2s --retries=1 CMD ["false"]\n' "$pinned" |
-  sudo docker build --quiet --tag severino-hq:broken - >/dev/null
-broken=$(local_registry_pin severino-hq:broken severino-hq:broken)
-printf '%s\n' "$broken" | sudo tee /var/lib/severino-hq/release >/dev/null
-if sudo systemctl restart severino-hq-web.service; then
-  fail "Rollback: a release that cannot serve started."
-fi
-printf '%s\n' "$pinned" | sudo tee /var/lib/severino-hq/release >/dev/null
-sudo systemctl restart severino-hq-web.service || fail "Rollback: the previous release did not come back."
-curl --fail --silent --max-time 5 http://127.0.0.1:8000/health/ready/ >/dev/null \
-  || fail "Rollback: the unit is active but HQ does not answer."
-echo "Rollback: a release that cannot serve failed its start, and the previous one came back."
 
 # A release that changes the schema, then cannot serve: its boot keeps the
 # database before migrating, and a rollback puts that back (as hq-host's
