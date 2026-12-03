@@ -122,26 +122,28 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
   text-align: center; color: var(--muted-2); text-decoration: none;
 }
 /* The same run set at its box's end (a section aside's words, then its link
-   to the rest). The link is set whole, and the words wrap in what it leaves
-   beside it, so the two part only where the link and the words' longest
-   word cannot share a line, and only a link wider than the whole run wraps,
-   inside it. Each dot stands in the gap after its part, so where the run
-   does wrap, the dot that would end a line lies past the box's end and is
-   not drawn. Only its paint is cut there, so nothing it holds is clipped out
-   of its box; a focus ring is drawn inside its control. The run takes all of
-   the aside's width, the row's spare width with it (layout.css), rather than
-   its own max-content, which WebKit can measure a fraction of a pixel short
-   of the parts it holds. */
+   to the rest), read as one line of text: the words and the link share a
+   line when both fit whole, and otherwise the words take lines of their own
+   at the run's full width and the link the line after, set whole at the end.
+   Each starts at its max-content, so the run wraps between them before the
+   words wrap at all. Wrapped or not, the words grow to fill their line, so
+   the dot in the gap after them stands past the run's end where they end a
+   line and is not drawn there: only its paint is cut, so nothing it holds
+   is clipped out of its box, and a focus ring is drawn inside its control.
+   The link grows too, a thousandth as fast, so alone on its line it takes
+   the line and beside the words a sliver of the spare width, never only its
+   max-content, which WebKit can measure a fraction of a pixel short of the
+   words it holds; only a link wider than the whole run wraps, inside it. */
 .end-run {
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: var(--dot-gap);
   inline-size: auto;
   clip-path: inset(-100vh 0 -100vh -100vw);
-  & > :not(:last-child) { flex: 1 1 0; }
+  & > :not(:last-child) { flex: 999 1 auto; }
   /* A run among the words is as wide as it is, set at their end with them;
      its parts' words start at their dot, so a dot opening a line lies past
      the run's start and is clipped. */
   & > :not(:last-child) > .dot-list { display: inline-flex; max-inline-size: 100%; text-align: start; }
-  & > :last-child { flex: none; max-inline-size: 100%; }
+  & > :last-child { flex: 1 0 auto; max-inline-size: 100%; }
 }
 .end-run > :not(:last-child)::after {
   content: "·" / ""; display: inline-block; inline-size: var(--dot-gap); margin-inline-end: calc(-1 * var(--dot-gap));
