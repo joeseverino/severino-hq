@@ -456,14 +456,14 @@ runs on two hosts: one that never ran HQ, and, while a release is live, one
 first set up with the release production runs, through that release's own
 `hq-host setup`, with a template unit, an instance of it, a path and a timer
 that release shipped and this one does not. On each it stages the release
-(its image, `hq-host`, tree and `host.json`) and requires `install --check`
-to name each drop-in directory the host lacks. It applies the playbook,
-applies it again and requires that to change nothing (Molecule's idempotence
-step), applies it once more as a deploy does (`hq-host setup` through the
-runner image and nsenter), then requires its units running, its deploy rule
-installed, every unit an earlier release shipped and this one does not
-stopped, disabled and removed, `install --check` clean and verify to name a
-unit edited after it.
+(its image, `hq-host`, tree and `host.json`); on the upgraded host it
+requires `install --check` to name each drop-in directory the host lacks. It
+sets the host up as a deploy does (`hq-host setup` through the runner image
+and nsenter), applies the playbook again and requires that to change nothing
+(Molecule's idempotence step), then requires its units running, its deploy
+rule installed, every unit an earlier release shipped and this one does not
+stopped, disabled and removed, and verify to name a unit edited after it and
+no other change the setup would make.
 
 ### Units
 

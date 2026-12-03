@@ -1,6 +1,21 @@
-# The playbook under test, with the variables hq-host applies it with, which
-# the scenario's prepare wrote (stage.yml).
-- name: Set up the host for its release
+# The apply is a deploy's own, hq-host setup through the runner image and
+# nsenter. Molecule's idempotence step skips the tag below, so there the
+# playbook applies again by itself, with the variables hq-host applies it
+# with (stage.yml wrote them), and must change nothing.
+- name: Set the host up as a deploy does
+  hosts: all
+  gather_facts: false
+  tasks:
+    # Its output is in the private host log, shown here when it fails.
+    - name: Apply the setup through the runner image and nsenter
+      ansible.builtin.shell: >-
+        /usr/local/lib/severino-hq/deploy/bin/hq-host setup {{ lookup('ansible.builtin.env', 'HQ_RUNNER') | quote }}
+        || { cat /var/log/severino-hq/setup.log; exit 1; }
+      changed_when: true
+      tags: [molecule-idempotence-notest]
+
+- name: Apply the playbook again
   ansible.builtin.import_playbook: ../../host.yml
+  when: "'molecule-idempotence-notest' in ansible_skip_tags"
   vars:
     setup_vars: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/setup.json"

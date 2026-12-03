@@ -60,47 +60,50 @@
         hq_runner: "{{ lookup('ansible.builtin.env', 'HQ_RUNNER') }}"
         hq_under_test: true
 
-    - name: Restart HQ on it, as a deploy does before its setup
-      ansible.builtin.systemd_service:
-        name: severino-hq-web.service
-        state: restarted
+    # What a deploy meets: HQ restarted on the release, and a drop-in
+    # directory the release adds missing, made so when none is. A host that
+    # never ran HQ lacks them all, the same path of the check.
+    - name: Bring the host to where a deploy's setup finds it
       when: previous | length > 0
+      block:
+        - name: Restart HQ on it, as a deploy does before its setup
+          ansible.builtin.systemd_service:
+            name: severino-hq-web.service
+            state: restarted
 
-    # A release that adds a drop-in directory reaches a host that lacks it: a
-    # fresh host lacks them all, and an upgraded one is made to lack one.
-    - name: Find this release's drop-in directories
-      ansible.builtin.find:
-        paths: /usr/local/lib/severino-hq/deploy/systemd
-        patterns: "*.d"
-        file_type: directory
-      register: shipped
+        - name: Find this release's drop-in directories
+          ansible.builtin.find:
+            paths: /usr/local/lib/severino-hq/deploy/systemd
+            patterns: "*.d"
+            file_type: directory
+          register: shipped
 
-    - name: Look for each on the host
-      ansible.builtin.stat:
-        path: "{{ systemd_dir }}/{{ item }}"
-      loop: "{{ shipped.files | map(attribute='path') | map('basename') | sort }}"
-      register: found
+        - name: Look for each on the host
+          ansible.builtin.stat:
+            path: "{{ systemd_dir }}/{{ item }}"
+          loop: "{{ shipped.files | map(attribute='path') | map('basename') | sort }}"
+          register: found
 
-    - name: Remove one when the host has them all
-      ansible.builtin.file:
-        path: "{{ systemd_dir }}/{{ found.results[0].item }}"
-        state: absent
-      when: absent | length == 0
+        - name: Remove one when the host has them all
+          ansible.builtin.file:
+            path: "{{ systemd_dir }}/{{ found.results[0].item }}"
+            state: absent
+          when: absent | length == 0
 
-    # The check `hq-host install --check` runs must run to its end on such a
-    # host and name each directory it lacks as one to make.
-    - name: Check what an install would change
-      ansible.builtin.command:
-        argv: ["{{ host_program }}", install, --check]
-      register: check
-      changed_when: false
-      failed_when: check.rc != 1
+        # The check `hq-host install --check` runs must run to its end on such a
+        # host and name each directory it lacks as one to make.
+        - name: Check what an install would change
+          ansible.builtin.command:
+            argv: ["{{ host_program }}", install, --check]
+          register: check
+          changed_when: false
+          failed_when: check.rc != 1
 
-    - name: The check names each directory the host lacks
-      ansible.builtin.assert:
-        that:
-          - missing | length > 0
-          - missing | difference(check.stderr_lines) | length == 0
-        fail_msg: "{{ check.stdout }}{{ check.stderr }}"
-      vars:
-        missing: "{{ (absent or [found.results[0].item]) | map('regex_replace', '^', 'drift: Make the drop-in directories: ' ~ systemd_dir ~ '/') | list }}"
+        - name: The check names each directory the host lacks
+          ansible.builtin.assert:
+            that:
+              - missing | length > 0
+              - missing | difference(check.stderr_lines) | length == 0
+            fail_msg: "{{ check.stdout }}{{ check.stderr }}"
+          vars:
+            missing: "{{ (absent or [found.results[0].item]) | map('regex_replace', '^', 'drift: Make the drop-in directories: ' ~ systemd_dir ~ '/') | list }}"

@@ -1,9 +1,0 @@
-# The deploy's own apply, which also starts what starts a controller pass.
-- name: Set the host up as a deploy does
-  hosts: all
-  gather_facts: false
-  tasks:
-    - name: Apply the setup through the runner image and nsenter
-      ansible.builtin.command:
-        argv: [/usr/local/lib/severino-hq/deploy/bin/hq-host, setup, "{{ lookup('ansible.builtin.env', 'HQ_RUNNER') }}"]
-      changed_when: true

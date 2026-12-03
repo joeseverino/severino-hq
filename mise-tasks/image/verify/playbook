@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: checked before the apply, set up, set up again to no change, set up as a deploy does, and checked clean with what an earlier release shipped retired; and on the fresh host, HQ under its unit waits for its environment, survives a crash and a reboot, and a release that cannot serve rolls back, schema and all (tools/pipeline/host-boot-drill.sh)"
+#MISE description="Its host playbook passes its Molecule scenario on this machine's systemd (deploy/ansible/molecule) for a fresh host and for the host of the release production runs: set up as a deploy does, set up again to no change, and checked clean with what an earlier release shipped retired, the upgraded host checked before the apply too; and on the fresh host, HQ under its unit waits for its environment as at a boot, survives a crash, and a release that migrates and cannot serve rolls back, schema and all (tools/pipeline/host-boot-drill.sh)"
 #MISE lock=["gate", "heavy"]
 #MISE timeout="30m"
 #MISE hide=true
@@ -31,6 +31,10 @@ for found in /etc/severino-hq /var/lib/severino-hq /opt/apps/severino-hq; do
         exit 1
     fi
 done
+# A run that ended clean took down all it made, so only the mark of one that
+# did not leaves anything to take down first.
+left=""
+[ ! -e "${made}" ] || left=true
 sudo touch "${made}"
 
 image="${IMAGE:-severino-hq:ci-local}"
@@ -52,19 +56,21 @@ else
 fi
 
 # Each run goes on; the last line names every one that failed. The fresh host
-# stays up past its scenario for the boot drill, then comes down.
+# stays up past its scenario for the boot drill, and the upgrade's scenario,
+# which starts with its destroy, takes it down.
 cd deploy/ansible
 failed=""
-uv run --group molecule molecule destroy
+[ -z "${left}" ] || uv run --group molecule molecule destroy
 if uv run --group molecule molecule test --destroy never; then
     ../../tools/pipeline/host-boot-drill.sh || failed=" boot"
 else
     failed=" fresh"
 fi
-uv run --group molecule molecule destroy
 if [ -n "${previous_image:-}" ]; then
     HQ_PREVIOUS_IMAGE="${previous_image}" HQ_PREVIOUS_RUNNER="${previous_runner}" uv run --group molecule molecule test \
         || failed="${failed} upgrade"
+else
+    uv run --group molecule molecule destroy
 fi
 if [ -n "${failed}" ]; then
     echo "::error title=Host playbook::These failed:${failed}" >&2

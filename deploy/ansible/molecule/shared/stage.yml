@@ -39,8 +39,8 @@
     mode: "0644"
 
 # The playbook under test is this checkout's, which CI built the release
-# from: so every run of it, converge's, `install --check`'s and hq-host
-# setup's, applies the same one. An earlier release keeps its own.
+# from: so every run of it, hq-host setup's, `install --check`'s and the
+# idempotence step's, applies the same one. An earlier release keeps its own.
 - name: Put this checkout's playbook in the tree
   ansible.builtin.copy:
     src: "{{ item }}"

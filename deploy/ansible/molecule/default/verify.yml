@@ -42,11 +42,6 @@
       vars:
         extra: "{{ installed.files | map(attribute='path') | map('basename') | difference(setup.shipped) }}"
 
-    - name: A check finds nothing to change
-      ansible.builtin.command:
-        argv: ["{{ setup.host_program }}", install, --check]
-      changed_when: false
-
     - name: Edit a unit after the setup
       ansible.builtin.lineinfile:
         path: "{{ web_unit }}"
@@ -59,8 +54,13 @@
       changed_when: false
       failed_when: false
 
-    - name: Verify names the unit edited
+    # Of what verify reports, a change the setup would make names the file it
+    # writes; the edited unit must be the only one.
+    - name: Verify names the unit edited and nothing else the setup would change
       ansible.builtin.assert:
         that: >-
-          ("Install every drop-in and the units the restart needs: " ~ web_unit) in (verified.stdout ~ verified.stderr)
+          verified.stderr_lines | select('search', ': (' ~ written | map('regex_escape') | join('|') ~ ')/') | list
+          == ["drift: Install every drop-in and the units the restart needs: " ~ web_unit]
         fail_msg: "{{ verified.stdout }}{{ verified.stderr }}"
+      vars:
+        written: ["{{ setup.systemd_dir }}", "{{ setup.tmpfiles_dir }}", "{{ setup.sudoers_dir }}"]
