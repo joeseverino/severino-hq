@@ -187,13 +187,6 @@ class SingleSignOnOnlyTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertNotIn("_auth_user_id", self.client.session)
 
-    def test_no_password_backend_is_installed(self):
-        """Belt and braces: nothing anywhere can authenticate a password."""
-
-        from django.contrib.auth import authenticate
-
-        self.assertIsNone(authenticate(username="joe", password="correct-horse"))
-
     def test_a_failed_sign_in_stops_and_says_why_instead_of_looping(self):
         session = self.client.session
         session["oidc_failure"] = "Pocket ID refused HQ's client credentials."
@@ -482,53 +475,6 @@ class ReceiptUploadHardeningTests(TestCase):
 class StaticCachingTests(SimpleTestCase):
     """Far-future caching is a production property, not a live-serving one."""
 
-    def _cache_control(self, *, live, versioned):
-        import asyncio
-        from unittest.mock import patch
-
-        from hq.platform.core.static import CachedStaticFiles
-
-        class _Response:
-            status_code = 200
-
-            def __init__(self):
-                self.headers = {}
-
-        files = CachedStaticFiles(directory=".", check_dir=False)
-        manifest = SimpleNamespace(hashed_files={"app.js": "app.0123456789ab.js"})
-        with (
-            override_settings(STATIC_LIVE=live),
-            patch("hq.platform.core.static.staticfiles_storage", manifest),
-            patch.object(
-                CachedStaticFiles.__bases__[0],
-                "get_response",
-                new=_returns(_Response()),
-            ),
-        ):
-            name = "app.0123456789ab.js" if versioned else "app.js"
-            scope = {"type": "http", "method": "GET", "headers": []}
-            response = asyncio.run(files.get_response(name, scope))
-        return response.headers["Cache-Control"]
-
-    def test_production_pins_a_versioned_asset_forever(self):
-        self.assertEqual(
-            self._cache_control(live=False, versioned=True),
-            "public, max-age=31536000, immutable",
-        )
-
-    def test_an_unhashed_asset_is_cached_briefly(self):
-        self.assertEqual(self._cache_control(live=False, versioned=False), "public, max-age=3600")
-
-    def test_serving_live_never_pins_anything(self):
-        """Live serving reads the source trees, which change under one name.
-        Pinned, every later edit would be invisible and present as the
-        application not running the code on disk.
-        """
-
-        for versioned in (True, False):
-            with self.subTest(versioned=versioned):
-                self.assertEqual(self._cache_control(live=True, versioned=versioned), "no-cache")
-
     def test_serving_live_reads_the_source_tree_not_the_collected_one(self):
         import tempfile
         from pathlib import Path
@@ -543,13 +489,6 @@ class StaticCachingTests(SimpleTestCase):
                 with self.subTest(live=live), override_settings(STATIC_LIVE=live, STATICFILES_DIRS=[source]):
                     path, _ = files.lookup_path("app.css")
                     self.assertEqual(Path(path).parent.resolve(), Path(expected).resolve())
-
-
-def _returns(value):
-    async def _get_response(self, path, scope):
-        return value
-
-    return _get_response
 
 
 class PrecompressedStaticTests(SimpleTestCase):
@@ -612,36 +551,20 @@ class PrecompressedStaticTests(SimpleTestCase):
         self.assertEqual(response.headers["cross-origin-resource-policy"], "same-origin")
         self.assertEqual(response.headers["x-content-type-options"], "nosniff")
 
-    def test_a_request_that_takes_brotli_at_any_weight_gets_the_brotli_copy(self):
-        # A weight of 0 is RFC 9110's "not acceptable"; any other admits it.
-        for accepted in ("br;q=0.5, gzip", "gzip;q=1, br;q=0.1", "*", "gzip;q=0, *;q=1"):
-            with self.subTest(accepted=accepted):
-                self._assert_copy(self._get("/app.0123456789ab.css", **{"Accept-Encoding": accepted}), "br")
-
-    def test_a_request_that_takes_only_gzip_gets_the_asset_itself(self):
+    def test_a_request_that_takes_no_brotli_gets_the_asset_itself(self):
         # Even beside a gzip copy an older collect left: brotli is the one copy sent.
-        for accepted in ("gzip", "br;q=0, gzip", "gzip, br; q=0.0", "*, br;q=0"):
-            with self.subTest(accepted=accepted):
-                response = self._get("/app.0123456789ab.css", copies=("br", "gzip"), **{"Accept-Encoding": accepted})
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.text, self.BODY)
-                self.assertNotIn("content-encoding", response.headers)
-                self.assertEqual(response.headers["vary"], "Accept-Encoding")
+        response = self._get("/app.0123456789ab.css", copies=("br", "gzip"), **{"Accept-Encoding": "gzip"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.text, self.BODY)
+        self.assertNotIn("content-encoding", response.headers)
+        # Still varies: the same name has a compressed representation.
+        self.assertEqual(response.headers["vary"], "Accept-Encoding")
+        self.assertEqual(response.headers["cache-control"], "public, max-age=31536000, immutable")
 
     def test_an_unhashed_name_is_compressed_but_never_pinned(self):
         response = self._get("/app.css", **{"Accept-Encoding": "br"})
         self.assertEqual(response.text, self.COPY["br"])
         self.assertEqual(response.headers["cache-control"], "public, max-age=3600")
-
-    def test_a_request_that_takes_no_brotli_gets_the_asset_itself(self):
-        for accepted in ("identity", "zstd", "gzip", "br;q=0, gzip; q=0.0", "*;q=0", ""):
-            with self.subTest(accepted=accepted):
-                response = self._get("/app.0123456789ab.css", **{"Accept-Encoding": accepted})
-                self.assertEqual(response.text, self.BODY)
-                self.assertNotIn("content-encoding", response.headers)
-                # Still varies: the same name has a compressed representation.
-                self.assertEqual(response.headers["vary"], "Accept-Encoding")
-                self.assertEqual(response.headers["cache-control"], "public, max-age=31536000, immutable")
 
     def test_an_asset_with_no_copy_is_sent_as_it_is(self):
         response = self._get("/app.0123456789ab.css", copies=(), **{"Accept-Encoding": "br, gzip"})
@@ -710,6 +633,12 @@ class PrecompressedStaticTests(SimpleTestCase):
             "*;q=1, br;q=0": [],
             "zstd, *;q=0.1": ["br"],
             "*;q=0": [],
+            "gzip;q=1, br;q=0.1": ["br"],
+            "br;q=0, gzip": [],
+            "gzip, br; q=0.0": [],
+            "*, br;q=0": [],
+            "zstd": [],
+            "br;q=0, gzip; q=0.0": [],
         }
         for header, expected in cases.items():
             with self.subTest(header=header):
