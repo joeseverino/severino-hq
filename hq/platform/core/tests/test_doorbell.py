@@ -6,7 +6,7 @@ import threading
 from datetime import timedelta
 from unittest import mock
 
-from django.db import connection
+from django.db import connection, transaction
 from django.test import TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
@@ -57,6 +57,24 @@ class AWriteAsksOffTheRequestThreadTests(_Estate):
         self.assertEqual(asked_here, [])
         self.assertTrue(woken.called)
         self.assertTrue(cadence.RINGS.asked)
+
+    def test_capabilities_that_commit_together_ask_once_where_no_keeper_runs(self):
+        # As a seed or a management command runs many in one transaction:
+        # each would otherwise ask pass_due, which reads the whole estate.
+        with (
+            mock.patch.object(cadence, "pass_due", return_value="") as asked,
+            self.captureOnCommitCallbacks(execute=True),
+            transaction.atomic(),
+        ):
+            for index in range(3):
+                result = execute_capability(
+                    "infrastructure.resource.create",
+                    {"key": f"example-proxy-{index}", "kind": "npm.proxy_host", "spec": dict(PROXY)},
+                    principal=cli_principal(),
+                )
+                self.assertTrue(result["ok"], result)
+
+        self.assertEqual(asked.call_count, 1)
 
 
 class AnyWriterRingsTests(TransactionTestCase):
