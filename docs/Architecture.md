@@ -1130,8 +1130,9 @@ naming none is offered nothing, so no worker takes work only another has a
 handler for. A claim may carry an `attempt` name: retried under the same
 name, as Amazon SQS's receive attempt id is, it is answered the operation it
 already leased rather than a second one. A claimed run's answer carries its
-`input` (`RunInput`), what it was asked and approved to run; a peek, and a
-claim of other work, carry none.
+`input` (`RunInput`), what it was asked and approved to run, and a claimed try
+of the logins its machines (`LoginsInput`); a peek, and a claim of other work,
+carry none.
 
 Long work keeps its lease through `renew`, which only the claimant may call and
 only before the lease runs out. A run's renewal also carries its tasks so far

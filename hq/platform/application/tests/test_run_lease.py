@@ -10,6 +10,7 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane.connection_shapes import READ_PROFILE
 from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest
 from hq.domains.control_plane.tests import bridge_client
 from hq.platform.core.audit import audited_labels
@@ -19,7 +20,7 @@ from hq.platform.core.testing import AGENT, declare
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..run_outcome import Ending, ended_as
-from .procedures import APP, DB, RESTART_KEY, RESTART_RUN, Supply, approved_run, manifest, run_payload
+from .procedures import APP, DB, EDGE, RESTART_KEY, RESTART_RUN, Supply, approved_run, manifest, run_payload
 
 WORKER = "example-worker"
 RUNS = (("automation.operation", "run"),)
@@ -241,6 +242,20 @@ class ClaimTests(LeasedRunTestCase):
 
         self.assertEqual(answer["operation"]["resource"], "example-dns")
         self.assertNotIn("input", answer)
+
+    def test_a_claimed_try_of_the_logins_carries_the_machines_it_was_asked_to_try(self):
+        from ..automation_logins import ask_logins
+        from ..security import internal_principal
+
+        # As HQ's schedule asks it.
+        asked = ask_logins(internal_principal("scheduler"), asked_in="example-job")["asked"]
+
+        claimed = bridge_client.call(
+            "claim", app=bridge_client.worker(), controller_id=WORKER, capability=["automation.operation:try-logins"]
+        )
+
+        self.assertEqual(claimed["input"]["hosts"], asked[READ_PROFILE])
+        self.assertEqual(asked[READ_PROFILE], [APP, DB, EDGE])
 
     def test_a_duplicate_report_is_refused(self):
         self.claim()

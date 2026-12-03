@@ -43,10 +43,10 @@ from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, seri
 from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
+from .resource_operations import FOLLOWED, REPLACES, Prepared, answering, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, STATED_BYTES, Ending, RunOutcome, RunStated, ended_as
-lazy from .automation_logins import record_logins
-lazy from .automation_runs import claimant, other_profiles
+lazy from .automation_logins import LoginsInput, record_logins
+lazy from .automation_runs import RunInput, claimant, other_profiles
 lazy from .automation_sources import propose
 lazy from .cadence import ask, swept
 lazy from .certificate_renewal import Certificate
@@ -205,11 +205,15 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
     verification = _verification(operation)
     if verification is not None:
         pending["verification"] = verification
-    # A run's worker learns what to run from its claim alone: the parameters
-    # and hosts it was asked and approved for. A peek leases nothing, so it
+    # A worker learns what to do from its claim alone: its declared input
+    # (the bridge's ``Pending.input``) and nothing else of the row, a run's
+    # the parameters and hosts it was asked and approved for, a try of the
+    # logins the machines it was asked to try. A peek leases nothing, so it
     # is told none of it.
-    if claimed and operation.action == OperationRequest.Action.RUN:
-        pending["input"] = {name: value for name, value in (operation.input or {}).items() if name != THEN}
+    inputs = {OperationRequest.Action.RUN: RunInput, OperationRequest.Action.TRY_LOGINS: LoginsInput}
+    if claimed and (shape := inputs.get(operation.action)) is not None:
+        named = shape.__required_keys__ | shape.__optional_keys__
+        pending["input"] = {name: value for name, value in (operation.input or {}).items() if name in named}
     return pending
 
 

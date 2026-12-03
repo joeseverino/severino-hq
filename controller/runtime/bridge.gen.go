@@ -3283,6 +3283,15 @@ type LockedAction struct {
 	Reason string       `json:"reason"`
 }
 
+// LoginsInput What a claimed try of the logins binds to, as it was asked for.
+type LoginsInput struct {
+	// Generation The generation of the playbook record it was asked on, which its report names.
+	Generation int64 `json:"generation"`
+
+	// Hosts The machines whose logins it tries, by the names the worker's logins name them.
+	Hosts []string `json:"hosts"`
+}
+
 // Material A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.
 type Material struct {
 	Domains []string `json:"domains"`
@@ -3385,18 +3394,23 @@ type PassPhases struct {
 	Sweep    int64 `json:"sweep"`
 }
 
-// Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.
+// Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what claimed work binds to.
 type Pending struct {
-	// Input What a claimed run binds to; a claim of any other work, and a peek, carry none.
-	Input         *RunInput  `json:"input,omitempty"`
-	OK            bool       `json:"ok"`
-	Operation     *Operation `json:"operation"`
-	Resource      Resource   `json:"resource,omitempty"`
-	SchemaVersion int        `json:"schema_version,omitempty"`
-	Unresolvable  string     `json:"unresolvable,omitempty"`
+	// Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+	Input         *Pending_Input `json:"input,omitempty"`
+	OK            bool           `json:"ok"`
+	Operation     *Operation     `json:"operation"`
+	Resource      Resource       `json:"resource,omitempty"`
+	SchemaVersion int            `json:"schema_version,omitempty"`
+	Unresolvable  string         `json:"unresolvable,omitempty"`
 
 	// Verification The operation's action's verification policy, when it declares one.
 	Verification *Verification `json:"verification,omitempty"`
+}
+
+// Pending_Input What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.
+type Pending_Input struct {
+	union json.RawMessage
 }
 
 // PlanPassOutput The line a plan pass prints on stdout.
@@ -4244,6 +4258,68 @@ func (a Operation) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return runtime.JSONMarshal(object)
+}
+
+// AsRunInput returns the union data inside the Pending_Input as a RunInput
+func (t Pending_Input) AsRunInput() (RunInput, error) {
+	var body RunInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRunInput overwrites any union data inside the Pending_Input as the provided RunInput
+func (t *Pending_Input) FromRunInput(v RunInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRunInput performs a merge with any union data inside the Pending_Input, using the provided RunInput
+func (t *Pending_Input) MergeRunInput(v RunInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLoginsInput returns the union data inside the Pending_Input as a LoginsInput
+func (t Pending_Input) AsLoginsInput() (LoginsInput, error) {
+	var body LoginsInput
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLoginsInput overwrites any union data inside the Pending_Input as the provided LoginsInput
+func (t *Pending_Input) FromLoginsInput(v LoginsInput) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLoginsInput performs a merge with any union data inside the Pending_Input, using the provided LoginsInput
+func (t *Pending_Input) MergeLoginsInput(v LoginsInput) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Pending_Input) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Pending_Input) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }
 
 // RequestEditorFn is the function signature for the RequestEditor callback function

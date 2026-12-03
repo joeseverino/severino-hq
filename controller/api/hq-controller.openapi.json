@@ -6008,6 +6008,29 @@
         ],
         "type": "object"
       },
+      "LoginsInput": {
+        "additionalProperties": false,
+        "description": "What a claimed try of the logins binds to, as it was asked for.",
+        "properties": {
+          "generation": {
+            "description": "The generation of the playbook record it was asked on, which its report names.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "hosts": {
+            "description": "The machines whose logins it tries, by the names the worker's logins name them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "generation",
+          "hosts"
+        ],
+        "type": "object"
+      },
       "Material": {
         "additionalProperties": false,
         "description": "A stored certificate's material, released only to the controller applying it. Its secrets cross sealed.",
@@ -6367,7 +6390,7 @@
       },
       "Pending": {
         "additionalProperties": false,
-        "description": "The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.",
+        "description": "The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what claimed work binds to.",
         "properties": {
           "ok": {
             "type": "boolean"
@@ -6398,8 +6421,15 @@
             "x-go-type-skip-optional-pointer": false
           },
           "input": {
-            "$ref": "#/components/schemas/RunInput",
-            "description": "What a claimed run binds to; a claim of any other work, and a peek, carry none.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunInput"
+              },
+              {
+                "$ref": "#/components/schemas/LoginsInput"
+              }
+            ],
+            "description": "What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none.",
             "x-go-type-skip-optional-pointer": false
           }
         },

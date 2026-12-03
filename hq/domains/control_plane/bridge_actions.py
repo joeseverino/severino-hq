@@ -28,6 +28,7 @@ from hq.domains.control_plane.glance_shapes import GlanceObservations, GlancePla
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.domains.control_plane.provider_spec import ControllerVerification
+from hq.platform.application.automation_logins import LoginsInput
 from hq.platform.application.automation_runs import RunInput
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
 from hq.platform.application.certificates import Material, material_for
@@ -421,7 +422,7 @@ type Verification = ControllerVerification
 class Pending(TypedDict, total=False):
     """The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved;
     unresolvable explains one that did not (peek only); verification is the action's declared verification policy,
-    when it has one; input is what a claimed run binds to.
+    when it has one; input is what claimed work binds to.
     """
 
     ok: Required[bool]
@@ -431,8 +432,8 @@ class Pending(TypedDict, total=False):
     unresolvable: str
     verification: Annotated[Verification, POINTER]
     """The operation's action's verification policy, when it declares one."""
-    input: Annotated[RunInput, POINTER]
-    """What a claimed run binds to; a claim of any other work, and a peek, carry none."""
+    input: Annotated[RunInput | LoginsInput, POINTER]
+    """What a claimed run or try of the logins binds to; a claim of any other work, and a peek, carry none."""
 
 
 class Renewal(BaseModel):
