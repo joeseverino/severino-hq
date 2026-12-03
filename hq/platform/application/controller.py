@@ -11,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
-from pydantic import ConfigDict, Field, WithJsonSchema
+from pydantic import ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from pydantic.json_schema import SkipJsonSchema
 lazy from django.conf import settings
@@ -19,6 +19,7 @@ lazy from django.conf import settings
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
 from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.observations.automation import AutomationLoginRecord
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
 from hq.domains.control_plane.providers import (
     LOGGING_IN,
@@ -77,13 +78,7 @@ class ControllerReport:
     """What a run's playbook stated beside its result; an operation other than a run reports none."""
     outcome: Annotated[RunOutcome | SkipJsonSchema[None], POINTER] = None
     """How a run ended; HQ refuses a run's report without one, and any other operation's with one."""
-    # Each record is held to its kind's declaration by the writer that keeps it.
-    logins: Annotated[
-        list[dict[str, Any]] | SkipJsonSchema[None],
-        WithJsonSchema(
-            {"type": "array", "maxItems": 1000, "items": {"$ref": "#/components/schemas/AutomationLoginRecord"}}
-        ),
-    ] = None
+    logins: Annotated[list[AutomationLoginRecord], Field(max_length=1000)] | SkipJsonSchema[None] = None
     """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
     other than a try reports none.
     """
@@ -791,7 +786,7 @@ def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dic
     """Store what a try of the logins found, as the reading of them, and record how it ended."""
 
     if report.logins is not None:
-        record_logins(operation, report.logins)
+        record_logins(operation, [login.model_dump(mode="json", exclude_unset=True) for login in report.logins])
     _finish(operation, report, {"message": report.message, "conditions": report.conditions})
     return {"ok": True, "operation": serialize_operation(operation)}
 
