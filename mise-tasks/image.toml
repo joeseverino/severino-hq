@@ -1,5 +1,7 @@
 # The build job's steps: image:build (mise-tasks/image/), then each
-# image:verify:* check, which `mise run build` runs in turn.
+# image:verify:* check, which `mise run build` runs at once under its own
+# heavy turn. The drills that install HQ's units on this machine's systemd
+# (host-boot, playbook) also take the lock `host`, so they take turns there.
 # IMAGE names the image under test; the pipeline passes the one it built.
 
 ["image:verify:healthy"]
@@ -14,6 +16,7 @@ run = 'tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"'
 description = "It boots under its unit: waits for its environment, survives a crash and a reboot, and a release that cannot serve rolls back, schema and all"
 hide = true
 extends = "heavy"
+lock = ["gate", "heavy", "host"]
 depends = ["image:build"]
 depends_post = ["image:docker stop"]
 run = 'tools/pipeline/host-boot-drill.sh "${IMAGE:-severino-hq:ci-local}"'

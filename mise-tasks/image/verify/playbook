@@ -1,6 +1,6 @@
 #!/bin/sh
 #MISE description="Its host playbook passes its Molecule scenarios on this machine's systemd (deploy/ansible/molecule): a fresh host set up, set up again to no change, set up as a deploy does and checked clean; and the host of the release production runs upgraded, checked before the apply, set up to no change on a second apply, with what that release shipped and this one does not retired"
-#MISE lock=["gate", "heavy"]
+#MISE lock=["gate", "heavy", "host"]
 #MISE timeout="30m"
 #MISE hide=true
 #MISE depends=["image:build --runner-tag severino-hq-runner:ci-local"]
