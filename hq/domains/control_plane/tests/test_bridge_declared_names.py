@@ -7,8 +7,8 @@ from typing import Any
 from django.test import TestCase
 
 from hq.domains.control_plane import bridge_application
-from hq.domains.control_plane.bridge_actions import ACTIONS
-from hq.domains.control_plane.bridge_contract import contract, operations
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
+from hq.domains.control_plane.bridge_contract import contract
 from hq.domains.control_plane.observations import OBSERVATIONS
 
 from . import bridge_client
@@ -40,7 +40,7 @@ def _recording(ran: list[tuple[str, Any]]):
 
 
 def _send(action: str, payload: Any, ran: list[tuple[str, Any]]):
-    names = {parameter.name for parameter in operations()[action].parameters}
+    names = set(DECLARED[action].query.parameters())
     query = {name: value for name, value in (("controller-id", "example"), ("operation", "1")) if name in names}
     return bridge_client.request(f"/{action}", query=query, body=json.dumps(payload).encode(), app=_recording(ran))
 
@@ -50,7 +50,7 @@ class DeclaredNameTests(TestCase):
         kinds = _kinds()
         self.assertTrue(kinds)
         inventory = {kind: {"ok": True, "records": []} for kind in sorted(kinds)}
-        self.assertIsNone(operations()["inventory"].violation(inventory))
+        self.assertIsNone(DECLARED["inventory"].refusal(inventory))
         ran: list[tuple[str, Any]] = []
         answer = _send("inventory", inventory, ran)
         self.assertEqual(answer.status, 200, answer.body)
@@ -63,7 +63,7 @@ class DeclaredNameTests(TestCase):
         self.assertTrue(names)
         status = dict.fromkeys(sorted(names), "example")
         report = {"success": True, "observed_generation": 1, "status": status, "conditions": [], "message": ""}
-        self.assertIsNone(operations()["report"].violation(report))
+        self.assertIsNone(DECLARED["report"].refusal(report))
         ran: list[tuple[str, Any]] = []
         answer = _send("report", report, ran)
         self.assertEqual(answer.status, 200, answer.body)

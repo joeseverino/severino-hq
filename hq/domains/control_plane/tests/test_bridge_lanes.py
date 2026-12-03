@@ -11,8 +11,7 @@ from typing import Any
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.bridge_actions import WORKER_WORK
-from hq.domains.control_plane.bridge_contract import operations
+from hq.domains.control_plane.bridge_actions import DECLARED, WORKER_WORK
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
 from hq.platform.core.testing import declare
@@ -64,7 +63,7 @@ class LaneTestCase(TestCase):
 
 class WorkerSocketTests(LaneTestCase):
     def test_it_serves_no_action_but_the_workers_own(self):
-        for action in sorted(set(operations()) - WORKER):
+        for action in sorted(set(DECLARED) - WORKER):
             with self.subTest(action=action):
                 answer = bridge_client.request(f"/{action}", query={"controller-id": HOST}, app=bridge_client.worker())
                 self.assertEqual(answer.status, 404, answer.body)
@@ -118,7 +117,7 @@ class WorkerSocketTests(LaneTestCase):
 
 class EventsSocketTests(LaneTestCase):
     def test_it_serves_no_action_but_the_events(self):
-        for action in sorted(set(operations()) - {"events"}):
+        for action in sorted(set(DECLARED) - {"events"}):
             with self.subTest(action=action):
                 answer = bridge_client.request(f"/{action}", query={"controller-id": HOST}, app=bridge_client.events())
                 self.assertEqual(answer.status, 404, answer.body)

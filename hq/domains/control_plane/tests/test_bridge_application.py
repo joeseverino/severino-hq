@@ -4,13 +4,13 @@ import json
 from dataclasses import replace
 from unittest.mock import patch
 
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import Resolver404, resolve
 from jsonschema import Draft202012Validator
 
 from hq.domains.control_plane import bridge_application
-from hq.domains.control_plane.bridge_actions import ACTIONS, Action
-from hq.domains.control_plane.bridge_contract import contract, max_body_bytes, operations
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
+from hq.domains.control_plane.bridge_contract import contract, max_body_bytes
 
 from . import bridge_client
 
@@ -53,11 +53,11 @@ class RefusalTests(TestCase):
         self.refused(400, "resource is required", "/export")
 
     def test_a_parameter_the_action_does_not_take(self):
-        self.refused(400, "registry takes no force", "/registry", query={"force": "1"})
-        self.refused(400, "peek takes no controller-id", "/peek", query={"controller-id": "x"})
+        self.refused(400, "force is not a known field", "/registry", query={"force": "1"})
+        self.refused(400, "controller-id is not a known field", "/peek", query={"controller-id": "x"})
 
     def test_a_parameter_given_twice(self):
-        self.refused(400, "given more than once", "/schedule", query={"controller-id": ["a", "b"]})
+        self.refused(400, "controller-id must be one text", "/schedule", query={"controller-id": ["a", "b"]})
 
     def test_a_lease_outside_the_contracts_range(self):
         for lease in ("29", "3601", "-1", "soon", "1.5"):
@@ -292,50 +292,6 @@ class PayloadContractTests(TestCase):
         self.assertEqual(len(ProviderInventory.objects.get(kind="adguard.rewrite").records), 1)
         self.assertEqual(RumDaily.objects.get().pageviews, 3)
 
-    def test_every_payload_an_action_takes_is_held_to_a_schema(self):
-        for name, operation in operations().items():
-            with self.subTest(action=name):
-                declared = "requestBody" in contract()["paths"][f"/{name}"]["post"]
-                self.assertEqual(operation.takes_body, declared)
-                self.assertEqual(operation.violation(object()) is not None, declared)
-
-
-class ContractBindingTests(SimpleTestCase):
-    def test_the_routes_are_the_contracts_paths(self):
-        routes = [
-            route
-            for app in (
-                bridge_application.application,
-                bridge_application.worker_application,
-                bridge_application.events_application,
-            )
-            for route in app.application.routes
-        ]
-        self.assertEqual({route.path for route in routes}, set(contract()["paths"]))
-        for route in routes:
-            self.assertEqual(route.methods, {"POST"})
-
-    def test_actions_and_paths_that_differ_stop_the_import(self):
-        extra = (
-            *ACTIONS,
-            Action("undeclared", "The controller asked for something undeclared", lambda parameters, payload: None),
-        )
-        for actions in (extra, (*ACTIONS, ACTIONS[0])):
-            with (
-                self.subTest(count=len(actions)),
-                self.assertRaisesMessage(RuntimeError, "differ"),
-            ):
-                bridge_application.bridge(actions)
-
-    def test_every_parameter_is_a_kind_the_application_parses(self):
-        for operation in operations().values():
-            for parameter in operation.parameters:
-                with self.subTest(action=operation.name, parameter=parameter.name):
-                    if parameter.repeated:
-                        self.assertEqual(parameter.schema["items"], {"type": "string"})
-                    else:
-                        self.assertIn(parameter.schema["type"], {"string", "integer"})
-
 
 class ReachabilityTests(TestCase):
     """The bridge answers on its Unix socket and nowhere else; the web answers no bridge action."""
@@ -344,7 +300,7 @@ class ReachabilityTests(TestCase):
         ran = []
         app = recording(ran)
         for server in (("127.0.0.1", 8000), ("0.0.0.0", 8000), ("::1", 8000), None):
-            for action in operations():
+            for action in DECLARED:
                 with self.subTest(server=server, action=action):
                     answer = bridge_client.request(f"/{action}", query={"controller-id": "x"}, server=server, app=app)
                     self.assertEqual(answer.status, 403)
@@ -352,11 +308,11 @@ class ReachabilityTests(TestCase):
         self.assertEqual(ran, [])
 
     def test_the_web_application_serves_no_bridge_action(self):
-        for action, operation in operations().items():
+        for action, operation in DECLARED.items():
             with self.subTest(action=action):
                 response = self.client.post(
                     f"/{action}?controller-id=x&resource=x&operation=1",
-                    data=b"[]" if operation.takes_body else b"",
+                    data=b"[]" if (operation.body is not None) else b"",
                     content_type="application/json",
                 )
                 self.assertNotEqual(response.status_code, 200)
@@ -365,7 +321,7 @@ class ReachabilityTests(TestCase):
     def test_no_web_route_is_a_bridge_action(self):
         from hq.config.asgi import application as web
 
-        for action in operations():
+        for action in DECLARED:
             with self.subTest(action=action), self.assertRaises(Resolver404):
                 resolve(f"/{action}")
         mounted = [getattr(route, "app", None) for route in web.routes]

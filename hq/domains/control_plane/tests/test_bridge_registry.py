@@ -54,7 +54,7 @@ class JoinTests(SimpleTestCase):
 
     def test_a_reference_to_nothing_is_refused(self):
         with self.assertRaisesMessage(ValueError, "nothing declares"):
-            bridge_contract.joined(_base(), {})
+            bridge_contract.joined({**_base(), "paths": {}}, {})
 
     def test_two_declarations_under_one_name_are_refused(self):
         with (

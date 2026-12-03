@@ -9,11 +9,15 @@ against that and calls the function with the result, so an action never reads
 a request itself.
 """
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, final
+from functools import cache
+from typing import Annotated, Any, final
 
 from django.core.exceptions import ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError as PydanticError
+from pydantic.fields import FieldInfo
 
 from hq.domains.analytics.services import analytics_plan, record_analytics
 from hq.domains.control_plane.connection_shapes import READ_PROFILE
@@ -21,6 +25,7 @@ from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND, SOURCE_KIND
 from hq.platform.application.cadence import note_automation, note_controller, pass_due
 from hq.platform.application.certificates import material_for
+from hq.platform.application.contracts import DOTTED_NAME
 from hq.platform.application.controller import (
     ControllerReport,
     claim_next_operation,
@@ -33,7 +38,9 @@ from hq.platform.application.controller import (
 )
 from hq.platform.application.glance_refresh import dashboard_refresh_plan, record_dashboard_observations
 from hq.platform.application.inbound import apply_events
+from hq.platform.application.inbound_events import InboundBatch
 from hq.platform.application.infrastructure import controller_contract
+from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.inventory import record_connections, record_step_failures
 from hq.platform.application.outbound_work import run_for_host
 from hq.platform.application.record_errors import CertificateError
@@ -42,9 +49,90 @@ from hq.platform.application.sealing import Sealed, sealer
 from hq.platform.application.security import Principal, internal_principal
 from hq.platform.application.sweep import record_sweep
 from hq.platform.application.sweep_verdict import begin
+from hq.platform.application.work_runs import RunProgress
+lazy from hq.domains.control_plane.bridge_contract import violation
 
 Parameters = Mapping[str, Any]
 Run = Callable[[Parameters, Any], Any]
+
+# How long a claim leases its work when the controller names no length.
+LEASE_SECONDS = 300
+type LeaseSeconds = Annotated[
+    int,
+    Field(
+        ge=30,
+        le=3600,
+        description="How long a claimed operation is leased, in seconds. The controller "
+        "sends the default; HQ applies it when none is sent.",
+        json_schema_extra={"default": LEASE_SECONDS},
+    ),
+]
+
+
+@cache
+def _adapter(message: Any) -> TypeAdapter[Any]:
+    return TypeAdapter(message)
+
+
+class Query(BaseModel):
+    """An action's query parameters, each member one parameter by its alias."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @classmethod
+    def parameters(cls) -> dict[str, FieldInfo]:
+        """Each member by the name the query gives it."""
+
+        return {field.alias or name: field for name, field in cls.model_fields.items()}
+
+
+class Reporting(Query):
+    controller_id: str = Field(alias="controller-id", description="The reporting controller.")
+
+
+class Operating(Reporting):
+    operation: str = Field(description="Operation id.")
+
+
+class Renewing(Operating):
+    lease_seconds: LeaseSeconds = Field(
+        LEASE_SECONDS, alias="lease-seconds", description="Lease length in seconds, from now."
+    )
+
+
+class Capable(Query):
+    capability: list[str] = Field([], description="A kind:action the controller can perform.")
+
+
+class Claiming(Reporting):
+    lease_seconds: LeaseSeconds = Field(LEASE_SECONDS, alias="lease-seconds", description="Lease length in seconds.")
+    capability: list[str] = Field([], description="A kind:action the controller can perform.")
+    profile: str = Field(
+        "",
+        max_length=160,
+        pattern=DOTTED_NAME.pattern,
+        description="The privilege profile of the logins the claiming automation worker holds, the read "
+        "profile when it names none: it is offered that profile's playbook runs alone.",
+    )
+    attempt: str = Field(
+        "",
+        max_length=64,
+        description="The claimant's name for this claim. A claim retried with the same name is "
+        "answered the operation it already leased.",
+    )
+
+
+class Profiles(Query):
+    profile: list[str] = Field([], description="A privilege profile the host runs a playbook worker for.")
+
+
+class Resource(Query):
+    resource: str = Field(description="Managed resource key.")
+
+
+class Job(Query):
+    name: str = Field(description="The scheduled work, as HQ declares it.")
+
 
 # Who a controller's report is recorded under, in the audit trail.
 CONTROLLER = "controller"
@@ -276,49 +364,219 @@ def _report(lane: Lane) -> Run:
 
 @dataclass(frozen=True, slots=True)
 class Action:
-    """One thing the controller may ask, and what a person calls its asking:
-    the title of every audit row written while it runs (``audit_words.title_of``)."""
+    """One thing the controller may ask: its path, what it takes and answers,
+    and what a person calls its asking, the title of every audit row written
+    while it runs (``audit_words.title_of``). The contract's paths are emitted
+    from these (``bridge_registry.paths``).
+
+    A message is a type, or the name of a component ``bridge_base.json``
+    still writes, or a list of one such name for an array of it.
+    """
 
     name: str
     title: str
     run: Run
+    summary: str
+    answer: Any
+    query: type[Query] = Query
+    body: Any = None
+
+    def refusal(self, payload: Any) -> str | None:
+        """Why ``payload`` is not this action's, in words; None when it is."""
+
+        if isinstance(self.body, (str, list)):
+            return violation(self.name, payload)
+        try:
+            _adapter(self.body).validate_json(json.dumps(payload), strict=True)
+        except PydanticError as exc:
+            return pydantic_refusal(f"The {self.name} payload", exc.errors()).message
+        return None
 
 
 def _queue(lane: Lane) -> tuple[Action, ...]:
     """The three actions that lease queued work and end it, held to ``lane``."""
 
     return (
-        Action("claim", "The controller took the next queued work", _claim(lane)),
-        Action("renew", "A worker said how far it is on queued work", _renew(lane)),
-        Action("report", "The controller said how queued work ended", _report(lane)),
+        Action(
+            "claim",
+            "The controller took the next queued work",
+            _claim(lane),
+            "Lease the next compatible operation.",
+            "Pending",
+            Claiming,
+        ),
+        Action(
+            "renew",
+            "A worker said how far it is on queued work",
+            _renew(lane),
+            "Extend a claimed operation's lease, say whether to go on, and hold a run's tasks so far.",
+            "Renewal",
+            Renewing,
+            RunProgress,
+        ),
+        Action(
+            "report",
+            "The controller said how queued work ended",
+            _report(lane),
+            "Report an operation's result.",
+            "Acknowledgement",
+            Operating,
+            "ControllerReport",
+        ),
     )
 
 
 # The controller's socket: the whole contract.
 ACTIONS: tuple[Action, ...] = (
     *_queue(CONTROLLER_LANE),
-    Action("peek", "The controller looked for queued work", _peek),
-    Action("export", "The controller read what a record declares", _export),
-    Action("schedule", "The controller queued the automatic work", _schedule),
-    Action("material", "The controller fetched a certificate's key", _material),
-    Action(READINGS_ACTION, "The controller read what exists", _sweep),
-    Action("connections", "The controller said what it can reach", _connections),
-    Action("steps", "The controller said what it could not finish", _steps),
-    Action("analytics", "The controller sent site analytics", _analytics),
-    Action("analytics-plan", "The controller asked which analytics to read", _analytics_plan),
-    Action("sweep-due", "The controller asked which readings are due", _sweep_due),
-    Action("pass-due", "The controller's host asked whether a pass is due", _pass_due),
-    Action("glance-plan", "The controller asked which panels to refresh", _glance_plan),
-    Action("glance", "The controller refreshed the dashboard", _glance),
-    Action("registry", "The controller read what each provider declares", _registry),
-    Action("job", "The controller ran scheduled work", _job),
+    Action(
+        "peek",
+        "The controller looked for queued work",
+        _peek,
+        "Read the next compatible operation without leasing it.",
+        "Pending",
+        Capable,
+    ),
+    Action(
+        "export",
+        "The controller read what a record declares",
+        _export,
+        "The contract for one resource.",
+        "Contract",
+        Resource,
+    ),
+    Action(
+        "schedule",
+        "The controller queued the automatic work",
+        _schedule,
+        "Queue the operations the contracts call for.",
+        "Acknowledgement",
+        Reporting,
+    ),
+    Action(
+        "material",
+        "The controller fetched a certificate's key",
+        _material,
+        "Certificate material for one resource, its key sealed.",
+        "Material",
+        Resource,
+    ),
+    Action(
+        READINGS_ACTION,
+        "The controller read what exists",
+        _sweep,
+        "Record one sweep.",
+        "Acknowledgement",
+        Reporting,
+        "Inventory",
+    ),
+    Action(
+        "connections",
+        "The controller said what it can reach",
+        _connections,
+        "Record the connections this controller carries.",
+        "Acknowledgement",
+        Reporting,
+        ["ConnectionRecord"],
+    ),
+    Action(
+        "steps",
+        "The controller said what it could not finish",
+        _steps,
+        "Record the work one pass could not finish.",
+        "Acknowledgement",
+        Reporting,
+        ["StepFailure"],
+    ),
+    Action(
+        "analytics",
+        "The controller sent site analytics",
+        _analytics,
+        "Record site analytics.",
+        "Acknowledgement",
+        Reporting,
+        "AnalyticsReadings",
+    ),
+    Action(
+        "analytics-plan",
+        "The controller asked which analytics to read",
+        _analytics_plan,
+        "The window to read for each site.",
+        "AnalyticsPlan",
+        body=["AnalyticsSiteIdentity"],
+    ),
+    Action(
+        "sweep-due",
+        "The controller asked which readings are due",
+        _sweep_due,
+        "Whether to sweep now, and why.",
+        "SweepVerdict",
+        Reporting,
+    ),
+    Action(
+        "pass-due",
+        "The controller's host asked whether a pass is due",
+        _pass_due,
+        "Say whether a controller pass would find anything to do now, and why.",
+        "PassDue",
+    ),
+    Action(
+        "glance-plan",
+        "The controller asked which panels to refresh",
+        _glance_plan,
+        "The dashboard panels to refresh.",
+        "GlancePlan",
+        Reporting,
+    ),
+    Action(
+        "glance",
+        "The controller refreshed the dashboard",
+        _glance,
+        "Record dashboard observations.",
+        "Acknowledgement",
+        Reporting,
+        "GlanceObservations",
+    ),
+    Action(
+        "registry",
+        "The controller read what each provider declares",
+        _registry,
+        "The provider declarations the controller acts on.",
+        "ControllerRegistry",
+    ),
+    Action(
+        "job",
+        "The controller ran scheduled work",
+        _job,
+        "Do one piece of scheduled work to its end, as a job.",
+        "JobOutcome",
+        Job,
+    ),
 )
 # HQ's playbook worker's socket: its claim, renewal and report, and the host's
 # ask of which profiles' workers to start, and nothing else.
 WORKER_ACTIONS: tuple[Action, ...] = (
     *_queue(WORKER_LANE),
-    Action("waiting", "The automation host asked which workers have work", _waiting),
+    Action(
+        "waiting",
+        "The automation host asked which workers have work",
+        _waiting,
+        "Name which of the host's worker profiles have queued work their claim would take.",
+        "Waiting",
+        Profiles,
+    ),
 )
 # The socket the listener and the Docker watcher tell HQ of events on, and
 # nothing else: what either can ask is that HQ read again.
-EVENTS_ACTIONS: tuple[Action, ...] = (Action("events", "The listener said what happened outside", _events),)
+EVENTS_ACTIONS: tuple[Action, ...] = (
+    Action(
+        "events",
+        "The listener said what happened outside",
+        _events,
+        "Record the events a source reports, and ask for the readings they make due.",
+        "Acknowledgement",
+        body=InboundBatch,
+    ),
+)
+# Every action by name, whichever sockets serve it.
+DECLARED = {action.name: action for action in (*ACTIONS, *WORKER_ACTIONS, *EVENTS_ACTIONS)}

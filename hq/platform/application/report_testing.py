@@ -11,8 +11,7 @@ the bridge's own action, which hands the writer its ``Admitted``.
 
 from typing import Any
 
-from hq.domains.control_plane.bridge_actions import ACTIONS
-from hq.domains.control_plane.bridge_contract import operations
+from hq.domains.control_plane.bridge_actions import ACTIONS, DECLARED
 
 _QUIET_CONNECTION = {
     "provider": "",
@@ -42,7 +41,7 @@ def report_connections(connections: list[dict[str, Any]], *, controller_id: str 
     """Record ``connections`` as one controller's report."""
 
     report = [connection_record(**connection) for connection in connections]
-    problem = operations()["connections"].violation(report)
+    problem = DECLARED["connections"].refusal(report)
     if problem is not None:
         raise AssertionError(problem)
     return bridged("connections", report, controller_id=controller_id)

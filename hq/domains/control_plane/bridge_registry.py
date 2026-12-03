@@ -9,7 +9,7 @@ the bridge's own messages.
 import re
 from collections.abc import Collection, Iterable, Mapping
 from types import GenericAlias
-from typing import Any
+from typing import Any, get_args, get_origin
 
 from django.utils.text import capfirst
 from pydantic import BaseModel, ConfigDict, Field, create_model
@@ -309,6 +309,62 @@ def schemas() -> dict[str, dict[str, Any]]:
                 raise ValueError(f"Two declarations emit the bridge schema {name!r}.")
             found[name] = schema
     return dict(sorted(found.items()))
+
+
+# ---------------------------------------------------------------------- paths
+
+# What every action answers when HQ refuses or fails it.
+_REFUSED = {
+    "description": "The action was refused or failed.",
+    "content": {"application/problem+json": {"schema": {"$ref": REFERENCE + "Problem"}}},
+}
+
+
+def _message(message: Any) -> dict[str, Any]:
+    """A message as a path states it: its component, or an array of one."""
+
+    if get_origin(message) is list or isinstance(message, list):
+        return {"type": "array", "items": _message((get_args(message) or message)[0])}
+    return {"$ref": REFERENCE + (message if isinstance(message, str) else message.__name__)}
+
+
+def _json(message: Any) -> dict[str, Any]:
+    return {"content": {"application/json": {"schema": _message(message)}}}
+
+
+def _parameters(query: type[BaseModel], defined: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each member of ``query`` as a query parameter, adding the types they refer to to ``defined``."""
+
+    raw = json_schema(query, ref_template=REFERENCE + "{model}")
+    defined |= {name: _clean(definition, {}) for name, definition in raw.pop("$defs", {}).items()}
+    parameters = []
+    for name, member in raw["properties"].items():
+        # A default is the component's or HQ's, never the caller's to send.
+        schema = {key: value for key, value in _clean(member, {}).items() if key not in ("description", "default")}
+        required = name in raw.get("required", ())
+        parameters.append(
+            {"name": name, "in": "query", "required": required, "description": member["description"], "schema": schema}
+        )
+    return parameters
+
+
+def paths(actions: Iterable[Any]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """The contract's paths, one POST per action, and the components their parameters refer to."""
+
+    found: dict[str, Any] = {}
+    defined: dict[str, dict[str, Any]] = {}
+    for action in sorted(actions, key=lambda action: action.name):
+        operation: dict[str, Any] = {"operationId": action.name, "summary": action.summary}
+        if action.query.model_fields:
+            operation["parameters"] = _parameters(action.query, defined)
+        if action.body is not None:
+            operation["requestBody"] = {"required": True, **_json(action.body)}
+        operation["responses"] = {
+            "200": {"description": "The action's answer.", **_json(action.answer)},
+            "default": _REFUSED,
+        }
+        found[f"/{action.name}"] = {"post": operation}
+    return found, defined
 
 
 # ---------------------------------------------------------------- connections

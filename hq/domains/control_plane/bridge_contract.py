@@ -10,7 +10,6 @@ schemas from it: docs/Architecture.md#the-controller.
 
 import json
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -25,7 +24,8 @@ from referencing.jsonschema import DRAFT202012
 
 from hq.platform.application.ui import ended
 
-lazy from .bridge_registry import connections_document, schemas
+lazy from .bridge_actions import DECLARED
+lazy from .bridge_registry import connections_document, paths, schemas
 lazy from .connection_shapes import renderer_registry
 lazy from .observations.contract import member_names, schema_nodes
 
@@ -74,7 +74,8 @@ def joined(base: dict[str, Any], declared: dict[str, dict[str, Any]]) -> dict[st
 def contract() -> dict[str, Any]:
     with BASE_PATH.open(encoding="utf-8") as source:
         base: dict[str, Any] = json.load(source)
-    return joined(base, schemas())
+    found, defined = paths(DECLARED.values())
+    return joined({**base, "paths": found}, {**schemas(), **defined})
 
 
 def render(document: dict[str, Any]) -> str:
@@ -109,19 +110,6 @@ def limit(schema: str, *path: str | int) -> int:
     return node
 
 
-@dataclass(frozen=True, slots=True)
-class Parameter:
-    """One query parameter of a bridge action, as the contract states it."""
-
-    name: str
-    required: bool
-    schema: dict[str, Any]
-
-    @property
-    def repeated(self) -> bool:
-        return self.schema.get("type") == "array"
-
-
 # What a violation says, by the keyword that failed. The rejected value is
 # never repeated: a report carries what a provider holds.
 _REASONS = {
@@ -137,30 +125,17 @@ _REASONS = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class Operation:
-    """One bridge action: its path, its query parameters, and the payload it takes."""
+def violation(action: str, payload: Any) -> str | None:
+    """Where ``payload`` first departs from the schema of ``action``'s
+    payload, or None when it conforms.
 
-    name: str
-    parameters: tuple[Parameter, ...]
-    # The validator of the request body's schema; None when the action takes none.
-    body: Any = None
+    Named by its JSON Pointer into the payload, so the sender can find the
+    member; the whole payload is refused, as the controller refuses an answer
+    it cannot decode.
+    """
 
-    @property
-    def takes_body(self) -> bool:
-        return self.body is not None
-
-    def violation(self, payload: Any) -> str | None:
-        """Where ``payload`` first departs from the contract, or None when it conforms.
-
-        Named by its JSON Pointer into the payload, so the sender can find the
-        member; the whole payload is refused, as the controller refuses an
-        answer it cannot decode.
-        """
-
-        if self.body is None:
-            return None
-        return _violation(self.body, f"{self.name} payload", payload)
+    pointer = f"{CONTRACT_URI}#/paths/~1{action}/post/requestBody/content/application~1json/schema"
+    return _violation(Draft202012Validator({"$ref": pointer}, registry=_registry()), f"{action} payload", payload)
 
 
 def _violation(validator: Any, subject: str, value: Any) -> str | None:
@@ -206,54 +181,6 @@ def _registry() -> Registry:
     return registry
 
 
-def _body_validator(path: str, operation: dict[str, Any]) -> Any:
-    """The validator of one operation's JSON request body; None when it has none."""
-
-    if "requestBody" not in operation:
-        return None
-    body = operation["requestBody"]
-    if not body.get("required") or set(body["content"]) != {"application/json"}:
-        raise ValueError(f"the bridge contract's {path} payload is not one required JSON body")
-    schema = body["content"]["application/json"]["schema"]
-    Draft202012Validator.check_schema(schema)
-    escaped = path.replace("~", "~0").replace("/", "~1")
-    pointer = f"{CONTRACT_URI}#/paths/{escaped}/post/requestBody/content/application~1json/schema"
-    return Draft202012Validator({"$ref": pointer}, registry=_registry())
-
-
-def _resolved(schema: dict[str, Any]) -> dict[str, Any]:
-    """A parameter's schema, following a reference to a component schema."""
-
-    reference = schema.get("$ref")
-    if reference is None:
-        return schema
-    prefix = "#/components/schemas/"
-    if not reference.startswith(prefix):
-        raise ValueError(f"the bridge contract references {reference}, which is not a component schema")
-    resolved: dict[str, Any] = contract()["components"]["schemas"][reference.removeprefix(prefix)]
-    return resolved
-
-
-@cache
-def operations() -> dict[str, Operation]:
-    """Every bridge action the contract declares, by name."""
-
-    found: dict[str, Operation] = {}
-    for path, item in contract()["paths"].items():
-        if set(item) != {"post"}:
-            raise ValueError(f"the bridge contract's {path} is not one POST operation")
-        operation = item["post"]
-        parameters = tuple(
-            Parameter(entry["name"], bool(entry.get("required")), _resolved(entry["schema"]))
-            for entry in operation.get("parameters", ())
-        )
-        if any(entry["in"] != "query" for entry in operation.get("parameters", ())):
-            raise ValueError(f"the bridge contract's {path} takes a parameter outside the query")
-        name = path.removeprefix("/")
-        found[name] = Operation(name, parameters, _body_validator(path, operation))
-    return found
-
-
 @cache
 def declared_names() -> frozenset[str]:
     """Every name the contract gives a member or a key: its properties, its
@@ -267,7 +194,9 @@ def declared_names() -> frozenset[str]:
     schemas = contract()["components"]["schemas"]
     keys = ("ResourceKind", "SweptKind", "ReadingPartName")
     kinds = (kind for name in keys for kind in schemas[name]["enum"])
-    parameters = (parameter.name for operation in operations().values() for parameter in operation.parameters)
+    parameters = (
+        parameter["name"] for item in contract()["paths"].values() for parameter in item["post"].get("parameters", ())
+    )
     return frozenset((*member_names(schemas), *kinds, *parameters))
 
 

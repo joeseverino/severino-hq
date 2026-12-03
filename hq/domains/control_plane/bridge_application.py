@@ -1,8 +1,7 @@
 """The controller bridge as an ASGI application: the contract's actions over HTTP.
 
-Built from the contract (``bridge_contract.operations``: paths, parameters,
-bodies) and ``ACTIONS`` (what each does); import fails if they name different
-actions. It has no login, session or CSRF check, because reaching its private
+Built from ``ACTIONS``, each declaring its path, its query and its payload, as
+the contract's paths are emitted from them. It has no login, session or CSRF check, because reaching its private
 Unix socket is the authorization: docs/Architecture.md#the-controller.
 """
 
@@ -10,7 +9,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
-from typing import Any
+from typing import Any, get_origin
 
 from asgiref.sync import sync_to_async
 from pydantic import ValidationError
@@ -22,18 +21,12 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hq.domains.control_plane.bridge_actions import ACTIONS, CONTROLLER, EVENTS_ACTIONS, WORKER_ACTIONS, Action
-from hq.domains.control_plane.bridge_contract import (
-    Operation,
-    Parameter,
-    declared_names,
-    max_body_bytes,
-    operations,
-)
+from hq.domains.control_plane.bridge_contract import declared_names, max_body_bytes
 from hq.domains.control_plane.secret_shapes import struck
 from hq.platform.application import refused_reports
 from hq.platform.application.input_errors import pydantic_refusal
 from hq.platform.application.security import CONTROLLER_INTERFACE
-from hq.platform.core import bindings
+from hq.platform.core import bindings, strict_json
 from hq.platform.core.outside_requests import thread_of_its_own
 
 logger = logging.getLogger("severino.bridge")
@@ -57,44 +50,20 @@ def problem(status: HTTPStatus, detail: str) -> Response:
     return Response(json.dumps(body), status_code=int(status), media_type=PROBLEM)
 
 
-def _integer(parameter: Parameter, raw: str) -> int:
+def parameters_of(action: Action, request: Request) -> dict[str, Any]:
+    """The request's query as the action's ``query`` declares it; anything else is refused."""
+
+    given = {name: request.query_params.getlist(name) for name in request.query_params}
+    repeated = {name for name, field in action.query.parameters().items() if get_origin(field.annotation) is list}
     try:
-        value = int(raw)
-    except ValueError as exc:
-        raise Refused(HTTPStatus.BAD_REQUEST, f"{parameter.name} must be an integer.") from exc
-    low, high = parameter.schema.get("minimum"), parameter.schema.get("maximum")
-    if (low is not None and value < low) or (high is not None and value > high):
-        raise Refused(HTTPStatus.BAD_REQUEST, f"{parameter.name} must be between {low} and {high}.")
-    return value
-
-
-def _one(parameter: Parameter, values: list[str]) -> Any:
-    if len(values) > 1:
-        raise Refused(HTTPStatus.BAD_REQUEST, f"{parameter.name} is given more than once.")
-    if not values:
-        if parameter.required:
-            raise Refused(HTTPStatus.BAD_REQUEST, f"{parameter.name} is required.")
-        return parameter.schema.get("default")
-    if parameter.schema.get("type") == "integer":
-        return _integer(parameter, values[0])
-    return values[0]
-
-
-def parameters_of(operation: Operation, request: Request) -> dict[str, Any]:
-    """The request's query as the contract declares it; anything else is refused."""
-
-    declared = {parameter.name for parameter in operation.parameters}
-    unknown = sorted(set(request.query_params.keys()) - declared)
-    if unknown:
-        raise Refused(HTTPStatus.BAD_REQUEST, f"{operation.name} takes no {unknown[0]}.")
-    return {
-        parameter.name: (
-            request.query_params.getlist(parameter.name)
-            if parameter.repeated
-            else _one(parameter, request.query_params.getlist(parameter.name))
+        parsed = action.query.model_validate(
+            {name: values if name in repeated or len(values) > 1 else values[0] for name, values in given.items()}
         )
-        for parameter in operation.parameters
-    }
+    except ValidationError as exc:
+        raise Refused(
+            HTTPStatus.BAD_REQUEST, pydantic_refusal(f"The {action.name} query", exc.errors()).message
+        ) from exc
+    return parsed.model_dump(by_alias=True)
 
 
 async def _body(request: Request, limit: int) -> bytes:
@@ -109,14 +78,15 @@ async def _body(request: Request, limit: int) -> bytes:
     return bytes(received)
 
 
-async def payload_of(operation: Operation, request: Request) -> Any:
+async def payload_of(action: Action, request: Request) -> Any:
     raw = await _body(request, max_body_bytes())
-    if not operation.takes_body:
+    if action.body is None:
         if raw:
-            raise Refused(HTTPStatus.BAD_REQUEST, f"{operation.name} takes no payload.")
+            raise Refused(HTTPStatus.BAD_REQUEST, f"{action.name} takes no payload.")
         return None
     try:
-        payload = json.loads(raw)
+        # Parsed as every door parses a request: a repeated member is refused.
+        payload = strict_json.loads(raw)
     except ValueError as exc:
         raise Refused(HTTPStatus.BAD_REQUEST, "The payload is not JSON.") from exc
     # The bridge's one door for secrets: nothing past it holds one. Struck
@@ -124,14 +94,14 @@ async def payload_of(operation: Operation, request: Request) -> Any:
     # Held to the contract as struck, so what an action reads conforms.
     payload, strikes = struck(payload, declared_names())
     for pointer, what in strikes:
-        logger.warning("bridge.secret_struck action=%s at=%s held=%s", operation.name, pointer, what)
-    violation = operation.violation(payload)
-    if violation is not None:
-        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, violation)
+        logger.warning("bridge.secret_struck action=%s at=%s held=%s", action.name, pointer, what)
+    problem = action.refusal(payload)
+    if problem is not None:
+        raise Refused(HTTPStatus.UNPROCESSABLE_ENTITY, problem)
     return payload
 
 
-def _refuse_secrets(operation: Operation, parameters: dict[str, Any]) -> None:
+def _refuse_secrets(action: Action, parameters: dict[str, Any]) -> None:
     """A query holding a secret is refused: only the controller writes one,
     and an identifier struck would name something else."""
 
@@ -140,7 +110,7 @@ def _refuse_secrets(operation: Operation, parameters: dict[str, Any]) -> None:
         pointer, what = strikes[0]
         raise Refused(
             HTTPStatus.UNPROCESSABLE_ENTITY,
-            f"The {operation.name} query at {pointer} holds {what}, and HQ takes in no secret.",
+            f"The {action.name} query at {pointer} holds {what}, and HQ takes in no secret.",
         )
 
 
@@ -168,15 +138,15 @@ def _refused(action: Action, controller_id: str, refusal: Refused) -> None:
         refused_reports.note(action.name, controller_id, int(refusal.status), refusal.detail)
 
 
-def endpoint(action: Action, operation: Operation) -> Callable[[Request], Awaitable[Response]]:
+def endpoint(action: Action) -> Callable[[Request], Awaitable[Response]]:
     async def call(request: Request) -> Response:
         # Named only once the query is held to the contract and holds no secret.
         controller_id = ""
         try:
-            parameters = parameters_of(operation, request)
-            _refuse_secrets(operation, parameters)
+            parameters = parameters_of(action, request)
+            _refuse_secrets(action, parameters)
             controller_id = _controller(parameters)
-            payload = await payload_of(operation, request)
+            payload = await payload_of(action, request)
             # Calls in flight together each hold their own connection, and
             # SQLite orders their writes.
             async with thread_of_its_own():
@@ -233,23 +203,18 @@ async def _http_error(request: Request, exc: Exception) -> Response:
     return problem(status, "The bridge has no such action." if status == HTTPStatus.NOT_FOUND else status.phrase)
 
 
-def _routes(actions: tuple[Action, ...]) -> list[Route]:
-    declared = operations()
-    names = [action.name for action in actions]
-    by_name = dict(zip(names, actions, strict=True))
-    wrong = {name for name in names if name not in declared or names.count(name) > 1}
-    if wrong:
-        raise RuntimeError("Bridge actions and the contract's paths differ: " + ", ".join(sorted(wrong)))
-    return [Route(f"/{name}", endpoint(by_name[name], declared[name]), methods=["POST"]) for name in sorted(by_name)]
-
-
 def bridge(actions: tuple[Action, ...]) -> UnixSocketOnly:
-    """The bridge application serving ``actions``, each a path the contract declares, once.
+    """The bridge application serving ``actions``, each the path the contract emits from it.
 
     Served with ``ACTIONS``, ``WORKER_ACTIONS`` and ``EVENTS_ACTIONS``; a test hands actions that record they ran.
     """
 
-    return UnixSocketOnly(Starlette(routes=_routes(actions), exception_handlers={HTTPException: _http_error}))
+    return UnixSocketOnly(
+        Starlette(
+            routes=[Route(f"/{action.name}", endpoint(action), methods=["POST"]) for action in actions],
+            exception_handlers={HTTPException: _http_error},
+        )
+    )
 
 
 # The controller's socket, HQ's playbook worker's and the event readers': each
