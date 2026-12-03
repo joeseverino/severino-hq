@@ -3,7 +3,7 @@
 # the web account's file, and a connections document with none, root's alone
 # at 0400 as the controller's preflight requires. The boot drill
 # (tools/pipeline/host-boot-drill.sh) runs it as the render, and the
-# playbook's scenarios as the renderer's ExecStart.
+# playbook's scenario as the renderer's ExecStart.
 set -eu
 secrets=/run/severino-hq-secrets
 install -d -m 0700 "${secrets}/web"

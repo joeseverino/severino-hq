@@ -446,23 +446,21 @@ installs. `controller/host/setup.go` states its security properties.
   root's, read through a lookup: Ansible never renders a template in a
   lookup's text, so a value is written as it is.
 
-Its Molecule scenarios (`deploy/ansible/molecule`, run by
-`image:verify:playbook` on CI's own systemd) prove each release's playbook
-before it can deploy, since Deploy takes only a release whose CI passed:
-
-- **default**, a host that never ran HQ, applies it to a host staged with the release (its image, `hq-host`,
-  tree and `host.json`), applies it again and requires that to change
-  nothing (Molecule's idempotence step), applies it once more as a deploy
-  does (`hq-host setup` through the runner image and nsenter), then requires
-  its units running, its deploy rule installed, `install --check` clean and
-  verify to name a unit edited after it.
-- **upgrade** first sets the host up with the release production runs,
-  through that release's own `hq-host setup`, with a template unit, an
-  instance of it, a path and a timer that release shipped and this one does
-  not. `install --check` must then name each drop-in directory the host
-  lacks. It applies this release's playbook, applies it again to change
-  nothing, and requires every unit the earlier release shipped and this one
-  does not stopped, disabled and removed.
+Its Molecule scenario (`deploy/ansible/molecule`, run by
+`image:verify:playbook` on CI's own systemd) proves each release's playbook
+before it can deploy, since Deploy takes only a release whose CI passed. It
+runs on two hosts: one that never ran HQ, and, while a release is live, one
+first set up with the release production runs, through that release's own
+`hq-host setup`, with a template unit, an instance of it, a path and a timer
+that release shipped and this one does not. On each it stages the release
+(its image, `hq-host`, tree and `host.json`) and requires `install --check`
+to name each drop-in directory the host lacks. It applies the playbook,
+applies it again and requires that to change nothing (Molecule's idempotence
+step), applies it once more as a deploy does (`hq-host setup` through the
+runner image and nsenter), then requires its units running, its deploy rule
+installed, every unit an earlier release shipped and this one does not
+stopped, disabled and removed, `install --check` clean and verify to name a
+unit edited after it.
 
 ### Units
 

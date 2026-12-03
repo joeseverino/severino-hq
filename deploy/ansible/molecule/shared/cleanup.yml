@@ -1,6 +1,6 @@
-# Leaves the machine as it was before the scenario: every unit, container,
+# Leaves the machine as it was before the run: every unit, container,
 # volume and file a release and its setup make, found by HQ's names, so a
-# scenario after this one starts from a host that never ran HQ.
+# run after this one starts from a host that never ran HQ.
 - name: Take HQ off the host
   hosts: all
   gather_facts: false

@@ -421,7 +421,7 @@ runner = [
     # hq_runner/catalog.py reads each sidecar and playbook with it.
     "pyyaml==6.0.4",
 ]
-# Runs the host playbook's scenarios (image:verify:playbook,
+# Runs the host playbook's scenario (image:verify:playbook,
 # deploy/ansible/molecule), on the ansible-core the runner group pins.
 molecule = [
     "molecule==26.12.0",

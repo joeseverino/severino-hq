@@ -1,11 +1,36 @@
-# A host that never ran HQ, set up for this release: applied, applied again to
-# change nothing, applied once more as a deploy applies it (hq-host setup,
-# through the runner image and nsenter), then checked.
+# A host that never ran HQ, or the host of the release HQ_PREVIOUS_IMAGE names
+# running units it shipped and this one does not, set up for this release:
+# checked before the apply, applied, applied again to change nothing, applied
+# once more as a deploy applies it (hq-host setup, through the runner image
+# and nsenter), then checked clean, with what an earlier release shipped
+# retired. image:verify:playbook (mise-tasks/image/verify/playbook) runs it
+# for each, naming the images it stages, digest-pinned, in HQ_* variables.
+#
+# It runs on the machine itself, as CI's runner is a host: systemd as PID 1,
+# docker and passwordless sudo. So the driver manages no instance, and each
+# task runs as root through sudo on the host's own python3, where an apply
+# through nsenter runs it.
+prerun: false
+driver:
+  name: default
+  options:
+    managed: false
+platforms:
+  - name: host
 ansible:
+  executor:
+    args:
+      ansible_playbook:
+        - --inventory=${MOLECULE_PROJECT_DIRECTORY}/molecule/shared/inventory.yml
   playbooks:
     prepare: prepare.yml
+    converge: ../shared/converge.yml
     side_effect: side_effect.yml
     verify: verify.yml
+    # Taking HQ off the host is the destroy, which also clears Molecule's
+    # record of a prepared host, so a run cut short leaves the next one
+    # preparing again.
+    destroy: ../shared/cleanup.yml
 scenario:
   test_sequence:
     - destroy

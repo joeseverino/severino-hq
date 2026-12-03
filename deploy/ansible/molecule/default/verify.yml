@@ -2,8 +2,8 @@
   hosts: all
   gather_facts: false
   vars:
-    host_program: /usr/local/lib/severino-hq/deploy/bin/hq-host
-    web_unit: /etc/systemd/system/severino-hq-web.service
+    setup: "{{ lookup('ansible.builtin.file', lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') ~ '/setup.json') | from_json }}"
+    web_unit: "{{ setup.systemd_dir }}/{{ setup.web_unit }}"
   tasks:
     - name: Its timers and socket run
       ansible.builtin.command:
@@ -13,16 +13,38 @@
 
     - name: Read the deploy rule
       ansible.builtin.stat:
-        path: /etc/sudoers.d/severino-hq-deploy
+        path: "{{ setup.sudoers_dir }}/severino-hq-deploy"
       register: rule
 
     - name: The deploy rule is installed
       ansible.builtin.assert:
         that: rule.stat.exists
 
+    - name: List the units of HQ's that run
+      ansible.builtin.command:
+        argv: [systemctl, list-units, --plain, --no-legend, --state=active, "severino-hq*"]
+      register: running
+      changed_when: false
+
+    - name: Find the units of HQ's installed
+      ansible.builtin.find:
+        paths: "{{ setup.systemd_dir }}"
+        patterns: "{{ setup.unit_patterns }}"
+        file_type: file
+      register: installed
+
+    - name: Only the release's units are installed and none an earlier one shipped runs
+      ansible.builtin.assert:
+        that:
+          - extra | length == 0
+          - running.stdout_lines | select('search', 'severino-hq-retired') | list | length == 0
+        fail_msg: "Installed beyond the release: {{ extra }}. Running: {{ running.stdout }}"
+      vars:
+        extra: "{{ installed.files | map(attribute='path') | map('basename') | difference(setup.shipped) }}"
+
     - name: A check finds nothing to change
       ansible.builtin.command:
-        argv: ["{{ host_program }}", install, --check]
+        argv: ["{{ setup.host_program }}", install, --check]
       changed_when: false
 
     - name: Edit a unit after the setup
@@ -32,7 +54,7 @@
 
     - name: Verify the host
       ansible.builtin.command:
-        argv: ["{{ host_program }}", verify]
+        argv: ["{{ setup.host_program }}", verify]
       register: verified
       changed_when: false
       failed_when: false

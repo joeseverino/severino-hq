@@ -8,7 +8,7 @@
 # and the web unit; `files` is every file it writes, which hq-host verify and
 # `install --check` read in check mode, with no privilege. Every other task
 # acts on systemd or runs a preflight, so it runs on apply alone. Its Molecule
-# scenarios (molecule/) prove an apply.
+# scenario (molecule/) proves an apply.
 - name: Set up the host for its release
   hosts: all
   gather_facts: false
