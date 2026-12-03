@@ -437,7 +437,8 @@ installs. `controller/host/setup.go` states its security properties.
   no network and a read-only root. Each module reaches the host through
   `community.docker.nsenter` and runs on the host's own `python3`,
   `systemctl` and `visudo`. Its output goes to
-  `/var/log/severino-hq/setup.log`, since a drop-in names the vault.
+  `/var/log/severino-hq/setup.log`, since a drop-in names the vault, and ends
+  with the seconds each task took, slowest first (`ansible.posix.profile_tasks`).
 - **A check** (`SetupDrift`, which `hq-host install --check` and verify read)
   runs with no capability, no network and a read-only root, lent only the tree
   and the directories the playbook writes, read-only at their own paths. It

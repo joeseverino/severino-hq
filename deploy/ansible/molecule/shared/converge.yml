@@ -6,12 +6,20 @@
   hosts: all
   gather_facts: false
   tasks:
-    # Its output is in the private host log, shown here when it fails.
+    # Its output is in the private host log, shown here when it fails, and
+    # else only the seconds each task took, which the log ends with.
     - name: Apply the setup through the runner image and nsenter
       ansible.builtin.shell: >-
         /usr/local/lib/severino-hq/deploy/bin/hq-host setup {{ lookup('ansible.builtin.env', 'HQ_RUNNER') | quote }}
-        || { cat /var/log/severino-hq/setup.log; exit 1; }
+        || { cat /var/log/severino-hq/setup.log; exit 1; };
+        sed -n '/^=\{20,\}$/,$p' /var/log/severino-hq/setup.log
+      register: applied
       changed_when: true
+      tags: [molecule-idempotence-notest]
+
+    - name: The apply's slowest tasks
+      ansible.builtin.debug:
+        var: applied.stdout_lines
       tags: [molecule-idempotence-notest]
 
 - name: Apply the playbook again

@@ -166,7 +166,10 @@ func (m *Machine) Setup(ctx context.Context, image, tree string, tags ...string)
 		play = append(play, "--tags", strings.Join(tags, ","))
 	}
 	playbook := filepath.Join(tree, filepath.Dir(SetupPlaybook))
-	confine := []string{"--privileged", "--pid", "host", "--mount", readOnly(playbook, playbook), "--env", "ANSIBLE_REMOTE_TMP=" + setupTmp}
+	// The log ends with each task's seconds, slowest first (ansible.posix's
+	// profile_tasks), which a check's report, written to stdout, cannot carry.
+	confine := []string{"--privileged", "--pid", "host", "--mount", readOnly(playbook, playbook), "--env", "ANSIBLE_REMOTE_TMP=" + setupTmp,
+		"--env", "ANSIBLE_CALLBACKS_ENABLED=ansible.posix.profile_tasks"}
 	err := m.setupRun(ctx, image, tree, confine, play, func(ctx context.Context, args []string) error {
 		return m.private(ctx, label, "setup", "docker", args...)
 	})
