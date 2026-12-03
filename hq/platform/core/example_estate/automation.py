@@ -18,6 +18,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from django.contrib.auth import get_user_model
 from django.db.models.signals import pre_save
 from django.utils import timezone
+from pydantic import MISSING
 
 from hq.domains.control_plane.models import (
     AdoptedCatalog,
@@ -293,7 +294,7 @@ PARTLY_REVISION = _commit("Escalate the cache flush; add a disk cleanup and a ca
 UNREADY_PLUGINS = ("collections",)
 
 
-def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelta | None = None) -> OperationRequest:
+def _scanned(key: str, found: dict[str, Any] | MISSING, message: str, ago: timedelta | None = None) -> OperationRequest:
     """A scan HQ asked for as the repository's default branch moved, once
     for ``key``, claimed by its worker and reported: reading ``found``, or
     failing with ``message`` when it found nothing. Asked ``ago``, with
@@ -315,7 +316,7 @@ def _scanned(key: str, found: dict[str, Any] | None, message: str, ago: timedelt
             raise RuntimeError("The estate's scan was not the one its worker claimed.")
         scan = OperationRequest.objects.get(pk=queued.pk)
         report = ControllerReport(
-            success=found is not None, observed_generation=scan.input["generation"], message=message, catalog=found
+            success=found is not MISSING, observed_generation=scan.input["generation"], message=message, catalog=found
         )
         with doors.controller("report"):
             report_operation(claimed["id"], report, controller_id=WORKER)
@@ -440,7 +441,7 @@ def proposed() -> None:
         timedelta(days=1),
     )
     _scanned("example-scan-widened", catalog(WIDENED, WIDENED_REVISION), "Read the playbooks.", timedelta(hours=3))
-    _scanned("example-scan-failed", None, "HQ couldn't reach your repository's host.", timedelta(minutes=25))
+    _scanned("example-scan-failed", MISSING, "HQ couldn't reach your repository's host.", timedelta(minutes=25))
 
 
 def fixed_from_finding(owner) -> None:
@@ -893,7 +894,7 @@ def _reported(ended: Ended) -> Callable[[OperationRequest], None]:
                 host=host if ended.ending in (Ending.TASK_FAILED, Ending.UNREACHABLE, Ending.KEY_REFUSED) else "",
                 message=ended.message,
             ),
-            stated={"readings": {host: ended.readings}} if ended.readings else None,
+            stated={"readings": {host: ended.readings}} if ended.readings else MISSING,
         )
         with doors.controller("report"):
             report_operation(str(run.pk), report, controller_id=WORKER)

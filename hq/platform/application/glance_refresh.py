@@ -7,6 +7,7 @@ from typing import Annotated, Any
 
 from django.db import transaction
 from django.utils import timezone
+from pydantic import MISSING
 
 from hq.domains.control_plane.glance_shapes import GlanceObservation, Machine, Weather
 from hq.domains.control_plane.models import (
@@ -214,7 +215,7 @@ def _record_machine_readings(
             MACHINE_KIND,
             "key",
             machine,
-            worked=lambda kept: kept.host is not None or kept.docker is not None,
+            worked=lambda kept: kept.host is not MISSING or kept.docker is not MISSING,
             now=observed_at,
         )
         _answer(f"machine-{resource.pk}", as_of=as_of, observed_at=observed_at)
@@ -226,7 +227,7 @@ def _record_weather_reading(
     observation: GlanceObservation, *, configuration: DashboardConfiguration, as_of: Any, observed_at: Any
 ) -> None:
     weather = observation.weather
-    if weather is None or weather.point != configuration.weather_point:
+    if weather is MISSING or weather.point != configuration.weather_point:
         raise ValueError("Weather was reported without a configured point.")
     _keep(WEATHER_KIND, "point", weather, worked=lambda kept: bool(kept.hours), now=observed_at)
     _answer("weather", as_of=as_of, observed_at=observed_at)

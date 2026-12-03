@@ -11,9 +11,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
-from pydantic import ConfigDict, Field
+from pydantic import MISSING, ConfigDict, Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from pydantic.json_schema import SkipJsonSchema
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
@@ -72,13 +71,13 @@ class ControllerReport:
     """How the work ended, in a line; a run says only what its report leaves out, beside its outcome."""
     detail: str = ""
     """A refused operation's cause in its own text, kept apart from the message; empty for none."""
-    catalog: Annotated[SourceCatalog | SkipJsonSchema[None], POINTER] = None
+    catalog: Annotated[SourceCatalog | MISSING, POINTER] = MISSING
     """What a scan of an automation source found; an operation other than a scan reports none."""
-    stated: Annotated[RunStated | SkipJsonSchema[None], POINTER] = None
+    stated: Annotated[RunStated | MISSING, POINTER] = MISSING
     """What a run's playbook stated beside its result; an operation other than a run reports none."""
-    outcome: Annotated[RunOutcome | SkipJsonSchema[None], POINTER] = None
+    outcome: Annotated[RunOutcome | MISSING, POINTER] = MISSING
     """How a run ended; HQ refuses a run's report without one, and any other operation's with one."""
-    logins: Annotated[list[AutomationLoginRecord], Field(max_length=1000)] | SkipJsonSchema[None] = None
+    logins: Annotated[list[AutomationLoginRecord] | MISSING, Field(max_length=1000)] = MISSING
     """Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation
     other than a try reports none.
     """
@@ -668,23 +667,23 @@ def report_operation(
     run = operation.action == OperationRequest.Action.RUN
     if run and report.status:
         raise ValueError("A run reports what its tasks did as events, never a status for its record.")
-    if run != (report.outcome is not None):
+    if run != (report.outcome is not MISSING):
         raise ValueError("A run reports how it ended, and nothing else does.")
     if run and report.success != (report.outcome["ending"] == Ending.SUCCEEDED):
         raise ValueError("A run succeeded exactly when it ran to the end.")
-    if report.stated is not None:
+    if report.stated is not MISSING:
         if not run:
             raise ValueError("Only a run reports what its playbook stated.")
         _hold_stated(operation, report.stated)
     scan = operation.action == OperationRequest.Action.SCAN
     tries = operation.action == OperationRequest.Action.TRY_LOGINS
-    if report.catalog is not None and not scan:
+    if report.catalog is not MISSING and not scan:
         raise ValueError("Only a scan of the playbooks' source reports the playbooks it found.")
-    if report.logins is not None and not tries:
+    if report.logins is not MISSING and not tries:
         raise ValueError("Only a try of a playbook's logins reports what each login found.")
     if (scan or tries) and report.status:
         raise ValueError("A scan or a try of the logins reports what it found, never a status for its record.")
-    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is None:
+    if (scan or tries) and report.success and (report.logins if tries else report.catalog) is MISSING:
         raise ValueError("A scan or a try of the logins that succeeded reports what it found.")
 
     with own_operation(operation):
@@ -757,10 +756,10 @@ def _settle_run(operation: OperationRequest, report: ControllerReport) -> dict[s
     result: dict[str, Any] = {OUTCOME: report.outcome, RUN_EVENTS: list(held.get(RUN_EVENTS) or ())}
     if report.message:
         result[LEFT_OUT] = report.message
-    if report.stated:
+    if report.stated is not MISSING:
         result["stated"] = struck(report.stated, declared_names())[0]
         keep_stated(result["stated"].get("readings") or {}, read_at=timezone.now())
-    ending = (report.outcome or {}).get("ending")
+    ending = report.outcome["ending"]
     # Ended as a run whose lease lapsed is (``_fail_lapsed_runs``).
     if ending == Ending.UNKNOWN:
         _stopped(operation, result)
@@ -776,7 +775,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
     proposes. The source's record holds nothing a scan found."""
 
     result: dict[str, Any] = {"message": report.message, "conditions": report.conditions}
-    if report.catalog is not None:
+    if report.catalog is not MISSING:
         result["proposal"] = propose(operation, report.catalog).pk
     _finish(operation, report, result)
     return {"ok": True, "operation": serialize_operation(operation)}
@@ -785,7 +784,7 @@ def _settle_scan(operation: OperationRequest, report: ControllerReport) -> dict[
 def _settle_logins(operation: OperationRequest, report: ControllerReport) -> dict[str, Any]:
     """Store what a try of the logins found, as the reading of them, and record how it ended."""
 
-    if report.logins is not None:
+    if report.logins is not MISSING:
         record_logins(operation, [login.model_dump(mode="json", exclude_unset=True) for login in report.logins])
     _finish(operation, report, {"message": report.message, "conditions": report.conditions})
     return {"ok": True, "operation": serialize_operation(operation)}

@@ -2674,24 +2674,20 @@
           },
           "catalog": {
             "$ref": "#/components/schemas/SourceCatalog",
-            "default": null,
             "description": "What a scan of an automation source found; an operation other than a scan reports none.",
             "x-go-type-skip-optional-pointer": false
           },
           "stated": {
             "$ref": "#/components/schemas/RunStated",
-            "default": null,
             "description": "What a run's playbook stated beside its result; an operation other than a run reports none.",
             "x-go-type-skip-optional-pointer": false
           },
           "outcome": {
             "$ref": "#/components/schemas/RunOutcome",
-            "default": null,
             "description": "How a run ended; HQ refuses a run's report without one, and any other operation's with one.",
             "x-go-type-skip-optional-pointer": false
           },
           "logins": {
-            "default": null,
             "description": "Whether each login a try of a playbook's logins tried let the worker in, one per machine it names; an operation other than a try reports none.",
             "items": {
               "$ref": "#/components/schemas/AutomationLoginRecord"
@@ -4564,7 +4560,6 @@
           },
           "weather": {
             "$ref": "#/components/schemas/GlanceObservationWeather",
-            "default": null,
             "x-go-type-skip-optional-pointer": false
           }
         },
@@ -4682,7 +4677,6 @@
             "type": "string"
           },
           "temperature": {
-            "default": null,
             "format": "double",
             "type": "number",
             "x-go-type-skip-optional-pointer": false
@@ -4722,12 +4716,10 @@
           },
           "host": {
             "$ref": "#/components/schemas/GlanceObservationHost",
-            "default": null,
             "x-go-type-skip-optional-pointer": false
           },
           "docker": {
             "$ref": "#/components/schemas/GlanceObservationDocker",
-            "default": null,
             "x-go-type-skip-optional-pointer": false
           },
           "refresh_failed": {

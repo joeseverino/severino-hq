@@ -8,6 +8,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
+from pydantic import MISSING
+
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 
@@ -60,7 +62,7 @@ class RunStatedTestCase(WorkRunsTestCase):
         self.assertEqual(run.state, OperationRequest.State.CLAIMED)
         self.assertNotIn("stated", run.result or {})
         # Ended, so the next case's run is not held behind it.
-        self.report(run, None)
+        self.report(run, MISSING)
 
 
 class BoundsTests(RunStatedTestCase):

@@ -10,7 +10,7 @@ from typing import Annotated
 from django.db import transaction
 from django.test import TestCase
 from django.urls import reverse
-from pydantic import Field
+from pydantic import MISSING, Field
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
 from hq.platform.application.contracts import Closed
@@ -109,7 +109,7 @@ class ApproveUpdateTests(TestCase):
             claimed = claim_next_operation(WORKER, capabilities=(("automation.operation", "run"),))
         return OperationRequest.objects.get(pk=claimed["operation"]["id"])
 
-    def worked(self, *, success=True, events=(), stated=None):
+    def worked(self, *, success=True, events=(), stated=MISSING):
         """The worker's report of the run it claims next, and what its playbook
         ``stated``; one that failed names its failed task, as a worker does."""
 
