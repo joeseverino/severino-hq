@@ -17,7 +17,7 @@ from ..references import Kind
 from ..tone import Tone, TonedChoices
 lazy from ..automation_logins import refusing_machines
 lazy from ..locate import host_of, machines_index
-lazy from .credential_sight import credential_refusals, sight_by_connection
+lazy from .credential_sight import credential_refusals, sight_by_connection, stale_readings, unread
 lazy from .rows import connection_rows
 
 
@@ -34,6 +34,9 @@ class Lifecycle(TonedChoices):
     UNAUTHORIZED = "unauthorized", Tone.SERIOUS, "Permission missing"
     STALE = "stale", Tone.ATTENTION, OUT_OF_DATE
     REVOKED = "revoked", Tone.SERIOUS, "Credential refused"
+    # It answers, and a reading through it failed or listed none of a
+    # machine's records it listed before (``credential_sight.unread``).
+    READ_FAILED = "read_failed", Tone.SERIOUS, "Read failed"
     # Its controller's report came with no connections, and the row is what
     # HQ kept of it.
     UNREPORTED = "unreported", Tone.SERIOUS, "No longer reported"
@@ -41,6 +44,9 @@ class Lifecycle(TonedChoices):
 
 # The states in which the connection works: the ones drawn good.
 WORKING = frozenset(state for state in Lifecycle if state.tone is Tone.GOOD)
+# The states HQ cannot read through: the failures, but a credential that
+# answers without one permission, which reads all the rest.
+UNREADABLE = frozenset(state for state in Lifecycle if state.tone is Tone.SERIOUS) - {Lifecycle.UNAUTHORIZED}
 
 # The unreported state as other records carry it, with the values they already
 # stored: the fact a topology node holds when it was reported (its value the
@@ -68,6 +74,7 @@ def standing(
     authority: str = "none",
     unreported: bool = False,
     refused: bool = False,
+    unread: bool = False,
 ) -> Lifecycle:
     """One state from everything known of a connection, most telling first.
 
@@ -77,7 +84,8 @@ def standing(
     probe found. An old observation is stale before it is anything else,
     because every later claim rests on it, and missing access
     (``connections.catalog.connection_authority``) fails closed ahead of
-    reachability.
+    reachability. A connection that answers, with a reading through it that
+    failed or came back empty (``unread``), is only as good as that reading.
     """
 
     if unreported:
@@ -88,7 +96,9 @@ def standing(
         return Lifecycle.CONFIGURED
     if stale:
         return Lifecycle.STALE
-    return Lifecycle.UNAUTHORIZED if authority == "missing" else found
+    if authority == "missing":
+        return Lifecycle.UNAUTHORIZED
+    return Lifecycle.READ_FAILED if unread and found is Lifecycle.REACHABLE else found
 
 
 def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
@@ -98,14 +108,17 @@ def connection_standings() -> Mapping[tuple[str, str], Lifecycle]:
 
     def build() -> dict[tuple[str, str], Lifecycle]:
         refused, logins = credential_refusals(), _refusing_logins()
+        sights = sight_by_connection()[0]
         return {
             (row.controller_id, row.connection_ref): standing(
                 probed(reachable=row.reachable, was_probed=row.probed),
-                stale=freshness(row.provider, last_seen(row)).stale,
+                stale=freshness(row.provider, last_seen(row)).stale or bool(stale_readings(found)),
                 unreported=row.unreported_at is not None,
                 refused=row.provider in refused or row.connection_ref in logins,
+                unread=bool(unread(found)),
             )
             for row in connection_rows()
+            for found in (sights.get(row.connection_ref),)
         }
 
     return read_once("connections.standings", build)

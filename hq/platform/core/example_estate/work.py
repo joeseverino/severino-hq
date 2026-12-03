@@ -8,7 +8,7 @@ from django.utils import timezone
 from hq.domains.content.content_sync import sync_content_index
 from hq.domains.content.models import ContentItem
 from hq.domains.control_plane.credential_reads import credential_permissions
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     ALLOWANCE_KIND,
@@ -25,13 +25,13 @@ from hq.domains.control_plane.observations.host import (
     GLANCE_UNIT,
     RENDER_STATUS_KIND,
     UNIT_KIND,
-    ComposedExtension,
     HostRehearsalRecord,
 )
 from hq.domains.control_plane.observations.public_registry import IMAGE_KIND
 from hq.domains.control_plane.provider_adapters import github as delivery
 from hq.domains.control_plane.provider_adapters.github import granting
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import outbound_work, release_snapshots, unit_timers
@@ -54,6 +54,7 @@ from .names import (
     BUILT,
     CONTAINERS,
     GITHUB,
+    GITHUB_LOGIN,
     HQ_DIGEST,
     MACHINE,
     NEWER,
@@ -111,13 +112,16 @@ _PATH_EVERY = timedelta(hours=1)
 
 
 def _declared(name: str) -> dict[str, str]:
-    """Each key the unit file ``name`` under deploy/systemd sets, its first value."""
+    """Each key the unit file ``name`` under deploy/systemd sets, its first
+    value; an instance's from its template, with its instance for ``%i``."""
 
+    base, at, rest = name.partition("@")
+    instance, _, kind = rest.rpartition(".")
     found: dict[str, str] = {}
-    for line in (unit_timers.SYSTEMD / name).read_text().splitlines():
+    for line in (unit_timers.SYSTEMD / (f"{base}@.{kind}" if at else name)).read_text().splitlines():
         key, sep, value = line.partition("=")
         if sep and not key.startswith("#"):
-            found.setdefault(key.strip(), value.strip())
+            found.setdefault(key.strip(), value.strip().replace("%i", instance))
     return found
 
 
@@ -136,9 +140,15 @@ def _shipped() -> list[dict]:
     """systemd's word on each unit deploy/systemd ships, each titled by its
     unit file: a timer or path waiting, the service it starts done when it
     last started it, any other service running, a socket listening and a
-    mount mounted. A template stands only as the instance a starter names."""
+    mount mounted. A template stands only as the instance a starter names or
+    a drop-in wants."""
 
     files = sorted(path.name for path in unit_timers.SYSTEMD.iterdir() if path.is_file() and "@." not in path.name)
+    files += sorted(
+        wanted
+        for drop_in in unit_timers.SYSTEMD.glob("*.d/*.conf")
+        for wanted in _declared(str(drop_in.relative_to(unit_timers.SYSTEMD))).get("Wants", "").split()
+    )
     loaded = {"load": "loaded", "read_at": stamp()}
     up = {**loaded, "file_state": "enabled", "active": "active", "started_at": stamp(timedelta(days=12))}
     found, started = [], {}
@@ -160,9 +170,7 @@ def _shipped() -> list[dict]:
         elif name.endswith(".mount"):
             found.append({**up, "unit": name, "title": title, "sub": "mounted"})
     for service, last in started.items():
-        base, _, instance = service.partition("@")
-        template = f"{base}@.service" if instance else service
-        title = _declared(template).get("Description", "").replace("%i", instance.removesuffix(".service"))
+        title = _declared(service).get("Description", "")
         found.append(
             {
                 **loaded,
@@ -230,7 +238,7 @@ def repositories():
             # Production's releases, as many as the reading keeps (``rehearsals``).
             record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
             record["environments"] = [
-                {"name": "production", "reviewers": ["example"], "wait_minutes": 0, "branches": ["main"]}
+                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": ["main"]}
             ]
             # A deploy waiting on production's reviewer, approved on GitHub.
             record["waiting"] = [
@@ -238,7 +246,7 @@ def repositories():
                     "id": 4100,
                     "name": "Deploy",
                     "environments": ["production"],
-                    "sha": hexed("release", name, length=40),
+                    "sha": rehearsals.APPROVED.sha,
                     "created_at": iso(timedelta(minutes=20)),
                     "url": "https://github.com/example/hq/actions/runs/4100",
                 }
@@ -297,7 +305,7 @@ def repositories():
                 "status": "completed",
                 "conclusion": "failure",
                 "event": "pull_request",
-                "branch": "renovate/example-uploader-2.x",
+                "branch": "renovate/photo-uploader-2.x",
                 "sha": hexed("compose", name, length=40),
                 "created_at": iso(timedelta(hours=3)),
                 "jobs": [{"name": "Build HQ", "status": "completed", "conclusion": "failure"}],
@@ -350,7 +358,7 @@ def repositories():
             "connection_ref": GITHUB,
             "installation": 41,
             "account": "example",
-            "app": "example-hq",
+            "app": "severino-hq",
             "url": "https://github.com/settings/installations/41",
             "repositories": [f"example/{name}" for name in REPOSITORIES if name != APPS],
             "permissions": {**granting(credential_permissions("github_app")), "deployments": "read"},
@@ -395,7 +403,7 @@ def repositories():
         "github.webhook",
         {
             "connection_ref": GITHUB,
-            "app": "example-hq",
+            "app": "severino-hq",
             "owner": "example",
             "events": list(TAKEN),
             "deliveries": 40,
@@ -695,7 +703,7 @@ def _deployment(release: rehearsals.Release) -> dict:
         "created_at": iso(ended + timedelta(minutes=6)),
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
-        "approved_by": "example",
+        "approved_by": GITHUB_LOGIN,
         "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
         "subject": release.subject,
         **(
@@ -712,6 +720,18 @@ def _deployment(release: rehearsals.Release) -> dict:
     }
 
 
+def approved() -> dict:
+    """The deploy that waited on production's reviewer (``rehearsals.APPROVED``),
+    approved and live with every check passing, as GitHub records it, and what
+    HQ read of itself once it had run ``SETTLE``."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
+        release_snapshots.keep(rehearsals.APPROVED.sha, _readings(rehearsals.APPROVED, 0))
+    verified = [{"name": "Verify the image signature", "conclusion": "success"}]
+    return {**_deployment(rehearsals.APPROVED), "state": "success", "verified": verified}
+
+
 def releases() -> None:
     """What HQ read of itself once each release went live: the running one's
     as a sweep takes it from the readings just stored, every one before it
@@ -722,7 +742,7 @@ def releases() -> None:
     with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
         # Settled as production would: HQ finds its own container and knows its revision.
         with as_production():
-            if release_snapshots.settle(repository_read=False) is None:
+            if release_snapshots.settle() is None:
                 raise RuntimeError("The release production runs kept no snapshot from the estate's readings.")
         for at, release in enumerate(rehearsals.RELEASES[1:], 1):
             if release.went_live and not release.again:
@@ -742,7 +762,6 @@ def _readings(release: rehearsals.Release, at: int) -> KeptRelease:
         went_live_at=timezone.now() - rehearsals.ended(release),
         subject=release.subject,
         failed=release.failed,
-        extensions=tuple(ComposedExtension.model_validate(each) for each in rehearsals.EXTENSIONS),
         measurements=(
             *release_snapshots.rehearsed(HostRehearsalRecord.model_validate(rehearsals.rehearsal(release))),
             production(ANONYMOUS, release.memory_mb * 1_048_576),

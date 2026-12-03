@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from hq.platform.core.part_examples import DRAWN_AT
 from hq.platform.core.template_parts import Example
+lazy from hq.domains.control_plane.models import Applied
 lazy from hq.domains.control_plane.topology_views import TopologyView
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.topology_lenses import apply_trace
@@ -40,8 +41,7 @@ def _graph():
                     kind_key="adguard.rewrite",
                     status="good",
                     status_label="Working",
-                    declared_revision=3,
-                    observed_revision=3,
+                    applied=Applied.CHECKED,
                 ),
                 TopologyRecord(
                     "resource:example-host-01-device",
@@ -52,8 +52,7 @@ def _graph():
                     status="good",
                     status_label="Working",
                     managed=False,
-                    declared_revision=2,
-                    observed_revision=2,
+                    applied=Applied.CHECKED,
                     unconfirmed_fields=("hostname",),
                 ),
             ),
@@ -94,7 +93,7 @@ def _graph():
             summary="192.0.2.10",
             url="/example/records/example-record/",
             managed=False,
-            declared_revision=2,
+            applied=Applied.BEHIND,
             unconfirmed_fields=("answer", "ttl"),
         ),
         TopologyNode("dependency:example-upstream", "dependency", "example-upstream", "Not in HQ"),

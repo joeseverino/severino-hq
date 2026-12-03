@@ -4,10 +4,8 @@ from time import perf_counter
 from typing import override
 
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from hq.platform.core.verdicts import signature
 from tools.browser.gate import RULE_COSTS, BrowserGate
-from tools.browser.popovers import SET_ASIDE
-from tools.browser.probes.settle import FINISH_TRANSITIONS, SETTLE
+from tools.browser.probes.settle import SETTLE
 from tools.browser.probes.tables import CELLS, TABLES_THAT_DO_NOT_FIT
 from tools.browser.stress import stress_estate
 from tools.browser.survey import CLOSE_OPENED, open_every_fold
@@ -134,26 +132,7 @@ class LayoutBrowserTests(BrowserGate):
         anchor shown in turn beside its opener."""
 
         width = self.page.viewport_size["width"]
-        self.assertEqual(self.with_each_anchored_popover(lambda: self.findings(name, width)), {})
-
-    def with_each_anchored_popover(self, read):
-        """What ``read`` finds, by check, with one popover of each kind hung
-        from an anchor shown beside its opener (``each_popover_kind``), past
-        what it finds with that popover alone hidden again, the view left
-        where its opener brought it: a sticky bar there lies over what
-        scrolled beneath it, which is the page's and judged at the top."""
-
-        found = {}
-        for (label, _slug), _alike in self.each_popover_kind(anchored=True):
-            # Finished rather than waited for: a page without script runs no frame.
-            self.page.evaluate(FINISH_TRANSITIONS)
-            shown = read()
-            self.page.evaluate(SET_ASIDE)
-            beneath = {signature(check, line) for check, lines in read().items() for line in lines}
-            for check, lines in shown.items():
-                if added := [line for line in lines if signature(check, line) not in beneath]:
-                    found[f"{check}, with {label} shown"] = added
-        return found
+        self.assertEqual(self.added_by_each_popover(lambda: self.findings(name, width), anchored=True), {})
 
     def as_a_reader(self, script, arg=None):
         """``script`` run as a reader's press: a script's click is no input

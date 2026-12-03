@@ -2,8 +2,8 @@
 A list, drawn by {% list %}: {% list kind="dots" %}<li>A link</li><li>A value</li>{% endlist %}.
 Its items are the page's <li>s, read as its kind says (list_tags.KINDS). Down,
 with a small gap between them (in a table's cell, as the cell's own lines),
-each running its parts inline; an item that reads as a sentence, a link among
-its words, is a <li class="prose">, and a note an <li> holding {% muted %}.
+each running its parts inline, and a note an <li> holding {% muted %}. An item
+of any kind that sets a link among its words is drawn as words (link_words).
 Dots, wrapping whole with a dot the stylesheet draws in the gap before each,
 so no line opens on a dot and a reader never hears one. Prose, each marked as
 the browser marks it. A list with no item draws nothing.

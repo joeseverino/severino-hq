@@ -7,7 +7,8 @@ each reading it stated with its records. Every procedure here is a synthetic
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
-from hq.domains.control_plane.models import OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..controller import ControllerReport, claim_next_operation, report_operation
 from ..inventory import keep_stated

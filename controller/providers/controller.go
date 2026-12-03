@@ -85,7 +85,8 @@ func (c *Controller) locked(kind runtime.ResourceKind, action string) (string, b
 }
 
 // Execute runs one action. A locked action is refused with the registry's own
-// reason; a write goes only through connections that declare manages.
+// reason; a write goes only through connections that declare manages, or on
+// this controller's own machine for a kind the registry says acts there.
 func (c *Controller) Execute(ctx context.Context, resource runtime.Resource, action string, apply bool) (runtime.Result, error) {
 	if reason, locked := c.locked(resource.Kind, action); locked {
 		return runtime.Result{}, &ProviderError{Message: reason}
@@ -129,6 +130,9 @@ func namedRef(spec Object) string {
 }
 
 func (c *Controller) refuseUnlessManaged(kind runtime.ResourceKind, spec Object) error {
+	if slices.Contains(c.Declared.ControllerMachine, kind) {
+		return nil
+	}
 	providers := c.Declared.ConnectionProviders[string(kind)]
 	if len(providers) == 0 {
 		return &ProviderError{Message: string(kind), Err: ErrUndeclared}
@@ -317,17 +321,17 @@ func (c *Controller) readKind(ctx context.Context, reader Reader) runtime.KindRe
 	return runtime.KindReport{OK: true, Records: records, RefusedParts: ledger.entries}
 }
 
-// Inventory is everything each provider holds; with only, just those kinds,
-// and each of carry reported as carried, as a reader not due reports itself;
-// told is what of each kind the pass was asked for (runtime.Told).
+// Inventory is what each provider holds of the kinds read names, each of its
+// carry kinds reported as carried, as a reader not due reports itself, and
+// each of its subjects read only for what was asked of it.
 // Providers are read at once, one provider's kinds in turn, so a credential it
 // refuses is refused once and not by every kind asking at the same moment.
 // An unreachable provider reports as unreachable rather than failing the sweep.
-func (c *Controller) Inventory(ctx context.Context, only, carry []runtime.ResourceKind, told []runtime.ForcedRead) (runtime.Inventory, error) {
-	c.told = told
-	wantedOnly := map[string]bool{}
-	for _, kind := range only {
-		wantedOnly[string(kind)] = true
+func (c *Controller) Inventory(ctx context.Context, read runtime.SweepRead) (runtime.Inventory, error) {
+	c.subjects = read.Subjects
+	wanted := map[string]bool{}
+	for _, kind := range read.Kinds {
+		wanted[string(kind)] = true
 	}
 	connected := map[runtime.ConnectionProvider]bool{}
 	for _, connection := range c.Supplied.All() {
@@ -336,9 +340,9 @@ func (c *Controller) Inventory(ctx context.Context, only, carry []runtime.Resour
 	// A tally is read with any kind of its group, so a sweep of only some
 	// kinds still says what it did.
 	for tally := range c.tallies {
-		for _, kind := range only {
+		for _, kind := range read.Kinds {
 			if c.providerOf(tally) == c.providerOf(string(kind)) {
-				wantedOnly[tally] = true
+				wanted[tally] = true
 			}
 		}
 	}
@@ -355,10 +359,10 @@ func (c *Controller) Inventory(ctx context.Context, only, carry []runtime.Resour
 		return -1
 	})
 	for _, kind := range ordered {
-		if len(wantedOnly) > 0 && !wantedOnly[kind] {
+		if !read.EveryKind && !wanted[kind] {
 			continue
 		}
-		if slices.Contains(carry, runtime.ResourceKind(kind)) {
+		if slices.Contains(read.CarryKinds, runtime.ResourceKind(kind)) {
 			found[kind] = runtime.KindReport{OK: true, Records: []any{}, Carried: true}
 			continue
 		}
@@ -378,11 +382,11 @@ func (c *Controller) Inventory(ctx context.Context, only, carry []runtime.Resour
 		wg.Go(func() {
 			for _, kind := range kinds {
 				began := time.Now()
-				read := ctx
+				reading := ctx
 				if !c.logsIn(kind) {
-					read = context.WithValue(ctx, shellRefusedKey{}, kind) // Commands.SSH refuses it
+					reading = context.WithValue(ctx, shellRefusedKey{}, kind) // Commands.SSH refuses it
 				}
-				report := c.readKind(read, c.readers[kind])
+				report := c.readKind(reading, c.readers[kind])
 				mu.Lock()
 				found[kind], took[kind] = report, time.Since(began)
 				mu.Unlock()

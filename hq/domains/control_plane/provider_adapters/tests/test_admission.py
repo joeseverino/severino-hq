@@ -97,6 +97,16 @@ class ObservedTests(SimpleTestCase):
             with self.subTest(kind), self.assertRaisesRegex(ValueError, "exactly one"):
                 replace(PROVIDERS[kind], unobserved_reason=reason)
 
+    def test_a_kind_hq_acts_on_says_what_it_acts_through_and_never_both(self):
+        from dataclasses import replace
+
+        for kind, change in (
+            ("adguard.rewrite", {"connection_providers": ()}),
+            ("host.unit", {"connection_providers": ("ssh",)}),
+        ):
+            with self.subTest(kind), self.assertRaisesRegex(ValueError, "exactly one"):
+                replace(PROVIDERS[kind], **change)
+
 
 class ProviderReadsTests(SimpleTestCase):
     def test_every_kind_hq_keeps_is_read_by_a_provider_and_each_part_with_what_it_needs(self):

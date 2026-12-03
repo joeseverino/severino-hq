@@ -58,6 +58,20 @@ func TestEnvironmentGlanceMeasuresRunningContainers(t *testing.T) {
 	}
 }
 
+// An environment Portainer reports down is the machine's reading failed, so
+// the panel says why it has no figures.
+func TestEnvironmentGlanceDownFails(t *testing.T) {
+	_, server := newPortainerAPI(t, map[string]string{
+		"/api/endpoints": `[{"Id":1,"Name":"local","URL":"unix:///var/run/docker.sock","Type":1,"Status":2}]`,
+	})
+	r := portainerRegistry(t, server.URL, runtime.Environment{})
+	machines, err := r.portainerGlance(t.Context(), map[string]bool{"hq-node": true})
+	want := runtime.GlanceObservationMachine{Key: "hq-node", RefreshFailed: string(runtime.FailureClassNetwork)}
+	if err != nil || len(machines) != 1 || machines[0] != want {
+		t.Fatalf("%+v %v", machines, err)
+	}
+}
+
 // A failed panel is marked with the failure's contract class, so HQ keeps the
 // last good reading and says why this one is missing.
 func TestGlanceFailedPanelCarriesItsClass(t *testing.T) {

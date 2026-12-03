@@ -5,11 +5,10 @@ Driven through the example plugin, composed as an extension is: its one
 capability and audit entries for it. The registry double does what a network
 call does as far as the rule can tell (``hq_sdk.testing.reaches_out``), so a
 request that reached it would be refused. The host's own work, offered to
-nobody, is driven through what its units and timer ask for.
+nobody, is driven through what its units ask for and its cadence.
 """
 
 import os
-import re
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
@@ -33,6 +32,8 @@ from django.utils import timezone
 
 from hq.config.urls import urlpatterns as root_urlpatterns
 from hq.domains.control_plane.bridge_actions import ACTIONS
+from hq.domains.control_plane.models import ReadRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
 from hq.platform.application import host_work, outbound_work
@@ -40,11 +41,13 @@ from hq.platform.application.capabilities import capability_spec, command_spec, 
 from hq.platform.application.contracts import Effect
 from hq.platform.application.integration_specs import requested
 from hq.platform.application.markup_testing import elements, followed
-from hq.platform.application.outbound_work import OutboundWork, capability_for, due, validate
+from hq.platform.application.outbound_work import OutboundWork, capability_for, validate
 from hq.platform.application.plugin_testing import form_keyed, installed, sibling
 from hq.platform.application.security import Principal, cli_principal, internal_principal
 from hq.platform.application.tests.writers import keyed
 from hq.platform.application.work_runs import job_run, standing_of
+from hq.platform.core.attribution import outside_every_door
+from hq.platform.core.audit_words import title_of
 from hq.platform.core.models import AuditLog
 from hq.platform.core.outbound import serving
 from hq.platform.core.testing import operator
@@ -364,64 +367,74 @@ class DeclarationTests(SimpleTestCase):
 
 
 class DeclaredWorkRunsOnItsCadenceTests(ComposedExample):
-    """Work declared with ``every`` is done by the host's timer once it is due."""
+    """Work declared with ``every`` is started by HQ once it is due, and says
+    when it next comes due with time alone."""
 
     def setUp(self):
         super().setUp()
         # Only the example's declarations, whatever else the composition installs:
         # an installed extension's cadence is its own suite's to test.
-        # The host's due work is here only as what the timer asks for.
         own = {work.name: work for work in example.work()}
-        own["due"] = next(work for work in host_work.outbound() if work.name == "due")
-        only = mock.patch("hq.platform.application.outbound_work.declared_work", return_value=own)
-        only.start()
-        self.addCleanup(only.stop)
+        self.enterContext(mock.patch("hq.platform.application.outbound_work.declared_work", return_value=own))
 
-    def done(self, ago, state=Job.State.SUCCEEDED):
-        Job.objects.create(
+    def done(self, ago, state=Job.State.SUCCEEDED, subject=""):
+        return Job.objects.create(
             kind=example.REFRESH,
             label="Refresh",
             state=state,
-            request={"subject": ""},
+            request={"subject": subject},
             finished_at=timezone.now() - ago,
-        )
+        ).finished_at
 
-    def test_work_never_done_is_due_and_work_without_a_cadence_never_is(self):
-        self.assertEqual([work.name for work in due()], [example.REFRESH])
+    def started(self):
+        """The work started, and when the next comes due."""
 
-    def test_work_done_within_its_cadence_is_not_due(self):
-        self.done(timedelta(hours=2))
+        before = set(Job.objects.values_list("pk", flat=True))
+        with held_jobs():
+            moment = outbound_work.start_due()
+        return list(Job.objects.exclude(pk__in=before).values_list("kind", flat=True)), moment
 
-        self.assertEqual(due(), ())
+    def test_work_never_done_is_started_and_work_without_a_cadence_never_is(self):
+        self.assertEqual(self.started(), ([example.REFRESH], None))
 
-    def test_work_last_done_longer_ago_than_its_cadence_is_due(self):
+    def test_work_done_within_its_cadence_waits_for_it_to_come_round(self):
+        ended = self.done(timedelta(hours=2))
+
+        self.assertEqual(self.started(), ([], ended + timedelta(days=1)))
+
+    def test_work_last_done_longer_ago_than_its_cadence_is_started(self):
         self.done(timedelta(days=1, hours=1))
 
-        self.assertEqual([work.name for work in due()], [example.REFRESH])
+        self.assertEqual(self.started()[0], [example.REFRESH])
 
-    def test_a_failed_attempt_is_not_the_work_done(self):
+    def test_a_failed_attempt_is_not_the_work_done_and_is_tried_again_after_a_rest(self):
         self.done(timedelta(days=2))
-        self.done(timedelta(hours=1), state=Job.State.FAILED)
+        failed = self.done(timedelta(minutes=5), state=Job.State.FAILED)
 
-        self.assertEqual([work.name for work in due()], [example.REFRESH])
+        self.assertEqual(self.started(), ([], failed + runner.RETRY))
 
-    def test_work_being_done_is_not_due_again(self):
+        Job.objects.filter(finished_at=failed).update(finished_at=failed - runner.RETRY)
+        self.assertEqual(self.started()[0], [example.REFRESH])
+
+    def test_work_about_one_subject_is_not_the_cadences(self):
+        self.done(timedelta(minutes=5), subject="other")
+
+        self.assertEqual(self.started()[0], [example.REFRESH])
+
+    def test_work_being_done_is_not_started_again_and_its_end_says_when(self):
         Job.objects.create(kind=example.REFRESH, label="Refresh", state=Job.State.RUNNING, request={"subject": ""})
 
-        self.assertEqual(due(), ())
+        self.assertEqual(self.started(), ([], None))
 
-    def test_the_timer_does_the_due_work_as_a_job_of_its_own(self):
-        ended = outbound_work.run_for_host("due")
+    def test_due_work_runs_as_a_job_of_its_own(self):
+        with held_jobs() as held:
+            outbound_work.start_due()
+            held.run()
 
         job = Job.objects.get(kind=example.REFRESH)
         self.assertEqual((job.state, job.actor, job.result), ("succeeded", runner.SCHEDULER, {"seen": 4}))
         self.assertEqual(self.registry.asked, list(example.NOTES))
-        self.assertEqual(Job.objects.get(kind="due").result["ended"], {example.REFRESH: "succeeded"})
-        self.assertEqual(ended["state"], "succeeded")
-
-        outbound_work.run_for_host("due")
-
-        self.assertEqual(Job.objects.filter(kind=example.REFRESH).count(), 1)
+        self.assertEqual(self.started(), ([], job.finished_at + timedelta(days=1)))
 
 
 class CadenceDeclarationTests(SimpleTestCase):
@@ -491,7 +504,6 @@ class JobWordingTests(ComposedExample):
 
 
 UNITS = Path(settings.BASE_DIR) / "deploy" / "systemd"
-INSTANCE = re.compile(r"^(?:Unit|OnFailure)=severino-hq-job@(?P<name>.+)\.service$", re.MULTILINE)
 
 
 @contextmanager
@@ -517,7 +529,7 @@ def own(name="example.work", run=lambda progress, *, subject, principal: {}, eve
 
 
 class HostWorkTests(TestCase):
-    """The host's own work: done as a job for a unit that names it, and
+    """The host's own work: done as a job for a caller that names it, and
     offered to nobody else."""
 
     def test_work_is_done_as_a_job_and_answered_as_it_ended(self):
@@ -611,136 +623,38 @@ class StartingToServeTests(TransactionTestCase):
         ):
             self.assertEqual(outbound_work.start_due_at_start(), ("example.work",))
 
+    def test_hqs_start_asks_again_as_hq_with_nothing_bound(self):
+        """A read asked before is asked again, its row HQ's start in words."""
+
+        ProviderInventory.objects.create(kind="github.delivery", records=[], reachable=True, observed_at=timezone.now())
+        before = timezone.now() - timedelta(hours=1)
+        asked = ReadRequest.objects.create(kind="github.delivery", requested_at=before)
+        with host_declares(), outside_every_door(), self.assertNoLogs("severino.outbound_work", "ERROR"):
+            outbound_work.start_due_at_start()
+
+        asked.refresh_from_db()
+        self.assertGreater(asked.requested_at, before)
+        row = AuditLog.objects.filter(object_id=str(asked.pk), action=AuditLog.Action.UPDATED).get()
+        self.assertEqual(row.who.interface, internal_principal(runner.SCHEDULER).interface)
+        self.assertIsNotNone(title_of(row.metadata["operation"]))
+
+
+class HostWorkStartsTests(TestCase):
+    def test_hq_starts_each_piece_of_the_hosts_own_work_itself(self):
+        """No unit asks for it, so each piece has a cadence, a reading an ask
+        starts it for, or a start it is due at."""
+
+        for work in outbound_work.host_work():
+            with self.subTest(work.name):
+                self.assertTrue(work.every or work.reads or work.due_at_start)
+
 
 @tag("source", "tree")
 class ShippedUnitTests(TestCase):
-    """The shipped units and the declarations name the same work: a timer
-    starts it on a schedule, or a failed unit starts it through OnFailure."""
-
-    def asked_for(self) -> set[str]:
-        return {
-            match["name"]
-            for unit in UNITS.rglob("*")
-            if unit.is_file() and not unit.name.endswith(".example")
-            for match in INSTANCE.finditer(unit.read_text())
-        }
-
-    def test_the_units_ask_for_exactly_the_hosts_work_without_a_cadence_or_a_reading(self):
-        self.assertEqual(
-            self.asked_for(),
-            {
-                work.name
-                for work in outbound_work.host_work()
-                if work.every is None and not work.reads and work.due_at_start is None
-            },
-        )
-
-    def test_work_with_a_cadence_is_asked_for_by_no_unit_of_its_own(self):
-        clocked = {work.name for work in outbound_work.host_work() if work.every is not None}
-        self.assertTrue(clocked)
-        self.assertFalse(self.asked_for() & clocked)
-
-    def test_each_timer_starts_work_of_its_own(self):
-        started = [match["name"] for timer in UNITS.glob("*.timer") for match in INSTANCE.finditer(timer.read_text())]
-        self.assertEqual(len(started), len(set(started)))
-
-    def test_nothing_shipped_starts_a_process_in_the_web_container_for_it(self):
+    def test_nothing_shipped_starts_a_process_in_the_web_container(self):
         for unit in UNITS.glob("*.service"):
             with self.subTest(unit=unit.name):
                 self.assertNotIn("manage.py", unit.read_text())
-
-
-class UnitFailureTests(TestCase):
-    """A failed unit is an event of the host's, which asks for the machine's
-    units to be read, and for nothing else."""
-
-    def test_the_read_is_asked_for_and_the_doorbell_rung(self):
-        from hq.domains.control_plane.models import ReadRequest
-        from hq.domains.control_plane.observations.host import UNIT_KIND
-
-        from .. import cadence, sweep_verdict
-
-        with (
-            mock.patch.object(cadence, "_ring", return_value=True) as doorbell,
-            self.captureOnCommitCallbacks(execute=True),
-        ):
-            answer = outbound_work.run_for_host("units.read")
-
-        self.assertEqual(answer["state"], "succeeded")
-        doorbell.assert_called_once_with("controller")
-        self.assertEqual(list(ReadRequest.objects.values_list("connection_ref", "kind")), [("", UNIT_KIND)])
-        # Told as the host's event, once, under the job that told it.
-        from hq.domains.control_plane.models import InboundEvent
-
-        event = InboundEvent.objects.get()
-        self.assertEqual((event.provider, event.source, event.delivery_id), ("host", "host", answer["job"]))
-        # The sweep it causes reads that kind alone, whatever the cadence says.
-        with mock.patch.object(cadence, "sweep_interval", return_value=cadence.slowest_sweep_interval()):
-            from hq.platform.application.inventory_testing import whole_sweep
-
-            whole_sweep(age=timedelta(minutes=1))
-            verdict = sweep_verdict.sweep_due("example-controller")
-        self.assertEqual((verdict["due"], verdict["only_kinds"]), (True, [UNIT_KIND]))
-
-    def test_a_doorbell_that_cannot_be_rung_leaves_the_request_for_the_timer(self):
-        from hq.domains.control_plane.models import ReadRequest
-
-        from .. import cadence
-
-        with mock.patch.object(cadence, "_ring", return_value=False), self.captureOnCommitCallbacks(execute=True):
-            answer = outbound_work.run_for_host("units.read")
-
-        self.assertEqual(answer["state"], "succeeded")
-        self.assertEqual(ReadRequest.objects.count(), 1)
-
-
-class HostDueTests(TestCase):
-    """The ``due`` timer does the host's work whose cadence has come round, in
-    the one loop that does the extensions'."""
-
-    def setUp(self):
-        self.run = mock.Mock(return_value={"read": 1})
-        due_work = next(work for work in host_work.outbound() if work.name == "due")
-        self.enterContext(
-            host_declares(
-                due_work,
-                own(run=lambda progress, *, subject, principal: self.run(), every=timedelta(days=1)),
-                own("example.asked", run=lambda progress, *, subject, principal: self.run()),
-            )
-        )
-        # Only these come due: an installed extension's cadence is its own
-        # suite's, and its capabilities stay declared.
-        mine = {work.name for work in outbound_work.host_work()}
-        every_due = outbound_work.due
-        self.enterContext(
-            mock.patch.object(
-                outbound_work,
-                "due",
-                side_effect=lambda now=None: tuple(work for work in every_due(now) if work.name in mine),
-            )
-        )
-
-    def test_work_never_done_is_done_and_work_a_unit_asks_for_is_not(self):
-        answer = outbound_work.run_for_host("due")
-
-        self.run.assert_called_once()
-        self.assertEqual(
-            Job.objects.get(kind="due").result,
-            {"due": 1, "ended": {"example.work": "succeeded"}, "lost": 0, "lapsed": 0},
-        )
-        self.assertEqual(answer["state"], "succeeded")
-
-    def test_work_done_within_its_cadence_is_left_alone(self):
-        Job.objects.create(
-            kind="example.work",
-            label="Example work",
-            state=Job.State.SUCCEEDED,
-            request={"subject": ""},
-            finished_at=timezone.now() - timedelta(hours=3),
-        )
-        outbound_work.run_for_host("due")
-
-        self.run.assert_not_called()
 
 
 class HostCadenceTests(TestCase):
@@ -751,37 +665,18 @@ class HostCadenceTests(TestCase):
             {every[name] for name in ("audit.prune", "content.sync", "registry.refresh", "sessions.clear")},
             {timedelta(days=1)},
         )
-        self.assertIsNone(every["units.read"])
 
+    def test_work_that_takes_readings_is_done_as_often_as_its_most_often_read_reading(self):
+        # Each kind read a clock of its own, none of them a day.
+        read = sorted({kind for work in host_work.outbound() for kind in work.reads})
+        clocked = dict(host_work.OBSERVATIONS) | {
+            kind: replace(host_work.OBSERVATIONS[kind], every=timedelta(hours=index + 2))
+            for index, kind in enumerate(read)
+        }
+        with mock.patch.object(host_work, "OBSERVATIONS", clocked):
+            reading = [work for work in host_work.outbound() if work.reads]
 
-class CadenceDueTests(TestCase):
-    """When work is due: one check, shared by the host's and the extensions' work."""
-
-    def done(self, ago, state=Job.State.SUCCEEDED, request=None):
-        Job.objects.create(
-            kind="example.work", label="Example", state=state, request=request or {}, finished_at=timezone.now() - ago
-        )
-
-    def due(self, every=timedelta(hours=1), **kwargs):
-        return runner.due("example.work", every, now=timezone.now(), **kwargs)
-
-    def test_a_timer_a_few_minutes_early_still_finds_hourly_work_due(self):
-        self.done(timedelta(minutes=55))
-
-        self.assertTrue(self.due())
-
-    def test_work_done_well_within_its_cadence_is_not_due(self):
-        self.done(timedelta(minutes=30))
-
-        self.assertFalse(self.due())
-
-    def test_a_failure_is_not_the_work_done(self):
-        self.done(timedelta(minutes=5), state=Job.State.FAILED)
-
-        self.assertTrue(self.due())
-
-    def test_a_subject_narrows_to_the_work_about_it(self):
-        self.done(timedelta(minutes=5), request={"subject": "other"})
-
-        self.assertTrue(self.due(subject=""))
-        self.assertFalse(self.due(subject="other"))
+        self.assertTrue(reading)
+        for work in reading:
+            with self.subTest(work=work.name):
+                self.assertEqual(work.every, min(clocked[kind].every for kind in work.reads))

@@ -26,7 +26,7 @@ LEFT_ON_PURPOSE = (
     *docker.LEFT_ON_PURPOSE,
     *infra.LEFT_ON_PURPOSE,
     *work.LEFT_ON_PURPOSE,
-    (ON_WORKERS_DEV, Kind.SERVICE.of(f"site.{ZONE}"), "example-site"),
+    (ON_WORKERS_DEV, Kind.SERVICE.of(f"site.{ZONE}"), "site"),
 )
 
 # The services the operator starred, to keep at the top of the list.
@@ -104,6 +104,8 @@ def _seed(owner):
         web.contact()
         agents.seen(owner)
         failures.raised(owner)
+        # A second machine HQ manages, an exit node whose Caddy serves two names.
+        infra.edge()
     history.settle()
     agents.lately(owner)
     # Last, so no later step's claim takes the run left waiting.

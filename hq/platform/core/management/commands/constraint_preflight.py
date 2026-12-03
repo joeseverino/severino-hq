@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, override
+from typing import ClassVar, TypeIs, override
 
 from django.apps import apps
 from django.core.exceptions import FieldError
@@ -65,11 +65,12 @@ def _check(app: str, migration: str, position: int, operation: AddConstraint, mo
         name=operation.constraint.name,
         table=model._meta.db_table,
         key=model._meta.pk.column,
-        condition=operation.constraint._get_check_sql(model, editor),
+        # django-stubs leaves out the private `_get_check_sql`, the SQL Django itself checks rows with.
+        condition=operation.constraint._get_check_sql(model, editor),  # type: ignore[attr-defined]
     )
 
 
-def _adds_a_check(operation) -> bool:
+def _adds_a_check(operation: object) -> TypeIs[AddConstraint]:
     return isinstance(operation, AddConstraint) and isinstance(operation.constraint, models.CheckConstraint)
 
 
@@ -171,7 +172,8 @@ def _migrate(found: list[Counted]) -> list[tuple[str, str]]:
         for index, operation in enumerate(migration.operations):
             if _adds_a_check(operation):
                 migration.operations[index] = _CountFirst(operation, migration.name, index + 1, found)
-    state = executor._create_project_state(with_applied_migrations=True)
+    # django-stubs leaves out the private `_create_project_state`, the state `migrate` starts from.
+    state = executor._create_project_state(with_applied_migrations=True)  # type: ignore[attr-defined]
     try:
         executor.migrate(targets, plan=plan, state=state)
     except Exception as failed:

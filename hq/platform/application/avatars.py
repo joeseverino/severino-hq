@@ -16,6 +16,7 @@ import httpx2
 from django.db import transaction
 
 from hq.platform.core.models import Avatar
+lazy from hq.platform.core.audit import say_on_delete, say_on_save
 
 from .derivations import clock
 from .freshness import AVATAR, freshness
@@ -114,7 +115,7 @@ def remember_avatar(user: Any, url: str, *, issuer: str, access_token: str = "")
         avatar.digest = digest
         avatar.source = url
         avatar.fetched_at = now
-        avatar.audit_said = "Picture taken from your sign-in service when you signed in"
+        say_on_save(avatar, "Picture taken from your sign-in service when you signed in")
         avatar.save()
     return digest
 
@@ -124,7 +125,7 @@ def _forget(user: Any) -> None:
         avatar = Avatar.objects.filter(user=user).only("id", "digest").first()
         if avatar is None:
             return
-        avatar.audit_gone = "Your sign-in service no longer gives a picture"
+        say_on_delete(avatar, "Your sign-in service no longer gives a picture")
         avatar.delete()
 
 

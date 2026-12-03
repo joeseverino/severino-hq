@@ -16,8 +16,10 @@ from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.tests.consent import consented
+from hq.platform.core.isolation_testing import clock_still
 from hq.platform.core.testing import managing_everything
 
 from ..adoption import AdoptCommand, adopt
@@ -33,7 +35,6 @@ from ..topology import derive_topology
 from .inventory_records import a_sweep
 
 try:
-    import time_machine
     from hypothesis import settings
     from hypothesis.stateful import (
         Bundle,
@@ -85,8 +86,8 @@ if HYPOTHESIS:
             # from the test's own rows. Opened last: Hypothesis tears down only
             # a machine it has, and a savepoint left open would end the test's
             # own transaction in place of it.
-            self._clock = time_machine.travel(timezone.now(), tick=False)
-            self._moment = self._clock.start()
+            self._clock = clock_still()
+            self._moment = self._clock.__enter__()
             self._savepoint = transaction.atomic()
             self._savepoint.__enter__()
             # AdGuard's rewrites, domain to answer, in the order it lists them.
@@ -104,7 +105,7 @@ if HYPOTHESIS:
         def teardown(self):
             transaction.set_rollback(True)
             self._savepoint.__exit__(None, None, None)
-            self._clock.stop()
+            self._clock.__exit__(None, None, None)
 
         # What HQ is asked to do.
 

@@ -189,7 +189,6 @@
 .step-list .command { margin-top: var(--space-2); }
 .step-list li.is-done { color: var(--muted); }
 .step-list li.is-done .band-icon { background: var(--surface-2); color: var(--muted); }
-.step-list li:is(.tone-good, .tone-attention, .tone-serious) .band-icon { background: var(--tone-bg); color: var(--tone-ink); }
 .step-list a { font-weight: 600; }
 .step-list .muted { display: block; margin-top: var(--space-1); }
 /* A step's parts (a declared workflow's checks, its apps) each run on one line: its name, its state, its detail. */

@@ -40,6 +40,9 @@ class JobState(TonedChoices):
     # Distinct from FAILED: a vanished process is a restart to retry,
     # a raised exception is a fault to read in the log.
     LOST = "lost", Tone.ATTENTION, "Stopped early"
+    # Distinct from LOST: called off on purpose, by a person or by HQ for a
+    # reason its run says, so nothing is left to retry.
+    CANCELLED = "cancelled", Tone.NEUTRAL, "Cancelled"
 
 
 # What HQ answers a unit that asked for the host's own work

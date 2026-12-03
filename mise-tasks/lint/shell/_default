@@ -1,12 +1,17 @@
 #!/bin/sh
 #MISE description="Every shell file parses and passes shellcheck; the shell suites pass"
-#MISE lock=["gate", "heavy"]
-#MISE timeout="30m"
+#MISE env={SEVERINO_WAITS_FOR_HEAVY_TURN="1"}
 #MISE hide=true
-#MISE tags=["fast"]
+#MISE tags=["fast", "heavy"]
 #MISE sources=[".github/workflows/**", ".github/actions/**", "pyproject.toml", "uv.lock", "mise.toml", "mise.lock", "mise-tasks/*.toml", "tools/pipeline/toolchain.env"]
 #MISE outputs=[]
 set -eu
+# One token: the suites' tree holds no more memory than one token, and each suite that runs heavy tasks or locks runs them in a
+# state directory of its own (tests/shell/mise-state.sh), never on the
+# machine's turn. So fast runs it beside its tests in its share, and a run of
+# its own waits only for a token.
+turn_share=1
+turn_bound=30m
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
 sources="$(tools/gate/shell-sources.sh)"

@@ -78,8 +78,8 @@ class ManagedResourceItem(ManagedResourceRow):
     observed_generation: Annotated[
         int,
         Describe(
-            "Which version of HQ's copy was last applied and confirmed back. It equals the current "
-            "version when no change waits to apply."
+            "Which version of HQ's copy was last applied and confirmed back; `in_sync` says whether "
+            "its latest change is applied."
         ),
     ]
     updated_at: UpdatedAt

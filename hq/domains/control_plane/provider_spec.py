@@ -82,7 +82,8 @@ class Setting:
 
     Exactly one of ``item_field`` (a built-in field's stable id), ``label`` (a
     custom field's label) and ``url`` (the item's URL at that index) says
-    where. ``concealed`` marks a custom field that holds a key.
+    where. ``concealed`` marks a custom field that holds a key. ``holds`` is
+    the sentence a setup guide says of a custom field's value.
     """
 
     name: str
@@ -91,6 +92,7 @@ class Setting:
     url: int | None = None
     optional: bool = False
     concealed: bool = False
+    holds: str = ""
 
     @property
     def secret(self) -> bool:
@@ -343,6 +345,10 @@ class InboundSpec:
     # Each event in words, by the provider's name for it: what a page heads
     # it by, the name beneath.
     named: Mapping[str, str] = field(default_factory=dict)
+    # Whether an event's subject, as HQ last read it, already holds all the
+    # event can change, by the event as ``events`` names it: one that does is
+    # stored and makes nothing due.
+    settled: Mapping[str, Callable[[str], bool]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.events or not all(self.events.values()):
@@ -382,6 +388,12 @@ class InboundSpec:
 
         told = self.facts.get(entry := self.declared(event))
         return self.events[entry] if entry and (told is None or told.asks(fact or {})) else ()
+
+    def settles(self, event: str, subject: str) -> bool:
+        """Whether what HQ last read of ``subject`` already holds all ``event`` can change."""
+
+        held = self.settled.get(self.declared(event))
+        return held is not None and held(subject)
 
 
 class ProviderModel(Closed):
@@ -555,7 +567,7 @@ class ProviderSpec:
     # read by people: "adguard.rewrite" is the identifier, not the name, and a
     # page that offers it as a choice has to say what choosing it means.
     summary: str
-    spec_type: type
+    spec_type: type[ProviderModel]
     resolved_type: type | None = None
     resolver: Callable[[dict[str, Any], ProviderResolutionContext], dict[str, Any]] | None = None
     destructive: bool = False
@@ -722,6 +734,11 @@ class ProviderSpec:
     # Plural because one resource can need two unrelated credentials: a managed
     # certificate is issued through a DNS token and installed over SSH.
     connection_providers: tuple[str, ...] = ()
+    # Whether it acts on the machine its controller runs on, through hq-host's
+    # socket there, with no connection between: root's socket checks what it
+    # is asked against the release's own set, so no manages switch gates it.
+    # A kind HQ may act on names connection providers or this, never both.
+    controller_machine: bool = False
     # Why this provider cannot supply a given name, or "" when it can: a
     # `.home.arpa` name cannot get a Let's Encrypt certificate, whose DNS-01
     # challenge needs a zone a credential holds. A sentence rather than a
@@ -854,9 +871,17 @@ class ProviderSpec:
             )
         if self.facet and self.hostnames is None:
             raise ValueError(f"{self.kind!r} supplies {self.facet!r} but says no way to read its spec's hostnames.")
+        # The controller refuses a write nothing says it acts through, so an
+        # action offered without one is a button that can never act.
+        acts = [action for action, policy in self.actions.items() if policy.mode == "apply"]
+        if acts and bool(self.connection_providers) == self.controller_machine:
+            raise ValueError(
+                f"{self.kind!r} offers {', '.join(acts)}, so it acts through connection providers "
+                "(connection_providers) or on its controller's machine (controller_machine), exactly one."
+            )
         # The form prints each effect under the field it names, and a name no
         # field has prints nowhere.
-        fields = self.spec_type.model_fields if issubclass(self.spec_type, BaseModel) else {}
+        fields = self.spec_type.model_fields
         if unknown := [name for name, _ in self.change_effects if name not in fields]:
             raise ValueError(f"{self.kind!r} says what changing {', '.join(unknown)} does, a field its spec lacks.")
 

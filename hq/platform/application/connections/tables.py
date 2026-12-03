@@ -8,11 +8,11 @@ from ..tables import Cell, DataTable, Piece, Row, TableColumn
 
 
 def evidence(hop: Any) -> DataTable:
-    """What the request itself carried at ``hop``: its value, kind and note."""
+    """What the request itself carried at ``hop``: its value, role and note."""
 
     columns = (
         TableColumn("Value", kind="identifier", cell=lambda item: Cell(item.value, readout=True)),
-        TableColumn("Type", kind="status", cell=lambda item: Cell.toned(item.role or item.label, item.tone)),
+        TableColumn("Role", kind="status", cell=lambda item: Cell.toned(item.role or item.label, item.tone)),
         TableColumn("Note", drop=1, cell=lambda item: Cell(item.detail)),
     )
     return DataTable.of("Evidence", columns, hop.evidence)

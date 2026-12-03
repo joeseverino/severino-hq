@@ -3,7 +3,6 @@ from datetime import timedelta
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.github import (
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
@@ -12,6 +11,7 @@ from hq.domains.control_plane.observations.github import (
     RepositoryRecord,
     WorkflowRunRecord,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..attention import raised
 from ..dashboard import work_queue

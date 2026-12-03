@@ -13,17 +13,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND, TAILNET_POLICY_KIND
 lazy from hq.domains.control_plane.observations.host import TAILNET_LOCK_KIND
 lazy from hq.domains.control_plane.observations.hq import ARRIVAL_KIND
 
 from .moments import span
-from .projection import read_once
 from .tone import Tone
 from .ui import ended
 lazy from . import machines
-lazy from .facts import inventory_records
+lazy from .facts import inventory_records, stored_snapshots
 lazy from .infrastructure import enabled_resources
 lazy from .tailnet_ports import port_on, port_order
 
@@ -448,23 +446,13 @@ def proposed_grant(source: str, target: str, port: int) -> dict:
 
 
 def snapshots() -> dict[str, list]:
-    """The tailnet readings, and HQ's record of which devices reached it, in
-    one query, once per projection.
+    """The tailnet readings, and HQ's record of which devices reached it, by
+    kind, from the one read of every stored snapshot: what each machine
+    reports, the policy, what lock is filtering out, and when each device
+    last reached HQ."""
 
-    They live in the same table under four kinds, and the dashboard wants
-    them together: what each machine reports, the policy, what lock is
-    filtering out, and when each device last reached HQ. Read together they
-    are one query, and every caller inside the projection shares it.
-    """
-
-    def load() -> dict[str, list]:
-        kinds = (TAILNET_KIND, POLICY_KIND, TAILNET_LOCK_KIND, ARRIVAL_KIND)
-        found: dict[str, list] = {kind: [] for kind in kinds}
-        for snapshot in ProviderInventory.objects.filter(kind__in=kinds):
-            found.setdefault(snapshot.kind, []).append(snapshot)
-        return found
-
-    return read_once("tailnet.snapshots", load)
+    stored = stored_snapshots()
+    return {kind: list(stored.get(kind, ())) for kind in (TAILNET_KIND, POLICY_KIND, TAILNET_LOCK_KIND, ARRIVAL_KIND)}
 
 
 def policy() -> Policy:

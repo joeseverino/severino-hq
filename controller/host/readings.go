@@ -19,41 +19,47 @@ import (
 
 // Reported is every unit of the shipped set systemd can be asked about by
 // name: each shipped unit that is not a template, and each instance of a
-// shipped template that a shipped file starts (a timer's or path's Unit=, a
-// unit's OnFailure=). A template has no state of its own; its instances do.
+// shipped template that a shipped file starts (a timer's or path's Unit=) or
+// wants (a drop-in's Wants=). A template has no state of its own; its
+// instances do.
 func Reported(dir string, shipped []string) ([]string, error) {
-	seen := map[string]bool{}
+	named, err := instancesNamed(dir, shipped, "Unit", "Wants")
+	if err != nil {
+		return nil, err
+	}
 	for _, name := range shipped {
 		if !strings.Contains(name, "/") && !strings.Contains(name, "@.") {
-			seen[name] = true
+			named = append(named, name)
 		}
 	}
+	slices.Sort(named)
+	return slices.Compact(named), nil
+}
+
+// instancesNamed is each instance of a shipped template that a shipped file names
+// under one of keys, sorted: an instance has no file of its own, so it
+// stands only where a unit names it.
+func instancesNamed(dir string, shipped []string, keys ...string) ([]string, error) {
+	var named []string
 	for _, name := range shipped {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return nil, err
 		}
 		for line := range strings.Lines(string(data)) {
-			value, ok := strings.CutPrefix(strings.TrimSpace(line), "Unit=")
-			if !ok {
-				value, ok = strings.CutPrefix(strings.TrimSpace(line), "OnFailure=")
-			}
-			if !ok {
+			key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+			if !ok || !slices.Contains(keys, key) {
 				continue
 			}
 			for started := range strings.FieldsSeq(value) {
 				if instance(started) && slices.Contains(shipped, template(started)) {
-					seen[started] = true
+					named = append(named, started)
 				}
 			}
 		}
 	}
-	reported := make([]string, 0, len(seen))
-	for name := range seen {
-		reported = append(reported, name)
-	}
-	slices.Sort(reported)
-	return reported, nil
+	slices.Sort(named)
+	return slices.Compact(named), nil
 }
 
 var unitName = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+$`)
@@ -105,7 +111,7 @@ func (m *Machine) Foreign(ctx context.Context, reported []string) ([]byte, error
 
 // Troubled is each unit `systemctl show --property=Id,NRestarts,ActiveState`
 // printed, outside the reported set, that systemd restarted on its own or
-// holds as failed. NRestarts counts systemd's own restarts since the unit was
+// holds as failed, of those IsUnit admits. NRestarts counts systemd's own restarts since the unit was
 // last started deliberately, which a start or `systemctl reset-failed` sets
 // back to zero; a oneshot that failed was never restarted, so only its state
 // says so.
@@ -126,7 +132,7 @@ func Troubled(shown []byte, reported []string) []string {
 				failed = value == "failed"
 			}
 		}
-		if id != "" && (count > 0 || failed) && !slices.Contains(reported, id) && !slices.Contains(troubled, id) {
+		if IsUnit(id) && (count > 0 || failed) && !slices.Contains(reported, id) && !slices.Contains(troubled, id) {
 			troubled = append(troubled, id)
 		}
 	}

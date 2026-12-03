@@ -41,7 +41,7 @@ would be a page about anybody.
     {% detail %}
       {% if app_repositories %}
         <small>Reading {{ app_repositories|length }} of your repositories</small>
-        {% list kind="dots" %}{% for item in app_repositories %}<li{% if item.repo.private %} class="prose"{% endif %}>{% if item.project %}{% entity item.project|record label=item.repo.short %}{% else %}{% entity item.repo.url|outside label=item.repo.short %}{% endif %}{% if item.repo.private %} {% muted %}(private){% endmuted %}{% endif %}</li>{% endfor %}<li>{% entity "https://github.com/settings/installations"|outside label="Manage on GitHub" %}</li>{% endlist %}
+        {% list kind="dots" %}{% for item in app_repositories %}<li>{% if item.project %}{% entity item.project|record label=item.repo.short %}{% else %}{% entity item.repo.url|outside label=item.repo.short %}{% endif %}{% if item.repo.private %} {% muted %}(private){% endmuted %}{% endif %}</li>{% endfor %}<li>{% entity "https://github.com/settings/installations"|outside label="Manage on GitHub" %}</li>{% endlist %}
       {% else %}
         <small>No repository this account owns</small>
       {% endif %}

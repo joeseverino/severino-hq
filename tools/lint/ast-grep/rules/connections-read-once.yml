@@ -1,0 +1,25 @@
+# Every reported connection is read whole once per request:
+# connections.rows.connection_rows, through read_once in the request's
+# projection scope. A whole-table read anywhere else asks the same query again
+# on a page that already holds the rows. The bench seeds and measures outside
+# any request. The stored readings are held by an import contract instead
+# (pyproject's, on control_plane.provider_inventory).
+id: connections-read-once
+language: python
+severity: error
+message: The connections table is read whole outside its one per-request read.
+note: >-
+  Read every connection through connection_rows() in
+  hq.platform.application.connections.rows.
+files:
+  - "hq/**"
+  - "hq_sdk/**"
+  - "tools/**"
+ignores:
+  - "**/tests/**"
+  - "**/test_*.py"
+  - "**/migrations/**"
+  - "hq/platform/application/connections/rows.py"
+  - "hq/platform/core/bench.py"
+rule:
+  pattern: ProviderConnection.objects.all()

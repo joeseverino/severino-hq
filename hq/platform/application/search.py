@@ -77,9 +77,9 @@ def _fetch_records(definition: SearchDefinition, object_ids: list[str]) -> dict:
     )
     typed_ids = [model_field.to_python(object_id) for object_id in object_ids]
     records = (
-        definition.model.objects.in_bulk(typed_ids)
+        definition.model._default_manager.in_bulk(typed_ids)
         if definition.identifier_field == "pk"
-        else definition.model.objects.in_bulk(typed_ids, field_name=definition.identifier_field)
+        else definition.model._default_manager.in_bulk(typed_ids, field_name=definition.identifier_field)
     )
     return {
         object_id: records[typed_id]

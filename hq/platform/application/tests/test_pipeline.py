@@ -807,13 +807,6 @@ class GateReferenceTests(SimpleTestCase):
             {name for name in mise_tasks() if name.startswith("browser:")},
         )
 
-    def test_the_test_job_runs_every_share_once(self):
-        """Each Test leg is told its share, and the legs are 1/n through n/n, so together they run every gate."""
-        test = jobs(workflow("ci.yml"))["test"]
-        said = test["strategy"]["matrix"]["shard"]
-        self.assertEqual(test["env"].get("HQ_SHARD"), "${{ matrix.shard }}")
-        self.assertEqual(said, [f"{index}/{len(said)}" for index in range(1, len(said) + 1)])
-
     def test_a_task_that_takes_arguments_says_what_they_are(self):
         """``mise run <task> --help`` prints a task's ``usage``. Once one is
         declared mise stops appending arguments to ``run``, so each name it

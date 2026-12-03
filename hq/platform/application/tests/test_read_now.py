@@ -48,3 +48,30 @@ class PayloadTests(SimpleTestCase):
         )
         self.assertEqual(read_now_payload(QueryDict("every_connection=1")), {"every_connection": True})
         self.assertEqual(read_now_payload(QueryDict("every_connection=yes")), {})
+
+
+@SWEEPS
+class UnansweredTests(TestCase):
+    def test_a_read_nobody_answers_by_the_end_of_its_wait_stands_failed_with_where_to_look(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from .. import cadence
+        from ..action_links import read_now_link
+        from ..asks import read_now_standing
+        from ..read_requests import read_request_lifetime
+
+        connection("tailscale", "example-tailnet")
+        cadence.note_controller()
+        answer = execute_capability(READ_NOW, {"connection_refs": ["example-tailnet"]}, principal=cli_principal())
+        self.assertTrue(answer["ok"], answer)
+        url = read_now_link(cli_principal(), connection_refs=("example-tailnet",)).url
+        waiting = read_now_standing(url)
+        self.assertTrue(waiting.live)
+        self.assertIsNotNone(waiting.until)
+
+        ReadRequest.objects.update(requested_at=timezone.now() - read_request_lifetime() - timedelta(minutes=1))
+        ended = read_now_standing(url)
+        self.assertEqual(ended.state, "failed")
+        self.assertTrue(ended.url)

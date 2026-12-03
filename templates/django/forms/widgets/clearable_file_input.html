@@ -1,0 +1,10 @@
+{% comment %}
+A file field that may already hold a file (Django's ClearableFileInput): the
+file it holds as one line of words, the box that clears it where the field
+may be left empty, drawn as every box to tick is (`check-row`), then the
+input. Each is a block of its own, so the dropzone stacks them over its input
+(forms.css, "Dropzone").
+{% endcomment %}
+{% if widget.is_initial %}<span>{{ widget.initial_text }}: <a href="{{ widget.value.url }}">{{ widget.value.name }}</a></span>{% if not widget.required %}
+<label class="check-row"><input type="checkbox" name="{{ widget.checkbox_name }}" id="{{ widget.checkbox_id }}"{% if widget.attrs.disabled %} disabled{% endif %}{% if widget.attrs.checked %} checked{% endif %}> <span>{{ widget.clear_checkbox_label }}</span></label>{% endif %}{% endif %}
+<input type="{{ widget.type }}" name="{{ widget.name }}"{% include "django/forms/widgets/attrs.html" %}>

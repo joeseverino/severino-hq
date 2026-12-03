@@ -151,25 +151,25 @@ def record_elsewhere(tree: str, verdict: str, where: str) -> bool:
     return True
 
 
-# The workflow whose run on a pushed commit is every gate CI holds it to: on a
-# pull request its Ready job is the check the ruleset requires, and on a push
-# to main it runs each gate or finds them proven on the pull request that
-# merged the same tree. Only a run of this repository's own commit counts: a
-# fork's pull request runs a workflow its author wrote.
+# The workflow whose run on a push to main runs each gate or finds them proven
+# on the pull request that merged the same tree. Only a push's run counts: it
+# built the commit it names, where a pull request's built the merge with its
+# base and ran only the gates its change reached.
 WORKFLOW = "ci.yml"
 # How long GitHub has to answer before the run goes on unrecorded.
 GITHUB_WAIT = 30
 
 
 def passed_in_ci(commit: str) -> str | None:
-    """None when CI's last completed run on ``commit`` passed; otherwise what
-    kept it from counting, in words. It asks GitHub once, through gh, and an
+    """None when CI's last completed run of a push of ``commit`` passed;
+    otherwise what kept it from counting, in words. It asks GitHub once, through gh, and an
     error, no network or a commit GitHub lacks is an answer, never a failure."""
 
     # GitHub finds a run by the whole hash alone.
     commit = next(iter(answered("rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}")), commit)
     endpoint = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs"
-    ask = ["gh", "api", "--method", "GET", endpoint, "-f", f"head_sha={commit}", "-f", "status=completed"]
+    fields = (f"head_sha={commit}", "status=completed", "event=push")
+    ask = ["gh", "api", "--method", "GET", endpoint, *(word for field in fields for word in ("-f", field))]
     try:
         done = subprocess.run(ask, cwd=ROOT, capture_output=True, text=True, timeout=GITHUB_WAIT, check=False)
     except OSError, subprocess.TimeoutExpired:
@@ -178,13 +178,9 @@ def passed_in_ci(commit: str) -> str | None:
         reason = (done.stderr.strip().splitlines() or ["gh failed"])[-1]
         return f"GitHub did not say whether CI passed {commit[:9]} ({reason})"
     # Newest first, as GitHub lists them.
-    own = [
-        run
-        for run in json.loads(done.stdout).get("workflow_runs", [])
-        if (run.get("head_repository") or {}).get("full_name") == (run.get("repository") or {}).get("full_name")
-    ]
-    if not own:
-        return f"CI has no completed run on {commit[:9]}"
-    if own[0].get("conclusion") != "success":
-        return f"CI's last run on {commit[:9]} ended {own[0].get('conclusion')}"
+    runs = json.loads(done.stdout).get("workflow_runs", [])
+    if not runs:
+        return f"CI has no completed run of a push of {commit[:9]}"
+    if runs[0].get("conclusion") != "success":
+        return f"CI's last run on {commit[:9]} ended {runs[0].get('conclusion')}"
     return None

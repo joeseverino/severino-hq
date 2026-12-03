@@ -8,13 +8,13 @@ the strict body), the code says why the SDK's does not serve.
 import asyncio
 import ipaddress
 import logging
-import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable
 from functools import cached_property
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from django.utils import timezone
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -186,7 +186,7 @@ class MCPBoundary:
         its admission would refuse the token. One that cannot be read ends at once."""
 
         try:
-            remaining = token_expiry(bearer) - time.time()
+            remaining = token_expiry(bearer) - timezone.now().timestamp()
         except Exception:  # noqa: BLE001 - a stream whose end is unknown is not kept open
             remaining = 0
         return asyncio.get_running_loop().time() + remaining

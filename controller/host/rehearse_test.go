@@ -170,7 +170,7 @@ func TestAFailedRehearsalLeavesProductionAsItWas(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeHost(t)
-			f.active = []string{"severino-hq-secrets.timer", "severino-hq-controller.path"}
+			f.active = []string{"severino-hq-secrets.timer", "severino-hq-ring@controller.path"}
 			if err := f.machine.Record(running); err != nil {
 				t.Fatal(err)
 			}

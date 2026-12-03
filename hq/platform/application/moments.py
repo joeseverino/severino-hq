@@ -90,8 +90,8 @@ MONTH_SHORT_FORMAT = "M"
 NUMERAL_FORMAT = "j"
 
 
-def _local(value):
-    """An aware datetime in the timezone HQ is read in; anything else as given."""
+def _local(value: datetime) -> datetime:
+    """An aware datetime in the timezone HQ is read in; a naive one as given."""
 
     return timezone.localtime(value) if timezone.is_aware(value) else value
 

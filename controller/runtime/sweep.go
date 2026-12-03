@@ -10,8 +10,7 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	verdict, err := w.Bridge.SweepDue(ctx, w.ID)
 	if err != nil {
 		w.logger().Warn("sweep policy unavailable", slog.Any("error", err))
-		verdict.Carry, verdict.OnlyKinds = nil, nil
-		verdict.Steps = []SweepStep{SweepStepConnections, SweepStepAnalytics}
+		verdict = SweepVerdict{Due: true, Read: SweepRead{EveryKind: true}, Steps: SweepSteps}
 	} else if !verdict.Due {
 		return nil
 	}
@@ -23,11 +22,7 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	if slices.Contains(verdict.Steps, SweepStepConnections) {
 		w.connections(ctx, verdict.Carry)
 	}
-	var told []ForcedRead
-	if len(verdict.OnlyKinds) != 0 {
-		told = verdict.Forced
-	}
-	inventory, err := w.Providers.Inventory(ctx, verdict.OnlyKinds, verdict.CarryKinds, told)
+	inventory, err := w.Providers.Inventory(ctx, verdict.Read)
 	if err != nil {
 		return err
 	}
@@ -47,23 +42,6 @@ func (w *Worker) sweep(ctx context.Context, q *queue) error {
 	}
 	w.post("analytics", w.Bridge.Analytics(ctx, w.ID, readings))
 	return nil
-}
-
-// Told is what of kind a pass told forced was asked for, as its provider
-// names each (a repository), or nil for all of it: a pass due on its own
-// clock, or one a read of the whole kind forces.
-func Told(forced []ForcedRead, kind ResourceKind) []string {
-	var told []string
-	for _, read := range forced {
-		if read.Kinds != nil && !slices.Contains(read.Kinds, kind) {
-			continue
-		}
-		if read.Subject == "" {
-			return nil
-		}
-		told = append(told, read.Subject)
-	}
-	return told
 }
 
 // connections probes every connection, but the carried, and tells HQ.

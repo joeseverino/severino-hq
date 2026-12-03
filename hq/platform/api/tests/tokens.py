@@ -1,11 +1,12 @@
 """Access tokens as the identity provider signs them, and its published key, for a test of a token's door."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from django.utils import timezone
 from jwt.algorithms import RSAAlgorithm
 
 from hq.platform.application import tokens
@@ -23,7 +24,7 @@ def _token(client: str = "example-automation", *, key: rsa.RSAPrivateKey = _KEY,
 
     if "client_id" in overrides:
         raise TypeError("Name the client as _token's first argument, which is its sub too.")
-    now = datetime.now(tz=UTC)
+    now = timezone.now()
     claims = {
         "iss": ISSUER,
         "aud": RESOURCE,

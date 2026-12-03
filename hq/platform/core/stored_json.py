@@ -16,16 +16,36 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.apps import apps
+from django.core import checks
 from django.db import connection, models
+from django.utils.functional import cached_property
+from django.utils.module_loading import import_string
 from pydantic import ValidationError
 
 
 class StoredJSONField(models.JSONField):
-    """A JSON column read through ``load``, a function of its row."""
+    """A JSON column read through ``load``, a function of its row.
 
-    def __init__(self, *args: Any, load: Callable[[Any], object], **kwargs: Any) -> None:
-        self.load = load
+    The column names the function by its dotted path, as Django names a model
+    in another app by a string, so a model's module never imports its shape's
+    module, which imports the model.
+    """
+
+    def __init__(self, *args: Any, load: str, **kwargs: Any) -> None:
+        self.load_path = load
         super().__init__(*args, **kwargs)
+
+    @cached_property
+    def load(self) -> Callable[[Any], object]:
+        return import_string(self.load_path)
+
+    def check(self, **kwargs: Any) -> list[checks.CheckMessage]:
+        errors = super().check(**kwargs)
+        try:
+            self.load  # noqa: B018 - resolving the path is the check
+        except ImportError as error:
+            errors.append(checks.Error(str(error), obj=self, id="hq.E130"))
+        return errors
 
     def deconstruct(self) -> Any:
         name, _path, args, kwargs = super().deconstruct()
@@ -33,7 +53,7 @@ class StoredJSONField(models.JSONField):
 
     def clone(self) -> StoredJSONField:
         _name, _path, args, kwargs = super().deconstruct()
-        return type(self)(*args, load=self.load, **kwargs)
+        return type(self)(*args, load=self.load_path, **kwargs)
 
 
 @dataclass(frozen=True, slots=True)

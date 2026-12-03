@@ -139,7 +139,7 @@ def _code_scanning(repo: Repository) -> Reading:
     return Reading.unavailable("No code scanning alerts have been read")
 
 
-STANDARD: tuple[Check, ...] = (
+STANDARD: tuple[_Check, ...] = (
     Check(
         "only-you",
         "Only you have access",

@@ -55,7 +55,7 @@ lazy from .findings.runs import finding_run
 lazy from .json_schemas import json_schema
 lazy from .labels import lower_first
 lazy from .moments import Span, moment, since_when
-lazy from .playbook_about import about, reading_words, run_preview
+lazy from .playbook_about import about, reading_words, run_preview, run_said
 lazy from .playbook_reach import reachable, reached, resolved_hosts
 lazy from .resource_operations import (
     Prepared,
@@ -774,9 +774,9 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
             f"Operation {manifest.id!r} has an id too long to be run: {name!r} is over {longest} characters."
         )
 
-    run = measured_by(partial(run_subject, manifest), shown=partial(run_preview, manifest))(
-        partial(request_run, manifest)
-    )
+    run = measured_by(
+        partial(run_subject, manifest), shown=partial(run_preview, manifest), said=partial(run_said, manifest)
+    )(partial(request_run, manifest))
     # A read is keyed afresh at each ask (``request_run``), so asking again finds the first run in the way.
     asked_again = (
         "A read takes no `idempotency_key`. Asked again after `call_timed_out`, it is refused while the first "
@@ -809,8 +809,6 @@ def _capability(manifest: OperationManifest, titles: Mapping[str, str]) -> Capab
         # On a run's page once it has ended: the same playbook on the same machines.
         # A machine's page, which offers each playbook that runs there by this one name.
         variants=((AGAIN, f"{OperationRequest.Action.RUN.label} again"), (HERE, RUN_HERE)),
-        # Read on a held run's card, whose Playbook row and link name which.
-        wants="run a playbook",
         # A run belongs to Playbooks, where its playbook is listed.
         home=PLAYBOOKS,
         about=partial(about, manifest),

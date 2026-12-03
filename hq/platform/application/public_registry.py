@@ -10,7 +10,7 @@ scheduled ``registry.refresh`` job; pages read what it stores through
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from ipaddress import ip_address
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -31,10 +31,9 @@ from hq.domains.control_plane.observations.public_registry import (
     VULNERABILITY_KIND,
 )
 from hq.platform.application.url_query import with_query
-lazy from hq.domains.control_plane.models import ProviderInventory
 lazy from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, IMAGE_KIND as PULLED_KIND
 
-from .facts import Subject, inventory_records, readings, record_read_at
+from .facts import Subject, inventory_records, readings, record_read_at, stored_snapshot
 from .freshness import RETRY_AFTER, freshness
 from .locate import host_of
 from .lookup import HOSTNAME, allocation_of, entity_name
@@ -53,6 +52,9 @@ lazy from .inventory import record_inventory
 lazy from .oci_registry import RegistryPrivate, RegistryReadError, attestations, digest_of, labels, tags
 lazy from .osv import OSVReadError, finding
 lazy from .tailnet_presence import tailnet_presence
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 # What a digest carries never changes, so a record of one is never read again.
 _UNCHANGING = frozenset({DIGEST_KIND})
@@ -438,7 +440,7 @@ def _pending(
     """What HQ holds of ``kind``: the stored reading, its records by
     ``key``, the subjects wanted, and those of them due to be read now."""
 
-    stored = ProviderInventory.objects.filter(kind=kind).first()
+    stored = stored_snapshot(kind)
     kept = {str(record.get(key, "")): record for record in (stored.records if stored is not None else ())}
     wanted = tuple(dict.fromkeys(subjects))
     due = [

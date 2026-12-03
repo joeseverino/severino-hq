@@ -58,7 +58,8 @@ answer carry it, the audit log keeps it for a write with no row of its own,
 and `execute_posted` puts it on the next page's messages.
 
 A job whose process stopped and an approval nobody answered in time are
-computed by the read that shows them, and marked by the hourly `due` work.
+computed by the read that shows them, and marked by the keeper as their moment
+comes (`host_work.start_scheduled`).
 
 Reads cross the same boundary. `hq.platform.application.resources.ResourceSpec`
 is the registry of readable domains. Query projections live in their
@@ -86,7 +87,11 @@ every adapter:
 | How HQ reaches a connection: network, machine, tailnet peering | `connections/reach.py` | inside `connections` |
 | Days left on anything | `expiry.py` | every page that says it |
 
-Each view renders its projection object and nothing beside it. Infrastructure
+A view renders its projection and composes beside it the parts no other
+adapter serves: the dashboard adds the domains' highlights, the setup steps
+left, the glance, the controller's standing, the inbox, its reader's calendar
+and how this browser reaches HQ. So what a page costs is held on its whole
+response ([A page while HQ writes](#a-page-while-hq-writes)). Infrastructure
 reads return public desired state, health and operation evidence, never
 provider credentials.
 
@@ -347,7 +352,9 @@ Four rules keep a page from waiting on a writer:
 
 - A capability's transaction takes the write lock at its first write, never
   as it opens (`database.serialized`), so what it reads and derives first
-  holds no other writer back. It reads one snapshot, so what it decides
+  holds no other writer back. The controller's report is one such
+  transaction for what it records and one for each step derived from that
+  (`sweep.record_sweep`), so a writer waits for a step, never the report. It reads one snapshot, so what it decides
   without writing is consistent too. Where another writer committed after that
   snapshot, what it decided may be stale: it never commits, and runs again
   holding the lock from the start (`hq/platform/core/sqlite`). A
@@ -371,8 +378,11 @@ A running HQ reports the same per request. Every response carries
 `duration_ms`) is written from the same measurement. A request at or over
 `SLOW_REQUEST_MS` (`hq/platform/core/middleware.py`) logs a warning.
 
-`hq/platform/core/tests/test_page_budgets.py` pins each page's queries against
-the same seed, at two sizes where a per-row read would show.
+`hq/platform/core/tests/test_page_budgets.py` pins what each page's whole
+response costs against the same seed, at two sizes where a per-row read would
+show: on the visit that derives, and on the next, which derives nothing and
+sends no statement twice. A repeat is a statement sent again by its text
+before its parameters (`page_costs.repeats`), as the release record counts it.
 
 The first request after a change derives what it needs and stores it, about
 five statements per derivation on top of the reads. One change of the estate
@@ -382,8 +392,8 @@ costs seven derivations in all, whichever pages ask first:
 - the topology and findings, once for the queue's reader and once for the
   operator's.
 
-`test_page_budgets.py` pins both: each stored page's queries at two sizes with
-no derivation run, and the derivations a change costs.
+`test_page_budgets.py` pins both: each page's queries at two sizes, and the
+derivations a change costs.
 
 What a stored page still costs is its own reads and its template: the findings
 page renders 700 KB, and the forms that offer every expense as an option (new
@@ -424,7 +434,9 @@ has it:
 
 The cache is Django's database cache in the same SQLite file. So every process
 reads one copy, and a value stored inside a transaction commits or rolls back
-with the rows it came from.
+with the rows it came from. A page's own questions are remembered by its
+address, so its next visit reads all their stored answers in one statement
+before the first is needed (`page_seed`).
 
 The key is the derivation's name, what `vary` returns for the arguments, and
 the revision of every table in `reads`. It sits behind the cache's
@@ -508,6 +520,21 @@ tables written since its last pass. When a remembered question reads one, `deriv
 no longer stands. Only then does it tell the pages open on HQ which read sets
 changed (`core.live`), so a page asking again finds its answer stored. The same
 thread wakes when the earliest remembered answer's moment comes.
+
+The same wake settles each of the keeper's duties, work that is no derived
+answer (`core.duties`). Whether a controller pass is due is one
+(`cadence.ring_when_due`): asked when a write to queued work, a managed record
+or a read request commits, when the moment the last ask named comes
+(`cadence.next_due`), and when a capability's write asks for it
+(`cadence.ask_soon`), so the request that wrote pays for none of it. Where no
+keeper runs (a management command, a test) the caller asks itself. The work
+whose cadence (`every=`) has come round, the host's and the extensions', is
+the other (`host_work.start_scheduled`): each piece starts on a job of its own
+once that long has passed since it last succeeded, or an hour after an attempt
+that failed since (`runner.due_at`), and a job whose process stopped or an
+approval nobody answered in time is marked as its moment comes. It is settled
+when a job or an approval is written and at the earliest of those moments, so
+no timer asks for it.
 
 | Of the pass | Rule |
 |---|---|
@@ -1243,6 +1270,11 @@ applying pass of ten calls about 40 ms.
 `hq/domains/control_plane/tests/test_bridge_live.py` reproduce it. A budget in
 each fails if a call comes to cost a process again.
 
+Each pass ends with one line in its unit's journal, `event=host.controller.pass`:
+why it ran (`pass-due`'s reason, or the grant whose token is due) and what each
+of root's phases took, the container's whole run among them. An idle applying
+pass's own output line splits the container's time (`phases`, in milliseconds).
+
 - **One listener, one application.**
   `hq/domains/control_plane/bridge_application.py` is an ASGI application of its
   own, served by a second listener in the web process
@@ -1298,14 +1330,12 @@ each fails if a call comes to cost a process again.
   declared once, as outbound work offered to nobody, in
   `hq/platform/application/host_work.py`. That is pruning routine audit
   events, deleting expired sessions, pulling the content index, reading the
-  public registries, doing the work that is due, and reading unit state after
-  a failure. The bridge does only that work by name, never an extension's or
-  a capability's.
-- **A unit runs it as a job.** A unit runs `hq-controller job NAME` inside the
-  web container. The running process does the work as a job and answers how it
-  ended, so a failed job is a failed unit and every run has a row. No unit
-  starts a Python process, and a test holds the shipped units to the declared
-  names. HQ starts the same job itself when it learns something is due sooner.
+  public registries. HQ starts each piece as a job on its own clock, so every
+  run has a row, and sooner when it learns something is due.
+- **The rehearsal runs it by name.** The release rehearsal runs
+  `hq-controller job NAME` inside the rehearsed web container, which does the
+  work as a job and answers how it ended. The bridge does only the host's own
+  work by name, never an extension's or a capability's.
 
 Plan mode authenticates and peeks without leasing work. Apply mode schedules
 due work, then claims only supported kind and action pairs.
@@ -1444,8 +1474,13 @@ Each unit HQ's release installs on its machine is a `host.unit` declaration
 (`provider_adapters/host.py`). The set is derived: a sweep takes on each unit
 the `host.unit` reading lists that is not `foreign`, and forgets one the
 reading no longer lists (`ProviderSpec.listed_whole`), so nobody adopts or
-removes one. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
-Enable. Each is queued like a container's and handed to the same socket. A
+removes one. A unit of any type that systemd holds as failed reports it in its
+record's `failure` (`ProviderSpec.reported_fields`), so the record has a
+problem from the pass that reads it until one finds it running again, and
+`unit-failed` says it once. Its verbs are Start, Restart, Clear failure (`reset-failed`) and
+Enable. Each is queued like a container's and handed to the same socket. The
+kind acts on its controller's own machine (`ProviderSpec.controller_machine`),
+so no connection's manages switch gates a verb: the socket's checks below do. A
 finding about a unit offers the verb as a press, and its command line only to
 a reader who may not press it.
 
@@ -2217,7 +2252,7 @@ source.
 ### The automation worker on the host
 
 On a host the worker runs as the glance does, a oneshot unit a path starts.
-HQ's doorbell, `severino-hq-automation.path`, starts
+HQ's doorbell, `severino-hq-ring@automation.path`, starts
 `severino-hq-automation.service`, and a 15-minute timer is its floor. Root's
 `hq-host automation` (`controller/host/automation.go`) launches it as a
 controller pass is launched, in short-lived containers of its own image

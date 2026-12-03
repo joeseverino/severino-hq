@@ -19,7 +19,7 @@ func allowanceSweep(t *testing.T, h *githubHarness) runtime.GitHubAllowanceRecor
 	snap, done := h.r.BeginSnapshot(t.Context())
 	defer done()
 	controller := NewController(h.r, runtime.ControllerRegistry{})
-	inventory, err := controller.Inventory(snap, []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}, nil, nil)
+	inventory, err := controller.Inventory(snap, runtime.SweepRead{Kinds: []runtime.ResourceKind{runtime.ResourceKindGitHubRepository}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -178,6 +178,57 @@ class AgentAskedRunTests(RunTestCase):
         self.assertIn(Rule.ALLOW, offered[f"automation.{LOGS}.run"])
 
 
+class HeldRunCardTests(RunTestCase):
+    """A held run's card says what it will do in words, and once approved
+    stands as the run it queued, ending as its outcome linked to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.supply(manifest())
+        AgentIdentity.objects.create(
+            client_id=AGENT.actor, interfaces=["mcp"], granted=["read", "manage_infrastructure"]
+        )
+        self.ask(run_payload(APP, DB), principal=AGENT)
+        self.held = ApprovalRequest.objects.get()
+
+    def card(self):
+        from ..attention import waiting_for_approval
+
+        return [item for item in waiting_for_approval() if item.subject == str(self.held.pk)]
+
+    def test_the_card_says_the_run_and_its_machines(self):
+        (card,) = self.card()
+
+        self.assertIn("wants to run “", card.claim)
+        self.assertIn(f"on {APP} and {DB}", card.claim)
+
+    def test_an_approved_card_stands_as_its_run_then_as_its_outcome(self):
+        from datetime import timedelta
+
+        from django.urls import reverse
+        from django.utils import timezone
+
+        from .test_approval_staleness import decided
+
+        decided(self.held)
+        run = OperationRequest.objects.get()
+
+        (card,) = self.card()
+        self.assertTrue(card.under_way.live)
+        # Approve and Reject are gone from it, so its own button opens the run.
+        self.assertEqual(
+            (card.primary.label, card.primary.url), ("Open run", reverse("jobs:run", kwargs={"pk": run.pk}))
+        )
+
+        OperationRequest.objects.update(state="failed", completed_at=timezone.now())
+        (card,) = self.card()
+        self.assertFalse(card.under_way.live)
+        self.assertEqual(card.severity, "serious")
+
+        OperationRequest.objects.update(updated_at=timezone.now() - timedelta(hours=1))
+        self.assertEqual(self.card(), [])
+
+
 class PreviewTests(RunTestCase):
     """Any playbook previews through its own run command, in check mode, held
     to every rule its run is held to."""
@@ -353,7 +404,7 @@ class OneWriterTests(RunTestCase):
         self.assertTrue(self.ask(run_payload(EDGE), name=f"automation.{LOGS}.run", key="example-run-2")["queued"])
 
     def test_a_machine_is_free_once_its_run_ends(self):
-        OperationRequest.objects.update(state=OperationRequest.State.FAILED, completed_at="2026-01-01T00:00:00Z")
+        OperationRequest.objects.update(state="failed", completed_at="2026-01-01T00:00:00Z")
 
         self.assertTrue(self.ask(run_payload(DB), name=f"automation.{LOGS}.run", key="example-run-2")["queued"])
 
@@ -382,11 +433,10 @@ class LapsedHoldTests(RunTestCase):
     def test_its_playbook_runs_again(self):
         self.assertTrue(self.ask(run_payload(EDGE), key="example-run-2")["queued"])
 
-    def test_it_ends_as_stopped_early_with_its_outcome_unknown(self):
+    def test_it_ends_with_its_outcome_unknown(self):
         self.ask(run_payload(EDGE), key="example-run-2")
 
         lapsed = OperationRequest.objects.get(pk=self.first["id"])
-        self.assertEqual(lapsed.get_state_display(), "Stopped early")
         self.assertEqual(lapsed.result["outcome"]["ending"], "unknown")
 
     def test_a_live_lease_still_holds(self):
@@ -598,7 +648,7 @@ class FindingInvestigationTests(TestCase):
         self.assertEqual(self.offered(), [])
 
     def test_multiple_restarting_services_leave_the_input_open(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         (url,) = self.offered()
         for inventory in ProviderInventory.objects.filter(kind="host.unit"):
@@ -636,7 +686,7 @@ class FindingInvestigationTests(TestCase):
     def test_a_job_on_hqs_machine_is_looked_into_on_that_machine(self):
         """A worker that stopped reporting is about no machine; the one its unit runs on is the one read."""
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         unit = "severino-hq-events.service"
         inventory = ProviderInventory.objects.get(kind="host.unit")

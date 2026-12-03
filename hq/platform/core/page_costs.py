@@ -121,10 +121,17 @@ def queries(sent: Counter[str]) -> int:
     return sum(sent.values())
 
 
-def repeated(sent: Counter[str]) -> int:
-    """Each statement ``sending`` counted after the first of its text."""
+def repeats(sent: Counter[str]) -> Counter[str]:
+    """Each statement ``sending`` counted more than once, by its text, and how many times after
+    the first: the one definition of a repeat, which the release record and the page budgets read."""
 
-    return queries(sent) - len(sent)
+    return Counter({sql: times - 1 for sql, times in sent.items() if times > 1})
+
+
+def repeated(sent: Counter[str]) -> int:
+    """Every repeat ``sending`` counted."""
+
+    return repeats(sent).total()
 
 
 def _answer(client: Client, page: str):

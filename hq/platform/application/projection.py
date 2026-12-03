@@ -236,7 +236,7 @@ def listing(
     """
 
     return page_of(
-        guarded(rows if isinstance(rows, QuerySet) else rows.objects.all()), limit, order=order, each=serialize
+        guarded(rows if isinstance(rows, QuerySet) else rows._default_manager.all()), limit, order=order, each=serialize
     )
 
 

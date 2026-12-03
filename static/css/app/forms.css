@@ -134,13 +134,14 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
 /* ── Dropzone ───────────────────────────────────────────────────────
    The real file input covers the zone, so the click target and the drop target
    are the control itself. That keeps the whole thing working with scripting
-   unavailable and means no hidden state can disagree with what will submit. */
+   unavailable and means no hidden state can disagree with what will submit.
+   A file the field already holds is drawn with its own controls (its link,
+   the box that clears it), which stand over the input so each takes its own
+   press, as a stretched link's siblings stand over it. */
 
-.field label.dropzone, .dropzone {
+.dropzone {
   position: relative;
   display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
-  font-weight: 400;
-  margin-bottom: 0;
   padding: var(--space-12) var(--space-9);
   border-color: var(--field-line);
   border-radius: var(--radius);
@@ -149,31 +150,22 @@ select.toned:not(.tone-neutral) { border-color: currentColor; }
   cursor: pointer;
   transition: border-color .12s ease, background .12s ease;
 }
-/* `.field label.dropzone` above is (0,2,1), so a bare `.dropzone:hover` at
-   (0,2,0) would lose to it inside a form field, which is every dropzone on a
-   form. Matched here rather than lowered there, because the base rule's
-   specificity is what makes it beat the generic `.field label` styling in the
-   first place. */
-.field label.dropzone:hover, .dropzone:hover,
-.field label.dropzone:focus-within, .dropzone:focus-within {
+.dropzone:hover, .dropzone:has(> input[type=file]:focus), .dropzone.is-dragging {
   border-color: var(--accent-2); background: var(--accent-tint);
 }
 /* The input is full-bleed and `opacity: 0`, so its own ring is invisible and
    the zone has to carry one. Without this a keyboard user tabbing onto the
    upload control gets no indication they are on it at all. */
-.field label.dropzone:focus-within, .dropzone:focus-within {
-  outline: 2px solid var(--accent); outline-offset: -2px;
-}
-.field label.dropzone.is-dragging, .dropzone.is-dragging {
-  border-color: var(--accent); background: var(--accent-tint);
-}
+.dropzone:has(> input[type=file]:focus) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.dropzone.is-dragging { border-color: var(--accent); }
 /* Full-bleed and invisible: the input is the hit target, the text is chrome. */
 .field .dropzone input[type=file] {
   position: absolute; inset: 0; width: 100%; height: 100%;
   padding: 0; background: none;
   opacity: 0; cursor: pointer;
 }
-.dropzone-title { font-weight: 600; font-size: var(--text-sm); color: var(--ink); }
+.dropzone :is(a[href], .check-row) { position: relative; z-index: 1; }
+.dropzone > .dropzone-title { margin: 0; color: var(--ink); }
 .dropzone-hint { font-size: var(--text-xs); color: var(--muted); }
 .dropzone-files {
   margin: var(--space-4) 0 0;

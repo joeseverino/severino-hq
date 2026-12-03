@@ -16,9 +16,8 @@ if TYPE_CHECKING:
 
 from hq.domains.control_plane.observations.contract import ObservationRecord, stored_record
 
-from .cadence import CONTROLLER_REFRESH
 from .findings.model import Finding, FindingEstate, LookInto, cannot_run_commands
-from .findings.steps import Advice, Does
+from .findings.steps import Advice, read_again
 from .freshness import LAST_READ, freshness
 from .moments import when
 from .references import Kind
@@ -258,7 +257,7 @@ class Unjudged:
             severity=Tone.ATTENTION,
             explanation=self.explanation,
             evidence=self.evidence,
-            fixes=() if self.refusal else (Does(CONTROLLER_REFRESH.name),),
+            fixes=() if self.refusal else (read_again(),),
         )
 
 

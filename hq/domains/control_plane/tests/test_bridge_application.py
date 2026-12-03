@@ -265,7 +265,8 @@ class PayloadContractTests(TestCase):
 
     def test_reports_that_conform_are_recorded(self):
         from hq.domains.analytics.models import RumDaily
-        from hq.domains.control_plane.models import ProviderConnection, ProviderInventory
+        from hq.domains.control_plane.models import ProviderConnection
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         bridge_client.call("connections", [A_CONNECTION], controller_id="x")
         bridge_client.call(
@@ -399,7 +400,8 @@ class ReachabilityTests(TestCase):
 
 class ReportAttributionTests(TestCase):
     def test_a_sweep_is_stored_and_adopted_by_hq_itself_for_the_controller(self):
-        from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+        from hq.domains.control_plane.models import ManagedResource
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
         from hq.platform.core.models import AuditLog
         from hq.platform.core.testing import managing_everything
 

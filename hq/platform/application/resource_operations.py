@@ -8,16 +8,17 @@ before the controller runs it.
 import secrets
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from functools import partial
 from typing import Annotated, Any, Final, Literal, TypedDict, cast
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
+from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy
 lazy from hq.platform.core.attribution import own_operation
@@ -36,6 +37,7 @@ from .asks import FAILED, Asked, AskedAnswer, Standing
 from .cadence import ask, swept
 from .command_fields import Describe, stored_in
 from .conditions import DRIFTED, PROBLEMS, holding
+from .derivations import reached
 from .expiry import days_until
 from .infrastructure import (
     ManagedResourceCommand,
@@ -46,17 +48,19 @@ from .infrastructure import (
 from .moments import Span
 from .record_errors import PolicyError, RecordNotFound, Sentence, worded
 from .records.saves import Created
+from .run_outcome import OUTCOME, Ending, ended_as
 from .run_reads import OperationItem, work_item
 from .security import CONTROLLER_INTERFACE, Principal
 from .ui import counted, ended
 lazy from . import uploads
 lazy from .capabilities import Consent, Consented, capability_words, consent
 lazy from .certificate_renewal import Certificate
-lazy from .containers.running import Running
 lazy from .entity_links import record_name
+lazy from .history import Acts, asking, who_did_each
 lazy from .integration_specs import requested
-lazy from .machines import Machine, container_context
+lazy from .machines import container_context
 lazy from .moments import when_day
+lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
 lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
@@ -167,13 +171,6 @@ HISTORY_WINDOW = 200
 HISTORY_ROWS = 20
 
 
-def summaries(operations: Iterable[OperationRequest]) -> list[OperationItem]:
-    """``operations``, read through ``work_runs.seen_as_runs``, each as every answer says it."""
-
-    found = list(operations)
-    return [serialize_operation(operation, run) for run, operation in zip(run_rows(found), found, strict=True)]
-
-
 def changes(operations: QuerySet[OperationRequest], limit: int) -> list[OperationRequest]:
     """The operations worth a row of history, from the latest ``HISTORY_WINDOW``
     of ``operations`` newest first, as ``work_runs.run_rows`` reads them.
@@ -213,10 +210,23 @@ def changes(operations: QuerySet[OperationRequest], limit: int) -> list[Operatio
     return kept[:limit]
 
 
-def resource_history(resource: ManagedResource) -> list[OperationItem]:
-    """One record's history: each operation that changed something, newest first."""
+def history_runs(resource: ManagedResource, *beside: Acts) -> list[tuple[WorkRun, OperationRequest]]:
+    """One record's history, each operation that changed something newest
+    first with its run, read once for the request that asks: who asked for
+    each is read in the one query with who did ``beside``'s acts."""
 
-    return summaries(changes(resource.operations.all(), HISTORY_ROWS))
+    def load() -> list[tuple[WorkRun, OperationRequest]]:
+        found = changes(resource.operations.all(), HISTORY_ROWS)
+        who_did_each(asking(OperationRequest, found), *beside)
+        return list(zip(run_rows(found), found, strict=True))
+
+    return read_once(f"resource_operations.history:{resource.pk}", load)
+
+
+def resource_history(resource: ManagedResource, *beside: Acts) -> list[OperationItem]:
+    """One record's history as every answer says it (``history_runs``)."""
+
+    return [serialize_operation(operation, run) for run, operation in history_runs(resource, *beside)]
 
 
 def refuse_while_drifted(resource: ManagedResource) -> None:
@@ -250,6 +260,45 @@ REFUSED = "refused"
 
 
 type Prepared = tuple[ManagedResource, dict[str, Any]]
+# An ask to queue: its record (None before it is known), its action, and the
+# key it is queued once for.
+type Ask = tuple[ManagedResource | None, str, str]
+# The states of an operation that waits on its record.
+_WAITS = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
+
+
+def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
+    """The operation each ask to queue is answered with instead of a new one,
+    by its key: the one queued for its key, else one of its action that waits
+    on its record and still answers an ask for the record as it stands
+    (``_answers``). One query for any number, so a caller asking what it
+    would queue (``controller.schedules``) asks what ``enqueue`` does."""
+
+    asked = list(asks)
+    match = Q(idempotency_key__in=[key for _resource, _action, key in asked])
+    for resource, action, _key in asked:
+        if resource is not None:
+            match |= Q(resource=resource, action=action, state__in=_WAITS)
+    found = list(OperationRequest.objects.filter(match)) if asked else []
+    once = {operation.idempotency_key: operation for operation in found}
+    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in _WAITS}
+    return {
+        key: answer for resource, action, key in asked if (answer := once.get(key) or _answers(waits, resource, action))
+    }
+
+
+def _answers(
+    waits: dict[tuple[Any, str], OperationRequest], resource: ManagedResource | None, action: str
+) -> OperationRequest | None:
+    """The work of ``action`` waiting on ``resource`` where it answers an ask
+    for the record as it stands: work under way does, since nothing runs
+    beside it, and queued work does while what it applies leaves the
+    record's last change applied."""
+
+    waiting = waits.get((resource.pk, action)) if resource is not None else None
+    if waiting is None or waiting.state == OperationRequest.State.CLAIMED:
+        return waiting
+    return None if resource.applied_at(waiting.input.get("generation")) is Applied.BEHIND else waiting
 
 
 def enqueue(
@@ -260,7 +309,7 @@ def enqueue(
     flow: Flow | None = None,
 ) -> tuple[OperationRequest, bool]:
     """The one way an operation enters the queue: once per record and action
-    while one waits, and once for ``once``, filed as a step of ``flow`` where
+    while one waits that answers it (``answering``), and once for ``once``, filed as a step of ``flow`` where
     one is given. Returns it and whether this call queued it.
 
     ``once`` is what HQ's own work is queued once for, answered before
@@ -269,23 +318,35 @@ def enqueue(
     """
 
     key = once or f"{action}:{secrets.token_urlsafe(18)}"
-    found = OperationRequest.objects.filter(idempotency_key=key).first()
-    if found is not None:
+    if found := answering([(None, action, key)]).get(key):
         return found, False
     resource, fields = prepare()
-    active = OperationRequest.objects.filter(
-        resource=resource,
-        action=action,
-        state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
-    ).first()
-    if active is not None:
+    if active := answering([(resource, action, key)]).get(key):
         return active, False
+    _supersede(resource, action)
     operation, created = OperationRequest.objects.get_or_create(
         idempotency_key=key, defaults={"resource": resource, "action": action, **fields}
     )
     if created and flow is not None:
         flow.file(operation)
     return operation, created
+
+
+# What queued work an ask for its record as it stands replaced says it ended as.
+SUPERSEDED = {OUTCOME: ended_as(Ending.CANCELLED, message="Asked again for its record's newer settings.")}
+
+
+def _supersede(resource: ManagedResource, action: str) -> None:
+    """End the work of ``action`` queued on ``resource`` that answers no ask
+    for it as it stands (``answering``), so the ask is queued in its place,
+    row by row so each end is audited as the ask's."""
+
+    now = timezone.now()
+    for operation in resource.operations.select_for_update().filter(action=action, state=OperationRequest.State.QUEUED):
+        operation.state = OperationRequest.State.CANCELLED
+        operation.completed_at = now
+        operation.result = dict(SUPERSEDED)
+        operation.save(update_fields=("state", "completed_at", "result", "updated_at"))
 
 
 def asked_fields(principal: Principal, *, reason: str, **asked: Any) -> dict[str, Any]:
@@ -568,9 +629,9 @@ def supervision(resource: ManagedResource) -> Supervision | None:
     spec = resource.spec or {}
     context = container_context(str(spec.get("host", "")), str(spec.get("name", "")))
     running, machine = context.get("running"), context.get("machine")
-    if not isinstance(running, Running) or not running.unit:
+    if running is None or not running.unit:
         return None
-    return Supervision(unit=running.unit, reachable=isinstance(machine, Machine) and machine.runs_hq)
+    return Supervision(unit=running.unit, reachable=machine is not None and machine.runs_hq)
 
 
 def unit_gap(resource: ManagedResource) -> Sentence:
@@ -717,7 +778,7 @@ def certificate_renewal_allowed(resource: ManagedResource) -> tuple[bool, Senten
     certificate = Certificate(resource)
     if certificate.expires is None or certificate.opens is None:
         return True, worded("The expiry HQ read is not a date.")
-    if datetime.now(UTC) >= certificate.opens:
+    if reached(certificate.opens):
         return True, worded(f"{Span(timedelta(days=max(0, days_until(certificate.expires))))} remaining.")
     return (
         False,

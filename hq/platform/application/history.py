@@ -798,16 +798,19 @@ class Acts:
 def who_did_each(*asked: Acts) -> list[dict[str, Attribution]]:
     """Who did each act ``asked`` names, by id, for each of ``asked`` in its
     order, read in one query: a page naming records of several kinds asks once, and a record of one kind
-    is never taken for another's of the same id. Two parts of one page asking
-    the same are answered by that one query (``read_once``)."""
+    is never taken for another's of the same id. A part of the page asking
+    again for any of ``asked``, alone or with others, is answered by that one
+    query (``read_once``)."""
 
     wanted = [frozenset(str(one) for one in acts.ids) for acts in asked]
-    key = repr(
-        tuple(
-            (acts.object_types, sorted(ids), acts.action, acts.changed) for acts, ids in zip(asked, wanted, strict=True)
-        )
-    )
-    found = read_once(f"history.who_did_each:{key}", lambda: _who_did_each(asked, wanted))
+    keys = [
+        f"history.who_did_each:{(acts.object_types, sorted(ids), acts.action, acts.changed)!r}"
+        for acts, ids in zip(asked, wanted, strict=True)
+    ]
+    found = read_once("|".join(keys), lambda: _who_did_each(asked, wanted))
+    for key, each in zip(keys, found, strict=True):
+        # Kept as a call asking for that part alone keeps it.
+        read_once(key, lambda each=each: [each])
     return [dict(each) for each in found]
 
 

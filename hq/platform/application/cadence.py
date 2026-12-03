@@ -7,15 +7,13 @@ due?"; the controller pulls and executes, so the web process holds no provider
 credential and a compromise of it reaches no provider and opens no shell.
 """
 
-import math
 import os
 import tempfile
-import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
@@ -23,7 +21,7 @@ from typing import Annotated, Any, Final, Literal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, F, Max, OuterRef, Q
+from django.db.models import Max, Q
 from django.utils import timezone
 from django.utils.text import get_text_list
 from pydantic import Field, GetJsonSchemaHandler
@@ -35,9 +33,9 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     OperationRequest,
     ProviderConnection,
-    ProviderInventory,
     ReadRequest,
 )
+from hq.platform.core.duties import Duty
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -45,7 +43,7 @@ lazy from hq.domains.control_plane.observations.github import REPOSITORY_KIND
 lazy from hq.domains.control_plane.provider_adapters.github import KIND as GITHUB_KIND
 lazy from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, registry_label
 lazy from hq.platform.core.attribution import queued_in
-lazy from hq.platform.core.doorbell import ask_soon, wake
+lazy from hq.platform.core.audit import say_on_save
 
 from . import readings, unit_timers
 from .absence import NOT_SET_UP
@@ -62,10 +60,9 @@ from .record_errors import Sentence, worded
 from .refusal_codes import Code
 from .security import Capability, Principal
 from .tone import Tone, Toned
-lazy from . import outbound_work
-lazy from .adoption import manages_through, observes_only
+lazy from . import outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
-lazy from .controller import claimable
+lazy from .controller import claimable, schedules
 lazy from .facts import stored_snapshots
 lazy from .freshness import CONTROLLER, Freshness, freshness
 lazy from .inbound_events import covers, falls_silent
@@ -139,26 +136,29 @@ def _path(name: str, filename: str) -> Path:
     return Path(settings.DATABASES["default"]["NAME"]).parent / filename
 
 
+# When this process last served a person, on HQ's clock. Held in memory,
+# since a GET has no effect and the process that serves is the one that asks
+# (``derived_inputs``, the bridge's ``pass-due``): a restart forgets use until
+# the next request.
+_used: datetime | None = None
+# What the controller's arrival is noted as (``readings.note``): a row, so
+# every process on the database sees it.
+_CONTROLLER = "controller"
+# A worker claims until nothing waits, so one pass claims several times, and
+# a write a minute says all an age is worded in.
+_NOTED_EVERY = timedelta(minutes=1)
+
+
+def _active_window() -> timedelta:
+    return timedelta(seconds=_seconds("SEVERINO_ACTIVE_WINDOW_SECONDS"))
+
+
 def note_activity() -> None:
-    """Record that somebody is using HQ, cheaply enough to do on every request.
+    """Record that somebody is using HQ, on every request."""
 
-    A file's mtime rather than a column, rewritten at most once per interval,
-    so the common case is a stat. Best effort: nothing an operator asked for
-    may fail because a hint about scheduling could not be written.
-    """
-
-    marker = _path("SEVERINO_ACTIVITY_MARKER", "hq-activity")
-    try:
-        quiet = time.time() - marker.stat().st_mtime
-    except OSError:
-        quiet = math.inf
-    if quiet < _seconds("SEVERINO_ACTIVITY_THROTTLE_SECONDS"):
-        return
-    try:
-        _touch(marker)
-    except OSError:
-        return
-    if quiet > _seconds("SEVERINO_ACTIVE_WINDOW_SECONDS"):
+    global _used
+    last, _used = _used, timezone.now()
+    if last is None or passed(last + _active_window()):
         # Somebody arrived after a quiet spell: the sweep's interval shortens.
         wake()
 
@@ -169,29 +169,19 @@ def recently_used() -> bool:
     if asked_ahead():
         # Asked on behalf of the next request, which is itself use.
         return True
-    marker = _path("SEVERINO_ACTIVITY_MARKER", "hq-activity")
-    window = _seconds("SEVERINO_ACTIVE_WINDOW_SECONDS")
-    try:
-        touched = marker.stat().st_mtime
-    except OSError:
-        return False
+    last = _used
     # On the derivations' clock, which holds the answer until the window closes.
-    return not passed(datetime.fromtimestamp(touched + window, tz=UTC))
+    return last is not None and not passed(last + _active_window())
 
 
 def note_controller() -> None:
     """Record that the controller reached HQ, on the call every real run makes.
 
-    A file's mtime, like the activity marker, written once a pass. It shows
-    what no sweep record can: a controller that stopped arriving, which
-    otherwise looks like a quiet estate. Best effort, so the controller's work
-    never fails because of it.
+    It shows what no sweep record can: a controller that stopped arriving,
+    which otherwise looks like a quiet estate.
     """
 
-    try:
-        _touch(_path("SEVERINO_CONTROLLER_HEARTBEAT", "controller-heartbeat"))
-    except OSError:
-        return
+    readings.note(_CONTROLLER, every=_NOTED_EVERY)
 
 
 # The host also starts a pass this long after the last one ended, to catch a
@@ -228,8 +218,9 @@ class WorkerStanding:
 
     seen_at: datetime | None
     silent: bool
-    # Seen by its heartbeat, written only as it reaches this HQ, rather than
-    # by readings that may have come with a database copied from elsewhere.
+    # Seen by its heartbeat, which only its own calls to HQ write, rather than
+    # by readings alone. A database copied from elsewhere carries both, and
+    # its heartbeat goes silent on its own.
     here: bool = False
     named: Sentence = worded(CONTROLLER_NAMED)
     # What never heard from means of it.
@@ -297,11 +288,8 @@ def controller_standing() -> WorkerStanding:
     Never seen is unknown, not silent: an installation with no controller has
     nothing to be late."""
 
-    marker = _path("SEVERINO_CONTROLLER_HEARTBEAT", "controller-heartbeat")
-    seen_at: datetime | None
-    try:
-        seen_at, here = datetime.fromtimestamp(marker.stat().st_mtime, tz=timezone.get_current_timezone()), True
-    except OSError:
+    seen_at, here = readings.heard(_CONTROLLER), True
+    if seen_at is None:
         seen_at, here = newest_reading(), False
     if seen_at is None:
         return WorkerStanding(seen_at=None, silent=False)
@@ -320,9 +308,6 @@ AUTOMATION_FLOOR = unit_timers.span("severino-hq-automation.timer", "OnUnitInact
 # A worker that arrives arrives at least once per floor; the second floor
 # allows for one that started late. One holding a run renews its lease instead.
 AUTOMATION_SILENT_AFTER = 2 * AUTOMATION_FLOOR
-# A worker claims until nothing waits, so one pass claims several times, and
-# a write a minute says all an age is worded in.
-_AUTOMATION_NOTED_EVERY = timedelta(minutes=1)
 # The work only HQ's playbook workers claim, each with a page of its own: a
 # playbook's runs and the tries of its logins, and the source's scans. The
 # controller takes the rest.
@@ -350,7 +335,7 @@ def note_automation(profile: str) -> None:
     page. It holds a moment and nothing else, so it names no secret.
     """
 
-    readings.note(_automation(profile), every=_AUTOMATION_NOTED_EVERY)
+    readings.note(_automation(profile), every=_NOTED_EVERY)
 
 
 def _automation_claims() -> dict[str, tuple[datetime | None, datetime | None]]:
@@ -540,34 +525,40 @@ def _read_subject(command: ControllerSweepCommand) -> Subjects | None:
 def pass_due() -> str:
     """Why the controller should run a pass now, or "" when a pass would find nothing.
 
-    The doorbell (`hq.platform.core.doorbell`) asks this as a write to what
-    it reads commits and when ``next_due`` comes. A dashboard reading is the
-    glance pass's, on its own doorbell, so it starts no pass here.
+    The keeper (`hq.platform.core.ahead`) asks this as a write to what it
+    reads commits and when ``next_due`` comes (``ring_when_due``). A
+    dashboard reading is the glance pass's, on its own doorbell, so it starts
+    no pass here.
     """
 
     now = timezone.now()
-    # What a controller's claim would take: a playbook's run, or work an agent
-    # held back, is no controller's to start.
+    # What a controller's claim would take: a playbook's run, work an agent
+    # held back, or an apply waiting on a read is no controller's to start.
     if claimable(enabled_controller_actions()).exists():
         return "Work is queued."
     if OperationRequest.objects.filter(OPERATION_LAPSE.q(now)).exists():
         return "Work a controller took did not finish in time."
-    if unapplied():
-        return "A record's settings changed and nothing has applied them yet."
+    if schedules():
+        return "The controller has work of its own to queue."
     verdict = sweep_due()
     return str(verdict["reason"]) if verdict["due"] else ""
 
 
 def next_due() -> datetime | None:
     """The earliest moment a pass comes due with time alone, None when none
-    can: the next sweep, a controller's lease running out, or a channel going
-    silent, which returns what it kept current to every sweep."""
+    can: the next sweep, a controller's lease running out, a channel going
+    silent, which returns what it kept current to every sweep, or a release
+    settling (``release_snapshots.settles_at``). What the
+    schedule comes due for with time (a renewal window opening, a recheck)
+    is queued by the pass the next sweep starts."""
 
-    oldest = oldest_sweep()
+    oldest, now = oldest_sweep(), timezone.now()
+    settles = release_snapshots.settles_at()
     moments = (
         None if oldest is None else oldest + sweep_interval(),
-        OPERATION_LAPSE.next(OperationRequest.objects.all(), timezone.now()),
+        OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
         falls_silent(),
+        settles if settles is not None and settles > now else None,
     )
     return min((moment for moment in moments if moment is not None), default=None)
 
@@ -575,54 +566,22 @@ def next_due() -> datetime | None:
 @cache
 def makes_due() -> frozenset[str]:
     """The tables a write to which can make a pass due before ``next_due``:
-    work queued or taken, a record's generation moved, a reading asked for.
-    Every other write ``pass_due`` reads (a sweep's readings, a channel
-    heard) makes the next pass later."""
+    work queued or taken, a record the schedule would act on, a reading
+    asked for. A sweep's readings, which make held work claimable, are
+    stored by the pass that then takes it; every other write ``pass_due``
+    reads (a channel heard) makes the next pass later."""
 
     return frozenset(model._meta.db_table for model in (OperationRequest, ManagedResource, ReadRequest))
 
 
-RECONCILE = OperationRequest.Action.RECONCILE
+def ring_when_due() -> datetime | None:
+    """Ring the controller if a pass is due, so `pass_due` alone decides, and
+    when to ask again with nothing written: now once it rang, which the
+    keeper takes as a while, else when one comes due with time alone."""
 
-
-def unapplied() -> list[str]:
-    """Keys of records the controller applies on its own whose generation moved
-    with nothing queued or run for it that applies the new generation.
-
-    Whoever moved a generation (an edit, an upload, a target that changed what
-    others resolve to), this is what notices, so no writer queues the apply.
-    """
-
-    automatic = enabled_controller_actions(automatic_only=True)
-    kinds = {kind for kind, action in automatic if action == RECONCILE}
-    # The schedule queues one of a record's automatic actions at a time (a
-    # certificate in its renewal window gets a renewal, not a reconcile), and
-    # whichever it is applies the generation it records. So one that failed is
-    # not asked for again each minute: the controller's schedule retries it.
-    applies = {RECONCILE} | {action for kind, action in automatic if kind in kinds}
-    handled = OperationRequest.objects.filter(
-        resource=OuterRef("pk"), action__in=applies, input__generation=OuterRef("generation")
-    )
-    # One query whatever the estate holds; only the rows it returns, normally
-    # none, are read further.
-    moved = list(
-        ManagedResource.objects.filter(enabled=True, kind__in=kinds, generation__gt=F("observed_generation"))
-        .exclude(Exists(handled))
-        .values_list("key", "kind", "spec")
-    )
-    if not moved:
-        return []
-    # The controller's schedule skips a record it may only read, so a pass
-    # would find nothing to do for it.
-    manages = manages_through()
-    return [key for key, kind, spec in moved if not observes_only(kind, spec, manages)]
-
-
-def ring_when_due() -> bool:
-    """Ring the controller if a pass is due; whether it rang. Asked by the
-    doorbell, so `pass_due` alone decides."""
-
-    return bool(pass_due()) and _ring("controller")
+    if pass_due() and _ring("controller"):
+        return timezone.now()
+    return next_due()
 
 
 # Who is asked: the controller (its pass), the glance pass that reads only the
@@ -630,51 +589,31 @@ def ring_when_due() -> bool:
 # HQ's playbook worker, which claims a run over the bridge.
 type Doorbell = Literal["controller", "glance", "automation"]
 
-# Each doorbell's file beside the controller's, which is the one HQ is told of
-# (empty: that file itself); the unit on the host that starts each worker
-# waits for its file.
-DOORBELLS: dict[Doorbell, str] = {
-    "controller": "",
-    "glance": "glance-doorbell",
-    "automation": "automation-doorbell",
-}
-
 
 def _ring(doorbell: Doorbell) -> bool:
     """Touch ``doorbell``'s file, telling the host there is work and nothing else.
 
-    The worker it starts pulls the work its usual way, so forged, deleted or
+    HQ is told where the controller's is; each other is ``<doorbell>-doorbell``
+    beside it, as the host's ``severino-hq-ring@.path`` waits for it. The
+    worker it starts pulls the work its usual way, so forged, deleted or
     replayed, the worst a ring causes is a run that finds nothing. Best effort:
     asking never depends on the host filesystem.
     """
 
     path = _path("SEVERINO_CONTROLLER_DOORBELL", "controller-doorbell")
     try:
-        _touch(path.with_name(DOORBELLS[doorbell]) if DOORBELLS[doorbell] else path)
+        _touch(path if doorbell == "controller" else path.with_name(f"{doorbell}-doorbell"))
     except OSError:
         return False
     return True
 
 
-def _ring_controller() -> None:
-    # On the doorbell's thread, so whether a pass is due is asked off the
-    # request, and asks that commit together are one ask.
-    ask_soon()
+def _rung(doorbell: Doorbell) -> Callable[[], object]:
+    """What rings ``doorbell`` as asks commit: the controller's on the keeper's
+    thread, so whether a pass is due is asked off the request, and asks that
+    commit together are one ask."""
 
-
-def _ring_glance() -> None:
-    _ring("glance")
-
-
-def _ring_automation() -> None:
-    _ring("automation")
-
-
-_RINGS: dict[Doorbell, Callable[[], None]] = {
-    "controller": _ring_controller,
-    "glance": _ring_glance,
-    "automation": _ring_automation,
-}
+    return ask_soon if doorbell == "controller" else partial(_ring, doorbell)
 
 
 # The doorbells the capability running now has asked for, which the runner
@@ -698,7 +637,7 @@ def ringing() -> Iterator[set[Doorbell]]:
     with _asked.set(asked):
         yield asked
     for doorbell in sorted(asked):
-        transaction.on_commit(_RINGS[doorbell], robust=True)
+        transaction.on_commit(_rung(doorbell), robust=True)
 
 
 def _ring_on_commit(doorbell: Doorbell) -> None:
@@ -707,7 +646,7 @@ def _ring_on_commit(doorbell: Doorbell) -> None:
     else:
         # Outside a capability (the boot, the controller's report): rung as
         # the caller's transaction commits, or at once outside one.
-        transaction.on_commit(_RINGS[doorbell], robust=True)
+        transaction.on_commit(_rung(doorbell), robust=True)
 
 
 # Where HQ's start keeps each reading kind's ``ObservationSpec.fingerprint`` as
@@ -727,7 +666,7 @@ def request_boot_reads() -> tuple[str, ...]:
     current = {kind: spec.fingerprint(declared_names()) for kind, spec in OBSERVATIONS.items()}
     reading = readings.stored(RECORD_CONTRACTS)
     stored = reading.value if reading is not None and isinstance(reading.value, dict) else {}
-    held = set(ProviderInventory.objects.values_list("kind", flat=True))
+    held = set(stored_snapshots())
     delivery = GITHUB_KIND in held or ManagedResource.objects.filter(kind=GITHUB_KIND).exists()
     moved = sorted(kind for kind in held if kind in current and stored.get(kind) != current[kind] and swept(kind))
     deployed = (REPOSITORY_KIND,) if REPOSITORY_KIND in held else ()
@@ -788,7 +727,7 @@ def ask(
         for panel_id, said in panels.items():
             request = asked.get(panel_id) or DashboardRefreshRequest(panel_id=panel_id)
             request.requested_at, request.completed_at, request.awaited = now, None, activity
-            request.audit_said = said
+            say_on_save(request, said)
             request.save()
     if kinds or connection or every or panels or not read_here:
         _ring_on_commit(doorbell)
@@ -889,3 +828,22 @@ def _touch(path: Path) -> None:
     handle, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=".marker-")
     os.close(handle)
     Path(temporary).replace(path)
+
+
+# Rings the controller when a pass is due, settled on the keeper's turn.
+RINGS = Duty(makes_due, ring_when_due)
+
+
+def ask_soon() -> None:
+    """Have the keeper ask whether a pass is due, off the caller's thread;
+    where none runs the caller asks itself, so a write made there still starts
+    its pass at once."""
+
+    if not RINGS.ask():
+        ring_when_due()
+
+
+def wake() -> None:
+    """Have the keeper ask whether a pass is due, if it runs."""
+
+    RINGS.ask()

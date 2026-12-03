@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from hq.platform.application.security import Principal, person
 from hq.platform.core.models import Appearance
+lazy from hq.platform.core.audit import say_on_save
 
 from .command_fields import Choices, Describe
 from .describe import listed
@@ -62,6 +63,6 @@ def set_theme(command: ThemeCommand, *, principal: Principal) -> ThemeSet:
             return {"ok": True, "theme": theme}
         row.theme = theme
         row.changed_at = timezone.now()
-        row.audit_said = f"Theme set to {Theme(theme).label}"
+        say_on_save(row, f"Theme set to {Theme(theme).label}")
         row.save()
     return {"ok": True, "theme": theme}

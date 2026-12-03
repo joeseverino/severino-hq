@@ -531,9 +531,11 @@ A change to a stylesheet under `static/css/app/` or a template selects
 component catalog entries the change reaches to every check the catalog's
 sweeps hold, in WebKit at 320 and 1280 pixels, through `mise run dev:look
 --rule survey`, once with script and once with `--no-script`. A template reaches each entry whose page draws it;
-a sheet reaches each entry whose markup holds a class or data attribute named
-by a rule a changed line lies in (`tools/look/reach.py`), and
-every entry when such a rule names neither (an element, `:root`, a token).
+a sheet reaches each entry whose markup holds every class and data attribute
+one way of a rule a changed line lies in requires (`tools/look/reach.py`),
+less those a script writes as it runs, and every entry when such a way
+requires nothing more (an element, `:root`, a token, a state only a script
+sets).
 `tools/gate/look_entries.py` names each file's reach in the look's output,
 and leaves out a file that reaches every entry: that look is the whole
 catalog, CI's Browser job, as is any look of a Python-only change.
@@ -601,10 +603,10 @@ worktree shares and which a re-signed commit keeps. It records one only when
 the run proves the tree: its base's tree has a record, so what the change left
 unselected had passed, or the run selected every test and quick gate. A base
 with no record here is asked of GitHub once, through `gh`: when CI's last
-completed run on that commit (`ci.yml`, a run of this repository's own
-commit, never a fork's) passed, its tree is recorded first, so a run from
-`origin/main` or any pushed commit starts the chain, and each run after reads
-from it. With no network, no `gh` or no passed run, the run says so in its one
+completed run of a push of that commit (`ci.yml` on main) passed, its tree is
+recorded first, so a run from `origin/main` starts the chain, and each run
+after reads from it. A pull request's run never counts: it built the merge
+with its base, not the commit, and ran only the gates its change reached. With no network, no `gh` or no passed run, the run says so in its one
 line on the record and goes on unrecorded (`passed_in_ci` in
 `tools/gate/chain.py`).
 
@@ -620,11 +622,6 @@ suites share the machine's memory:
 | `browser` | the browser gates ([Browser layout](#browser-layout)) |
 | `build` | the image build and what an image must pass |
 | `scan` | CodeQL's analysis, which finds no alert here; in CI, no alert GitHub holds open on the analyzed ref, so a dismissed one passes |
-
-CI runs `test` in shares side by side (`HQ_SHARD`, as the browser gates
-are split): each runs the suite's test classes its share picks and each
-other `test:*` gate whose name it picks, and the Test coverage job judges
-the floor over every share's data (`test:coverage`).
 
 A Go fuzz target's seeds and kept inputs run as plain tests in `test`; the
 search for new inputs is `mise run fuzz`, outside every gate, which runs each
@@ -760,7 +757,10 @@ other package is asked the plugin API its manifest requires, beside the
 
 The step's first line says which: the `src` each package is imported from, the
 commit of each repository composed (HEAD, and whether its files hold
-uncommitted changes) and why, or why none is composed.
+uncommitted changes) and why, or why none is composed. Before it, a checkout
+named whose HEAD stands behind its upstream, fetched first and bounded to a
+few seconds, says by how many commits and the `git pull --ff-only` that brings
+it up; the step never moves the checkout itself.
 
 `mise run test --composed` runs the suite as the image does: in a copy of only
 the files `Dockerfile.dockerignore` admits, less what the Dockerfile's
@@ -876,7 +876,8 @@ cores (a module of many classes, the suite) takes every token. The decision
 weighs the arguments the run passes: a task hands it its run's own options
 before the labels (`test_arguments`).
 `test --at` takes what its labels weigh here, since the ref's runs of them
-come one at a time; `test --go` and the shell suites take every token.
+come one at a time; `test --go` takes every token, and the shell suites one,
+as `lint:shell` does.
 fast's tests and its `heavy` gates take one share: what the tests weigh, one
 token for each such gate, and every token beside a gate that takes the lock.
 `dev:look` declares its share (`turn_share`): a browser's two tokens for each
@@ -1150,8 +1151,10 @@ one Part draws (or, where no Part does, findings alike but for their
 numbers): its rule, its Part, that Part's file (the one place to fix), each
 finding with every place, and the `dev:look` that finds it again, run as
 printed. CI's shares write their findings to `HQ_BROWSER_FINDINGS` instead, and its
-Browser verdict job fails once per defect over every leg's. A `dev:look`
-that fails says its findings the same way. After the slowest classes, the
+Browser verdict job fails once per defect over every leg's. A finding of a
+report check (`Check.role`) fails nothing: it is listed after the defects,
+its page shot as any finding's is. A `dev:look` says its findings the same
+way, each report with its page's shot. After the slowest classes, the
 run prints two ledgers: each check's time in the page, and each rule's time
 per subtest, each row with where it was slowest. They fail nothing.
 
@@ -1193,7 +1196,11 @@ the day it exists (`dev:look derived/<app>/<name>` shows one).
 
 The example estate (`hq/platform/core/example_estate/`, the homelab the demo
 and `manage.py seed showcase` show) is read by
-`tools.browser.estate` on every page the navigation declares.
+`tools.browser.estate` on every page the navigation declares, a record's page
+of each kind it lists, and one record's page of each route those lead to
+(`estate_pages.each_route`), the walk dev:look names an estate page from. Each
+page is judged by the reader `dev:look --rule every_layout_check_holds` uses
+(`BrowserGate.findings`), so the two never disagree on a page both draw.
 It is read with script on and deferred parts loaded, at 402, 820 and 1360
 pixels and, on a page that draws a table, at `WIDE_TABLES`, in the light
 palette at each and the dark at 402 and 1360 (in
@@ -1267,7 +1274,7 @@ What the browser gates read from the environment:
 | `HQ_BROWSER_ENGINE` | development | the browser gates' engine: `webkit` by default, `chromium` or `firefox` |
 | `HQ_BROWSER_CHANNEL` | development | a Playwright browser channel for that engine |
 | `HQ_BROWSER_FACE` | development | `fallback` draws the browser gates with Inter withheld, in the stack's next face (`--fallback-face`) |
-| `HQ_SHARD` | CI's Test and browser matrices | `i/n` runs one share of a browser gate or of `mise run test`; unset, the whole of it |
+| `HQ_SHARD` | CI's browser matrices | `i/n` runs one share of a browser gate; unset, the whole of it |
 
 #### Policy, fonts and stalls
 

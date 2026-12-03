@@ -3,18 +3,18 @@
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Case, F, JSONField, Q, Value, When
+from django.db.models import Case, Exists, F, JSONField, OuterRef, Q, QuerySet, Value, When
 from django.utils import timezone
 lazy from django.conf import settings
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS
-from hq.domains.control_plane.models import OPERATION_LAPSE, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import OPERATION_LAPSE, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND, UPLOADED_CERTIFICATE_KIND
 from hq.domains.control_plane.providers import (
@@ -35,10 +35,10 @@ from . import agent_access
 from .adoption import manages_through, observes_only
 from .conditions import DRIFTED, PROBLEMS, holding, stamped
 from .infrastructure import CALLED_OFF, controller_contract, resolved_spec, serialize_resource
-from .inventory import keep_stated, read_as, read_since, strike_removed
+from .inventory import keep_stated, read_as, reads_since, strike_removed
 from .plugin_admission import admitted_sources
 from .projection import iso, serialized_reads
-from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, enqueue, follow, serialize_operation
+from .resource_operations import FOLLOWED, REPLACES, THEN, Prepared, answering, enqueue, follow, serialize_operation
 from .run_outcome import LEFT_OUT, OUTCOME, Ending, ended_as
 lazy from .automation_logins import record_logins
 lazy from .automation_runs import claimant, other_profiles
@@ -164,17 +164,15 @@ def release_lapsed(now) -> None:
     )
 
 
-def _compatible_operations(operations, capabilities: tuple[tuple[str, str], ...]):
+def _performs(capabilities: tuple[tuple[str, str], ...]) -> Q:
     """The operations one of ``capabilities`` performs. A caller naming none
     is offered none: a claim says what it can do, so a worker never takes
     work only another worker has a handler for."""
 
-    if not capabilities:
-        return operations.none()
-    predicate = Q()
+    predicate = Q(pk__isnull=True)
     for kind, action in capabilities:
         predicate |= Q(resource__kind=kind, action=action)
-    return operations.filter(predicate)
+    return predicate
 
 
 def _verification(operation: OperationRequest) -> dict[str, int] | None:
@@ -210,14 +208,8 @@ def _pending(operation: OperationRequest, *, claimed: bool = False) -> dict[str,
 
 
 def peek_next_operation(*, capabilities: tuple[tuple[str, str], ...] = ()) -> dict[str, Any]:
-    """Read the next compatible queued operation without leasing it."""
-    operations = (
-        OperationRequest.objects.select_related("resource")
-        .filter(state=OperationRequest.State.QUEUED)
-        .order_by("created_at")
-    )
-    operations = _compatible_operations(operations, capabilities)
-    operation = operations.first()
+    """Read the next operation a claim naming ``capabilities`` would take, without leasing it."""
+    operation = claimable(capabilities).first()
     if operation is None:
         return {"ok": True, "operation": None}
     result = _pending(operation)
@@ -235,7 +227,7 @@ def _automatic_reconcile(resource: ManagedResource) -> tuple[bool, str, str]:
     not_after = resource.status.get("not_after")
     if resource.kind == CERTIFICATE_KIND and not_after and certificate_expiry(resource.status) is None:
         return True, "Automatic: the certificate's expiry could not be read.", "invalid-expiry"
-    if resource.generation != resource.observed_generation:
+    if resource.applied is Applied.BEHIND:
         return True, "Automatic: HQ's config for it changed.", "generation"
     problems = holding(resource.conditions, *PROBLEMS)
     if problems:
@@ -320,37 +312,50 @@ def _repairs(controller_id: str, now) -> list[str]:
     return queued
 
 
+# One record's automatic work: the record, its action, why, and the key it is queued once for.
+type Scheduled = tuple[ManagedResource, str, str, str]
+
+
+def _automatic_due(resources: QuerySet[ManagedResource], now: datetime) -> list[Scheduled]:
+    """What the controller asks for of its own accord on ``resources`` now:
+    each record's first due automatic action, a renewal before a reconcile."""
+
+    by_kind: dict[str, list[str]] = {}
+    for kind, action in enabled_controller_actions(automatic_only=True):
+        by_kind.setdefault(kind, []).append(action)
+    for actions in by_kind.values():
+        actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
+    manages = manages_through()
+    due: list[Scheduled] = []
+    for resource in resources.filter(enabled=True, kind__in=by_kind):
+        if observes_only(resource.kind, resource.spec, manages):
+            continue
+        for action in by_kind[resource.kind]:
+            asked, reason, identity = _automatic_action(resource, action, now)
+            if asked:
+                key = f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{now.date().isoformat()}"
+                due.append((resource, action, reason, key[:200]))
+                break
+    return due
+
+
+def schedules() -> list[Scheduled]:
+    """What the controller's schedule would queue now: its automatic work
+    that no operation already answers (``resource_operations.answering``).
+    A pass is due for it (``cadence.pass_due``) exactly when the schedule
+    would queue it, so work held or ended at its key rings nothing."""
+
+    due = _automatic_due(ManagedResource.objects.all(), clock())
+    answered = answering((resource, action, key) for resource, action, _reason, key in due)
+    return [each for each in due if each[3] not in answered]
+
+
 def schedule_automatic_operations(controller_id: str) -> dict[str, Any]:
     """Queue work declared automatic by the validated controller contract."""
     scheduled: list[str] = []
     now = clock()
-    automatic = enabled_controller_actions(automatic_only=True)
-    by_kind: dict[str, list[str]] = {}
-    for kind, action in automatic:
-        by_kind.setdefault(kind, []).append(action)
-    for actions in by_kind.values():
-        actions.sort(key=lambda action: action != OperationRequest.Action.RENEW)
-    resources = ManagedResource.objects.select_for_update().filter(enabled=True, kind__in=by_kind)
-    manages = manages_through()
-    for resource in resources:
-        if observes_only(resource.kind, resource.spec, manages):
-            continue
-        selected = next(
-            (
-                (action, reason, identity)
-                for action in by_kind[resource.kind]
-                for due, reason, identity in [_automatic_action(resource, action, now)]
-                if due
-            ),
-            None,
-        )
-        if selected is None:
-            continue
-        action, reason, identity = selected
-        idempotency_key = (
-            f"controller:{action}:{resource.pk}:g{resource.generation}:{identity}:{now.date().isoformat()}"
-        )[:200]
-        operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=idempotency_key)
+    for resource, action, reason, key in _automatic_due(ManagedResource.objects.select_for_update(), now):
+        operation, created = enqueue(action, partial(_automatic, resource, controller_id, reason), once=key)
         if created:
             scheduled.append(str(operation.id))
     # The second source, after the contract-driven pass so anything already
@@ -377,13 +382,46 @@ def claimable(capabilities: tuple[tuple[str, str], ...], profile: str | None = N
         .filter(state=OperationRequest.State.QUEUED)
         .order_by("created_at")
     )
-    # The pause and a block stop what an agent already asked for, not only
-    # what it asks next. Left queued, so lifting the brake resumes it.
-    operations = operations.exclude(agent_access.held_askers())
-    operations = _compatible_operations(operations, capabilities)
+    for hold, _said in _holds(capabilities):
+        operations = operations.exclude(hold)
     if profile is not None:
         operations = operations.exclude(other_profiles(profile))
     return operations
+
+
+def held(operations: QuerySet[OperationRequest]) -> dict[str, str]:
+    """Why each of ``operations`` that is queued is offered to no
+    controller's claim, by id; one a claim takes is absent."""
+
+    said = Case(
+        *(When(hold, then=Value(words)) for hold, words in _holds(enabled_controller_actions())), default=Value("")
+    )
+    queued = operations.filter(state=OperationRequest.State.QUEUED).annotate(held=said).exclude(held="")
+    return {str(pk): words for pk, words in queued.values_list("pk", "held")}
+
+
+def _holds(capabilities: tuple[tuple[str, str], ...]) -> tuple[tuple[Q, str], ...]:
+    """What keeps queued work from a claim naming ``capabilities``, each
+    with what a page says of the work it holds."""
+
+    return (
+        # The pause and a block stop what an agent already asked for, not only
+        # what it asks next. Left queued, so lifting the brake resumes it.
+        (agent_access.held_askers(), "Held while its asker is paused or blocked."),
+        (_awaiting_read(), "Waits for a read of its record."),
+        (~_performs(capabilities), "No controller does this work."),
+    )
+
+
+def _awaiting_read() -> Q:
+    """A reconcile that applies only over a live record read since it was
+    queued (``over_live``), while no read has come. The read asked for as it
+    was queued comes due on its own (``sweep_verdict.sweep_due``), and the pass
+    that stores it takes the work as it ends."""
+
+    return Q(input__has_key=REPLACES, input__generation=F("resource__generation")) & ~Exists(
+        reads_since(OuterRef("resource__kind"), OuterRef("created_at"))
+    )
 
 
 @transaction.atomic
@@ -485,10 +523,7 @@ def _next_resolvable(operations):
     """
 
     for operation in operations:
-        standing = over_live(operation)
-        if standing is UNREAD:
-            continue
-        if standing:
+        if standing := over_live(operation):
             with own_operation(operation):
                 _end(operation, OperationRequest.State.FAILED, _unstarted(operation, standing, DRIFTED))
             continue
@@ -509,13 +544,10 @@ def _unstarted(operation: OperationRequest, message: str, reason: str) -> dict[s
     return {"ok": False, "message": message, "reason": reason}
 
 
-# ``over_live``'s answer for a reconcile whose kind has not been read since it was queued.
-UNREAD = "unread"
-
-
 def over_live(operation: OperationRequest) -> str:
     """Why a reconcile that carries the copy it replaces may not be applied,
-    ``UNREAD`` while no read since it was queued can say, or "" when it may.
+    or "" when it may. A claim is offered one only once its kind was read
+    since it was queued (``claimable``).
 
     The apply writes HQ's whole copy over the live record, so it is held to the
     change that queued it: a live record changed in between would be
@@ -528,8 +560,6 @@ def over_live(operation: OperationRequest) -> str:
     resource = operation.resource
     if operation.input.get("generation") != resource.generation:
         return "HQ's copy changed"
-    if not read_since(resource.kind, operation.created_at):
-        return UNREAD
     if not read_as(resource.kind, replaced, resource.spec):
         return "Changed outside HQ"
     return ""
@@ -836,6 +866,7 @@ def controller_registry() -> dict[str, Any]:
         "connection_providers": {
             kind: list(provider.connection_providers) for kind, provider in sorted(PROVIDERS.items())
         },
+        "controller_machine": sorted(kind for kind, provider in PROVIDERS.items() if provider.controller_machine),
         "observations": {
             kind: reading.provider for kind, reading in sorted(OBSERVATIONS.items()) if reading.provider is not None
         },

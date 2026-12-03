@@ -10,7 +10,7 @@ under them.
 {% card label="Receipt" %}{% facts %}
   {% fact "Date" %}{{ receipt.date|when }}{% endfact %}
   {% fact "Amount" %}{{ receipt.amount|money }}{% endfact %}
-  {% if receipt.related_expense %}{% fact "Expense" %}<span class="prose">{% entity "expense"|entity_of:receipt.related_expense label=receipt.expense_label %} {% muted %}{{ receipt.expense_date|when:"day" }}{% endmuted %}</span>{% endfact %}{% endif %}
+  {% if receipt.related_expense %}{% fact "Expense" %}{% entity "expense"|entity_of:receipt.related_expense label=receipt.expense_label %} {% muted %}{{ receipt.expense_date|when:"day" }}{% endmuted %}{% endfact %}{% endif %}
   {% if receipt.related_asset %}{% fact "Asset" %}{% entity "asset"|entity_of:receipt.related_asset label=receipt.asset_name %}{% endfact %}{% endif %}
 {% endfacts %}{% endcard %}
 

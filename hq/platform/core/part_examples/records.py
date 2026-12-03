@@ -12,7 +12,7 @@ from hq.platform.core.part_examples import DRAWN_AT, NARROW, hosts, runs, table
 from hq.platform.core.template_parts import Example
 lazy from hq.platform.application.absence import NOT_SET_UP, DoesNotApply, NoneHeld, NotRead
 lazy from hq.platform.application.approvals import DECISIONS, _decision_link
-lazy from hq.platform.application.asks import Ask
+lazy from hq.platform.application.asks import FAILED, Ask, Standing
 lazy from hq.platform.application.cadence import CONTROLLER_REFRESH
 lazy from hq.platform.application.calendar import CalendarEvent, CalendarSource, SourceView, calendar_month
 lazy from hq.platform.application.card_items import Badge, Insight, ListRow, RowTitle, Timeline, TimelineItem
@@ -27,7 +27,6 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
-lazy from hq.platform.application.moments import Span
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.relationships import Relationships
@@ -421,12 +420,10 @@ EMPTY_STATE_STATES = {
         '{% fact "Example image" value="example-1.2.3" %}'
         "{% endfacts %}{% endsection %}"
     ),
-    # An absence that says why: what reads it, how often, and how long it runs first.
+    # An absence that says why: what reads it, and when it first does.
     "absent": Example(
         '{% include "partials/_empty_state.html" with absent=absent %}',
-        lambda: {
-            "absent": NotRead("the example controller", missed(timedelta(minutes=5), 2), Span(timedelta(hours=1)))
-        },
+        lambda: {"absent": NotRead("the example controller", missed(timedelta(minutes=5), 2), "in 40 minutes")},
     ),
 }
 
@@ -810,23 +807,28 @@ def _reads(*reads):
 CONNECTION_READ = Example(context=lambda: {"read": _read("Example host", records=3)})
 
 CONNECTION_READ_STATES = {
-    # A connection's Reads in its row, opened: a count, a refusal, a reading
-    # no subject joins with its newest record and when it happened, and one
-    # whose one record names itself and says what it holds.
+    # A connection's Reads in its row, opened: a reading no subject joins
+    # with its newest record, a link among its words, and when it happened,
+    # first on the open line; a count, a refusal, and one whose one record
+    # names itself and says what it holds.
     "newest": Example(
         "{% data_table table %}",
         lambda: {
             "table": _reads(
-                _read("Example host", records=3),
-                _read("Example zone", state="refused"),
                 _read(
                     "Example backup",
                     records=1,
                     newest=EntityLink(
-                        "example-backup-01.tar.gz.age", kind="example.backup", detail="46 MB · 90 copies kept"
+                        "example-backup-01.tar.gz.age",
+                        "https://example.com/backups/example-backup-01/",
+                        external=True,
+                        kind="example.backup",
+                        detail="46 MB · 90 copies kept",
                     ),
                     newest_at=DRAWN_AT - timedelta(hours=7),
                 ),
+                _read("Example host", records=3),
+                _read("Example zone", state="refused"),
                 _read("Example settings", records=1, newest=EntityLink("example-tailnet", kind="example.settings")),
             )
         },
@@ -953,18 +955,32 @@ ICON_LINKS_STATES = {
 
 
 def _glance():
-    """The dashboard's short queue: a held request whose meaning outruns its line, then two failing runs."""
+    """The dashboard's short queue: a held request said in its playbook's words, one approved
+    whose run failed, its card become the run's outcome, then two failing runs."""
 
     held = "00000000-0000-4000-8000-000000000001"
-    said = "Asked with: machines set to example-host-01, security only set to yes, and 2 more fields."
-    asked = Finding("approval", held, "example-agent wants to run a playbook", Tone.ATTENTION, said, held=True)
+    sentence = "example-agent wants to run “Upgrade packages” on example-host-01 at 0123456789ab"
+    asked = Finding(
+        "approval", held, sentence, Tone.ATTENTION, "HQ writes nothing until an operator decides.", held=True
+    )
+    ended = Standing(FAILED, "Upgrade packages failed on example-host-01")
+    approved = Finding(
+        "approval",
+        "00000000-0000-4000-8000-000000000002",
+        "example-agent wants to run “Restart a service” on example-host-02",
+        Tone.SERIOUS,
+        "Approved.",
+        primary=opens("Open run", "/jobs/runs/example/"),
+        under_way=ended,
+        held=True,
+    )
     run = opens("Open run", "https://github.example/runs/1")
     failing = [
         Finding("example", n, f"{n} is failing", Tone.SERIOUS, "Failing job: test", primary=run)
         for n in ("example-app", "example-site")
     ]
-    first, *runs = finding_rows("example", "Example", (asked, *failing))
-    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *runs]
+    first, *rest = finding_rows("example", "Example", (asked, approved, *failing))
+    items = [{**first, "actions": [asdict(_decision_link(held, decision)) for decision in DECISIONS]}, *rest]
     return {"items": items, "grouped": True, "triage": True, "glance": True}
 
 

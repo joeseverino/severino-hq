@@ -11,9 +11,9 @@ from django.utils import timezone
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.credential_reads import observer_permissions
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import CREDENTIAL_REFUSAL
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import operator
 from tests.mise_tasks import body, mise_tasks
 

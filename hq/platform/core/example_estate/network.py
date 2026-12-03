@@ -4,8 +4,9 @@ and the public zone at Cloudflare."""
 import json
 from datetime import timedelta
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import record_spec
 
 from .docker import BY_TAG
@@ -13,6 +14,7 @@ from .names import (
     ADGUARD,
     CLOUDFLARE,
     DNS,
+    GITHUB_LOGIN,
     HQ,
     LAN,
     LAN_SUBNET,
@@ -72,8 +74,8 @@ PUBLIC_RECORDS = (
     ("apex", ZONE, "A", "203.0.113.24", None, True),
     ("apex-v6", ZONE, "AAAA", "2001:db8::24", None, True),
     ("www", f"www.{ZONE}", "CNAME", ZONE, None, True),
-    ("status", f"status.{ZONE}", "CNAME", "example-status.statuspage.example.net", None, False),
-    ("docs", f"docs.{ZONE}", "CNAME", "example-docs.pages.example.net", None, False),
+    ("status", f"status.{ZONE}", "CNAME", "homelab-status.statuspage.example.net", None, False),
+    ("docs", f"docs.{ZONE}", "CNAME", "homelab-docs.pages.example.net", None, False),
     ("mx", ZONE, "MX", ".", 0, False),
     ("spf", ZONE, "TXT", "v=spf1 -all", None, False),
     ("dkim", f"*._domainkey.{ZONE}", "TXT", "v=DKIM1; p=", None, False),
@@ -85,10 +87,17 @@ PUBLIC_RECORDS = (
         None,
         False,
     ),
-    ("site-verification", ZONE, "TXT", "example-site-verification=Xq3vLm9aT0pR7wKc2YhN5bDf8GjE1sUo4iZ6", None, False),
-    ("atproto", f"_atproto.{ZONE}", "TXT", "did=did:plc:example7q3vlm9at0pr7wkc2yhn5bdf", None, False),
-    ("domain-verification", f"_example-verification.{ZONE}", "TXT", "example-verify=b4d1e8c27f09a3561d", None, False),
-    ("pages-challenge", f"_example-pages-challenge.{ZONE}", "TXT", "6f1c0b9e2d4a8b7c3e5f0a1d9c8b7a", None, False),
+    ("site-verification", ZONE, "TXT", "google-site-verification=Xq3vLm9aT0pR7wKc2YhN5bDf8GjE1sUo4iZ6", None, False),
+    ("atproto", f"_atproto.{ZONE}", "TXT", "did=did:plc:q7q3vlm9at0pr7wkc2yhn5bdf", None, False),
+    ("domain-verification", f"_mail-verification.{ZONE}", "TXT", "mail-verify=b4d1e8c27f09a3561d", None, False),
+    (
+        "pages-challenge",
+        f"_github-pages-challenge-{GITHUB_LOGIN}.{ZONE}",
+        "TXT",
+        "6f1c0b9e2d4a8b7c3e5f0a1d9c8b7a",
+        None,
+        False,
+    ),
     ("caa", ZONE, "CAA", '0 issue "letsencrypt.org"', None, False),
     ("caa-wild", ZONE, "CAA", '0 issuewild "letsencrypt.org"', None, False),
     ("caa-pki", ZONE, "CAA", '0 issue "ca.example.net; validationmethods=dns-01"', None, False),
@@ -174,7 +183,7 @@ def zone():
         {
             "connection_ref": CLOUDFLARE,
             "zone": ZONE,
-            "id": "example-edge",
+            "id": hexed("edge-certificate", ZONE, length=32),
             "type": "universal",
             "hosts": [ZONE, f"*.{ZONE}"],
             "status": "active",
@@ -233,7 +242,7 @@ def zone():
         {
             "connection_ref": CLOUDFLARE,
             "account_id": "0123abcd",
-            "name": "example-site",
+            "name": "site",
             "deployments": [
                 {
                     "id": "example-site-deployment",
@@ -429,17 +438,20 @@ ADMIN_PORT = 81
 
 
 def loopback_granted():
-    """The grant and its test opening the proxy's admin port too, which the
-    sweep answers for and the proxy binds, and is read on, only at loopback:
-    the machine's page and the policy page draw a granted port beside one
-    that reaches nothing, and the finding about it raises, offering the
-    amendment of the policy HQ keeps."""
+    """A grant and its test opening the proxy's admin port on its machine,
+    which the sweep answers for and the proxy binds, and is read on, only at
+    loopback: the machine's page and the policy page draw a granted port
+    beside one that reaches nothing, and the finding about it raises,
+    offering the amendment of the policy HQ keeps."""
 
-    admin = f"tcp:{ADMIN_PORT}"
+    opened = f"{tailnet_v4(MACHINE)}:{ADMIN_PORT}"
     policy = {
         **POLICY,
-        "grants": [{**grant, "ip": [*grant["ip"], admin]} for grant in POLICY["grants"]],
-        "tests": [{**test, "accept": [*test["accept"], f"tag:server:{ADMIN_PORT}"]} for test in POLICY["tests"]],
+        "grants": [
+            *POLICY["grants"],
+            {"src": ["group:admins"], "dst": [tailnet_v4(MACHINE)], "ip": [f"tcp:{ADMIN_PORT}"]},
+        ],
+        "tests": [{**test, "accept": [*test["accept"], opened]} for test in POLICY["tests"]],
     }
 
     def edit(kind, change):
@@ -458,7 +470,7 @@ def loopback_granted():
     def answered(record):
         if record["name"] != MACHINE:
             return record
-        rule = {"who": [OWNER], "to": [f"tag:server:{ADMIN_PORT}"], "line": 1}
+        rule = {"who": [OWNER], "to": [opened], "line": 2}
         return {**record, "reach": [*record["reach"], {"port": ADMIN_PORT, "who": [OWNER], "rules": [rule]}]}
 
     def bound(record):

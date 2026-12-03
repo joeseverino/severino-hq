@@ -5,7 +5,7 @@ from unittest import mock
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..connections.reach import connection_reach
 from .test_hq_self import machine_at

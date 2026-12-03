@@ -1,0 +1,303 @@
+{
+  "nothing swept yet": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "Not read yet\u00a0\u00b7 read by the controller every hour."
+  },
+  "due on the sweep's clock": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 7200
+  },
+  "not due": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": false,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due.",
+    "age_seconds": 0
+  },
+  "a kind never read": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "npm.proxy_host"
+      ],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: due. 1 kind has never been read.",
+    "age_seconds": 0
+  },
+  "one kind due alone": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "adguard.rewrite"
+      ],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 3600
+  },
+  "a kind nearly due joins the whole sweep": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 3600
+  },
+  "the analytics step due alone": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "analytics"
+    ],
+    "read": {
+      "every_kind": false,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 3600
+  },
+  "a kind events keep current": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": [
+        "github.repository"
+      ]
+    },
+    "due": true,
+    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 7200
+  },
+  "asked for a kind": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-down",
+      "example-up"
+    ],
+    "steps": [],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "adguard.rewrite"
+      ],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for adguard.rewrite.",
+    "age_seconds": 0
+  },
+  "asked for one repository": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-down",
+      "example-up"
+    ],
+    "steps": [],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "github.open_pull_request",
+        "github.repository",
+        "github.workflow_run"
+      ],
+      "subjects": {
+        "github.open_pull_request": [
+          "example/app"
+        ],
+        "github.repository": [
+          "example/app"
+        ],
+        "github.workflow_run": [
+          "example/app"
+        ]
+      },
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for github.repository example/app.",
+    "age_seconds": 0
+  },
+  "asked for a connection": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections"
+    ],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "caddy.route",
+        "host.edge_reboot",
+        "host.perimeter"
+      ],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for example-down.",
+    "age_seconds": 0
+  },
+  "asked for everything": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-down",
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 0\u00a0seconds old and everything is read every 1\u00a0hour: not due. A refresh was asked for every connection.",
+    "age_seconds": 0
+  },
+  "asked for one repository of a sweep due on its clock": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": true,
+      "kinds": [],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 2\u00a0hours old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 7200
+  },
+  "asked for one repository of a kind due alone": {
+    "ok": true,
+    "interval_seconds": 3600,
+    "carry": [
+      "example-up"
+    ],
+    "steps": [
+      "connections",
+      "analytics"
+    ],
+    "read": {
+      "every_kind": false,
+      "kinds": [
+        "github.open_pull_request",
+        "github.repository",
+        "github.workflow_run"
+      ],
+      "subjects": {},
+      "carry_kinds": []
+    },
+    "due": true,
+    "reason": "The oldest reading is 1\u00a0hour old and everything is read every 1\u00a0hour: due.",
+    "age_seconds": 3600
+  }
+}

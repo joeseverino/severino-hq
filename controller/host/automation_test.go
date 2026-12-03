@@ -632,11 +632,11 @@ func TestTheExampleHostRunsAWorker(t *testing.T) {
 // makes its journal its own.
 func TestTheAutomationUnitsAreWhereTheLayoutSays(t *testing.T) {
 	systemd := filepath.Join("..", "..", "deploy", "systemd")
-	path := filepath.Join(systemd, "severino-hq-automation.path")
-	if got := unitValue(t, path, "PathExists"); got != AutomationDoorbell {
+	path := filepath.Join(systemd, "severino-hq-ring@.path")
+	if got := strings.ReplaceAll(unitValue(t, path, "PathExists"), "%i", "automation"); got != AutomationDoorbell {
 		t.Errorf("the path waits on %q, not %s", got, AutomationDoorbell)
 	}
-	if got := unitValue(t, path, "Unit"); got != AutomationUnit {
+	if got := strings.ReplaceAll(unitValue(t, path, "Unit"), "%i", "automation"); got != AutomationUnit {
 		t.Errorf("the path starts %q", got)
 	}
 	if got := unitValue(t, filepath.Join(systemd, "severino-hq-automation.timer"), "Unit"); got != AutomationUnit {

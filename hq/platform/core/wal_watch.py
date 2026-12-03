@@ -45,12 +45,12 @@ class Watch:
 
     def __init__(self, database: Path) -> None:
         self._log = database.with_name(f"{database.name}-wal")
-        # Readable once rung, and from then on: every later wait ends at once.
+        # Readable once rung, until the wait it ends reads it.
         self._bell, self._ringer = os.pipe()
         self._open()
 
     def ring(self) -> None:
-        """End the wait in progress and every later one."""
+        """End the wait in progress, or the next one."""
 
         with suppress(OSError):
             os.write(self._ringer, b"\0")
@@ -67,6 +67,12 @@ class Watch:
                 return woken
             if left == 0:
                 return False
+
+    def _answered(self) -> bool:
+        """Every ring so far read, so the next wait waits again."""
+
+        os.read(self._bell, 4096)
+        return False
 
     def __enter__(self) -> Watch:
         return self
@@ -115,8 +121,10 @@ class Watch:
 
         def _woken(self, left: float | None) -> bool | None:
             events = self._queue.control(None, 4, left)
-            if not events or any(event.ident == self._bell for event in events):
+            if not events:
                 return False
+            if any(event.ident == self._bell for event in events):
+                return self._answered()
             gone = select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME
             if any(event.ident == self._directory or event.fflags & gone for event in events):
                 self._follow()
@@ -146,8 +154,10 @@ class Watch:
 
         def _woken(self, left: float | None) -> bool | None:
             ready = {fd for fd, _ in self._poll.poll(None if left is None else math.ceil(left * 1000))}
-            if not ready or self._bell in ready:
+            if not ready:
                 return False
+            if self._bell in ready:
+                return self._answered()
             # Another file in the directory changed: wait on.
             return True if self._drained() else None
 

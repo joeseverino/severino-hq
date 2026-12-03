@@ -21,6 +21,6 @@ where its rows are only part of it.
     <pre tabindex="0"><code>{% for line in preview.lines %}{{ line }}
 {% endfor %}</code></pre>
   {% endif %}
-{% foot %}{% if preview.unchanged %}Unchanged: {% listed preview.unchanged kind="words" %}{% endif %}
+{% foot %}{% if preview.unchanged %}Unchanged: {% listed preview.unchanged kind="words" counted="record" %}{% endif %}
 {% endsection %}
 {% endif %}

@@ -38,8 +38,8 @@ lazy from . import asks, automation_adoption, pages
 lazy from .action_links import capability_action_link, command_url
 lazy from .approval_review import change_cell, grouped, marked
 lazy from .automation_runs import READ_PROFILE, access_words, capability_name
+lazy from .automation_workers import machines_cell
 lazy from .cadence import ask, automation_standing
-lazy from .entity_links import entity_link
 lazy from .findings.rules import rule_for
 lazy from .github_estate import repository_for
 lazy from .infrastructure import ManagedResourceCommand, save_sourced
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from .asks import Standing
     from .automation_adoption import PlaybookChange
     from .pages import PageAction
+    from .work_runs import SeenRun
 
 # HQ's own act of asking for a scan, as its audit rows name it.
 SCAN = Titled("automation.source.scan", "Asked for a scan of the playbooks")
@@ -296,10 +297,10 @@ class SourceStanding:
     """Where the automation source stands: its newest scan and how it went,
     the newest proposal reviewed, and the catalog adopted now."""
 
-    scan: OperationRequest | None
+    scan: SeenRun | None
     # The newest scan that ended, and how it went: whether HQ's worker
     # reached the repository.
-    reached: OperationRequest | None
+    reached: SeenRun | None
     reach: Standing
     proposal: Reviewed | None
     catalog: AdoptedCatalog | None
@@ -466,7 +467,7 @@ def playbook_table(
     columns = (
         TableColumn("Playbook"),
         TableColumn("Effect", drop=3),
-        TableColumn("Runs on", kind="identifier", drop=1),
+        TableColumn("Runs on", drop=1),
         TableColumn("Access", drop=2),
         *((TableColumn("Status", kind="status"),) if deciding else ()),
     )
@@ -513,12 +514,11 @@ def _row(
         empty = Cell(blank=True)
         return title, Row((Cell(title, lines=refused), empty, empty, empty, state), actions=shown, data=data)
     url = command_url(capability_name(procedure.id)) if adopted else ""
-    hosts = tuple(Cell.of(entity_link("machine", host)) for host in reachable(procedure))
     return procedure.title, Row(
         (
             Cell(procedure.title, url, lines=refused),
             Cell(procedure.effect.label),
-            Cell(lines=hosts),
+            machines_cell(reachable(procedure)),
             Cell(access_words(procedure.privilege)),
             state,
         ),

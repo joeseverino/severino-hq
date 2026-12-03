@@ -10,6 +10,9 @@ finding with every place it was found. A run of every share writes its findings 
 (``FOLDER``), and a run of this module over the folders of every share says
 the verdicts and fails once for each, as the end of a whole run does.
 
+A finding of a report (``Finding.report``, its check's `Check.role`) fails
+nothing: its verdict is listed after the defects, its page shot as any is.
+
 Plain Python, so CI reads the shares' folders with nothing installed.
 """
 
@@ -31,7 +34,8 @@ FOLDER = "HQ_BROWSER_FINDINGS"
 class Finding:
     """What one check found once: the check, what it said, where (engine,
     class, page, width, state), the Part that draws what it names and that
-    Part's file, the test that found it, and the look that finds it again."""
+    Part's file, the test that found it, the look that finds it again, and
+    whether it is a report, which fails nothing."""
 
     check: str
     said: str
@@ -40,6 +44,7 @@ class Finding:
     fix: str = ""
     test: str = ""
     again: str = ""
+    report: bool = False
 
 
 def signature(check: str, said: object) -> tuple[str, str]:
@@ -61,13 +66,20 @@ class Verdict:
     def first(self) -> Finding:
         return self.found[0]
 
+    @property
+    def report(self) -> bool:
+        """Whether this is a report, failing nothing: a verdict is one check's."""
+
+        return self.first.report
+
     def places(self) -> list[str]:
         return list(dict.fromkeys(finding.place for finding in self.found))
 
     def head(self) -> str:
         part = f"Part {self.first.part}, " if self.first.part else ""
         places = self.places()
-        return f"{part}rule {self.first.check}: {len(places)} place{'s' * (len(places) != 1)}"
+        said = f"{part}rule {self.first.check}: {len(places)} place{'s' * (len(places) != 1)}"
+        return f"report, {said}" if self.report else said
 
     def __str__(self) -> str:
         first = self.first
@@ -80,6 +92,14 @@ class Verdict:
         if first.again:
             lines.append(f"  Found again by: {first.again}")
         return "\n".join(lines)
+
+
+def tally(found: list[Verdict]) -> str:
+    """How many defects and reports the verdicts hold."""
+
+    defects = sum(not verdict.report for verdict in found)
+    reports = len(found) - defects
+    return f"{defects} layout defect{'s' * (defects != 1)}, {reports} report{'s' * (reports != 1)}"
 
 
 def verdicts(findings: Iterable[Finding]) -> list[Verdict]:
@@ -121,17 +141,18 @@ def _escaped(text: str, marks: str) -> str:
 
 
 def main(argv: list[str]) -> int:
-    """Say each defect the findings under the folder named found once, and
-    fail when there is one."""
+    """Say each defect the findings under the folder named found once, then
+    each report, and fail when there is a defect."""
 
     (folder,) = argv
-    found = verdicts(read(folder))
+    found = sorted(verdicts(read(folder)), key=lambda verdict: verdict.report)
     for verdict in found:
         # GitHub's annotation, its title escaped as a property and its text as a message.
-        print(f"::error title={_escaped(verdict.head(), ':,')}::{_escaped(verdict.first.said, '')}")
+        level = "notice" if verdict.report else "error"
+        print(f"::{level} title={_escaped(verdict.head(), ':,')}::{_escaped(verdict.first.said, '')}")
         print(verdict, end="\n\n")
-    print(f"{len(found)} layout defect{'s' * (len(found) != 1)}")
-    return 1 if found else 0
+    print(tally(found))
+    return 0 if all(verdict.report for verdict in found) else 1
 
 
 if __name__ == "__main__":

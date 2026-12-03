@@ -7,8 +7,6 @@ Description=Severino HQ host events
 PartOf=severino-hq-web.service
 After=docker.service dbus.service severino-hq-web.service
 Requires=docker.service
-# Started again however often it ends.
-StartLimitIntervalSec=0
 
 [Service]
 Type=simple

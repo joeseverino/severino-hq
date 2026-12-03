@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from hq.domains.control_plane.models import ApprovalRequest
 from hq.platform.application.approvals import entry_event
+from hq.platform.application.cadence_testing import controller_arrived
 from hq.platform.application.card_items import Kpi
 from hq.platform.application.contracts import Effect
 from hq.platform.application.drawings import Dot, Dots
@@ -342,21 +343,18 @@ def asked_on_opening(client):
     at: asked for, and waiting on a controller that arrived a moment before.
     Every page that asks on opening hears the same, and draws what it says."""
 
-    with tempfile.TemporaryDirectory() as directory:
-        markers = Path(directory)
-        (markers / "heartbeat").touch()
-        with override_settings(
-            SEVERINO_CONTROLLER_HEARTBEAT=str(markers / "heartbeat"),
-            SEVERINO_CONTROLLER_DOORBELL=str(markers / "doorbell"),
-            SEVERINO_ACTIVITY_MARKER=str(markers / "activity"),
-        ):
-            asked = client.post(
-                reverse("control_plane:visit"),
-                form_keyed({"subject": "page", "name": "dashboard"}),
-                secure=True,
-                headers={"X-Requested-With": "XMLHttpRequest"},
-                **REQUEST,
-            )
+    controller_arrived()
+    with (
+        tempfile.TemporaryDirectory() as directory,
+        override_settings(SEVERINO_CONTROLLER_DOORBELL=str(Path(directory) / "doorbell")),
+    ):
+        asked = client.post(
+            reverse("control_plane:visit"),
+            form_keyed({"subject": "page", "name": "dashboard"}),
+            secure=True,
+            headers={"X-Requested-With": "XMLHttpRequest"},
+            **REQUEST,
+        )
     # The control answers the press and the stream's asks for it alike, under way.
     if followed(asked) != ["estate"]:
         raise AssertionError(f"the dashboard's ask was answered {asked.content.decode()}")

@@ -1,0 +1,18 @@
+[Unit]
+Description=Start severino-hq-%i.service when HQ rings its doorbell
+# HQ creates the doorbell, beside the controller's, when it has work for the
+# service. It carries no authority, no credentials and no data: the service
+# still pulls its work through the bridge, so a forged or replayed doorbell
+# causes a run that finds nothing to do.
+#
+# PathExists rather than PathChanged: the service deletes the doorbell as it
+# starts, so one rung while it works is still there when it ends, and systemd
+# starts it again then. A PathChanged event that arrives while the service
+# runs is not looked at again when it stops.
+#
+# Each instance is a service HQ rings, which paths.target.d/severino-hq-ring.conf
+# names.
+
+[Path]
+PathExists=/run/severino-hq/%i-doorbell
+Unit=severino-hq-%i.service

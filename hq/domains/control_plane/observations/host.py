@@ -11,6 +11,7 @@ from pydantic.json_schema import SkipJsonSchema
 from hq.platform.application.reasons import Checked
 lazy from hq.platform.application.labels import human_bytes
 lazy from hq.platform.application.ui import counted
+lazy from hq.platform.application.unit_flow import held_failed
 
 from ..provider_spec import InboundSpec, SharedValue
 from .contract import ObservationRecord, ObservationSpec, Stamp
@@ -671,42 +672,50 @@ OBSERVATIONS: tuple[ObservationSpec, ...] = (
     ),
 )
 
-# What HQ's own host jobs say happened: a unit that failed, which every
-# severino-hq unit's OnFailure= reports (``host_work.units.read``); a job
-# systemd ended on HQ's host, with its result after a dot; and a container on
-# HQ's host that changed, with Docker's action after a dot. The last two are
-# what severino-hq-events.service hears.
-UNIT_FAILED = "unit.failed"
+# What severino-hq-events.service hears on HQ's host: a job systemd ended,
+# with its result after a dot, and a container that changed, with Docker's
+# action after a dot.
+UNIT_JOB = "unit.job"
 # What a container's change on a machine makes due: the list, each one's
 # inspect and the images pulled, since a sweep of only the environments reads
 # none of them again.
 CONTAINER_CHANGED = (ENVIRONMENT_KIND, CONTAINER_KIND, RUNTIME_KIND, IMAGE_KIND)
-UNIT_JOB = "unit.job"
 DOCKER_CONTAINER = "docker.container"
 # A job of the dependency run's unit that ended, told apart from any other so
 # its end reads the run's outcome at once (``controller/host/renovate.go``).
 DEPENDENCY_RUN = "dependency_run"
+# A job of HQ's own pass or run that did not end done, told apart from any
+# other so it is stored and asks nothing: the read it would ask rings the
+# controller, and a pass that failed would ask the next. The next timed pass
+# reads its unit.
+OWN_RUN = "own_run"
 # Each end of a job HQ is told of, as said after what ended. Each reads the
-# units again, so a unit HQ holds failed clears once a job of it ends done.
+# units again, but one that ended done only where HQ holds its unit failed,
+# which the read clears; the next sweep reads any other run's times.
 _ENDED = {"done": "done", "failed": "failed", "timeout": "timed out", "canceled": "canceled"}
 JOB_ENDS = tuple(_ENDED)
+_WENT_WRONG = tuple(result for result in JOB_ENDS if result != "done")
 INBOUND = {
     PROVIDER: InboundSpec(
         {
-            UNIT_FAILED: (UNIT_KIND,),
             **{f"{UNIT_JOB}.{result}": (UNIT_KIND,) for result in JOB_ENDS},
             **{f"{DEPENDENCY_RUN}.{result}": (DEPENDENCY_RUN_KIND, UNIT_KIND) for result in JOB_ENDS},
+            **{f"{OWN_RUN}.{result}": (UNIT_KIND,) for result in _WENT_WRONG},
             DOCKER_CONTAINER: CONTAINER_CHANGED,
         },
         named={
-            UNIT_FAILED: "Unit failed",
             **{f"{UNIT_JOB}.{result}": f"Unit job {_ENDED[result]}" for result in JOB_ENDS},
             **{f"{DEPENDENCY_RUN}.{result}": f"Dependency run {_ENDED[result]}" for result in JOB_ENDS},
+            **{f"{OWN_RUN}.{result}": f"HQ run {_ENDED[result]}" for result in _WENT_WRONG},
             DOCKER_CONTAINER: "Container changed",
         },
         # A unit's event names it as systemd does; a container's name holds
         # no escape, so it reads the same.
         worded=lambda subject: SystemdName(subject).said,
+        settled={
+            f"{UNIT_JOB}.done": lambda unit: not held_failed(unit),
+            **{f"{OWN_RUN}.{result}": lambda _unit: True for result in _WENT_WRONG},
+        },
     )
 }
 # The events severino-hq-events.service tells, and the ends of a job it tells,
@@ -714,7 +723,7 @@ INBOUND = {
 SHARED = (
     SharedValue(
         "HostEvent",
-        (UNIT_JOB, DEPENDENCY_RUN, DOCKER_CONTAINER),
+        (UNIT_JOB, DEPENDENCY_RUN, OWN_RUN, DOCKER_CONTAINER),
         "An event HQ's own host tells it of from the controller.",
     ),
     SharedValue("HostJobResult", JOB_ENDS, "How a job HQ's host tells it of ended, as systemd says it."),

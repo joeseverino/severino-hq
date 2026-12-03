@@ -206,8 +206,8 @@ declaration, a decision on one) passes `register_audit(..., subject=Subject(key,
 kind))`: `key` returns that record's key, so one indexed read of the log's
 `subject` is the record's whole story, and `kind` is the `entity_links` kind
 whose page the key opens. A change to a row is written by its model's
-registration alone: the code saving it sets `audit_said` on the row
-(`audit_gone` before a delete) for the sentence its row says, and
+registration alone: the code saving it calls `say_on_save(row, sentence)`
+(`say_on_delete` before a delete, both from `hq_sdk.audit`) for the sentence its row says, and
 `register_audit(..., required=True)` fails the save when its row cannot be
 written. `record_event` is for an act that changes no row: a sign-in, an
 export, a refusal.
@@ -1144,6 +1144,8 @@ its readings are dated by, and draws each one step after the one before.
 `PLUGIN_API_VERSION` 37 retires the `now` of `reached`, `whole`,
 `freshness` and `when`: each reads the one clock a derivation is made at,
 which a test holds with `derivation_testing.frozen`.
+`PLUGIN_API_VERSION` 38 retires `NotRead`'s `after`: a value never read
+says when its first read comes in `due`, where that is known.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body
@@ -1361,11 +1363,11 @@ the work ends; without one the page loads again.
 
 Work that is not about one record can run on a cadence. Declared with
 `every=timedelta(days=1)`, it is done by the host once that long has passed
-since it last succeeded. The hourly `due` timer asks for each piece whose
-cadence has come round, as its own job, recorded against the timer. A failed
-attempt is not a success, so it is asked again on the next hour.
+since it last succeeded: HQ starts each piece as its cadence comes round, as
+its own job, recorded against HQ's scheduler. A failed attempt is not a
+success, so it is started again an hour after it ended.
 
-Work only the timer does is declared with `offered=False`: no capability,
+Work only HQ starts is declared with `offered=False`: no capability,
 control or route offers it, so its `effect` and `required_capability` go
 unread. The host declares its own background work this way, and only that
 work is what a host unit may ask for by name.

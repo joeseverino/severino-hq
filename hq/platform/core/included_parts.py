@@ -15,6 +15,7 @@ FIELD = Part(
     partial="django/forms/field.html",
     about="A form field as every form draws it: its label, its control, its help and its errors.",
     classes=("check-row", "command-confirm", "field", "field-effect", "has-errors", "is-pair-start", "is-wide"),
+    pieces=("django/forms/widgets/clearable_file_input.html",),
     example=forms.FIELD,
     rules="""
     A field is the view's Django form field, drawn by this template, so its label, help, errors and
@@ -462,6 +463,7 @@ PARTS = (
         draws=(FIELD,),
         public=True,
         example=forms.DROPZONE,
+        states=forms.DROPZONE_STATES,
     ),
     _part(
         "empty_state",

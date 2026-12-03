@@ -22,8 +22,8 @@ from hq.platform.application.demo import DEMO_SESSION_KEY, demo_scope
 from hq.platform.application.request import context as request_context
 from hq.platform.core import bindings, live, speculation, tracing
 from hq.platform.core.outbound import serving
-from hq.platform.core.write_bounds import NOTHING, Bound, writes
-lazy from hq.platform.application import automation_adoption, hq_self
+from hq.platform.core.write_bounds import NOTHING, writes
+lazy from hq.platform.application import automation_adoption, derivations, fragments, hq_self
 lazy from hq.platform.application.pages import authorizes_itself, page_refusal
 lazy from hq.platform.application.projection import projection_scope
 lazy from hq.platform.application.request.identity import signed_in
@@ -57,7 +57,7 @@ class DemoModeMiddleware:
 def _is_health_probe(request) -> bool:
     """Whether this request is a probe rather than a caller.
 
-    One definition, used by both the activity marker and the access log, so the
+    One definition, used by both the activity heartbeat and the access log, so the
     two cannot disagree about what counts as traffic.
     """
 
@@ -90,12 +90,7 @@ def request_operation(path: str, *, operation_id: str) -> AbstractContextManager
     )
 
 
-# One file's modification time (``cadence.note_activity``), touched at most once
-# every SEVERINO_ACTIVITY_THROTTLE_SECONDS.
-ACTIVITY = Bound("activity marker", "one file, touched at most once an interval")
-
-
-@writes(ACTIVITY, ARRIVALS)
+@writes(ARRIVALS)
 class RequestContextMiddleware:
     """Attach a server-generated correlation ID, the operation every audit row
     of the request belongs to, the time taken, and one bounded access log."""
@@ -111,9 +106,8 @@ class RequestContextMiddleware:
             return self._answer(request, request_id)
 
     def _answer(self, request, request_id):
-        # How often the controller sweeps depends on whether anybody is here.
-        # A stat on most requests and a small write on the first of each
-        # interval; see `application.cadence`. A probe is not anybody: counting
+        # How often the controller sweeps depends on whether anybody is here
+        # (`application.cadence`). A probe is not anybody: counting
         # it would hold the active cadence open for as long as the container is
         # healthy.
         if not _is_health_probe(request):
@@ -227,7 +221,8 @@ class ProjectionMiddleware:
     def _served(self, request):
         if request.method not in ("GET", "HEAD"):
             return self.get_response(request)
-        with projection_scope(seed=hq_self.serving(request)):
+        page = derivations.page_seed(f"{request.get_full_path()}#{fragments.requested(request)}")
+        with projection_scope(seed={**hq_self.serving(request), **page}):
             response = self.get_response(request)
             # A template response renders after the view returns; inside the scope.
             if isinstance(response, SimpleTemplateResponse) and not response.is_rendered:

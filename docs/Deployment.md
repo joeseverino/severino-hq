@@ -398,7 +398,7 @@ from the tree, and every unit and the deploy call it.
 
 | Command | Does |
 | :--- | :--- |
-| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, notifies systemd once HQ is healthy. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
+| `run-web` | runs the web container (`severino-hq-web.service`); waits for the rendered environment, notifies systemd once HQ is healthy. On a Docker with `"live-restore": true`, a restart of Docker leaves HQ running: the unit wants `docker.service` rather than requiring it, and `run-web` attaches to the container again. A request body or an upload spools to the container's own `/spool` volume (its `TMPDIR`), which is removed with the container and backed up by nothing |
 | `controller [--apply \| --glance \| --events]` | one controller pass: plan, claim and apply queued work, or (`--glance`) read only the dashboard panels HQ is waiting on, or (`--events`) hold the inbound-events Worker's socket until stopped. The listener's container is given what a glance's is, but of the connections only the `cloudflare_events` one; with none configured it starts nothing. A glance's container is given the Portainer and SSH connections from the connections document and their identities, the host's roots, the bridge and the registry of runs, and nothing else a controller pass is given. It gets no certificate state, unit socket, host reading or out directory. A pass is told which of the host's grants are due, and an applying pass may leave a hand-off for each, and for a due dependency run, in its own out directory. Root opens each one without following links and validates it against its grant (each owner's repositories by GitHub's naming rules, a token that expires within the hour, no other key). It moves a dependency run's hand-off to `/run/severino-hq-renovate/` and writes a host grant's token to the grant's path ([Tokens on the host](#tokens-on-the-host)), or logs and drops the hand-off |
 | `renovate` | runs the spooled handoff: Renovate once per owner, in a container with no capability, a read-only root, no host path but `deploy/renovate/config.json`, and the token in an environment file; records each owner's outcome for the next pass. The container reaches public IPv4 addresses and nothing else: not the host, the LAN, the tailnet, link-local, multicast or another container. It runs on its own bridge, `severino-hq-renovate` (10.231.0.0/24, interface `hq-renovate0`, no IPv6), made if absent and refused unless it is exactly that, with public resolvers. Before each run root loads the nftables table `inet severino_hq_renovate` (`controller/host/egress.go`) in one transaction. The table drops everything the bridge sends to a private, reserved or IPv6 destination and everything it sends to the host itself. A run that cannot load the table never starts |
 | `automation` | runs the automation worker until no run is queued, when `host.json` has an `automation` entry, and otherwise says so and exits 0. It runs only the image the release pins (`AutomationImage` in `controller/host/layout.go`), which the deploy verified and pulled, with `--pull never`, and refuses when the host does not hold it. It copies into a run directory on the renderer's tmpfs the runner-role SSH connections whose host is an IPv4 address, with their identities and pinned host keys. The grant's token goes beside them, kept current while the worker runs. It names each runner connection it leaves out. It lends the worker its own bridge socket's volume, never the controller's, and refuses to start it unless the journal is a `noexec` mount. Root loads the egress table `inet severino_hq_automation` (`controller/host/egress.go`) before the container starts, and removes the container at `AutomationBound`. What the container is given, and why: [The automation worker on the host](Architecture.md#the-automation-worker-on-the-host) |
@@ -423,7 +423,7 @@ against the compose workflow's identity before they pull it. It installs the
 release's units and tmpfiles rule, renders the drop-ins and the runner's sudo
 rule `host.json` decides (the rule passes the host's `visudo` first), makes the
 directories the units write, starts the renderer and HQ, preflights the
-controller and the content index, and enables and starts every unit that
+controller, and enables and starts every unit that
 installs. `controller/host/setup.go` states its security properties.
 
 - **An apply** runs in a privileged container with the host's PID namespace,
@@ -446,7 +446,8 @@ systemd through the runner image CI built, then checks it clean.
 
 The setup installs every unit and drop-in under `deploy/systemd`, found by
 walking the directory (`controller/host/units.go`), and enables and starts
-every timer, path and unit with an `[Install]` section. What starts a
+every timer, path and unit with an `[Install]` section, and each instance a
+shipped drop-in wants. What starts a
 controller pass (a timer or path whose unit is the controller's) starts last,
 once the rest is up, since a pass reads every unit's state. Adding a unit is
 adding its file. A unit a release no longer ships is stopped, disabled and removed. A
@@ -457,27 +458,21 @@ compare it.
 | :--- | :--- |
 | `severino-hq-web.service` | the web container; the only thing that starts it. Once HQ is ready, a health poll that reads unhealthy stops it and fails the unit, which restarts it, and a supervisor or health read that hangs for 90 seconds misses the watchdog (`WatchdogSec=`), which does the same |
 | `severino-hq-secrets.service` / `.timer` | `hq-secrets`, hourly ([Secrets](Secrets.md)) |
-| `severino-hq-controller.service` / `.timer` / `.path` | `hq-controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
-| `severino-hq-glance.service` / `.path` | `hq-controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
+| `severino-hq-controller.service` / `.timer` | `hq-controller --apply`, when HQ rings the doorbell (work queued or a pass due), else 15 minutes after each run ends. It starts the pass's container only when a grant's token is due or `hq-controller pass-due` in the web container says a pass is (`cadence.pass_due`), or when HQ cannot say; that ask counts as the controller arriving. A pass under way hears a ring through the doorbell's directory, lent read-only, and claims the work at once beside its sweep; the ring still stands when it ends, so the path unit starts the next pass, which finds nothing due when the work was claimed |
+| `severino-hq-glance.service` | `hq-controller --glance`, the only pass that reads a dashboard panel, beside any controller pass, when HQ creates the glance doorbell (a Refresh press, or a page opening on a due reading). The pass removes the doorbell before it reads; one created while it reads still stands when it ends, and the path unit starts it again. It reads while HQ is still waiting on a panel, up to three times, and never counts as the controller arriving |
 | `severino-hq-listener.service` | `hq-controller listen`, resident: it holds the inbound-events Worker's socket open, outbound, and posts what it hears to the events bridge. It stops and starts with the web unit (`PartOf=`), so it runs the image HQ runs, and is started again five seconds after it fails. With no events connection it exits 0 and stays stopped; `severino-hq-listener.path` starts it when a render moves a changed connections document into place |
-| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due and asks the settling read of a run HQ holds on that unit. HQ's own passes and runs are left out. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`), so it runs the release's `hq-host` |
-| `severino-hq-job@.service` | one scheduled job inside the web container (`hq-controller job NAME`) |
-| `severino-hq-due.timer` | hourly, asks for `due`: every piece of scheduled work, the host's and the extensions', whose cadence (`every=`) has come round |
+| `severino-hq-events.service` | `hq-host events`, resident: it reads Docker's event stream for a container on this machine that dies, starts, changes health, runs out of memory or is removed, and systemd's `JobRemoved` for a job of any unit that ended (done, failed, timed out or canceled), and hands each burst to `hq-controller events` in the web container, which makes the container or unit readings due and asks the settling read of a run HQ holds on that unit. A job of HQ's own pass or run (the controller, the glance and the automation worker) is told only when it did not end done, as its own event, which HQ stores and asks no read for: the read would ring the controller, and a pass that failed would ask the next. Each time it begins reading it tells HQ it reconnected, so HQ reads the containers and units again for whatever it missed. It restarts with the web unit (`PartOf=`), so it runs the release's `hq-host` |
 | `severino-hq-renovate.service` / `.path` | `hq-host renovate`, when a handoff reaches the spool |
-| `severino-hq-automation.service` / `.timer` / `.path` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
+| `severino-hq-ring@.path` | starts `severino-hq-<name>.service` when HQ creates `/run/severino-hq/<name>-doorbell`, one instance for each service HQ rings (the controller, the glance and the automation worker), which `paths.target.d/severino-hq-ring.conf` wants, so systemd starts each at boot and an install starts each |
+| `severino-hq-automation.service` / `.timer` | `hq-host automation`, when HQ creates the automation doorbell (a run or a scan queued), at each setup on a host with an `automation` entry, else 15 minutes after each worker ends. The worker removes the doorbell before it claims; one created while it works still stands when it ends, and the path unit starts it again. It first asks `hq-controller waiting` in the web container which profiles HQ holds a queued run or scan for, and starts only those profiles' containers, none when nothing is queued, or every one when HQ cannot say |
 | `var-lib-severino\x2dhq-automation.mount` | the worker's journal over itself, `noexec`, `nosuid`, `nodev`, when the worker's unit starts (`RequiresMountsFor`) |
 | `severino-hq-backup.service` / `.timer` | `hq-host backup`, nightly ([Backup](Backup.md)) |
 | `severino-hq-script-drift.service` / `.timer` | `hq-host verify`, daily |
 | `severino-hq-unit.socket` / `severino-hq-unit@.service` | `hq-host unit --serve`, one instance per connection from the controller |
 
-A unit that fails is reported to HQ with no wiring of its own:
-`deploy/systemd/severino-hq-.service.d/10-on-failure.conf` (and the same for
-timers, paths and sockets) sets `OnFailure=severino-hq-job@units.read.service` for
-every unit whose name begins `severino-hq-`. Each unit a path unit starts (the
-controller, the glance, the dependency run and the automation worker) and the `units.read` job carry
-an empty drop-in of that name, so that no failure can ring the doorbell that
-starts it again. `controller/host/units_rules_test.go`
-holds the shipped units to those rules.
+A unit that fails is reported to HQ by `severino-hq-events.service`, with no
+wiring of its own: systemd's `JobRemoved` names every unit's job that ended,
+so a unit added to the directory is heard once installed.
 
 Every service runs in one sandbox,
 `deploy/systemd/severino-hq-.service.d/20-sandbox.conf`, which reaches each by
@@ -809,13 +804,11 @@ that variable names. `test_settings_env.py` holds this table to the code.
 | `HQ_WATCH_CLIENT` | development | the identity provider client `mise run watch` signs in as, a person's own device |
 | `XDG_STATE_HOME` | development | where `mise run watch` keeps the device's tokens, under `hq-watch`; `~/.local/state` when unset |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | development | the OTLP/HTTP collector spans are sent to ([Tracing](Development.md#tracing)); unset, as in every image, nothing is traced |
-| `SEVERINO_CONTROLLER_HEARTBEAT` | development | where HQ records that the controller reached it; beside the database when unset |
-| `SEVERINO_ACTIVITY_MARKER` | development | where HQ marks itself in use; beside the database when unset |
 | `SEVERINO_TEST_RUN` | development | a test run's own temporary directory, which it names to every process it starts as `TMPDIR` and removes when it ends; set by the process that starts the run, and a process started with it joins that run |
 | `SEVERINO_SANDBOX` | development | `1` with no `SEVERINO_DATABASE_PATH`: a process makes a run folder of its own as a test run does, with a new empty database in it, named to every process it starts and removed when it ends; set by mise.toml's gate templates |
 | `SEVERINO_TEST_DATABASE_PATH` | development | the suite's database file; in the run's own temporary directory by default |
 | `MISE_TASK_NAME` | development | the task a browser run keeps its failure shots under, in `var/browser-failures/`; `test` when unset; set by mise |
-| `SEVERINO_TEST_MARKERS` | development | the directory a test run keeps the controller's markers in |
+| `SEVERINO_TEST_MARKERS` | development | the directory a test run keeps the controller's doorbells in |
 | `SEVERINO_TEST_BUILDS` | development | the directory a test run builds programs into |
 | `SEVERINO_TEST_LEAK_LEDGER` | development | the file parallel test workers record leaked resources in |
 | `HQ_TEST_STALL_SECONDS` | development | seconds a test process may go without progress before it prints what it is running, every stack and the browser's log, and fails that test; 300 when unset, `0` turns it off; a measured run of tests with no progress for twice it is stopped |

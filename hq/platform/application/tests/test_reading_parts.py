@@ -10,8 +10,8 @@ from unittest import mock
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.permissions import Cloudflare
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.reading_parts import clean_refused_parts
 from hq.platform.core.testing import connection, declare
 

@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import validate_spec
 from hq.platform.core.testing import declare
 

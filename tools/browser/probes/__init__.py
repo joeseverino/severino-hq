@@ -18,11 +18,14 @@ how many of the part's elements it read beside what it found: ``{read,
 found}``. The part's own catalog entry draws it, so a probe that reads none
 there has measured nothing (`BrowserGate.checked`).
 
-A check holds only what a reader would see break, the bar docs/Design.md
-opens with, and says in ``reader_sees`` what that is."""
+A check says in ``reader_sees`` what a reader sees when it fails, and in
+``role`` what that costs (`Role`): a gate fails the browser verdict and
+dev:look, and a report is listed beside them with its picture, failing
+nothing."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from tools.browser.widths import WIDE
@@ -59,10 +62,22 @@ class Plant(Example):
     finds: tuple[str, ...] = field(kw_only=True)
 
 
+class Role(StrEnum):
+    """What a check's finding costs, by the bar docs/Design.md opens with.
+    A gate's is something a reader sees broken: content missing or clipped
+    from view, text drawn over text, words that cannot be read or a part that
+    cannot be reached, focus or the keyboard broken, a page error. A report's
+    looks imperfect and loses nothing (where a line wraps, a stray word)."""
+
+    GATE = "gate"
+    REPORT = "report"
+
+
 @dataclass(frozen=True)
 class Check:
     """A survey check, what a reader sees when it fails (``reader_sees``),
-    and where it runs: ``palette`` when its verdict depends on the palette the
+    whether that fails the gates or is listed as a report (``role``), and
+    where it runs: ``palette`` when its verdict depends on the palette the
     page is drawn in, ``table`` when the sweep of every width reads it too,
     ``scripted`` when it holds only once script has run, ``findings`` what
     turns its probe's value into findings when that is not the value itself,
@@ -71,6 +86,7 @@ class Check:
 
     probe: Any
     reader_sees: str = field(kw_only=True)
+    role: Role = field(kw_only=True)
     palette: bool = False
     table: bool = False
     scripted: bool = False

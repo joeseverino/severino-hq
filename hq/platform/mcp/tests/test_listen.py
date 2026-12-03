@@ -11,12 +11,12 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import UTC, datetime
 from unittest import mock
 
 import jwt
 from asgiref.sync import async_to_sync
 from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 
 from hq.domains.projects.models import Project
 from hq.platform.api.tests.tokens import _token
@@ -373,7 +373,7 @@ class ListenStreamTests(TransactionTestCase):
     def test_a_stream_ends_when_its_token_expires(self):
         async def steps(application):
             # A token that expires as the stream opens: the stream ends on its own, with no client leaving.
-            async with listening(application, AGENT, _listen(3), exp=datetime.now(tz=UTC)) as reply:
+            async with listening(application, AGENT, _listen(3), exp=timezone.now()) as reply:
                 return await reply.rest()
 
         messages = _run(steps)

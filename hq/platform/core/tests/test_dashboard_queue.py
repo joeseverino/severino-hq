@@ -124,7 +124,7 @@ class DashboardQueueTests(SignedInTestCase):
         from django.urls import reverse
         from django.utils import timezone
 
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         ask = f'action="{reverse("control_plane:visit")}"'
         # A controller that reached this HQ a moment ago, to take what is asked.

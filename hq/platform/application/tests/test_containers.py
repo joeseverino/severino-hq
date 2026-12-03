@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements, text
 from hq.platform.core.testing import SignedInTestCase, declare
 from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct

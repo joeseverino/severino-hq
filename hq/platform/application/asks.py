@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
+from math import ceil
 from typing import Annotated, Any, ClassVar, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -21,7 +22,7 @@ from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import redirect
 from django.utils import timezone
 
-lazy from hq.domains.control_plane.models import ProviderInventory, ReadRequest
+lazy from hq.domains.control_plane.models import ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
 
@@ -36,8 +37,9 @@ from .routes import reverse
 from .tone import Phrase, Tone
 from .ui import button_classes, ended
 lazy from . import cadence
-lazy from .action_links import read_now_payload
+lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
+lazy from .facts import stored_snapshots
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
 lazy from .refusal_status import refusal_of, refusal_response
 lazy from .resource_operations import ASKED_ACTION
@@ -64,6 +66,8 @@ SHOW_NEWER = "Show the reading"
 UNSTATED = Quoted("")
 # What a saved change says of when it reaches the live system.
 APPLIES_SHORTLY = "HQ applies it shortly."
+# Where a read nobody took is looked into: the controller's own page.
+CONTROLLER_PAGE = "control_plane:controller"
 
 
 class StandingAnswer(TypedDict):
@@ -111,6 +115,9 @@ class Standing:
     # What its author said of how it ended (a playbook's failed task), as
     # written: beside ``note``, never in it.
     stated: Quoted = UNSTATED
+    # When it stops standing as it does with no change anyone hears of: the
+    # end of a read's wait, past which nobody answering is a failure.
+    until: datetime | None = None
 
     def __post_init__(self) -> None:
         # Every caller says how its work stands through here, so a sentence
@@ -144,6 +151,12 @@ class Standing:
         if self.since is None:
             return 0
         return max(0, int((clock() - self.since).total_seconds()))
+
+    @property
+    def left(self) -> int | None:
+        """Whole seconds until ``until``, where it is set; the page asks again then."""
+
+        return None if self.until is None else max(1, ceil((self.until - clock()).total_seconds()))
 
     @classmethod
     def of(cls, said: StandingAnswer) -> Standing:
@@ -248,8 +261,11 @@ class Ask:
 def operation_ask(capability: str, target: str, label: str, url: str, *, title: str, primary: bool) -> Ask | None:
     """The press of the command ``capability`` on ``target`` that asks the
     controller for its verb, saying how the operation it last asked for
-    stands until its result is read; None for a command that asks for none."""
+    stands until its result is read; None for a command that asks for none.
+    A read asked of the controller stands as the read its address names."""
 
+    if capability == READ_NOW_CAPABILITY:
+        return read_ask(label, url, title=title, primary=primary)
     action = ASKED_ACTION.get(capability)
     if action is None or not target:
         return None
@@ -262,6 +278,14 @@ def operation_ask(capability: str, target: str, label: str, url: str, *, title: 
         settling=followed.settling,
         title=title,
         primary=primary,
+    )
+
+
+def read_ask(label: str, url: str, *, title: str, primary: bool = False, compact: bool = False) -> Ask:
+    """The press of a read asked of the controller at ``url``, standing as that read does."""
+
+    return Ask(
+        label, url, standing=read_now_standing(url), follows="estate", title=title, primary=primary, compact=compact
     )
 
 
@@ -443,11 +467,11 @@ _ASKED = "asks.read_now"
 
 
 def _asked() -> list[tuple[str, str, datetime]]:
-    """Every read a person asked for that may still be answered, read once
-    for every control a page draws."""
+    """Every read a person asked for that the controller's sweep has not
+    settled, read once for every control a page draws: one past its wait
+    stands failed until then, or until it is asked again."""
 
-    since = timezone.now() - read_request_lifetime()
-    found = ReadRequest.objects.filter(subject="", requested_at__gte=since)
+    found = ReadRequest.objects.filter(subject="")
     return list(found.values_list("connection_ref", "kind", "requested_at"))
 
 
@@ -458,11 +482,12 @@ def _untried(asked: datetime) -> Standing:
     elsewhere are no controller of this HQ's (``WorkerStanding.here``)."""
 
     controller = cadence.controller_standing()
+    until = asked + read_request_lifetime()
     if controller.here and controller.seen_at is not None and controller.seen_at > asked:
-        return Standing(RUNNING, REFRESHING, since=asked)
+        return Standing(RUNNING, REFRESHING, since=asked, until=until)
     if untaken := controller.cannot("refresh"):
-        return Standing(FAILED, untaken, since=asked)
-    return Standing(QUEUED, REFRESHING, since=asked)
+        return Standing(FAILED, untaken, since=asked, url=reverse(CONTROLLER_PAGE))
+    return Standing(QUEUED, REFRESHING, since=asked, until=until)
 
 
 def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str = "") -> Standing:
@@ -479,15 +504,16 @@ def read_standing(kinds: Iterable[str], asked: datetime, *, connection_ref: str 
         if timezone.now() - asked > read_request_lifetime():
             return Standing(
                 FAILED,
-                f"No answer within {Span(read_request_lifetime())}.",
+                f"The controller did not answer within {Span(read_request_lifetime())}.",
                 since=asked,
+                url=reverse(CONTROLLER_PAGE),
             )
         return _untried(asked)
-    found = ProviderInventory.objects.defer("records")
     snapshots = [
         snapshot
-        for snapshot in (found.filter(kind__in=wanted) if wanted else found)
-        if wanted or every_sweep(snapshot.kind)
+        for kind, rows in stored_snapshots().items()
+        if (kind in wanted if wanted else every_sweep(kind))
+        for snapshot in rows
     ]
     failed = [snapshot for snapshot in snapshots if not snapshot.reachable]
     if failed:

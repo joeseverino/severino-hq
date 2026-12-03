@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from hq.platform.core.tests.browser.selectors import SELECTORS, written
-from tools.browser.probes import Check, Plant
+from tools.browser.probes import Check, Plant, Role
 from tools.browser.probes.describe import CUTS, DESCRIBE, LINES, PAINTED_PART, TEXT_SHOWN
 
 # A plain word split across lines inside a table cell: its column was given
@@ -644,11 +644,14 @@ _LINE_ENDS = (
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "broken paragraphs": Check(
-        (BROKEN_PARAGRAPHS, SELECTORS["broken_paragraph"]), reader_sees="a line of text split off its paragraph"
+        (BROKEN_PARAGRAPHS, SELECTORS["broken_paragraph"]),
+        role=Role.REPORT,
+        reader_sees="a line of text split off its paragraph",
     ),
     "broken words": Check(
         (BROKEN_WORDS, SELECTORS["identifier"]),
         table=True,
+        role=Role.REPORT,
         reader_sees="a word split across the lines of a cell",
         plants=(
             # A run is measured against the box it lays out in: a digest that
@@ -692,6 +695,7 @@ CHECKS = {
     ),
     "words broken in text": Check(
         (BROKEN_WORDS_IN_TEXT, IDENTIFIER),
+        role=Role.REPORT,
         reader_sees="a word or a number split across lines",
         plants=(
             # In a box narrower than any amount, every amount HQ writes stays
@@ -725,6 +729,7 @@ CHECKS = {
     "lines opening on a stray": Check(
         # The empty value's mark (`present`'s) is a value standing for none, never a separator.
         (STRAYS_OPENING_A_LINE, [SELECTORS["unseen"], f"{IDENTIFIER}, .empty-value"]),
+        role=Role.REPORT,
         reader_sees="a line opening on a lone separator, a mark, or a word cut from its number",
         plants=(
             # A dash opening a wrapping flex row reads as a separator; the
@@ -763,6 +768,7 @@ CHECKS = {
     "broken identifiers": Check(
         (BROKEN_TOKENS, [SELECTORS["cell_token"], SELECTORS["wraps_in_a_cell"]]),
         table=True,
+        role=Role.REPORT,
         reader_sees="a name broken across lines while its table had a column to let go",
         # A name its table holds on its line (`nowrap`) and something inside
         # breaks anyway is found, and so is one no wider than its share drawn
@@ -786,13 +792,17 @@ CHECKS = {
             ),
         ),
     ),
-    "past the clamp": Check(PAST_THE_CLAMP, reader_sees="a line drawn past the last line its box shows"),
+    "past the clamp": Check(
+        PAST_THE_CLAMP, role=Role.REPORT, reader_sees="a line drawn past the last line its box shows"
+    ),
     "cut code in text": Check(
         (CUT_DECISIONS, [SELECTORS["running_text"], SELECTORS["code"], SELECTORS["unseen"]]),
+        role=Role.GATE,
         reader_sees="a name in a sentence cut off",
     ),
     "row words to the end of their line": Check(
         (LINES_SHORT_OF_THEIR_ROOM, SELECTORS["unseen"]),
+        role=Role.REPORT,
         reader_sees="a row's words broken onto a new line while their line had room",
         # A link's mark drawn after its words takes its line's room, as a
         # wrapping list's gap does between its items, so the word that would

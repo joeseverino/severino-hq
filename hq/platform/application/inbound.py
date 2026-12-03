@@ -1,7 +1,7 @@
 """The one door by which HQ is told something happened outside it.
 
-Every source reports through ``apply_events``: the listener on the Worker's
-socket over the bridge's ``events`` action, and HQ's own host jobs. Each
+Every source reports through ``apply_events``, over the bridge's ``events``
+action: the listener on the Worker's socket, and HQ's host's own events. Each
 event is stored once per delivery and makes due the readings its provider's
 ``INBOUND`` declaration names, through ``cadence.ask``, so a push is read in
 seconds rather than at the next sweep.
@@ -18,13 +18,15 @@ state until it; a delivery repeated under its own ID is the stored event
 and asks nothing, but GitHub signs the body alone, so its delivery ID is
 outside the signature and a captured body sent again under a new one is a new
 event, bounded by that same coalesced read; an event no declaration names is
-recorded as ignored and asks nothing; one whose reads would each find nothing
+recorded as ignored and asks nothing; one whose subject, as HQ last read it,
+holds all it can change (``InboundSpec.settled``) is stored and asks
+nothing; one whose reads would each find nothing
 of its subject (``OutboundWork.reads_due``) is not stored at all; a
 reconnect asks every reading its source carries, bounded by the reconnect's
 own backoff and ``ask``'s one request per kind; a provider no declaration
 names, or a batch outside the contract's ``InboundBatch``, is refused whole. Only the bridge's action, which
-serves the controller's account alone on a 0700 socket, and the host's jobs
-may import this (``lint:imports``). The events table is the record of what
+serves the controller's account alone on a 0700 socket, may import this, and
+the host's jobs to prune what was told (``lint:imports``). The events table is the record of what
 was told, kept for the routine window; the reads an event asks are audited
 as asks.
 """
@@ -100,20 +102,22 @@ def apply_events(batch: Mapping[str, Any]) -> dict[str, Any]:
         if delivery in stored or delivery in new:
             continue
         told = _told(arrived)
-        declared = INBOUND[arrived["provider"]].reads(arrived["event"], told.get("fact"))
-        kinds = outbound_work.wanted(declared, arrived.get("subject", ""))
+        spec, subject = INBOUND[arrived["provider"]], arrived.get("subject", "")
+        declared = spec.reads(arrived["event"], told.get("fact"))
+        settled = spec.settles(arrived["event"], subject)
+        kinds = () if settled else outbound_work.wanted(declared, subject)
         # One whose every read would find nothing, and that tells nothing, has no reader.
-        if declared and not kinds and not told:
+        if declared and not kinds and not told and not settled:
             unwanted += 1
             continue
         new[delivery] = InboundEvent(
             provider=arrived["provider"],
             event=arrived["event"],
-            subject=arrived.get("subject", ""),
+            subject=subject,
             delivery_id=arrived["delivery_id"],
             source=source,
             received_at=moment(arrived["received_at"]),
-            outcome=InboundOutcome.APPLIED if kinds or told else InboundOutcome.IGNORED,
+            outcome=InboundOutcome.APPLIED if kinds or told or settled else InboundOutcome.IGNORED,
             reads=list(kinds),
             **told,
         )

@@ -184,6 +184,7 @@
             "x-oapi-codegen-extra-tags": {
               "setting": "FAILURE_LOG_IDENTITY"
             },
+            "description": "The age identity that opens a failed run's sealed failure logs, and nothing else.",
             "x-go-type": "secret.Value",
             "x-go-type-import": {
               "path": "github.com/joeseverino/severino-hq/controller/internal/secret"
@@ -194,7 +195,8 @@
             "x-go-name": "SigningKey",
             "x-oapi-codegen-extra-tags": {
               "setting": "SIGNING_KEY"
-            }
+            },
+            "description": "The ID or title of the SSH key item holding the app's private key, never the key itself."
           }
         },
         "required": [
@@ -337,14 +339,16 @@
             "x-go-name": "Identity",
             "x-oapi-codegen-extra-tags": {
               "setting": "IDENTITY"
-            }
+            },
+            "description": "The ID or title of the SSH key item to sign in with, never the key itself."
           },
           "machine": {
             "type": "string",
             "x-go-name": "Machine",
             "x-oapi-codegen-extra-tags": {
               "setting": "MACHINE"
-            }
+            },
+            "description": "The machine a runner transport reaches, by its name in HQ."
           },
           "port": {
             "type": "string",
@@ -358,7 +362,8 @@
             "x-go-name": "Profile",
             "x-oapi-codegen-extra-tags": {
               "setting": "PROFILE"
-            }
+            },
+            "description": "The privilege profile a runner transport's login is: read, or a procedure's privilege."
           },
           "role": {
             "type": "string",

@@ -8,7 +8,10 @@ A record that only says why a part was unreadable is left to the facts.
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.observations.portainer import (
+    CONTAINER_KIND,
     ENVIRONMENT_KIND,
     IMAGE_KIND,
     NETWORK_KIND,
@@ -20,11 +23,14 @@ from hq.domains.control_plane.observations.portainer import (
 from .absence import UNREPORTED, Absent, DoesNotApply, NoneHeld
 from .docker_estate import IMAGE_BEHIND, image_names, image_verdicts, kept_names
 from .entity_links import entity_link
-from .facts import readings
-from .labels import human_bytes
+from .facts import emptied_through, readings
+from .freshness import freshness, last_read
+from .labels import human_bytes, lower_first
 from .moments import moment, when_day
 from .service_context import Cell, ServiceSection
+from .tone import Phrase, Tone
 from .ui import counted
+lazy from .connections.credential_sight import EMPTIED
 
 
 def _records(machine, kind: str) -> tuple[Mapping[str, Any], ...]:
@@ -41,6 +47,31 @@ def _names(values: Iterable[str], of: str) -> Cell:
     return Cell(", ".join(names) or NoneHeld(of))
 
 
+def environment_state(record: Mapping[str, Any]) -> Phrase | None:
+    """How a Docker environment stands, from Portainer's word for it and what
+    the last listing through it found: down, or listing none of the
+    containers it listed there before (``emptied``); None while it answers."""
+
+    status = str(record.get("status", "") or "")
+    if status and status != "up":
+        return Phrase(capfirst(status), Tone.SERIOUS)
+    ref, host = str(record.get("connection_ref", "") or ""), str(record.get("host", "") or "")
+    if any(found.part == host for found in emptied_through(CONTAINER_KIND, ref)):
+        return Phrase(EMPTIED.label, EMPTIED.tone)
+    return None
+
+
+def _version(record: Mapping[str, Any]) -> str:
+    """Docker's version as Portainer's last snapshot of the environment said
+    it, with when that was once it is out of date."""
+
+    version = str(record.get("docker_version", "") or "")
+    taken = moment(record.get("snapshot_at"))
+    if version and taken is not None and freshness(ENVIRONMENT_KIND, taken).stale:
+        return f"{version} ({lower_first(last_read(taken))})"
+    return version
+
+
 def _environments(machine) -> ServiceSection | None:
     records = _records(machine, ENVIRONMENT_KIND)
     if not records:
@@ -54,9 +85,9 @@ def _environments(machine) -> ServiceSection | None:
             (
                 Cell(str(record.get("name", ""))),
                 _text(record.get("type")),
-                _text(record.get("status")),
+                Cell.toned(str(state), state.tone) if (state := environment_state(record)) else Cell("Up"),
                 _text(record.get("agent_version")),
-                _text(record.get("docker_version")),
+                _text(_version(record)),
                 Cell.of(entity_link("connection", str(record.get("connection_ref", ""))))
                 if record.get("connection_ref")
                 else Cell(UNREPORTED),
@@ -77,8 +108,8 @@ def docker_line(machine) -> dict[str, Any] | None:
     record = records[0]
     ref = str(record.get("connection_ref", "") or "")
     return {
-        "version": str(record.get("docker_version", "") or ""),
-        "status": str(record.get("status", "") or ""),
+        "version": _version(record),
+        "state": environment_state(record),
         "connection": entity_link("connection", ref) if ref else None,
     }
 

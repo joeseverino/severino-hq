@@ -23,8 +23,9 @@ requires a connection that declares the relevant `manages` capability. Named
 connections must belong to the requested provider.
 
 `hq-controller job NAME` asks HQ for one piece of scheduled work over the same
-socket and exits as the job ended. A timer runs it inside the web container;
-it loads no connection and links into no provider call.
+socket and exits as the job ended. The release rehearsal runs it inside the
+rehearsed web container; it loads no connection and links into no provider
+call.
 
 `cmd/hq-edge` is the receiver on a Caddy edge the controller deploys
 certificates and routes to over SSH (`edge/`, which states what it trusts). Its

@@ -378,6 +378,45 @@ ASK_STATES = {
             ),
         ),
     ),
+    # Beside a section's heading, as a queue's Refresh is: under way, saying
+    # so before its button on the button's line, until its read's wait ends.
+    "in-a-section-aside": Example(
+        '{% section "Example problems 1" %}<p>Example problem</p>'
+        '{% aside %}{% include "partials/_page_action.html" with action=ask only %}{% endsection %}',
+        lambda: {
+            "ask": Ask(
+                "Example read",
+                "/example/read/",
+                standing=Standing(
+                    RUNNING,
+                    note="Refreshing…",
+                    since=DRAWN_AT - timedelta(seconds=33),
+                    until=DRAWN_AT + timedelta(minutes=14),
+                ),
+                follows="estate",
+                compact=True,
+            )
+        },
+    ),
+    # The same once its wait ended with nobody answering: what failed, linked
+    # to where it is looked into.
+    "in-a-section-aside-unanswered": Example(
+        '{% section "Example problems 2" %}<p>Example problem</p>'
+        '{% aside %}{% include "partials/_page_action.html" with action=ask only %}{% endsection %}',
+        lambda: {
+            "ask": Ask(
+                "Example read",
+                "/example/read/",
+                standing=Standing(
+                    FAILED,
+                    note="The controller did not answer within 15 minutes.",
+                    since=DRAWN_AT - timedelta(minutes=16),
+                    url="/example/controller/",
+                ),
+                compact=True,
+            )
+        },
+    ),
     # As a page's own action, beside a link, in its head.
     "in-the-head": Example(
         '{% include "partials/_page_head.html" %}',

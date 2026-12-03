@@ -1,9 +1,7 @@
 #!/bin/sh
 # Prove test:suite has coverage judge its own floor (pyproject.toml) on the one
-# report it reads the total from (test:coverage), and says that same total in
-# the step summary, unless it runs one share of CI's Test job, whose data is
-# judged with the others'; and that the runner's slowest classes reach var/gate
-# and the summary.
+# report it reads the total from, and says that same total in the step summary;
+# and that the runner's slowest classes reach var/gate and the summary.
 set -eu
 
 repo="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
@@ -13,7 +11,7 @@ trap 'rm -rf "${work}"' EXIT
 
 fixture="${work}/checkout"
 mkdir -p "${fixture}/mise-tasks/test" "${work}/bin"
-cp "${repo}/${task}" "${repo}/mise-tasks/test/coverage" "${fixture}/mise-tasks/test/"
+cp "${repo}/${task}" "${fixture}/mise-tasks/test/"
 # shellcheck source=tests/shell/task-libraries.sh
 . "${repo}/tests/shell/task-libraries.sh"
 copy_libraries "${repo}" "${fixture}" "${task}"
@@ -43,7 +41,7 @@ chmod +x "${work}/bin/uv"
 failures=0
 fail() { echo "FAIL $*" >&2; failures=$((failures + 1)); }
 
-judge() { # judge <total> <verdict> [share]; prints the task's exit status
+judge() { # judge <total> <verdict>; prints the task's exit status
     : >"${work}/reports"
     : >"${work}/summary"
     status=0
@@ -51,7 +49,7 @@ judge() { # judge <total> <verdict> [share]; prints the task's exit status
     # mise runs a file task: in its config root, named by MISE_CONFIG_ROOT.
     rm -rf "${fixture:?}/var"
     (cd "${fixture}" && CI=1 UV_PYTHON=3.99 PATH="${work}/bin:${PATH}" TEST_TOTAL="$1" TEST_VERDICT="$2" \
-        TEST_REPORTS="${work}/reports" HQ_SHARD="${3:-}" GITHUB_STEP_SUMMARY="${work}/summary" MISE_CONFIG_ROOT="${fixture}" \
+        TEST_REPORTS="${work}/reports" GITHUB_STEP_SUMMARY="${work}/summary" MISE_CONFIG_ROOT="${fixture}" \
         "./${task}") >"${work}/out" 2>&1 || status=$?
     echo "${status}"
 }
@@ -80,11 +78,6 @@ $(cat "${work}/reports")"
         fail "coverage ${total}%: var/gate does not keep the slowest classes, and only them
 $(cat "${kept}" 2>/dev/null)"
 done
-
-# One share's total is below the floor by design: the share keeps its data and judges nothing.
-got="$(judge 42.00 2 1/3)"
-[ "${got}:$(grep -c '' "${work}/reports")" = 0:0 ] || fail "share 1/3: exit ${got}, and a share judged its own floor
-$(cat "${work}/out")"
 
 if [ "${failures}" -ne 0 ]; then
     echo "test:suite coverage contracts failed (${failures})." >&2

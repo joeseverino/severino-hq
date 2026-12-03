@@ -9,11 +9,11 @@ two connections of one provider never show each other's readings.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-from django.utils.text import capfirst
+from django.utils.text import capfirst, get_text_list
 
 from hq.domains.control_plane.connection_kinds import CONNECTION_CREDENTIALS, CONNECTION_LABELS
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.provider_adapters.contracts import (
     CREDENTIAL_REFUSAL,
@@ -22,11 +22,18 @@ from hq.domains.control_plane.provider_adapters.contracts import (
 from hq.domains.control_plane.providers import PROVIDERS, Read, keyless_reads, provider_reads
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
 
-from ..projection import read_once
+from ..labels import lower_first
+from ..moments import since_when
+from ..projection import projection_scope, read_once
 from ..tone import Tally, Tone, TonedChoices
-lazy from ..facts import records_through, stored_snapshots
+lazy from ..facts import emptied_through, records_through, stored_snapshots
 lazy from ..freshness import STALE, Freshness, freshness
 lazy from .rows import connection_rows
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
+
+    from ..facts import Emptied
 
 
 class SightState(TonedChoices):
@@ -38,11 +45,14 @@ class SightState(TonedChoices):
     PARTIAL = "partial", Tone.ATTENTION, "Partly read"
     REFUSED = "refused", Tone.SERIOUS, "Refused"
     UNREADABLE = "unreadable", Tone.SERIOUS, "Could not be read"
+    # Read, and listed none of a machine's records it listed before
+    # (``emptied``): the listing failed there.
+    EMPTIED = "emptied", Tone.SERIOUS, "Listed none"
     NOT_CONNECTED = "not_connected", Tone.NEUTRAL, "Not connected"
     NEVER_SWEPT = "never_swept", Tone.NEUTRAL, "Never read"
 
 
-READABLE, PARTIAL, REFUSED, UNREADABLE, NOT_CONNECTED, NEVER_SWEPT = SightState
+READABLE, PARTIAL, REFUSED, UNREADABLE, EMPTIED, NOT_CONNECTED, NEVER_SWEPT = SightState
 
 
 def asked_when(kind: str) -> str:
@@ -77,6 +87,8 @@ class Sight:
     permissions: tuple[str, ...] = ()
     # The declared parts refused while the rest read.
     parts: tuple[RefusedPart, ...] = ()
+    # The machines it listed records on before and listed none on now.
+    emptied: tuple[Emptied, ...] = ()
 
     @property
     def state_label(self) -> str:
@@ -114,6 +126,17 @@ class Sight:
         if self.state == PARTIAL:
             return tuple(dict.fromkeys(part.part.label for part in self.parts if part.missing))
         return (self.label,)
+
+    @property
+    def failure(self) -> str:
+        """What went wrong with it, said under its connection's state: the
+        machines it listed none on and since when, else its error."""
+
+        if self.state == EMPTIED:
+            parts = get_text_list([found.part for found in self.emptied if found.part], "and")
+            since = max(found.listed_at for found in self.emptied)
+            return f"{self.label}: none listed{f' on {parts}' if parts else ''} {since_when(since)}"
+        return f"{self.label}: {lower_first(self.error) if self.error else 'could not be read'}"
 
     @property
     def more_scope(self) -> str:
@@ -257,6 +280,20 @@ class ProviderSight:
         return tuple(dict.fromkeys(label for sight in self.refused_permission for label in sight.unseen))
 
 
+def unread(found: ProviderSight | None) -> tuple[Sight, ...]:
+    """The readings through a connection that failed or came back empty,
+    which its state is held to (``lifecycle.standing``). A refusal is its
+    credential's or a permission's, which the connection's state says itself."""
+
+    return tuple(seen for seen in (found.sights if found else ()) if seen.state in (UNREADABLE, EMPTIED))
+
+
+def stale_readings(found: ProviderSight | None) -> tuple[Sight, ...]:
+    """The readings through a connection whose last answer is out of date."""
+
+    return tuple(seen for seen in (found.sights if found else ()) if Standing.of(seen).stale)
+
+
 def sight(
     kind: str,
     label: str,
@@ -267,6 +304,7 @@ def sight(
     credential_valid: bool = False,
     records: int | None = None,
     parts: tuple[RefusedPart, ...] | None = None,
+    emptied: tuple[Emptied, ...] = (),
 ) -> Sight:
     """One kind's standing. ``credential_valid`` turns a credential refusal of
     this kind into a permission refusal: the same credential read something.
@@ -309,13 +347,14 @@ def sight(
         kind,
         label,
         source,
-        PARTIAL if refused else READABLE,
+        EMPTIED if emptied else PARTIAL if refused else READABLE,
         records=len(row.records or ()) if records is None else records,
         observed_at=row.observed_at,
         tried_at=row.read_at,
         requires=requires,
         permissions=permissions,
         parts=refused,
+        emptied=emptied,
     )
 
 
@@ -333,7 +372,8 @@ class Standing:
 
     @property
     def read(self) -> bool:
-        return self.sight.state in (READABLE, PARTIAL)
+        # A listing that came back empty still answered, as of when it was taken.
+        return self.sight.state in (READABLE, PARTIAL, EMPTIED)
 
     @property
     def failed(self) -> bool:
@@ -427,9 +467,12 @@ def _attributed(
     if part:
         return sight(read.kind, read.label, read.source, row, parts=parts, **standing)
     through = records_through(row.records, connection_ref)
-    if row.records and not through:
+    emptied = emptied_through(read.kind, connection_ref)
+    if row.records and not through and not emptied:
         return None
-    return sight(read.kind, read.label, read.source, row, records=len(through), parts=parts, **standing)
+    return sight(
+        read.kind, read.label, read.source, row, records=len(through), parts=parts, emptied=emptied, **standing
+    )
 
 
 def _parts_for(row: ProviderInventory, provider: str, connection_ref: str, *, own: bool) -> tuple[RefusedPart, ...]:
@@ -456,7 +499,11 @@ def credential_sight(
     left out.
     """
 
-    inventory = _inventory() if inventory is None else inventory
+    with projection_scope():
+        return _sights(connection_ref, _inventory() if inventory is None else inventory)
+
+
+def _sights(connection_ref: str, inventory: dict[str, ProviderInventory]) -> tuple[ProviderSight, ...]:
     found = []
     for provider in sorted(CONNECTION_CREDENTIALS):
         refused = _refused(provider, inventory)

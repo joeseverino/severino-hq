@@ -27,6 +27,7 @@ from django.db import OperationalError, connection, transaction
 from django.test import Client
 from django.test.utils import setup_databases, teardown_databases
 
+from hq.platform.application.cadence import RINGS
 from hq.platform.application.derivations import counting
 from hq.platform.core.ahead import keeping
 from hq.platform.core.bench import Seeded, seed, unchanged_sweep
@@ -239,8 +240,9 @@ class Command(BaseCommand):
             for thread in threads:
                 thread.start()
             # The web application's pass, started before anything is held for
-            # the same reason, and before any thread has a connection to watch.
-            ahead = nullcontext() if options["no_ahead"] else keeping()
+            # the same reason, and before any thread has a connection to watch;
+            # without its scheduled work, which would start jobs nothing holds.
+            ahead = nullcontext() if options["no_ahead"] else keeping((RINGS,))
             with ahead, _held_outside(), counting() as (ran, served):
                 go.set()
                 time.sleep(options["seconds"])

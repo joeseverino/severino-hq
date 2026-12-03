@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 
+from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
 from hq.domains.control_plane.providers import PROVIDERS, unswept
@@ -35,7 +36,7 @@ from .model import (
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Does, Fix, Why
+from .steps import ByHand, Does, Fix, Why, read_again
 lazy from ..facts import inventory_records
 lazy from ..moments import moment
 lazy from ..sequences import spoken_for
@@ -53,10 +54,6 @@ def _when(label: str, at: date | str | None) -> tuple[str, str]:
     """A "last read" or "last seen" fact: how long ago, or never."""
 
     return (label, "never" if at is None else when(at))
-
-
-def _read_again(variant: str = "") -> Does:
-    return Does(CONTROLLER_REFRESH.name, variant=variant)
 
 
 def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -217,7 +214,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
-                fixes=(_read_again(), *restart),
+                fixes=(read_again(), *restart),
                 no_help_reason=cannot_run_commands(machine),
             )
         )
@@ -277,7 +274,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     _when(LAST_READ, newest),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(_read_again(),),
+                fixes=(read_again(),),
             )
         )
     # A kind with no observation at all has no newest to be behind, so the loop
@@ -299,7 +296,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("In HQ", str(estate.declared_counts.get(kind_key, 0))),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(_read_again(),),
+                fixes=(read_again(),),
             )
         )
     return tuple(found)
@@ -342,7 +339,7 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
         ),
-        fixes=(_read_again("all"),),
+        fixes=(read_again(),),
         no_help_reason=cannot_run_commands(machine),
         affected_scopes=tuple(sorted(kinds)),
         look_into=_controller(machine),
@@ -482,17 +479,15 @@ def _reporting_a_fault(estate: FindingEstate) -> tuple[Finding, ...]:
             fixes=_fault_remedies(node),
             no_help_reason=_cannot_fix_report(node),
         )
-        for held, claim, explanation in _faults(
-            estate, ("Reports an error", "Your last change to it is not applied yet.")
-        )
-        if (node := held.record).declared_revision != node.observed_revision or _reports_itself(node)
+        for held, claim, explanation in _faults(estate, ("Reports an error", ended(Applied.BEHIND)))
+        if (node := held.record).applied is not Applied.CHECKED or _reports_itself(node)
     )
 
 
 def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
     """Converged on paper, disagreeing in practice.
 
-    The two revisions match, so everything that asks "has anything changed?"
+    Its last change is applied, so everything that asks "has anything changed?"
     answers no and nothing is queued, while the status says otherwise. That
     combination means the reconcile already ran against this exact declaration
     and the world still disagrees, so running it again will not help. This is
@@ -521,9 +516,7 @@ def _reconciled_but_still_wrong(estate: FindingEstate) -> tuple[Finding, ...]:
         for held, claim, explanation in _faults(
             estate, ("Still differs after HQ applied it", "Applying again will not help.")
         )
-        if (node := held.record).declared_revision == node.observed_revision
-        and node.declared_revision > 0
-        and not _reports_itself(node)
+        if (node := held.record).applied is Applied.CHECKED and not _reports_itself(node)
     )
 
 
@@ -703,9 +696,9 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
                     ("None since", since),
                 ),
-                fixes=(_read_again(), *_refresh_steps(node.label)),
+                # The refresh job reports them, which no read of HQ's starts.
+                fixes=_refresh_steps(node.label),
                 no_help_reason=cannot_run_commands(node.label),
-                # The refresh job is what reports them.
                 look_into=LookInto(machine=node.label, service_unit=SECRETS_UNIT),
             )
         )

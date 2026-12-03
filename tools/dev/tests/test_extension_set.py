@@ -223,6 +223,23 @@ class CoordinatedBranchTests(SimpleTestCase):
                 self.assertNotIn("pass/x", picked.said)
                 self.assertFalse(any(source.startswith(str(self.coordinated)) for source in picked.sources))
 
+    def test_a_tree_lands_as_the_branch_it_was_made_from_is_pushed_never_on_a_stale_nearer_name(self):
+        # Made from pass/z, a commit past pass/x and pushed as pass/w: its pull request names pass/w, never
+        # pass/x, the stale extension branch whose name a host branch shares.
+        self.git(self.host, "switch", "-q", "-c", "pass/z", "pass/x")
+        self.commit(self.host, "notes.txt", "next\n")
+        self.git(self.host, "update-ref", "refs/remotes/origin/pass/w", "HEAD")
+        self.git(self.host, "branch", "-q", "--set-upstream-to=origin/pass/w")
+        self.git(self.host, "switch", "-q", "-c", "made-from-z")
+        self.git(self.extensions, "branch", "pass/w", "pass/x")
+        picked = self.picked()
+        self.assertIn("pass/w", picked.said)
+        self.assertEqual(picked.at, ((str(self.extensions), self.git(self.extensions, "rev-parse", "pass/w")),))
+        # With no extension branch of that name, the set is composed as named, as CI composes the default's.
+        self.git(self.extensions, "branch", "-D", "pass/w")
+        self.declare(self.extensions, 2, "main")
+        self.assertEqual(self.picked().sources, (str(self.extensions / "packages/alpha/src"),))
+
     def test_another_worktrees_branch_is_never_landed_on_however_near(self):
         # Another worker's branch, made from pass/x as this one was and a commit along it, while pass/x moved
         # on by two, beside its own extension worktree.
@@ -236,3 +253,25 @@ class CoordinatedBranchTests(SimpleTestCase):
         self.git(self.extensions, "worktree", "add", "-q", "-b", "sibling", str(sibling), "pass/x")
         self.declare(sibling, 2, "sibling")
         self.assertEqual(self.picked().sources, (str(self.coordinated / "packages/alpha/src"),))
+
+    def test_a_checkout_behind_its_upstream_is_said_with_the_command_that_brings_it_up(self):
+        from tools.dev.extension_set import behind
+
+        remote = self.work / "extensions.git"
+        self.git(self.work, "init", "-q", "--bare", str(remote))
+        self.git(self.extensions, "remote", "add", "origin", str(remote))
+        self.git(self.extensions, "push", "-q", "-u", "origin", "main")
+        self.assertIsNone(behind(self.extensions))
+        # Merged upstream after this checkout last fetched, as a pull request merged on GitHub is.
+        self.declare(self.extensions, 2, "merged")
+        self.git(self.extensions, "push", "-q", "origin", "main")
+        self.git(self.extensions, "reset", "-q", "--hard", "HEAD~1")
+        self.git(self.extensions, "update-ref", "refs/remotes/origin/main", "HEAD")
+        head = self.git(self.extensions, "rev-parse", "HEAD")
+        said = behind(self.extensions)
+        self.assertIn("1 behind origin/main", said)
+        self.assertNotIn("last fetched", said)
+        self.assertIn(f"git -C '{self.extensions}' pull --ff-only", said)
+        self.assertEqual(self.git(self.extensions, "rev-parse", "HEAD"), head)
+        self.git(self.extensions, "remote", "set-url", "origin", str(self.work / "unreachable.git"))
+        self.assertIn("1 behind origin/main, as last fetched", behind(self.extensions))

@@ -9,6 +9,7 @@ from datetime import datetime
 from hashlib import sha256
 from typing import Annotated
 
+from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.providers import observed, unswept
 
 from .action_links import ActionLink as TopologyAction
@@ -19,7 +20,7 @@ from .json_schemas import ObservedMoment
 from .moments import moment
 from .projection import iso
 from .references import Kind
-from .tone import Tone, Toned, Urgency
+from .tone import Tone, Urgency
 from .ui import ended
 
 
@@ -86,14 +87,6 @@ NODE_KIND_ORDER = {
     "target": 9,
     "dependency": 10,
 }
-
-
-class Applied(Toned):
-    """Where HQ's copy of a record stands against what was last confirmed back."""
-
-    UNCHECKED = "Applied, not yet checked", Tone.ATTENTION
-    CHECKED = "Applied and checked", Tone.GOOD
-    BEHIND = "Your last change is not applied yet", Tone.ATTENTION
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,24 +160,15 @@ class TopologyRecord:
     # and never again reads healthy forever. This is the fact that
     # distinguishes the two.
     observed_at: ObservedAt | NotRead = ""
-    # What was asked for, and what was last confirmed back. Between them the
-    # whole of triage: equal means a reconcile already ran against this exact
-    # declaration, so a difference the world still shows is the declaration
-    # being wrong rather than the convergence being late.
-    declared_revision: Annotated[
-        int,
+    # Applied means a reconcile already ran against this exact declaration,
+    # so a difference the world still shows is the declaration being wrong
+    # rather than the convergence being late.
+    applied: Annotated[
+        Applied | None,
         Describe(
-            "Which version of HQ's copy of the record HQ last asked for, counting up from 1 as the copy "
-            "changes. It is 0 on a node HQ keeps no copy of."
+            ended(f"Whether HQ's last change to it is applied: {listed(Applied)}; null on a node HQ applies nothing to")
         ),
-    ] = 0
-    observed_revision: Annotated[
-        int,
-        Describe(
-            "Which version of HQ's copy was last applied and confirmed back, 0 until one has been. "
-            "When it equals `declared_revision`, a difference the live system still shows lies in HQ's copy."
-        ),
-    ] = 0
+    ] = None
     reason: Annotated[
         str,
         Describe(
@@ -243,16 +227,6 @@ class TopologyRecord:
             "its connection family's own."
         ),
     ] = ()
-
-    @property
-    def applied(self) -> Applied | None:
-        """How its declared revision stands, or None on a record HQ keeps no copy of."""
-
-        if not (self.declared_revision or self.observed_revision):
-            return None
-        if not self.observed_revision:
-            return Applied.UNCHECKED
-        return Applied.CHECKED if self.observed_revision == self.declared_revision else Applied.BEHIND
 
     def __post_init__(self) -> None:
         # A record is a record of some kind, whose lane and words it takes.

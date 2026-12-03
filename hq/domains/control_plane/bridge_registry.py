@@ -308,6 +308,7 @@ def _shape(shape: ConnectionShape) -> dict[str, Any]:
             "type": "string",
             "x-go-name": go_name(setting.name),
             "x-oapi-codegen-extra-tags": {"setting": setting.name},
+            **({"description": setting.holds} if setting.holds else {}),
             **(SECRET_GO_TYPE if setting.secret else {}),
         }
     return {

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..topology_facts import add_observed_facts
 

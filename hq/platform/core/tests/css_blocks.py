@@ -104,3 +104,81 @@ def named(selector: str) -> list[str]:
 
     bare = _QUOTED.sub('""', selector)
     return [*_CLASS.findall(bare), *_DATA.findall(bare)]
+
+
+def written(name: str, words: frozenset[str]) -> bool:
+    """Whether the source can write ``name``: whole, by a prefix it is built
+    from (``tone-`` before a tone), or a data attribute as a dataset key or a
+    Python keyword."""
+
+    if name in words or any(word.endswith("-") and name.startswith(word) for word in words):
+        return True
+    if name.startswith("data-"):
+        rest = name.removeprefix("data-")
+        camel = re.sub(r"-([a-z])", lambda match: match.group(1).upper(), rest)
+        return camel in words or name.replace("-", "_") in words
+    return False
+
+
+# The pseudo-classes whose argument is a selector list one of which must match.
+_EITHER = frozenset({"is", "where", "has", "matches", "-webkit-any", "-moz-any"})
+_IDENT = re.compile(r"-?[_a-zA-Z][\w-]*")
+_PSEUDO = re.compile(r":{1,2}(-?[\w-]+)(\()?")
+
+
+def required(selector: str) -> frozenset[frozenset[str]]:
+    """The ways ``selector`` can match, each the classes and data attributes a
+    page must hold for it to: one per alternative of the list, an ``:is()``,
+    ``:where()`` or ``:has()`` multiplying out into one per choice. A ``:not()``
+    or any other pseudo-class's argument, an element, an id and an attribute
+    other than a data attribute require nothing, so a way that is empty
+    matches any page."""
+
+    return _either(_QUOTED.sub('""', selector))
+
+
+def _either(selectors: str) -> frozenset[frozenset[str]]:
+    found: set[frozenset[str]] = set()
+    depth, start = 0, 0
+    for at, char in enumerate(f"{selectors},"):
+        depth += (char in "([") - (char in ")]")
+        if char == "," and not depth:
+            found |= _all(selectors[start:at])
+            start = at + 1
+    return frozenset(found)
+
+
+def _all(selector: str) -> set[frozenset[str]]:
+    ways = {frozenset[str]()}
+    at = 0
+    while at < len(selector):
+        char = selector[at]
+        if char == "." and (ident := _IDENT.match(selector, at + 1)):
+            ways = {way | {ident.group()} for way in ways}
+            at = ident.end()
+        elif char == "[":
+            close = _closing(selector, at)
+            if data := _DATA.match(selector, at, close):
+                ways = {way | {data.group(1)} for way in ways}
+            at = close + 1
+        elif char == ":" and (pseudo := _PSEUDO.match(selector, at)):
+            at = pseudo.end()
+            if pseudo.group(2):
+                close = _closing(selector, at - 1)
+                if pseudo.group(1).lower() in _EITHER:
+                    ways = {way | inner for way in ways for inner in _either(selector[at:close])}
+                at = close + 1
+        else:
+            at += 1
+    return ways
+
+
+def _closing(text: str, opening: int) -> int:
+    """Where the bracket opened at ``opening`` closes, or the text's end."""
+
+    depth = 0
+    for at in range(opening, len(text)):
+        depth += (text[at] in "([") - (text[at] in ")]")
+        if not depth:
+            return at
+    return len(text)

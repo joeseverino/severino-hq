@@ -15,15 +15,16 @@ from typing import cast
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.domains.control_plane.providers import STORED_KINDS
 
 from . import cadence, readings
 from .derivations import passed
 from .moments import Span
-from .read_requests import ForcedRead, forced_reads
+from .read_requests import ForcedRead, forced_kinds, forced_reads, unanswered
 from .ui import counted, ended
+lazy from . import release_snapshots
+lazy from .facts import kinds_tried
 lazy from .freshness import unswept
 lazy from .inbound_events import covers
 lazy from .inventory import begin_pass
@@ -50,7 +51,7 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
     and only one of them is a fault.
     """
 
-    forced = forced_reads()
+    forced = _forced()
     interval = cadence.sweep_interval()
     held = _held()
     oldest = oldest_sweep(held)
@@ -59,16 +60,12 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         "interval_seconds": int(interval.total_seconds()),
         # Connections the sweep reports as they last were rather than probes.
         "carry": _carry(controller_id, forced),
-        "forced": [read.as_dict() for read in forced],
-        # When not empty, every kind the sweep reads: set when the cadence is
-        # not due and every pending request names its kinds, or when only some
-        # kinds are due, as one an operation acted on mid-sweep is.
-        "only_kinds": [],
-        "carry_kinds": _carry_kinds(held, forced),
         "steps": list(SweepStep),
     }
+    reads: dict[str, object] = {"every_kind": True, "kinds": [], "subjects": {}}
+    carry_kinds = {"carry_kinds": _carry_kinds(held, forced)}
     if oldest is None:
-        return {**verdict, "due": True, "reason": ended(unswept().words)}
+        return {**verdict, "read": reads | carry_kinds, "due": True, "reason": ended(unswept().words)}
     steps = set(SweepStep)
     age = timezone.now() - oldest
     unread = _unread(held)
@@ -84,22 +81,36 @@ def sweep_due(controller_id: str = "") -> dict[str, object]:
         # Due only because somebody asked: SSH is left as it was last found,
         # working or not, unless it is what they asked for.
         verdict["carry"] = _carry(controller_id, forced, failing=True)
-        verdict["only_kinds"] = _asked_kinds(forced)
-        if verdict["only_kinds"]:
-            steps = set()
+        if not _asks_everything(forced):
+            reads, steps = _some(_asked_kinds(forced), forced, whole=set()), set()
     elif due and (lagging := _lagging(held, forced, interval)) is not None:
-        verdict["only_kinds"] = sorted(read_together((lagging - steps) | set(unread)) | set(_asked_kinds(forced)))
+        # Only some kinds are due, as one an operation acted on mid-sweep is.
+        whole = read_together((lagging - steps) | set(unread))
+        reads = _some(whole | _asked_kinds(forced), forced, whole=whole)
         steps &= lagging
     if any(read.connection_ref for read in forced):
         # A connection asked for is probed whatever else the pass does.
         steps.add(SweepStep.CONNECTIONS)
     return {
         **verdict,
+        "read": reads | carry_kinds,
         "steps": [step for step in SweepStep if step in steps],
         "due": due or bool(forced),
         "reason": reason,
         "age_seconds": int(age.total_seconds()),
     }
+
+
+def _forced() -> tuple[ForcedRead, ...]:
+    """The reads asked for and not yet answered, with what a release's
+    snapshot is taken from as though asked for once it settles
+    (``release_snapshots.settles_at``)."""
+
+    at = release_snapshots.settles_at()
+    if at is None or not passed(at):
+        return forced_reads()
+    settling = unanswered(ForcedRead("", kind, at, forced_kinds("", kind)) for kind in release_snapshots.READS)
+    return (*forced_reads(), *settling)
 
 
 def begin(controller_id: str) -> dict[str, object]:
@@ -115,12 +126,19 @@ def begin(controller_id: str) -> dict[str, object]:
     return verdict
 
 
+def step_tried(step: SweepStep) -> datetime | None:
+    """When a pass was last told to run ``step``, or None for never."""
+
+    found = readings.stored(_TRIED + step)
+    return found.observed_at if found is not None else None
+
+
 def _held() -> list[tuple[str, datetime]]:
     """When each kind HQ holds and each step was last tried; a step never
     tried counts from the oldest part, so it joins the next pass due."""
 
-    tried = [*ProviderInventory.objects.values_list("kind", "read_at")]
-    tried += [(step, found.observed_at) for step in SweepStep if (found := readings.stored(_TRIED + step))]
+    tried = [*kinds_tried().items()]
+    tried += [(step, at) for step in SweepStep if (at := step_tried(step))]
     first = oldest_sweep(tried)
     return [*tried, *((step, first) for step in SweepStep if first and step not in dict(tried))]
 
@@ -163,7 +181,7 @@ def _lagging(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...], i
     kind due on its own clock joins it too.
     """
 
-    if any(read.kinds is None for read in forced):
+    if _asks_everything(forced):
         return None
     every = [(name, read_at) for name, read_at in held if _on_sweep(name)]
     near = {name for name, read_at in every if passed(read_at + interval / 2)}
@@ -181,9 +199,9 @@ def _carry_kinds(held: list[tuple[str, datetime]], forced: tuple[ForcedRead, ...
     were: neither due on their own clock nor asked for. A controller's kind
     with a clock of its declaration's is carried by its own plan."""
 
-    if any(read.kinds is None for read in forced):
+    if _asks_everything(forced):
         return []
-    asked = {kind for read in forced for kind in read.kinds or ()}
+    asked = _asked_kinds(forced)
     return sorted(
         kind
         for kind, read_at in held
@@ -204,10 +222,26 @@ def _carry(controller_id: str, forced: tuple[ForcedRead, ...], *, failing: bool 
     return [ref for ref in cadence.carried_connections(controller_id, failing=failing) if ref not in asked]
 
 
-def _asked_kinds(forced: tuple[ForcedRead, ...]) -> list[str]:
-    """Every kind the asked-for reads force, or none to say every kind, when
-    one of them asked for everything."""
+def _asks_everything(forced: tuple[ForcedRead, ...]) -> bool:
+    """Whether one of the asked-for reads asked for every kind."""
 
-    if any(read.kinds is None for read in forced):
-        return []
-    return sorted({kind for read in forced for kind in read.kinds or ()})
+    return any(read.kinds is None for read in forced)
+
+
+def _asked_kinds(forced: tuple[ForcedRead, ...]) -> set[str]:
+    """Every kind the asked-for reads force, none of which asked for every kind."""
+
+    return {kind for read in forced for kind in read.kinds or ()}
+
+
+def _some(kinds: set[str], forced: tuple[ForcedRead, ...], *, whole: set[str]) -> dict[str, object]:
+    """A pass that reads only ``kinds``: each read in full that is ``whole``
+    (due on the sweep's clock), and each other only for what of it every read
+    that forces it asked for, as its provider names it (a repository)."""
+
+    subjects: dict[str, list[str]] = {}
+    for kind in sorted(kinds - whole):
+        asked = [read.subject for read in forced if kind in (read.kinds or ())]
+        if asked and all(asked):
+            subjects[kind] = sorted(set(asked))
+    return {"every_kind": False, "kinds": sorted(kinds), "subjects": subjects}

@@ -10,16 +10,16 @@ page uses it is docs/Derived-Facts.md#facts-about-a-subject.
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hq.domains.control_plane.names import certificate_covers, in_zone, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
-from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.provider_spec import expiry_phrase
-from hq.domains.control_plane.providers import PROVIDERS, read_record
+from hq.domains.control_plane.providers import PROVIDERS, read_record, record_spec
 from hq.domains.control_plane.reading_parts import RefusedPart, refused_parts
-lazy from hq.domains.control_plane.models import ProviderInventory
+lazy from hq.domains.control_plane import models
+lazy from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from .entity_links import kind_label
 from .freshness import freshness
@@ -27,6 +27,9 @@ from .locate import host_of
 from .moments import moment
 from .projection import read_once
 from .ui import ended
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.models import ManagedResource
 
 _INVENTORY_KEY = "facts.inventory"
 _READINGS_KEY = "facts.readings"
@@ -515,15 +518,24 @@ def inventory_records(kind: str) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
     )
 
 
+def loaded[R](snapshot: ProviderInventory | None, shape: type[R]) -> tuple[R, ...]:
+    """A stored snapshot's records as its column's load reads them, its kind's
+    record shape; ``shape`` is the type the reader takes, refused where the
+    kind's is another. None for no snapshot."""
+
+    if snapshot is None:
+        return ()
+    declared = OBSERVATIONS[snapshot.kind].record
+    if not issubclass(declared, shape):
+        raise TypeError(f"{snapshot.kind!r} is read as {declared.__name__}, not {shape.__name__}.")
+    return snapshot.loaded
+
+
 def kept_by[R](kind: str, key: str, shape: type[R]) -> dict[str, R]:
     """Each record of a reading kept per subject (one machine, one address),
     by its ``key`` field (``inventory.keep``), as its kind's schema reads it."""
 
-    return {
-        str(record.get(key, "")): stored_record(kind, record, shape)
-        for row in _stored().get(kind, ())
-        for record in row.records
-    }
+    return {str(getattr(record, key)): record for row in _stored().get(kind, ()) for record in loaded(row, shape)}
 
 
 def inventory_about(kind: str, subject: Subject) -> tuple[tuple[Any, Mapping[str, Any]], ...]:
@@ -600,6 +612,18 @@ def stored_snapshots() -> Mapping[str, tuple[Any, ...]]:
     """Every stored snapshot by kind, connected or not, from the same read."""
 
     return _stored()
+
+
+def stored_snapshot(kind: str) -> ProviderInventory | None:
+    """The stored snapshot of ``kind``, connected or not, from the same read."""
+
+    return next(iter(_stored().get(kind, ())), None)
+
+
+def kinds_tried() -> dict[str, datetime]:
+    """When each stored kind's provider was last asked, answered or not, from the same read."""
+
+    return {row.kind: row.read_at for rows in _stored().values() for row in rows}
 
 
 def kinds_read() -> dict[str, datetime]:
@@ -681,3 +705,63 @@ def _keys_about(subject: Subject, names: tuple[str, ...], answers: tuple[str, ..
             and (subject.holds((origin,)) or subject.names((host,)) or normalized_hostname(host) in subject.machines)
         )
     )
+
+
+# A kind its sweep lists whole (``ProviderSpec.listed_whole``) lists every
+# record of a part, its machine, in one answer. One that answers with none of
+# a machine's records where it listed them before says the listing failed
+# there, never that each record left at once, so a connection's state, a
+# reading's sight and the machine's containers all read it from here.
+
+
+@dataclass(frozen=True, slots=True)
+class Emptied:
+    """One part a listing of ``kind`` through ``connection_ref`` held records
+    of, the declarations it last listed there, and when it last listed one."""
+
+    kind: str
+    connection_ref: str
+    part: str
+    resources: tuple[ManagedResource, ...]
+    listed_at: datetime
+
+
+def emptied() -> tuple[Emptied, ...]:
+    """Every emptied part, read once per projection."""
+
+    return read_once("emptied.parts", _emptied)
+
+
+def emptied_through(kind: str, connection_ref: str) -> tuple[Emptied, ...]:
+    """The parts a listing of ``kind`` emptied through ``connection_ref``, or
+    through any connection for a blank one."""
+
+    return tuple(found for found in emptied() if found.kind == kind and connection_ref in ("", found.connection_ref))
+
+
+def _emptied() -> tuple[Emptied, ...]:
+    found = []
+    for kind, provider in PROVIDERS.items():
+        part = provider.listed_whole
+        row = stored_snapshot(kind) if part is not None else None
+        if part is None or row is None or not (row.connected and row.reachable) or row.observed_at is None:
+            continue
+        specs = [spec for record in row.records if (spec := record_spec(kind, record)) is not None]
+        listed = {(str(spec.get("connection_ref", "")), part(spec)) for spec in specs}
+        held: dict[tuple[str, str], list[ManagedResource]] = {}
+        before = models.ManagedResource.objects.filter(enabled=True, kind=kind, last_observed_at__lt=row.observed_at)
+        for resource in before:
+            if (within := part(resource.spec)) is not None:
+                held.setdefault((resource.connection_ref, within), []).append(resource)
+        found += [
+            Emptied(
+                kind,
+                ref,
+                within,
+                tuple(sorted(resources, key=lambda resource: resource.key)),
+                max(resource.last_observed_at for resource in resources if resource.last_observed_at),
+            )
+            for (ref, within), resources in sorted(held.items())
+            if (ref, within) not in listed
+        ]
+    return tuple(found)

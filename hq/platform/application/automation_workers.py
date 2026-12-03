@@ -8,7 +8,7 @@ The Playbooks page and the HQ page draw this one projection, and the finding
 that one is absent (``automation_findings``) reads it too.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 lazy from hq.domains.control_plane.provider_adapters.automation import SOURCE_KIND
 
@@ -54,18 +54,17 @@ def reached_by_profile() -> dict[str, tuple[str, ...]]:
     return {profile: tuple(machines) for profile, machines in found.items()}
 
 
-def _reaches(machines: tuple[str, ...]) -> Cell:
-    """Each machine a profile's logins reach, linked, on one line."""
+def machines_cell(machines: tuple[str, ...]) -> Cell:
+    """Each of ``machines`` linked, run on one line as far as it holds."""
 
-    first, *rest = [Cell.of(entity_link("machine", name)) for name in machines] or [Cell()]
-    return replace(first, parts=tuple(rest))
+    return Cell(parts=tuple(Cell.of(entity_link("machine", name)) for name in machines), fit=True)
 
 
 def workers_table(workers: tuple[ProfileWorker, ...]) -> DataTable:
     reached = reached_by_profile() if workers else {}
     columns = (
         TableColumn("Profile", kind="identifier", cell=lambda worker: Cell(worker.profile)),
-        TableColumn("Reaches", drop=2, cell=lambda worker: _reaches(reached.get(worker.profile, ()))),
+        TableColumn("Reaches", drop=2, cell=lambda worker: machines_cell(reached.get(worker.profile, ()))),
         TableColumn("State", kind="status", css="key-col", cell=lambda worker: Cell.state(worker.standing.state)),
         TableColumn("Last claim", kind="status", drop=1, cell=lambda worker: Cell(moment=worker.standing.claimed_at)),
     )

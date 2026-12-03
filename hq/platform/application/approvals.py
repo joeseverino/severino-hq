@@ -9,7 +9,7 @@ and may not do is docs/Security.md#what-hq-enforces.
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import wraps
 from typing import TYPE_CHECKING, Annotated, Any, Final, final
 
@@ -22,6 +22,7 @@ from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, Man
 from hq.platform.core.attribution import own_operation
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.providers import observed_spec
+lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import AuditLog
 
 from . import derivations
@@ -180,12 +181,14 @@ def baseline_of(resource: ManagedResource) -> dict[str, Any]:
 # what a person deciding it is shown of that reading.
 _MEASURED = "measured"
 _SHOWN = "shown"
+_SAID = "said"
 
 
 def measured_by[Handler: Callable[..., Any]](
     subject: Callable[[Any, Any], ApprovalSubject | None],
     *,
     shown: Callable[[ApprovalRequest], Any] | None = None,
+    said: Callable[[ApprovalRequest], str] | None = None,
 ) -> Callable[[Handler], Handler]:
     """Declare what a held call of a handler is about, read from its validated
     command and its target, for a command that decides more than its target
@@ -193,13 +196,17 @@ def measured_by[Handler: Callable[..., Any]](
     amendment's document through the declared policy, which move while it waits.
 
     ``shown`` reads a held call back as the comparison its card shows
-    (``approval_review.ChangePreview``), from the baseline ``subject`` measured.
+    (``approval_review.ChangePreview``), from the baseline ``subject`` measured,
+    and ``said`` as what it wants done, the words after "wants to" that say
+    the whole change (``approval_review.asked``).
     """
 
     def declare(handler: Handler) -> Handler:
         setattr(handler, _MEASURED, subject)
         if shown is not None:
             setattr(handler, _SHOWN, shown)
+        if said is not None:
+            setattr(handler, _SAID, said)
         return handler
 
     return declare
@@ -209,6 +216,12 @@ def shown_by(spec) -> Callable[[ApprovalRequest], Any] | None:
     """The handler's own reading of a held call for its card, when it declares one."""
 
     return vars(spec.handler).get(_SHOWN) if hasattr(spec.handler, "__dict__") else None
+
+
+def said_by(spec) -> Callable[[ApprovalRequest], str] | None:
+    """The handler's own words for what a held call wants done, when it declares them."""
+
+    return vars(spec.handler).get(_SAID) if hasattr(spec.handler, "__dict__") else None
 
 
 # Where ``waits_for_a_person`` puts a handler's test of a call too wide for a standing rule.
@@ -370,7 +383,7 @@ def hold_for_approval(
     )
     with own_operation(held, operation=REQUEST, principal=principal):
         # The audit says it as the card does.
-        held.audit_said = str(asked(held))
+        say_on_save(held, str(asked(held)))
         try:
             with transaction.atomic():
                 held.save(force_insert=True)
@@ -678,6 +691,16 @@ def require_decidable(principal: Principal, held: ApprovalRequest, decision: str
     principal.require(*refused.needs)
 
 
+def decided_since(since: datetime) -> tuple[ApprovalRequest, ...]:
+    """Every request approved at ``since`` or after, newest first."""
+
+    return tuple(
+        ApprovalRequest.objects.filter(state=ApprovalRequest.State.APPROVED, decided_at__gte=since).order_by(
+            "-decided_at"
+        )
+    )
+
+
 def offers(principal: Principal, rows: Iterable[ApprovalRequest]) -> dict[Any, Offer]:
     """What each of ``rows`` offers ``principal``, by its id: the only place a
     decision's button is made, and only for a decision the rule allows."""
@@ -723,7 +746,7 @@ def _refusal(principal: Principal, held: ApprovalRequest, decision: str, *, stop
 
     if held.state != ApprovalRequest.State.PENDING:
         return _said(_decided(held))
-    if derivations.reached(held.expires_at):
+    if APPROVAL_LAPSE.holds(held, derivations.clock()):
         return _said(ApprovalError("That request expired before it was decided."))
     need = [*capabilities.capability_spec(decision).required_capabilities]
     if decision == APPROVE:

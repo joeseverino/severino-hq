@@ -212,7 +212,9 @@ class ControllerPassTests(TransactionTestCase):
     def test_an_apply_pass_is_one_request_per_step_against_the_warm_bridge(self):
         code, lines = self.run_pass("--apply")
         self.assertEqual(code, 0, lines)
-        self.assertEqual(lines[-1], {"claimed": False, "mode": "apply", "ok": True})
+        self.assertEqual(
+            {key: lines[-1][key] for key in ("claimed", "mode", "ok")}, {"claimed": False, "mode": "apply", "ok": True}
+        )
         calls = self.bridge.calls
         for step in (
             "registry",

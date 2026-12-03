@@ -19,7 +19,6 @@ from typing import Any
 
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING_ALERT_EVENT,
@@ -30,6 +29,7 @@ from hq.domains.control_plane.observations.github import (
     WORKFLOW_RUN_KIND,
 )
 
+lazy from .facts import stored_snapshot
 lazy from .inbound_events import told_of
 lazy from .moments import moment
 
@@ -59,7 +59,8 @@ def due(repository: str, read_at: datetime | None, now: datetime, every: timedel
 def _records(kind: str) -> dict[str, list[dict[str, Any]]]:
     """The records HQ holds of one kind, by repository."""
 
-    snapshot = ProviderInventory.objects.filter(kind=kind).values_list("records", flat=True).first()
+    stored = stored_snapshot(kind)
+    snapshot = stored.records if stored is not None else ()
     found: dict[str, list[dict[str, Any]]] = {}
     for record in snapshot or ():
         found.setdefault(str(record.get("repository", "") or ""), []).append(record)

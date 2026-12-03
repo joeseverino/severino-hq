@@ -114,9 +114,57 @@ func (r *WebRunner) Run(ctx context.Context) error {
 		return fmt.Errorf("docker could not start the container: %w", err)
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- container.Wait() }()
+	go r.follow(context.WithoutCancel(ctx), container, exited)
 	r.Log.Info("HQ is starting.", slog.String("event", "host.web.starting"), slog.String("image", image))
 	return r.supervise(ctx, exited)
+}
+
+// follow sends on exited once HQ's container has stopped, as Docker reads it
+// rather than as its client does. A dockerd restart under live-restore leaves
+// the container running and ends the client, which exits 125 on losing its
+// wait (docker/cli's waitExitOrRemoved), so a client's exit is only a sign to
+// ask Docker: while it cannot answer the ask is repeated, a container still
+// running gets a client attached again for its output, and one that is gone
+// or stopped is HQ stopping.
+func (r *WebRunner) follow(ctx context.Context, client *exec.Cmd, exited chan<- error) {
+	err := client.Wait()
+	for {
+		state, read := r.containerState(ctx)
+		switch {
+		case !read:
+			time.Sleep(r.Poll)
+			continue
+		case state != "running":
+			exited <- err
+			return
+		}
+		r.Log.Info("HQ's container outlived its Docker client; attaching again.", slog.String("event", "host.web.reattached"))
+		client = r.Docker(ctx, "attach", "--no-stdin", "--sig-proxy=false", hostcore.Container)
+		client.Stdout, client.Stderr = r.Stdout, r.Stderr
+		if err = client.Start(); err == nil {
+			err = client.Wait()
+		}
+		// At most one client a poll, should attaching end at once.
+		time.Sleep(r.Poll)
+	}
+}
+
+// containerState is HQ's container's state as Docker lists it ("running",
+// "exited"), empty when Docker has no such container, and read false when
+// Docker did not answer. A listing answers whether or not the container is
+// there, where an inspect fails alike for a missing container and a daemon
+// that is down.
+func (r *WebRunner) containerState(ctx context.Context) (state string, read bool) {
+	out, err := r.Docker(ctx, "container", "ls", "--all", "--filter", "name="+hostcore.Container, "--format", "{{.Names}} {{.State}}").Output()
+	if err != nil {
+		return "", false
+	}
+	for line := range strings.Lines(string(out)) {
+		if name, state, _ := strings.Cut(strings.TrimSpace(line), " "); name == hostcore.Container {
+			return state, true
+		}
+	}
+	return "", true
 }
 
 // supervise watches HQ until it stops. Before ready it waits for the first

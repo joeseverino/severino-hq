@@ -51,6 +51,9 @@ DEP002 = [
     # ansible-runner runs its ansible-playbook as a program; the worker
     # imports none of it.
     "ansible-core",
+    # WhiteNoise's compressor imports it when it is installed, to write the
+    # brotli copy beside each collected asset.
+    "brotli",
 ]
 # Transitive dependencies host code imports, each where its version belongs to
 # the dependency that installs it.
@@ -93,6 +96,7 @@ root_packages = ["hq", "hq_sdk", "hq_runner", "tools", "tests", "demo"]
 # A TYPE_CHECKING import is a name for the type checker and loads nothing, so it
 # is no edge; a lazy import still is one.
 exclude_type_checking_imports = true
+contract_types = ["modules_in_cycles: tools.lint.import_cycles.ModulesInCycles"]
 
 [[tool.importlinter.contracts]]
 name = "Nothing outside tools/ imports it: it is development and CI code the image does not ship"
@@ -273,13 +277,14 @@ name = "Only a door, the capability runner and the attribution core name an oper
 type = "protected"
 protected_modules = ["hq.platform.core.bindings"]
 # The doors (a request, a token's call, the shell, the controller's bridge,
-# the example estate's), the runner, and an export and a sweep's adoption
-# and scan, each HQ's own act at the door it serves.
+# the example estate's, HQ's start), the runner, and an export and a sweep's
+# adoption and scan, each HQ's own act at the door it serves.
 allowed_importers = [
   "hq.**.tests",
   "hq.domains.control_plane.bridge_application",
   "hq.platform.application.agent_registry",
   "hq.platform.application.capabilities",
+  "hq.platform.application.outbound_work",
   "hq.domains.reports.services",
   "hq.platform.application.sweep",
   "hq.platform.core.attribution",
@@ -291,7 +296,27 @@ allowed_importers = [
 broken_contract_guidance = "Leave the binding to the capability runner or the job runner (attribution.own_operation); work outside both is a door."
 
 [[tool.importlinter.contracts]]
-name = "Only the bridge's events action and HQ's own host jobs say an event happened, so no other door can force a read by claiming one"
+name = "Only the store queries the stored readings, so a page reaches them through the one read a request shares and never asks for the same rows twice"
+type = "protected"
+protected_modules = ["hq.domains.control_plane.provider_inventory"]
+# The app registers it, and a migration names its choices; the store writes
+# it and facts reads it once per request; the example estate, the demo, the
+# bench and test support seed it.
+allowed_importers = [
+  "demo.first_glance",
+  "hq.**.tests",
+  "hq.domains.control_plane.apps",
+  "hq.domains.control_plane.migrations.**",
+  "hq.platform.application.facts",
+  "hq.platform.application.inventory",
+  "hq.platform.application.inventory_testing",
+  "hq.platform.core.bench",
+  "hq.platform.core.example_estate.**",
+]
+broken_contract_guidance = "Read a stored snapshot through facts (stored_snapshot, stored_snapshots, every_snapshot, kinds_tried); a write goes through inventory.record_inventory. A type annotation imports it under TYPE_CHECKING."
+
+[[tool.importlinter.contracts]]
+name = "Only the bridge's events action says an event happened, so no other door can force a read by claiming one; the host's jobs prune what was told"
 type = "protected"
 protected_modules = ["hq.platform.application.inbound"]
 allowed_importers = [
@@ -325,6 +350,15 @@ name = "The modules of each package under the application import one another wit
 type = "acyclic_siblings"
 ancestors = ["hq.platform.application.*"]
 broken_contract_guidance = "Move what both modules need into the one beneath them, or pass it in, so the import runs one way."
+
+# A module in a cycle loads with every other one in it, so the count of them
+# only falls (tools/lint/import_cycles.py).
+[[tool.importlinter.contracts]]
+name = "No more modules of the image import one another in a cycle than the count declared here"
+type = "modules_in_cycles"
+packages = ["hq", "hq_sdk"]
+modules = 371
+broken_contract_guidance = "mise run audit:cycle names the cycles and the imports that break them: move what both modules need into the one beneath them, or pass it in."
 
 # audit:dead: a read in a test does not keep a name alive, unless a
 # test-support module (testing.py, *_testing.py) defines it. A function a
@@ -372,8 +406,6 @@ tools = [
     "import-linter==2.17",
     "mypy==2.4.1",
     "ruff==0.17.6",
-    # Holds a test's clock still (test_record_life.py).
-    "time-machine==3.6.0",
     "types-jsonschema==4.26.0.20261006",
     # Lists the names nothing outside tests reads (audit:dead, [tool.vulture]).
     "vulture==2.16",

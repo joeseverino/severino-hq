@@ -13,10 +13,8 @@ docs/Derived-Facts.md#dependency-updates.
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ProviderInventory
-from hq.domains.control_plane.observations.contract import stored_record
 from hq.domains.control_plane.observations.github import DEPENDENCY_RUN_KIND as KIND, REPOSITORY, DependencyRunRecord
 from hq.domains.jobs.models import JobState
 from hq.domains.projects.models import Project
@@ -32,8 +30,11 @@ from .security import Principal
 from .tone import Tone
 lazy from .cadence import ask
 lazy from .capabilities import command_spec
-lazy from .moments import moment
+lazy from .facts import loaded, stored_snapshot
 lazy from .read_requests import forced_reads
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 RUN_NOW = "project.dependency_updates.run"
 # Each outcome a run reports, as the job state every page words and tones.
@@ -63,14 +64,13 @@ def owners() -> dict[str, list[str]]:
 
 
 def _snapshot() -> ProviderInventory | None:
-    return ProviderInventory.objects.filter(kind=KIND).first()
+    return stored_snapshot(KIND)
 
 
 def last_started(snapshot: ProviderInventory | None) -> datetime | None:
     """When the latest run the reading holds started, or was handed off."""
 
-    records = snapshot.records if snapshot is not None else ()
-    return max(filter(None, (moment(record.get("started_at")) for record in records)), default=None)
+    return max(filter(None, (record.started_at for record in loaded(snapshot, DependencyRunRecord))), default=None)
 
 
 # What Renovate waits for before it opens a branch, by the result its report
@@ -148,8 +148,7 @@ def last_run(repository: str) -> Run | None:
 
 def _last_runs() -> dict[str, Run]:
     found: dict[str, Run] = {}
-    records = ProviderInventory.objects.filter(kind=KIND).values_list("records", flat=True).first()
-    for record in (stored_record(KIND, each, DependencyRunRecord) for each in records or ()):
+    for record in loaded(_snapshot(), DependencyRunRecord):
         started = record.started_at
         if started is None:
             continue

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict
 from django.db import transaction
 lazy from django.core.exceptions import ValidationError
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.cloudflare import (
     DNS_RECORD_KIND,
@@ -48,6 +48,7 @@ lazy from .projection import read_once
 lazy from .resource_context import shared_names, value_summary
 
 if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
     from hq.platform.application.resource_capabilities import Offered
 
 logger = logging.getLogger("severino.zones")
@@ -611,7 +612,7 @@ def public_answers_for(hostname: str) -> tuple[str, ...]:
     if not wanted:
         return ()
     found: list[str] = []
-    for snapshot in ProviderInventory.objects.filter(kind=RECORD_KIND):
+    for snapshot in stored_snapshots().get(RECORD_KIND, ()):
         for record in snapshot.records:
             if normalized_hostname(str(record.get("name", ""))) != wanted:
                 continue

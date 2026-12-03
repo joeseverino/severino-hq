@@ -10,7 +10,7 @@ import, no database, no second repository, only "something else is installed".
 import os
 import sys
 import types
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
@@ -225,6 +225,8 @@ class ComposedPluginTestCase:
     """
 
     siblings: tuple = ()
+    # The test case it is mixed into supplies it.
+    addCleanup: Callable[..., None]
 
     def setUp(self) -> None:
         super().setUp()

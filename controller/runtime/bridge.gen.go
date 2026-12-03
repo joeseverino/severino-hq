@@ -522,6 +522,7 @@ func (e GlancePanelID) Valid() bool {
 const (
 	HostEventDependencyRun   HostEvent = "dependency_run"
 	HostEventDockerContainer HostEvent = "docker.container"
+	HostEventOwnRun          HostEvent = "own_run"
 	HostEventUnitJob         HostEvent = "unit.job"
 )
 
@@ -531,6 +532,8 @@ func (e HostEvent) Valid() bool {
 	case HostEventDependencyRun:
 		return true
 	case HostEventDockerContainer:
+		return true
+	case HostEventOwnRun:
 		return true
 	case HostEventUnitJob:
 		return true
@@ -2157,6 +2160,9 @@ type ControllerRegistry struct {
 	// ConnectionProviders Each resource kind's connection providers.
 	ConnectionProviders map[string][]ConnectionProvider `json:"connection_providers"`
 
+	// ControllerMachine Kinds that act on the controller's own machine, through hq-host's socket there, with no connection between.
+	ControllerMachine []ResourceKind `json:"controller_machine"`
+
 	// DependencyUpdates Which repositories HQ's dependency update run covers, by the account that owns them, and whether to run now. HQ holds the clock: due says the latest run is a day old or somebody asked. last_started_at is when the latest run HQ holds started or was handed off, or empty: a result is news only when it started after it.
 	DependencyUpdates DependencyUpdatesPlan `json:"dependency_updates"`
 
@@ -2229,19 +2235,6 @@ type DependencyUpdatesPlan struct {
 
 // FailureClass Why a read got no usable answer: refused, the wrong service answered, or nothing answered. Empty when unclassified.
 type FailureClass string
-
-// ForcedRead An operator's pending read request.
-type ForcedRead struct {
-	ConnectionRef string `json:"connection_ref"`
-
-	// Kind Every kind of resource or reading HQ's provider registry declares.
-	Kind        ResourceKind   `json:"kind"`
-	Kinds       []ResourceKind `json:"kinds"`
-	RequestedAt time.Time      `json:"requested_at"`
-
-	// Subject What of the kind is to be read, as its provider names it, such as a repository; empty is all of it.
-	Subject string `json:"subject"`
-}
 
 // GitHubAllowanceRecord One App installation's hourly REST allowance as a sweep began, and what the sweep spent of it.
 type GitHubAllowanceRecord struct {
@@ -3197,6 +3190,9 @@ type IdlePassOutput struct {
 	// Mode Whether a pass only looked (plan) or claimed and executed work (apply).
 	Mode PassMode `json:"mode"`
 	OK   bool     `json:"ok"`
+
+	// Phases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
+	Phases PassPhases `json:"phases"`
 }
 
 // InboundArrival One event by its names: the provider's event, and its action after a dot; what it is about; the sender's delivery ID, which a repeat keeps; when it arrived; and, for an event its declaration gives one, its fact: the text at each of the declaration's pointers into the signed body, never the body.
@@ -3379,6 +3375,15 @@ type PassDue struct {
 
 // PassMode Whether a pass only looked (plan) or claimed and executed work (apply).
 type PassMode string
+
+// PassPhases The milliseconds each phase of an apply pass took: the claim before the sweep, the sweep, the schedule, the claim after it, and the steps report.
+type PassPhases struct {
+	Claim    int64 `json:"claim"`
+	Drain    int64 `json:"drain"`
+	Schedule int64 `json:"schedule"`
+	Steps    int64 `json:"steps"`
+	Sweep    int64 `json:"sweep"`
+}
 
 // Pending The next operation (claim/peek). schema_version and resource accompany an operation whose contract resolved; unresolvable explains one that did not (peek only); verification is the action's declared verification policy, when it has one; input is what a claimed run binds to.
 type Pending struct {
@@ -3832,23 +3837,36 @@ type StepFailure struct {
 	Subject string `json:"subject"`
 }
 
+// SweepRead What a pass reads of the kinds.
+type SweepRead struct {
+	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
+	CarryKinds []ResourceKind `json:"carry_kinds"`
+
+	// EveryKind The pass reads every kind it has a reader for; when false, it reads kinds.
+	EveryKind bool `json:"every_kind"`
+
+	// Kinds The kinds a pass that does not read every kind reads, and none beside them.
+	Kinds []ResourceKind `json:"kinds"`
+
+	// Subjects Each kind the pass reads only in part, with what of it was asked for as its provider names it, such as a repository; a kind not named is read in full.
+	Subjects map[string][]string `json:"subjects"`
+}
+
 // SweepStep A step of a pass beside reading kinds, each on the sweep's clock.
 type SweepStep string
 
 // SweepVerdict defines model for SweepVerdict.
 type SweepVerdict struct {
 	// AgeSeconds Absent before anything has been swept.
-	AgeSeconds int      `json:"age_seconds,omitempty"`
-	Carry      []string `json:"carry"`
+	AgeSeconds      int      `json:"age_seconds,omitempty"`
+	Carry           []string `json:"carry"`
+	Due             bool     `json:"due"`
+	IntervalSeconds int      `json:"interval_seconds"`
+	OK              bool     `json:"ok"`
 
-	// CarryKinds Kinds events keep current that the sweep reports as carried, asking nothing of their provider.
-	CarryKinds      []ResourceKind `json:"carry_kinds"`
-	Due             bool           `json:"due"`
-	Forced          []ForcedRead   `json:"forced"`
-	IntervalSeconds int            `json:"interval_seconds"`
-	OK              bool           `json:"ok"`
-	OnlyKinds       []ResourceKind `json:"only_kinds"`
-	Reason          string         `json:"reason"`
+	// Read What a pass reads of the kinds.
+	Read   SweepRead `json:"read"`
+	Reason string    `json:"reason"`
 
 	// Steps What the pass does beside reading kinds.
 	Steps []SweepStep `json:"steps"`

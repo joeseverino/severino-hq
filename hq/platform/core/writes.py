@@ -8,7 +8,7 @@ post's answer (``web_writes.posted_answer``).
 
 from collections.abc import Callable, Mapping
 from dataclasses import fields
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from django.core.exceptions import ImproperlyConfigured
 from django.http import Http404
@@ -28,12 +28,18 @@ lazy from hq.platform.application.capabilities import capability_words, command_
 lazy from hq.platform.application.command_fields import for_agents
 lazy from hq.platform.application.command_forms import command_form_class
 lazy from hq.platform.application.command_targets import record_options
+lazy from hq.platform.application.entity_links import page_of
 lazy from hq.platform.application.integration_specs import capability_schema, kept_by
 lazy from hq.platform.application.integrations import held_graph
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.records.declaration import Records
 lazy from hq.platform.application.references import ReferenceField
 lazy from hq.platform.application.security import web_principal
+
+if TYPE_CHECKING:
+    from django.db.models import Model
+    from django.http import HttpRequest
+    from django.utils.functional import Promise
 
 
 class PostedOnce:
@@ -44,6 +50,9 @@ class PostedOnce:
     the first post made impossible (a slug now taken, a record now gone) is
     answered from that first answer instead of refused.
     """
+
+    # The form view it is mixed into sets it as it dispatches.
+    request: HttpRequest
 
     def post(self, request, *args: Any, **kwargs: Any) -> HttpResponse:
         try:
@@ -90,6 +99,14 @@ class _RecordWrite(PostedOnce):
     result_key: str
     identity_attr: str
     identity_result_key = ""
+    # The model view it is mixed into supplies these.
+    model: type[Model]
+    object: Any
+
+    if TYPE_CHECKING:
+
+        def get_object(self, queryset: Any = None) -> Any:
+            """The record the view is on, as its model view finds it."""
 
     @property
     def record_model(self) -> Any:
@@ -159,6 +176,8 @@ class CapabilityDeleteMixin(_RecordWrite):
     """
 
     deletes = ""
+    # The ``DeleteView`` it is mixed into names it.
+    success_url: str | Promise
 
     @property
     def runs(self) -> tuple[str, ...]:
@@ -185,11 +204,9 @@ def _confirmed(view: Any, context: dict[str, Any]) -> dict[str, Any]:
     """What confirm_page.html needs: the press that deletes the record, for
     whoever may, and a way back to it."""
 
-    # Django leaves get_absolute_url for a model to define or not.
-    back = getattr(view.object, "get_absolute_url", None)
     context["confirm"] = {
         "action": PageAction.post(view.deletes, dict(view.kwargs), confirms=True),
-        "cancel_url": back() if back else view.success_url,
+        "cancel_url": page_of(view.object) or view.success_url,
     }
     return context
 
@@ -228,11 +245,11 @@ class _Records(_RecordWrite):
         return "id" if self.records.lookup == "pk" else ""
 
 
-class CommandForm:
+class CommandForm(CapabilityFormMixin):
     """A record's form, derived from the command its create sends, so each
     field says what that command says of it at every door.
 
-    For ``CreateView`` and ``UpdateView`` beside ``CapabilityFormMixin``.
+    For ``CreateView`` and ``UpdateView``.
     ``field_order`` orders the fields where the command's order is not a
     person's.
     """

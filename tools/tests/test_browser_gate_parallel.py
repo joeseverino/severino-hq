@@ -1,13 +1,19 @@
 """A browser gate runs under Django's parallel workers: a failure there is reported, not lost, a failed
 subtest's page is shot as it fails, under the name of its page, width and rule, and a finding reaches
-the parent, which fails once for each defect however many places found it."""
+the parent, which fails once for each defect however many places found it and lists each report,
+failing nothing."""
 
 import io
+import os
 import pickle
+import tempfile
 import threading
+from contextlib import redirect_stdout
+from unittest import mock
 
 from django.test import SimpleTestCase
 
+from hq.platform.core import verdicts
 from hq.platform.core.run_report import CompositionRemoteResult, CompositionTextResult
 from tools.browser.gate import BrowserGate
 from tools.browser.watched import failure_name
@@ -36,7 +42,11 @@ class Probe(BrowserGate):
             with self.subTest(rule="overflow", page=page, width=width):
                 if page == "example/one":
                     self.fail("on purpose")
-                self.fail(f'{{"tables fit": ["table.data-table +{width // 10}px"]}}')
+                self.fail(f'{{"unseen columns": ["table.data-table +{width // 10}px"]}}')
+        # A report's page is shot as a defect's is.
+        self.on = "example/three"
+        with self.subTest(rule="overflow", page=self.on, width=402):
+            self.fail('{"tables fit": ["table.data-table +40px"]}')
         self.on = "example/last"
 
 
@@ -55,13 +65,31 @@ class ParallelBrowserGateTests(SimpleTestCase):
         self.assertNotIn("addError", [event[0] for event in sent])
         # A defect is shot where it is first found, never again at another width.
         shots = [
-            (failure_name({"page": on, "width": 402, "rule": "overflow"}), on) for on in ("example/one", "example/two")
+            (failure_name({"page": on, "width": 402, "rule": "overflow"}), on)
+            for on in ("example/one", "example/two", "example/three")
         ]
         self.assertEqual(probe.shots, shots)
         parent = CompositionTextResult(io.StringIO(), descriptions=False, verbosity=0)
+        # Buffered, as the runner's result is, and stopped once no test's output is buffered.
+        parent.buffer = True
         for event in (event for event in sent if event[0] == "addFindings"):
             parent.addFindings(probe, *event[2:])
-        parent.stopTestRun()
+        with redirect_stdout(io.TextIOWrapper(io.BytesIO())):
+            parent.stopTestRun()
         ((_, defect),) = parent.failures
         for said in ("data_table", "example/two at 402px", "example/two at 820px"):
             self.assertIn(said, defect)
+        # The report is listed and fails nothing.
+        self.assertIn("rule tables fit", parent.stream.getvalue())
+        self.assertIn("example/three at 402px", parent.stream.getvalue())
+
+        # A split run's verdict over every share's findings fails on the defect, and on the report alone not at all.
+        found = [finding for event in sent if event[0] == "addFindings" for finding in event[2]]
+        for kept, fails in ((found, 1), ([f for f in found if f.check == "tables fit"], 0)):
+            with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as said:
+                with mock.patch.dict(os.environ, {verdicts.FOLDER: folder}):
+                    share = CompositionTextResult(io.StringIO(), descriptions=False, verbosity=0)
+                    share.addFindings(probe, kept)
+                    share.stopTestRun()
+                self.assertEqual(verdicts.main([folder]), fails)
+            self.assertIn("rule tables fit", said.getvalue())

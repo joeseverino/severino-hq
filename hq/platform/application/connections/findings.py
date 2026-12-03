@@ -16,7 +16,7 @@ from ..tone import Tone
 from ..ui import agreed, ended
 from . import credential_findings
 from .credential_findings import mint_steps
-from .lifecycle import STATE_FACT, Lifecycle
+from .lifecycle import STATE_FACT, UNREADABLE, Lifecycle
 lazy from ..topology_facts import PATH_DENIED, UNREACHABLE
 
 
@@ -29,7 +29,7 @@ def _connection_not_answering(estate: FindingEstate) -> tuple[Finding, ...]:
         if node.kind != "connection" or fact_values(node, credential_findings.UNREPORTED):
             continue
         states = set(fact_values(node, STATE_FACT))
-        if not states & {Lifecycle.UNREACHABLE, Lifecycle.REVOKED}:
+        if not states & UNREADABLE:
             continue
         refusal = next((value for key, value in node.facts if key == "credential-refused"), None)
         refused = refusal is not None

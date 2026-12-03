@@ -3,7 +3,7 @@
 import json
 
 from hq.platform.core.tests.browser.selectors import SELECTORS, written
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Role
 from tools.browser.probes.describe import DESCRIBE
 
 # The most a page may shift by itself: Core Web Vitals' line for a good
@@ -109,6 +109,8 @@ CHECKS = {
     # How far the page moved by itself since it began to load, scored from the
     # browser's own record of it as Cumulative Layout Shift.
     "layout shifts": Check(
-        (LAYOUT_SHIFTS, [SELECTORS["vendored"], CLS_LIMIT]), reader_sees="the page jumping once it is drawn"
+        (LAYOUT_SHIFTS, [SELECTORS["vendored"], CLS_LIMIT]),
+        role=Role.GATE,
+        reader_sees="the page jumping once it is drawn",
     ),
 }

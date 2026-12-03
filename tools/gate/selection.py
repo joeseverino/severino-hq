@@ -368,7 +368,7 @@ def routes(root: Path, files: tuple[Path, ...]) -> tuple[Route, ...]:
         bound = imported_names(tree, urls, path.name == "__init__.py")
         namespace = next(
             (
-                node.value.value
+                str(node.value.value)
                 for node in tree.body
                 if isinstance(node, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id == "app_name" for t in node.targets)

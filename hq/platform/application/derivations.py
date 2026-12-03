@@ -406,7 +406,7 @@ def _answer(
     the answer is kept to be served (None when it is not)."""
 
     key = None if _UNCACHED.get() else _key(declared, variant)
-    value, until, found = _stored(key)
+    value, until, found = _stored_for_the_page(declared, variant, key)
     if not found and (handed := _awaited(key)) is not None:
         # Another thread derived this very answer and is storing it.
         value, until = handed
@@ -538,6 +538,10 @@ def _stored(key: str | None) -> tuple[Any, datetime | None, bool]:
     except Exception:  # an unreadable cache is a miss, never an error page
         logger.exception("The derived cache could not be read; deriving instead.")
         return None, None, False
+    return _served(key, entry)
+
+
+def _served(key: str, entry: Any) -> tuple[Any, datetime | None, bool]:
     if entry is None:
         return None, None, False
     value, until = entry
@@ -545,6 +549,70 @@ def _stored(key: str | None) -> tuple[Any, datetime | None, bool]:
         return None, None, False
     SERVED[key.partition(":")[0]] += 1
     return value, until, True
+
+
+# ----- A page's stored answers, read in one statement ---------------------------
+
+# Where a request's projection keeps the page it answers (``page_seed``).
+_PAGE = "derivation.page"
+# The questions each page last asked for itself, by page, the most recently
+# asked last, so a page asked again reads their answers in one statement.
+_PAGE_ASKS: dict[str, set[tuple[str, str]]] = {}
+_PAGE_ASKS_LOCK = threading.Lock()
+# How many pages' questions are kept.
+PAGES_KEPT = 256
+
+
+def page_seed(page: str) -> dict[str, str]:
+    """A projection seed naming the page a request asks for, by its address
+    and the part of it asked for, so its stored answers are read together."""
+
+    return {_PAGE: page}
+
+
+@dataclass(frozen=True, slots=True)
+class _PageRead:
+    """The questions a visit to a page asks for itself, and the answers to its
+    last visit's questions found stored, read before the first is needed.
+
+    Only what was found is kept: a miss read ahead goes stale as soon as this
+    request stores that answer, whichever derivation asked it."""
+
+    asked: set[tuple[str, str]]
+    found: dict[str, Any]
+
+
+def _read_ahead(page: str) -> _PageRead:
+    asked: set[tuple[str, str]] = set()
+    with _PAGE_ASKS_LOCK:
+        last = tuple(_PAGE_ASKS.pop(page, ()))
+        _PAGE_ASKS[page] = asked
+        while len(_PAGE_ASKS) > PAGES_KEPT:
+            _PAGE_ASKS.pop(next(iter(_PAGE_ASKS)))
+    keys = frozenset(
+        key
+        for name, variant in last
+        if (declared := DERIVATIONS.get(name)) is not None and (key := _key(declared, variant)) is not None
+    )
+    try:
+        found = _store().get_many(keys) if keys else {}
+    except Exception:  # an unreadable cache is a miss, never an error page
+        logger.exception("The derived cache could not be read; deriving instead.")
+        return _PageRead(asked, {})
+    return _PageRead(asked, found)
+
+
+def _stored_for_the_page(declared: Derivation, variant: str, key: str | None) -> tuple[Any, datetime | None, bool]:
+    """What ``_stored`` finds, read with every answer the page asked for
+    itself last time when this one is the page's own question."""
+
+    page = read_once(_PAGE, str) if key is not None and _FRAME.get() is None and not _AHEAD.get() else ""
+    if not page or key is None:
+        return _stored(key)
+    read = read_once("derivation.page_read", partial(_read_ahead, page))
+    with _PAGE_ASKS_LOCK:
+        read.asked.add((declared.name, variant))
+    return _served(key, read.found[key]) if key in read.found else _stored(key)
 
 
 def _compute(declared: Derivation, args: tuple, kwargs: dict) -> tuple[Any, datetime | None, bool]:
@@ -715,6 +783,8 @@ def forget() -> None:
 
     with _ASKS_LOCK:
         _ASKS.clear()
+    with _PAGE_ASKS_LOCK:
+        _PAGE_ASKS.clear()
 
 
 def _remembered() -> list[tuple[str, str, _Ask]]:

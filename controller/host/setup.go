@@ -60,6 +60,7 @@ type setupVars struct {
 	SudoersDir     string   `json:"sudoers_dir"`
 	Shipped        []string `json:"shipped"`
 	Verified       []string `json:"verified"`
+	Wanted         []string `json:"wanted"`
 	PassStarters   []string `json:"pass_starters"`
 	UnitPatterns   []string `json:"unit_patterns"`
 	SecretsUnit    string   `json:"secrets_unit"`
@@ -96,6 +97,14 @@ func (m *Machine) setupVars(tree string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	verified, err := Verified(units, shipped)
+	if err != nil {
+		return "", err
+	}
+	wanted, err := instancesNamed(units, shipped, "Wants")
+	if err != nil {
+		return "", err
+	}
 	starters, err := passStarters(units)
 	if err != nil {
 		return "", err
@@ -106,7 +115,7 @@ func (m *Machine) setupVars(tree string) (string, error) {
 	}
 	vars, err := json.Marshal(setupVars{
 		Tree: tree, SystemdDir: m.Systemd, TmpfilesDir: m.Tmpfiles, SudoersDir: m.Sudoers,
-		Shipped: shipped, Verified: Verified(units, shipped), PassStarters: starters, UnitPatterns: patterns,
+		Shipped: shipped, Verified: verified, Wanted: wanted, PassStarters: starters, UnitPatterns: patterns,
 		SecretsUnit: SecretsUnit, WebUnit: hostcore.WebUnit, AutomationUnit: AutomationUnit,
 		HostProgram: HostProgram, Container: hostcore.Container,
 		Host: hostVars{

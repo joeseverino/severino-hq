@@ -6422,6 +6422,14 @@
         ],
         "type": "object"
       },
+      "Applied": {
+        "description": "Whether a record's last change is applied, said of a kind HQ applies its config to.",
+        "enum": [
+          "Applied and checked",
+          "Your last change is not applied yet"
+        ],
+        "type": "string"
+      },
       "Applying": {
         "anyOf": [
           {
@@ -9919,7 +9927,7 @@
             "description": "The latest audit entry about it; null for none."
           },
           "lifecycle": {
-            "description": "Where it is in its life: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked` or `unreported`.",
+            "description": "Where it is in its life: `configured`, `unprobed`, `reachable`, `unreachable`, `unauthorized`, `stale`, `revoked`, `read_failed` or `unreported`.",
             "type": "string"
           },
           "observed_at": {
@@ -17273,8 +17281,15 @@
       },
       "HostUnitSpec": {
         "additionalProperties": false,
-        "description": "One unit HQ's release installs, by name: identity and nothing else,\nsince its unit file is the release's and HQ does not edit it.",
+        "description": "One unit HQ's release installs, by name, asked only not to have\nfailed, since its unit file is the release's and HQ does not edit it.",
         "properties": {
+          "failure": {
+            "const": "",
+            "default": "",
+            "description": "How systemd holds the unit failed, with its result. A declaration asks for none.",
+            "title": "Failure",
+            "type": "string"
+          },
           "unit": {
             "description": "The unit's name, as systemd knows it.",
             "maxLength": 255,
@@ -19877,7 +19892,7 @@
             "$ref": "#/components/schemas/ManagedResourceRow/properties/last_observed_at"
           },
           "observed_generation": {
-            "description": "Which version of HQ's copy was last applied and confirmed back. It equals the current version when no change waits to apply.",
+            "description": "Which version of HQ's copy was last applied and confirmed back; `in_sync` says whether its latest change is applied.",
             "type": "integer"
           },
           "public_effect": {
@@ -26728,7 +26743,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "How its last read went: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "How its last read went: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           }
         },
@@ -30955,7 +30970,7 @@
             "type": "string"
           },
           "state": {
-            "description": "Whether the credential could read it: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "Whether the credential could read it: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           },
           "state_label": {
@@ -32453,7 +32468,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `Not connected` or `Never read`.",
+            "description": "The state, in words: `Readable`, `Partly read`, `Refused`, `Could not be read`, `Listed none`, `Not connected` or `Never read`.",
             "type": "string"
           }
         },
@@ -32761,14 +32776,14 @@
           "actions": {
             "$ref": "#/components/schemas/TopologyRecord/properties/actions"
           },
+          "applied": {
+            "$ref": "#/components/schemas/TopologyRecord/properties/applied"
+          },
           "connection_ref": {
             "$ref": "#/components/schemas/TopologyRecord/properties/connection_ref"
           },
           "controller_id": {
             "$ref": "#/components/schemas/TopologyRecord/properties/controller_id"
-          },
-          "declared_revision": {
-            "$ref": "#/components/schemas/TopologyRecord/properties/declared_revision"
           },
           "detail": {
             "$ref": "#/components/schemas/TopologyRecord/properties/detail"
@@ -32796,9 +32811,6 @@
           },
           "observed_at": {
             "$ref": "#/components/schemas/TopologyRecord/properties/observed_at"
-          },
-          "observed_revision": {
-            "$ref": "#/components/schemas/TopologyRecord/properties/observed_revision"
           },
           "on_demand": {
             "$ref": "#/components/schemas/TopologyRecord/properties/on_demand"
@@ -32861,8 +32873,7 @@
           "connection_ref",
           "controller_id",
           "observed_at",
-          "declared_revision",
-          "observed_revision",
+          "applied",
           "reason",
           "managed",
           "on_demand",
@@ -32888,6 +32899,18 @@
             },
             "type": "array"
           },
+          "applied": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Applied"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Whether HQ's last change to it is applied: `Applied and checked` or `Your last change is not applied yet`; null on a node HQ applies nothing to."
+          },
           "connection_ref": {
             "default": "",
             "description": "A connection node's ref, unique only within the controller that reported it. Empty otherwise.",
@@ -32897,11 +32920,6 @@
             "default": "",
             "description": "The controller that reported a connection node; with `connection_ref` it names the connection. Empty otherwise.",
             "type": "string"
-          },
-          "declared_revision": {
-            "default": 0,
-            "description": "Which version of HQ's copy of the record HQ last asked for, counting up from 1 as the copy changes. It is 0 on a node HQ keeps no copy of.",
-            "type": "integer"
           },
           "detail": {
             "default": "",
@@ -32963,11 +32981,6 @@
               }
             ],
             "default": ""
-          },
-          "observed_revision": {
-            "default": 0,
-            "description": "Which version of HQ's copy was last applied and confirmed back, 0 until one has been. When it equals `declared_revision`, a difference the live system still shows lies in HQ's copy.",
-            "type": "integer"
           },
           "on_demand": {
             "default": false,
@@ -33065,8 +33078,7 @@
           "connection_ref",
           "controller_id",
           "observed_at",
-          "declared_revision",
-          "observed_revision",
+          "applied",
           "reason",
           "managed",
           "on_demand",
@@ -33302,7 +33314,7 @@
             "description": "The permissions reading it needs; null for none."
           },
           "state": {
-            "description": "Why it was not read: `readable`, `partial`, `refused`, `unreadable`, `not_connected` or `never_swept`.",
+            "description": "Why it was not read: `readable`, `partial`, `refused`, `unreadable`, `emptied`, `not_connected` or `never_swept`.",
             "type": "string"
           },
           "state_label": {
@@ -34910,7 +34922,7 @@
             "description": "When a worker took it up; null while it waits."
           },
           "state": {
-            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed` or `lost`. `lost` is work whose worker stopped reporting.",
+            "description": "Where it stands, as Runs shows it: `queued`, `running`, `succeeded`, `failed`, `lost` or `cancelled`. `lost` is work whose worker stopped reporting.",
             "type": "string"
           },
           "state_label": {
@@ -47265,7 +47277,7 @@
             "required": false,
             "schema": {
               "maxLength": 2000,
-              "pattern": "^(?:queued|running|succeeded|failed|lost)(?:,(?:queued|running|succeeded|failed|lost))*$",
+              "pattern": "^(?:queued|running|succeeded|failed|lost|cancelled)(?:,(?:queued|running|succeeded|failed|lost|cancelled))*$",
               "title": "State",
               "type": "string"
             },

@@ -37,17 +37,19 @@ answer.
 Each rule names its gate where one enforces it. A lower-case gate without
 `test_` is a rule of `LayoutBrowserTests` (`tools/browser/layout.py`), held on
 every page at every width it applies to, each a subtest named for the rule,
-the page and the width. The browser gate holds only what a reader would see
-break: content past its box or the page's edge, content cut or out of reach,
-one thing drawn over another, text touching text, an accessibility or focus
-failure, a color too faint to read, a control too small or unlabeled,
-something moving once it is drawn. Alignment, evenness, placement and
-proportion are taste, held by review and by looking (`mise run dev:look`),
-never by a number; [Held by eye](#held-by-eye) collects the ones a gate is
-most tempted to measure. So each check of the layout survey (`CHECKS` in
-`tools/browser/probes/`) says in its `reader_sees` what a
-reader sees when it fails, and one whose failure is only uneven does not
-belong there (`CheckRegistryTests`).
+the page and the width. The browser gate fails only on what a reader would
+see break: content past the page's edge, cut or out of reach, one thing drawn
+over another, an accessibility or focus failure, a color too faint to read, a
+control too small or unlabeled, the page jumping under a press, a page error.
+What looks imperfect and loses nothing (where a line wraps, a stray word, a
+frame short of its box) is a report: listed with its page's picture beside
+the verdict, failing nothing. Alignment, evenness, placement and proportion
+are taste, held by review and by looking (`mise run dev:look`), never by a
+number; [Held by eye](#held-by-eye) collects the ones a gate is most tempted
+to measure. So each check of the layout survey (`CHECKS` in
+`tools/browser/probes/`) says in its `reader_sees` what a reader sees when it
+fails, and in its `role` whether that is a gate or a report, the one
+declaration the browser verdict and `dev:look` read.
 
 ## Rules
 
@@ -134,7 +136,7 @@ its own fixture writes into a sheet it serves (`gate.lifted`).
 the template contract, for an extension's template; every browser test,
 which fails on a refusal or a report to `/csp-report/`, and
 `ExampleEstateBrowserTests`, which hears a refused page's report after
-every navigation page.
+every page of the estate it reads.
 
 **No script builds markup.** What a script adds to a page is a `<template>`
 the server drew, in the partial that owns the region (a notice's tone in
@@ -498,6 +500,7 @@ again.
 | `data-fragment-name="<part>"` | the part asked for by name, sent as `X-Fragment` |
 | `data-fragment-load` | a placeholder, fetched when the page is up or when the disclosure or dialog around it opens |
 | `data-fragment-live="<set>"` | asked again when a change to that read set commits, for as long as the server keeps drawing the attribute |
+| `data-fragment-until="<seconds>"` | beside it: asked again once that many seconds pass, where it reads otherwise with no change to hear (a read nobody answered by the end of its wait) |
 | `data-fragment-part="<key>"` | inside a region: replaced one by one, and only when changed |
 | `data-fragment-links` | links and forms inside that lead to the region's own page are answered in place |
 | `data-fragment-history="replace"` | an in-place answer replaces the address; a region given another value is not answered in place, since nothing restores its entry on Back |
@@ -616,7 +619,9 @@ exceptions:
 
 A target another element is drawn over at its center (an open menu lying on
 the page) is not reachable there, so it is not measured, and neither is a
-disabled one or one an open modal makes inert. A panel shown over the page (a
+disabled one or one an open modal makes inert. One that another target of
+its own layer covers (a full-size file input over the link a dropzone holds)
+fails, since a press on it reaches the other. A panel shown over the page (a
 menu's, a popover, a dialog) is a layer of its own. A target in it is never
 measured against the page's beneath, as the criterion leaves out a target
 "while obscured by content displayed as a result of a user interaction". A

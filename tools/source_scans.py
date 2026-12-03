@@ -90,15 +90,17 @@ def python_findings(text: str) -> list[tuple[int, str]]:
     prose = docstrings(tree)
     found = []
     for node in ast.walk(tree):
-        words = None
         if isinstance(node, (ast.List, ast.Tuple)) and strings(node.elts)[:1] == ["git"]:
             words = strings(node.elts)
-        elif isinstance(node, ast.Call):
-            if (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) == "git":
-                words = ["git", *strings(node.args)]
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose:
-            found.extend(shell_findings(node.value, node.lineno - 1))
-        if words is not None and lists_names(words):
+        elif (
+            isinstance(node, ast.Call) and (getattr(node.func, "id", None) or getattr(node.func, "attr", None)) == "git"
+        ):
+            words = ["git", *strings(node.args)]
+        else:
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose:
+                found.extend(shell_findings(node.value, node.lineno - 1))
+            continue
+        if lists_names(words):
             found.append((node.lineno, ast.get_source_segment(text, node) or ""))
     return found
 

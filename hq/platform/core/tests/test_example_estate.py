@@ -13,8 +13,9 @@ from hq.domains.analytics import services as analytics
 from hq.domains.analytics.models import RumDaily
 from hq.domains.contacts import inbox
 from hq.domains.content.models import PAGE_TYPES, WRITEUP_TYPES, ContentItem
-from hq.domains.control_plane.models import OperationRequest, OperationState, ProviderInventory, SourceProposal
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, OperationState, SourceProposal
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -74,6 +75,22 @@ class ExampleEstateTests(TestCase):
         held = set(ProviderInventory.objects.values_list("kind", flat=True))
 
         self.assertEqual(sorted(set(OBSERVATIONS) - held), [])
+
+    def test_the_map_says_a_change_waits_to_apply_exactly_where_the_api_does(self):
+        """And says nothing of applying a record of a kind HQ applies nothing to."""
+
+        from hq.platform.application.infrastructure import serialize_resource
+        from hq.platform.application.resource_capabilities import kind_converges
+
+        held = {record.id: record for node in derive_topology(principal=cli_principal()).nodes for record in node.held}
+        for resource in ManagedResource.objects.all():
+            if (record := held.get(f"resource:{resource.key}")) is None:
+                continue
+            with self.subTest(record=resource.key):
+                if kind_converges(resource.kind) is None:
+                    self.assertIsNone(record.applied)
+                behind = record.applied == "Your last change is not applied yet"
+                self.assertEqual(behind, not serialize_resource(resource)["in_sync"])
 
     def test_the_contact_inbox_is_read_and_holds_mail(self):
         current = inbox.current()
@@ -163,7 +180,7 @@ class ExampleEstateTests(TestCase):
             )
         self.assertTrue(select(page, "data-unavailable"), "a cell past an agent's grant")
         # An agent a viewer signed in: what of its grant is in force, and what is beyond their role.
-        row = " ".join(element.words for element in within(page, "data-client", "example-reader"))
+        row = " ".join(element.words for element in within(page, "data-client", "calendar-reader"))
         self.assertTrue(within(page, "data-role", "viewer"))
         self.assertIn("Permissions: read", row)
         self.assertIn("beyond riley's role: write_calendar", row)
@@ -386,7 +403,7 @@ class WalkedStatesTests(TestCase):
     def test_a_name_one_reading_holds_twice_is_one_item_and_no_source_repeats_a_key(self):
         # The queue knows an item by its key; a source answering two under one
         # has given it one item it cannot tell apart, row or dismissal.
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
         from hq.platform.application.dashboard import work_queue
         from hq.platform.application.inventory_testing import store
         from hq.platform.application.projection import projection_scope

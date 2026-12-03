@@ -61,7 +61,7 @@ arrived, from the unit HQ ships (deploy/systemd/severino-hq-controller.*).
   {% if not sight.absent %}
   {% data_table sight.table %}
   {% endif %}
-  {% if sight.unconnected %}{% muted element="p" %}Not connected: {% listed sight.unconnected kind="words" mark="." %} <a href="{% url 'control_plane:connections' %}">Connections</a>{% endmuted %}{% endif %}
+  {% if sight.unconnected %}{% muted element="p" %}Not connected: {% listed sight.unconnected kind="words" mark="." counted="source" %} <a href="{% url 'control_plane:connections' %}">Connections</a>{% endmuted %}{% endif %}
 {% empty %}{{ sight.absent|or_empty }}
 {% endsection %}
 {% endif %}

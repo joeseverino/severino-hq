@@ -32,7 +32,7 @@ MIB = 1024 * 1024
 FRAMING = MIB
 
 
-def _posted(form: type[forms.BaseForm]) -> int:
+def _posted(form: type[forms.Form | forms.ModelForm]) -> int:
     """The most bytes of files one post of ``form`` sends."""
 
     total = 0

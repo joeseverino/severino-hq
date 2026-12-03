@@ -1,19 +1,23 @@
 """The snapshot a release keeps, taken from production-shaped readings: the
 example estate's release production runs, its snapshot not yet kept."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, REHEARSAL_KIND, UNIT_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
-from hq.platform.application import release_snapshots
-from hq.platform.application.release_measures import UNIT_RUN, Testbed
+from hq.domains.control_plane.provider_inventory import ProviderInventory
+from hq.platform.application import cadence, release_snapshots
+from hq.platform.application.derivation_testing import frozen
+from hq.platform.application.release_measures import SETTLE, UNIT_RUN, Testbed
 from hq.platform.application.security import internal_principal
+from hq.platform.application.sweep_verdict import sweep_due
 from hq.platform.core import bindings, seeds
 from hq.platform.core.example_estate import doors, rehearsals
-from hq.platform.core.example_estate.names import HQ_REVISION, iso, stamp
+from hq.platform.core.example_estate.docker import UP_FOR
+from hq.platform.core.example_estate.names import HQ_REVISION, stamp
 from hq.platform.core.example_estate.sweep import store
 from hq.platform.core.example_estate.testing import as_production, throwaway_media
 from hq.platform.core.models import ReleaseSnapshot
@@ -38,11 +42,23 @@ class SettleTests(TestCase):
         ReleaseSnapshot.objects.filter(commit=RUNNING).delete()
         self.enterContext(as_production())
 
-    def settle(self, *, repository_read: bool = True):
+    def settle(self):
         hq = internal_principal(doors.CONTROLLER)
         with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
-            found = release_snapshots.settle(repository_read=repository_read)
+            found = release_snapshots.settle()
         return release_snapshots.loaded(found) if found is not None else None
+
+    def up(self, started: datetime, read: datetime) -> None:
+        """HQ's container, started at ``started``, as a sweep read it at ``read``."""
+
+        held = ProviderInventory.objects.get(kind=RUNTIME_KIND)
+        held.records = [
+            {**record, "started_at": started.isoformat(), "usage_read_at": read.isoformat()}
+            if record["container"] == "hq"
+            else record
+            for record in held.records
+        ]
+        held.save(update_fields=["records"])
 
     def test_the_controller_read_by_its_own_pass_keeps_no_run_time(self):
         # Production's record: the pass that reads it is running.
@@ -67,35 +83,70 @@ class SettleTests(TestCase):
 
     def test_a_release_is_kept_only_once_its_container_has_run_an_hour(self):
         store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
-        held = ProviderInventory.objects.get(kind=RUNTIME_KIND)
 
-        def up_for(length):
-            held.records = [
-                {**record, "started_at": iso(length), "usage_read_at": iso()} if record["container"] == "hq" else record
-                for record in held.records
-            ]
-            held.save(update_fields=["records"])
-
-        up_for(timedelta(minutes=59))
+        self.up(timezone.now() - timedelta(minutes=59), timezone.now())
         self.assertIsNone(self.settle())
 
-        up_for(timedelta(minutes=61))
+        self.up(timezone.now() - timedelta(minutes=61), timezone.now())
         self.assertIsNotNone(self.settle())
 
-    def test_a_rehearsal_read_a_sweep_after_the_units_is_kept(self):
-        store(REHEARSAL_KIND, rehearsal("0" * 40))
+    def test_a_pass_comes_due_as_the_container_settles_and_keeps_the_release(self):
+        store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
+        started = timezone.now() - SETTLE + timedelta(minutes=1)
+        self.up(started, timezone.now())
+        # Everything a sweep reads was read just now, so no sweep is due.
+        ProviderInventory.objects.update(read_at=timezone.now(), observed_at=timezone.now())
+        settles = started + SETTLE
+        self.assertEqual(cadence.next_due(), settles)
+        self.assertFalse(sweep_due()["due"])
+        self.assertIsNone(self.settle())
+
+        with frozen(settles + timedelta(seconds=1)):
+            verdict = sweep_due()
+            self.assertTrue(verdict["due"])
+            read = verdict["read"]
+            self.assertFalse(read["every_kind"])
+            self.assertLessEqual({UNIT_KIND, RUNTIME_KIND, REHEARSAL_KIND}, set(read["kinds"]))
+
+        # The pass it starts reads them, and keeps the release at that uptime.
+        with frozen(settles + timedelta(minutes=1)) as now:
+            self.up(started, now)
+            ProviderInventory.objects.filter(kind__in=read["kinds"]).update(read_at=now, observed_at=now)
+            self.assertIsNotNone(self.settle())
+            self.assertFalse(sweep_due()["due"])
+
+    # The estate's release went live days ago: the sweep's clocks and the
+    # life of a read asked then are stretched past it.
+    @override_settings(
+        SEVERINO_READ_REQUEST_SECONDS=UP_FOR.total_seconds(),
+        SEVERINO_SWEEP_INTERVAL_IDLE_SECONDS=UP_FOR.total_seconds(),
+        SEVERINO_SWEEP_INTERVAL_ACTIVE_SECONDS=UP_FOR.total_seconds(),
+    )
+    def test_a_container_read_older_than_the_release_is_read_again_once_it_is_live(self):
+        # Read before the release, it still names the image before it.
+        self.up(timezone.now() - UP_FOR, timezone.now() - UP_FOR)
+        live = timezone.now() - rehearsals.ended(rehearsals.RUNNING)
+        # Every other kind read just now, so no sweep is due.
+        ProviderInventory.objects.update(read_at=timezone.now())
+        ProviderInventory.objects.filter(kind=RUNTIME_KIND).update(read_at=live - timedelta(minutes=1))
+
+        verdict = sweep_due()
+
+        self.assertTrue(verdict["due"])
+        self.assertIn(RUNTIME_KIND, verdict["read"]["kinds"])
+
+    def test_a_rehearsal_read_before_the_container_settled_is_waited_for(self):
+        # Read before the estate's container had run an hour.
+        store(REHEARSAL_KIND, rehearsal("0" * 40), age=UP_FOR)
         self.assertIsNone(self.settle())
 
         store(REHEARSAL_KIND, rehearsal(HQ_REVISION))
 
         self.assertEqual(list(self.settle().pages(Testbed.REHEARSAL)), ["/search/"])
 
-    def test_a_release_whose_rehearsal_the_asked_read_lacks_is_kept_saying_so(self):
+    def test_a_release_whose_rehearsal_a_read_since_it_settled_lacks_is_kept_saying_so(self):
         store(REHEARSAL_KIND, rehearsal("0" * 40))
-        self.assertIsNone(self.settle())
-
-        store(REHEARSAL_KIND, rehearsal("0" * 40))
-        taken = self.settle(repository_read=False)
+        taken = self.settle()
 
         self.assertEqual(taken.pages(Testbed.REHEARSAL), {})
         self.assertTrue(taken.pages_unread)

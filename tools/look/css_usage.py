@@ -34,7 +34,7 @@ lazy from playwright.sync_api import Error as BrowserError
 
 from hq.platform.core.stalls import stall_watch
 from hq.platform.core.stylesheets import DIRECTORY, SHEETS, STATIC
-from hq.platform.core.tests.css_blocks import Block, blocks_of, named
+from hq.platform.core.tests.css_blocks import Block, blocks_of, named, written
 from tools.browser.widths import WIDTHS, viewport
 from tools.look import shares
 from tools.look.asked import this_run
@@ -160,20 +160,6 @@ def source_words(root: Path) -> frozenset[str]:
             words.update(re.findall(r"[\w-]*\w", text))
             words.update(_BUILT.findall(text))
     return frozenset(words)
-
-
-def written(name: str, words: frozenset[str]) -> bool:
-    """Whether the source can write ``name``: whole, by a prefix it is built
-    from (``tone-`` before a tone), or a data attribute as a dataset key or a
-    Python keyword."""
-
-    if name in words or any(word.endswith("-") and name.startswith(word) for word in words):
-        return True
-    if name.startswith("data-"):
-        rest = name.removeprefix("data-")
-        camel = re.sub(r"-([a-z])", lambda match: match.group(1).upper(), rest)
-        return camel in words or name.replace("-", "_") in words
-    return False
 
 
 @dataclass

@@ -28,8 +28,8 @@ from hq.domains.control_plane.models import (
     ManagedResource,
     OperationRequest,
     ProviderConnection,
-    ProviderInventory,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.docs_index.models import DocumentationRecord
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs.models import Job
@@ -42,6 +42,7 @@ from hq.platform.core.example_estate import automation, doors
 from hq.platform.core.models import AuditLog
 from hq.platform.search_index.services import reproject
 lazy from hq.domains.control_plane.bridge_actions import ACTIONS
+lazy from hq.platform.application.facts import every_snapshot
 
 VENDORS = (
     "Example Hosting",
@@ -91,9 +92,7 @@ def unchanged_sweep() -> None:
     """
 
     by_name = {action.name: action for action in ACTIONS}
-    inventory = {
-        row.kind: {"ok": True, "connected": True, "records": row.records} for row in ProviderInventory.objects.all()
-    }
+    inventory = {row.kind: {"ok": True, "connected": True, "records": row.records} for row in every_snapshot()}
     connections = [
         {
             "connection_ref": row.connection_ref,
@@ -526,11 +525,28 @@ def _names(scale: float) -> list[tuple[str, str]]:
     return [(f"app{index}.{ZONES[index % len(ZONES)]}", f"lab-{index % 6 + 1}") for index in range(_count(scale, 120))]
 
 
-def _infrastructure(scale: float) -> list[ManagedResource]:
+_ADDRESS = {f"lab-{index}": f"192.0.2.{10 + index}" for index in range(1, 7)}
+
+
+def _hosts() -> list[ManagedResource]:
+    """The machines, their devices and the connections that reach them, the
+    same few at any scale."""
+
     now = timezone.now()
     resources, devices = _machines(now)
+    ManagedResource.objects.bulk_create(resources)
+    _store("tailscale.device", devices)
+    _connections(now)
+    return resources
+
+
+def _infrastructure(scale: float, hosts: list[ManagedResource]) -> list[ManagedResource]:
+    """Every declaration but the runs' own, ``hosts`` among them, in the
+    model's order."""
+
+    now = timezone.now()
+    resources: list[ManagedResource] = []
     names = _names(scale)
-    address = {f"lab-{index}": f"192.0.2.{10 + index}" for index in range(1, 7)}
     records, proxies, rewrites, routes, containers = [], [], [], [], []
     for index, (name, host) in enumerate(names):
         zone = name.split(".", 1)[1]
@@ -556,16 +572,16 @@ def _infrastructure(scale: float) -> list[ManagedResource]:
             proxy = {
                 "domain_names": [name],
                 "forward_scheme": "http",
-                "forward_host": address[host],
+                "forward_host": _ADDRESS[host],
                 "forward_port": 8000 + index,
             }
             proxies.append({**proxy, "connection_ref": "example-npm"})
             resources.append(_resource("npm.proxy_host", f"proxy-{index}", proxy, now))
-            rewrite = {"domain": name, "answer": address[host]}
+            rewrite = {"domain": name, "answer": _ADDRESS[host]}
             rewrites.append({**rewrite, "connection_ref": "example-adguard"})
             resources.append(_resource("adguard.rewrite", f"rewrite-{index}", rewrite, now))
         if index % 8 == 1:
-            route = {"connection_ref": "example-edge", "domain": name, "upstream": f"{address[host]}:{8000 + index}"}
+            route = {"connection_ref": "example-edge", "domain": name, "upstream": f"{_ADDRESS[host]}:{8000 + index}"}
             routes.append(route)
             resources.append(_resource("caddy.route", f"route-{index}", route, now))
         if index % 3 == 0:
@@ -596,7 +612,6 @@ def _infrastructure(scale: float) -> list[ManagedResource]:
             )
         )
     ManagedResource.objects.bulk_create(resources, batch_size=500)
-    _store("tailscale.device", devices)
     _store("cloudflare.dns_record", records)
     _store(
         "cloudflare.zone",
@@ -627,11 +642,10 @@ def _infrastructure(scale: float) -> list[ManagedResource]:
     _store("adguard.rewrite", rewrites)
     _store("caddy.route", routes)
     _store("portainer.container", containers)
-    _connections(now, address)
-    return list(ManagedResource.objects.all())
+    return sorted([*hosts, *resources], key=lambda resource: (resource.kind, resource.key))
 
 
-def _connections(now: datetime, address: dict[str, str]) -> None:
+def _connections(now: datetime) -> None:
     endpoints = [
         ("example-cloudflare_api", "cloudflare_api", "https://api.example.com"),
         ("example-tailscale", "tailscale", "https://api.example.net"),
@@ -640,7 +654,7 @@ def _connections(now: datetime, address: dict[str, str]) -> None:
         ("example-portainer", "portainer", "https://portainer.example.com"),
         ("example-edge", "ssh", f"{EDGE_ADDRESS}:22"),
     ]
-    endpoints += [(name, "ssh", f"{host}:22") for name, host in address.items()]
+    endpoints += [(name, "ssh", f"{host}:22") for name, host in _ADDRESS.items()]
     ProviderConnection.objects.bulk_create(
         [
             ProviderConnection(
@@ -667,7 +681,7 @@ _WAITING = (1, 16, 31)
 
 def _operations(scale: float, resources: list[ManagedResource]) -> None:
     now = timezone.now()
-    OperationRequest.objects.bulk_create(
+    operations = OperationRequest.objects.bulk_create(
         [
             OperationRequest(
                 resource=resources[index % len(resources)],
@@ -683,7 +697,7 @@ def _operations(scale: float, resources: list[ManagedResource]) -> None:
         ],
         batch_size=500,
     )
-    _spread(OperationRequest, "created_at", list(OperationRequest.objects.all()), 365)
+    _spread(OperationRequest, "created_at", operations, 365)
     ApprovalRequest.objects.bulk_create(
         [
             ApprovalRequest(
@@ -727,10 +741,13 @@ def seed(scale: float = 1.0, owner: Any = None) -> Seeded:
     jobs = _jobs(scale, user)
     _events(scale)
     _analytics(rng, scale, today)
-    resources = _infrastructure(scale)
-    _operations(scale, resources)
-    # After the operations, whose dates are spread over every operation then written.
+    hosts = _hosts()
+    # Before the records that grow with scale: each run reads every declaration
+    # as it is asked, claimed and reported, so they would make the seed's time
+    # grow with the square of its scale.
     _runs(scale, user)
+    resources = _infrastructure(scale, hosts)
+    _operations(scale, resources)
     _references(assets, expenses, entries)
     reproject()
     return Seeded(

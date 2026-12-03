@@ -40,7 +40,8 @@ after it is seeded and before a page is saved, through the capabilities and
 controller reports HQ's own pages use. It:
 
 - adopts the commit a later Refresh reads;
-- declines the agent's held requests except its DNS change;
+- declines the agent's held requests except its DNS change, and approves the
+  owner's laptop for the assistant that calls from it;
 - lets the worker finish the run it holds and what waits, and runs again each
   playbook whose newest run did not finish, each run reporting the tasks and
   taking the time its playbook's runs in the estate do (`ENDS_WELL` in
@@ -69,9 +70,9 @@ rule gives it: two image updates, an image run by tag alone, a certificate to
 renew, the site's Worker still on workers.dev, the GitHub App's installation
 without the apps repository and the deployments write, the edge's disabled
 package source and the security upgrades it waits on; and, in
-`first_glance.py`, the agent's held DNS change and the owner's laptop the
-agent waits on. A build whose queue holds anything else, or lacks one of
-these, stops, so a finding the estate raises shows in the demo once its
+`first_glance.py`, the agent's held DNS change, the one request the
+dashboard opens with. A build whose queue holds anything else, or lacks one
+of these, stops, so a finding the estate raises shows in the demo once its
 declaration sits beside its records.
 
 History stays: a failed run is still in Jobs and on its machine. Only the showcase and standard sets
@@ -141,8 +142,8 @@ laptop the demo was rendered for. `as_production()` sets HQ's
 `partials/_example_connection.html` then marks each of those places as an
 example connection. The wording lives in HQ; the demo only says it is a copy.
 
-The same setting ends every page with About the demo, in the flow after the
-content, a control that opens a dialog drawn by `partials/_demo_about.html`:
+The same setting puts About the demo in the bottom left corner of every
+page, a control that opens a dialog drawn by `partials/_demo_about.html`:
 what the demo is, links to the pages worth trying, links into this
 repository, who made it and the day the pages were saved. Without script the control is
 a link to this README. The API reference names the example HQ as its server,
@@ -187,8 +188,10 @@ so Scalar does not offer GitHub Pages as one.
   runs past it at 402 and 1360px.
 - A machine's addresses read as one list that fits.
 - A dismissal survives a reload until Reset demo clears it.
-- About the demo comes after the content at 390, 402, 820 and 1360px, and
-  it opens the dialog by keyboard, which Escape closes. The dialog is read whole without scrolling on a 1360 by
+- About the demo stays in the bottom left corner at 390, 402, 820 and
+  1360px, the dashboard, a list and the queue end with room for it so no
+  control is left under it, and it opens the dialog by keyboard, which
+  Escape closes. The dialog is read whole without scrolling on a 1360 by
   800 window and a 402px phone. Each thing to try in it is a page of the
   demo and each other link a file in this repository or its author, and it
   says the day the pages were saved, as HQ writes a day.

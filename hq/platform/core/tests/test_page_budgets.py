@@ -2,13 +2,12 @@
 
 from collections import Counter
 
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 
 from hq.platform.application.derivation_testing import frozen
-from hq.platform.application.derivations import counting
+from hq.platform.application.derivations import counting, forget
 from hq.platform.application.tests.host_only import host_only
+from hq.platform.core import page_costs
 from hq.platform.core.bench import Seeded
 from hq.platform.core.management.commands.bench_pages import _pages
 
@@ -42,37 +41,47 @@ READERS = 2
 
 
 class StoredPageBudgetTests(TestCase):
-    """A page between two changes of the estate derives nothing, at any size.
+    """What a reader pays for a page, its whole response, is the same at any
+    size, on the visit that derives and between two changes of the estate,
+    where it derives nothing.
 
     The estate adopts the example procedures, so it holds automation runs in
     every state at both sizes, which Jobs, the machine's page and the
     procedure's command list.
     """
 
-    def _costs(self, seeded: Seeded) -> tuple[dict[str, tuple[int, int]], Counter, Counter, dict[str, list[str]]]:
+    # A failure names every statement sent twice.
+    maxDiff = None
+
+    def _costs(self, seeded: Seeded) -> tuple[dict[str, int], dict[str, tuple[int, int]], Counter, Counter, dict]:
+        # Each size starts as a process that has served no page.
+        forget()
         self.client.force_login(seeded.user)
         urls = dict(_pages(seeded)[0])
         with host_only(), frozen():
+            deriving = {}
             with counting() as (first, _served):
                 for name in STORED_PAGES:
-                    self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
+                    with page_costs.sending() as sent:
+                        self.assertEqual(self.client.get(urls[name]).status_code, 200, name)
+                    deriving[name] = page_costs.queries(sent)
             found, again, repeated = {}, Counter(), {}
             for name in STORED_PAGES:
-                with counting() as (ran, served), CaptureQueriesContext(connection) as captured:
+                with counting() as (ran, served), page_costs.sending() as sent:
                     self.client.get(urls[name])
                 again.update(ran)
-                found[name] = (len(captured), sum(served.values()))
-                asked = Counter(query["sql"] for query in captured.captured_queries)
-                if twice := [sql for sql, times in asked.items() if times > 1]:
-                    repeated[name] = twice
-        return found, Counter(first), again, repeated
+                found[name] = (page_costs.queries(sent), sum(served.values()))
+                if twice := page_costs.repeats(sent):
+                    repeated[name] = sorted(twice)
+        return deriving, found, Counter(first), again, repeated
 
     def test_a_page_costs_the_same_at_any_size_asks_each_query_once_and_a_second_visit_derives_nothing(self):
-        (small, small_first, small_again, small_twice), (large, large_first, large_again, large_twice) = at_both_sizes(
-            self._costs
-        )
+        small, large = at_both_sizes(self._costs)
+        (small_deriving, small_stored, small_first, small_again, small_twice) = small
+        (large_deriving, large_stored, large_first, large_again, large_twice) = large
 
-        self.assertEqual(large, small)
+        self.assertEqual(large_deriving, small_deriving)
+        self.assertEqual(large_stored, small_stored)
         self.assertEqual(large_first, small_first)
         self.assertLessEqual(max(large_first.values()), READERS)
         self.assertEqual((small_again, large_again), (Counter(), Counter()))

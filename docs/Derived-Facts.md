@@ -242,7 +242,7 @@ or holds as failed (`SEVERINO_HOST_FOREIGN_UNITS`): one record per unit. The shi
 derived, never listed: `Reported` in `controller/host/readings.go` walks
 `deploy/systemd` in the root-owned tree. It takes each shipped unit that is not
 a template, and each instance of a shipped template that a shipped file starts
-through `Unit=` or `OnFailure=`, so a unit added to the directory is read once
+through `Unit=` or wants through `Wants=`, so a unit added to the directory is read once
 installed. The launcher asks `systemctl show` for a fixed list of properties
 (`UnitProperties` in `controller/host/layout.go`) and mounts what it printed.
 The controller keeps exactly those properties and refuses a value that is not a
@@ -288,10 +288,10 @@ that unit out and one failure is one finding. `host.render_status` stays a
 reading of its own for what systemd cannot know: why a render failed, when the
 installed files were last confirmed, and whether Connect is syncing.
 
-A unit that fails does not wait for the next sweep: its `OnFailure=` starts the
-`units.read` job ([Deployment](Deployment.md#units)), which stores a read
-request for `host.unit` and rings the doorbell, so the next sweep reads that
-one kind.
+A unit that fails does not wait for the next sweep: `severino-hq-events.service`
+tells HQ its job ended failed ([Deployment](Deployment.md#units)), which stores
+a read request for `host.unit` and rings the doorbell, so the next sweep reads
+that one kind.
 
 `host.filesystem` is the space on each real filesystem of the machine
 (`SEVERINO_HOST_FILESYSTEMS`), one record per filesystem: where it is mounted,
@@ -658,8 +658,9 @@ RDAP needs no credential, so HQ reads it rather than a controller:
 domain's registrar and expiry), in
 `hq/domains/control_plane/observations/public_registry.py`.
 `hq.platform.application.public_registry.refresh` runs as the scheduled
-`registry.refresh` job, never from a page. A timer asks for it daily, and HQ
-starts it at once when a sweep found an image or digest HQ has not read.
+`registry.refresh` job, never from a page. HQ starts it as often as the most
+often read of its readings comes due (the `every` below), and at once when a
+sweep found an image or digest HQ has not read.
 
 It reads only subjects that are due, a bounded number at a time, through the
 same ingest as a sweep, so a run with nothing due makes no request. Each

@@ -2,6 +2,7 @@
 way its kind says, from one part, and the run of short parts a table's cell
 shows as many of as its line holds."""
 
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
@@ -13,10 +14,12 @@ from django.utils.safestring import mark_safe
 
 from hq.platform.application.describe import Describe
 from hq.platform.application.entity_links import EntityLink, entity_link
-from hq.platform.application.line_breaks import breakable
+from hq.platform.application.line_breaks import breakable, held
 from hq.platform.application.page_parts import html_attributes
 from hq.platform.core.held_values import format_html
+from hq.platform.core.link_words import items_as_words
 from hq.platform.core.template_parts import Example, Option, Part, enclosed, slotted
+from hq.platform.core.templatetags.action_tags import button
 from hq.platform.core.templatetags.frame_tags import MUTED
 from hq.platform.core.templatetags.value_tags import entity
 lazy from hq.domains.jobs.models import JobState
@@ -24,6 +27,7 @@ lazy from hq.platform.application import tables
 lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import Page
 lazy from hq.platform.application.tone import Severity
+lazy from hq.platform.application.ui import counted as ui_counted, counted_forms
 
 register = template.Library()
 
@@ -81,12 +85,13 @@ def list_frame(_name: str, given: dict) -> dict:
 
 @register.filter
 def list_items(content: str) -> str:
-    """The items as the page wrote them, each an ``<li>``: words between them
-    would join a run with no dot, or stand outside every line."""
+    """The items as the page wrote them, each an ``<li>``, one that sets a
+    link among its words drawn as words: words between them would join a run
+    with no dot, or stand outside every line."""
 
     if not (content.startswith("<li") and content.endswith("</li>")):
         raise template.TemplateSyntaxError("a list's items are <li> elements")
-    return content
+    return items_as_words(content)
 
 
 def _title_line() -> dict:
@@ -148,9 +153,10 @@ LIST = Part(
     writes each `<li>` under its own test.
 
     A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-    Its `<li>`s each run their parts inline a small gap apart, and an item that reads as a sentence is
-    marked `.prose`. In a table's cell its items are the cell's own lines: a status and the line under
-    it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
+    Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
+    among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+    page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+    are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
     holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
     under that label.
 
@@ -168,7 +174,8 @@ LIST = Part(
     """,
     example=Example(
         "{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}"
-        '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}'
+        '{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>'
+        '<li>on <a href="/example/">example-host-01</a></li>{% endlist %}'
         '{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}'
         '{% list kind="chips" %}<li><a href="/example/">Example page</a></li>'
         '<li><a href="/example/2/">Another example page</a></li>{% endlist %}'
@@ -178,10 +185,10 @@ LIST = Part(
         context=lambda: {"high": Severity.HIGH},
     ),
     states={
-        # Read down: a status with its words, one whose link stands alone, and a note.
+        # Read down: a link among words beside a status, one alone beside a status, and a note.
         "down": Example(
             '{% section "Example advisories" %}{% list data_example="example" %}'
-            '<li class="prose">{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
+            '<li>{% status high %} <a href="/example/advisory/">EXAMPLE-2026-0001</a> '
             "An example advisory long enough to wrap onto a second line on a phone.</li>"
             '<li>{% status low %} <a href="/example/advisory/2/">EXAMPLE-2026-0002</a></li>'
             '<li class="muted">and 2 more on its page</li>'
@@ -235,6 +242,11 @@ slotted(LIST, library=register)
 # What a run of items reads as, each drawn by ``listed`` as its kind says.
 type Run = Literal["dots", "codes", "words"]
 
+# How many of a run's items show where it stands: a line list's on its row,
+# wrapping with its column as any value's words do, the whole run on the row's
+# open line; a counted sentence's before the count that opens the rest.
+LINE_LEAD = 3
+
 
 def listed(
     context,
@@ -251,33 +263,77 @@ def listed(
     muted: Annotated[bool, Describe("A `dots` run said quietly.")] = False,
     last: Annotated[Literal["and", "or"], Describe("The word before a sentence's last name.")] = "and",
     mark: Annotated[str, Describe("The sentence's mark after its last name, held to it.")] = "",
+    counted: Annotated[
+        str,
+        Describe(
+            "What the items are, as `counted` words them: past the first few, a sentence says the rest "
+            "as their count, which opens them."
+        ),
+    ] = "",
 ):
     """A run of items, each a thing's link or a name, drawn as ``kind``
     says, the part owning what stands between them."""
 
-    _own(kind=kind, muted=muted, last=last, mark=mark)
+    _own(kind=kind, muted=muted, last=last, mark=mark, counted=counted)
     links = [entity_link(of, str(item)) if of else item for item in items or () if item not in (None, "")]
     if not links:
         return ""
     code = code or kind == "codes"
     if kind == "words":
-        # Each comma held to its name, the last word said as get_text_list says it.
-        marks = [","] * (len(links) - 2) + ["", mark] if len(links) > 1 else [mark]
-        drawn = [_item(context, link, code=code, mark=held) for link, held in zip(links, marks, strict=True)]
-        said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
-        sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
-        # Links among words read as words of a sentence, underlined wherever the run stands.
-        linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
-        return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
+        rest = links[LINE_LEAD:] if counted and len(links) > LINE_LEAD else []
+        shown = links[: len(links) - len(rest)]
+        more = _rest(context, rest, counted, code=code) if rest else ""
+        return _sentence(context, shown, code=code, last=last, mark=mark, more=more)
     run = "".join(format_html("<li>{}</li>", _item(context, link, code=code)) for link in links)
     return enclosed(LIST, run, kind=kind, muted=muted)
 
 
-def _own(*, kind: str, muted: bool, last: str, mark: str) -> None:
+def _own(*, kind: str, muted: bool, last: str, mark: str, counted: str) -> None:
     """Refuse an option of another kind, which that kind draws nothing of."""
 
-    if (muted and kind != "dots") or ((mark or last != "and") and kind != "words"):
-        raise ValueError('listed muted= is for kind="dots", and last= and mark= for kind="words".')
+    if (muted and kind != "dots") or ((mark or last != "and" or counted) and kind != "words"):
+        raise ValueError('listed muted= is for kind="dots", and last=, mark= and counted= for kind="words".')
+    if counted:
+        counted_forms(counted)
+
+
+def _sentence(context, links: list[Any], *, code: bool, last: str, mark: str, more: str = "") -> str:
+    """Items said as get_text_list says them, each comma held to its name,
+    with ``more``, drawn already, said as the last."""
+
+    count = len(links) + bool(more)
+    marks = [","] * (count - 2) + ["", mark] if count > 1 else [mark]
+    drawn = [_item(context, link, code=code, mark=stop) for link, stop in zip(links, marks, strict=False)]
+    if more:
+        drawn.append(format_html('<span class="whole">{}{}</span>', more, mark))
+    said = mark_safe(" ".join(drawn[:-1]))  # noqa: S308 - each item escaped as it is drawn
+    sentence = format_html("{} {} {}", said, last, drawn[-1]) if said else drawn[-1]
+    # Links among words read as words of a sentence, underlined wherever the run stands.
+    linked = bool(said) and any(isinstance(link, (EntityLink, Mapping)) for link in links)
+    return format_html('<span class="prose">{}</span>', sentence) if linked else sentence
+
+
+def _rest(context, rest: list[Any], counted: str, *, code: bool) -> str:
+    """The items past a sentence's first few, said as their count: a menu's
+    button whose panel says them, so a long run keeps its place on the line."""
+
+    one, many = counted_forms(counted)
+    # One panel per run of names: the same names on one page open the same words.
+    panel = "names-" + hashlib.sha1("\x1f".join(map(str, rest)).encode(), usedforsecurity=False).hexdigest()[:10]
+    opens = button(
+        context,
+        held(ui_counted(len(rest), f"more {one}", f"more {many}")),
+        css="names-more",
+        hit=True,
+        popovertarget=panel,
+    )
+    names = _sentence(context, rest, code=code, last="and", mark="")
+    return format_html(
+        '<span class="names-rest" data-menu>{}<span class="names-panel" id="{}" popover>{}</span></span>',
+        opens,
+        panel,
+        names,
+    )
 
 
 def _item(context, link: Any, *, code: bool, mark: str = "") -> str:
@@ -304,6 +360,11 @@ LISTED = Part(
     name). `of="service"` makes each name a link to its page. Items each drawn with markup of their
     own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
     `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
+
+    A sentence of names that grows with what HQ reads (connections it could not read, records left
+    unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
+    are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
+    panel opens over the page, so nothing on the line moves.
     """,
     # Links on one line by what each name is, one long enough to wrap on a
     # phone; names in code; and names in code in a sentence.
@@ -315,13 +376,21 @@ LISTED = Part(
             "tags": ("debian:12-slim", "python:3.15", "example/base:1"),
         },
     ),
+    states={
+        # A counted sentence: three names, which say themselves, and seven, the rest of
+        # which a count opens, in a muted line as a page's note says it.
+        "counted": Example(
+            '{% section "Example reads" %}<p>Read with {% listed few kind="words" counted="connection" %}</p>'
+            '{% muted element="p" %}Could not be read: {% listed many kind="words" counted="connection" mark="." %}'
+            "{% endmuted %}{% endsection %}",
+            {
+                "few": ("example-github", "example-cloudflare", "example-tailscale"),
+                "many": tuple(f"example-connection-{at}" for at in range(1, 8)),
+            },
+        ),
+    },
 )
 slotted(LISTED, library=register)
-
-
-# How many of a line list's parts show on its row, wrapping with its column
-# as any value's words do; the whole run shows on the row's open line.
-LINE_LEAD = 3
 
 
 class LineListNode(template.Node):
@@ -354,6 +423,7 @@ def line_run(drawn: list[str], kind: str = "") -> str:
     tail = mark_safe("".join(drawn[LINE_LEAD:]))  # noqa: S308 - escaped by what drew each
     rest = len(drawn) > LINE_LEAD
     if kind:
+        parts, tail = items_as_words(parts), items_as_words(tail)
         css = KINDS[kind].css
         more = format_html('<li class="line-rest"><ul class="{} line-run">{}</ul></li>', css, tail) if rest else ""
         return format_html('<ul class="{} line-list">{}{}</ul>', css, parts, more)
@@ -398,6 +468,13 @@ LINE_LIST = line_list.__wrapped__ = Part(  # type: ignore[attr-defined]  # a fun
         {"reads": ("example.read", "example.write", "example.admin", "example.audit")},
     ),
     states={
+        # A body that sets a link among each part's words, as a connection's reads name their
+        # newest record, on the row's line and on its open line.
+        "words": Example(
+            '{% section "Example reads" %}{% line_list reads as read kind="dots" %}'
+            '<li>{{ read }} 2 <a href="/example/">example-record</a></li>{% endline_list %}{% endsection %}',
+            {"reads": ("Example read", "Example write", "Example admin", "Example audit")},
+        ),
         # In a table's cells (``Cell(fit=True)``): four parts that all show, two, and nine.
         "stacks": Example(
             '{% section "Example stacks" %}{% data_table table %}{% endsection %}',

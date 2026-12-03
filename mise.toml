@@ -53,14 +53,16 @@ _.file = "tools/pipeline/toolchain.env"
 # The npm tools setup:lint-tools installs run by name.
 _.path = "tools/lint/node_modules/.bin"
 SEVERINO_LOG_LEVEL = "CRITICAL"
-# The source-file ceiling, read by lint:file-lines and by the brief check that
-# warns a file near it at launch. Globs are space-separated, from the repo root
-# (Python's PurePath.full_match); HELD names the files the ceiling covers, and
-# one of those is exempt when one of EXEMPT matches and none of COUNTED does (a
-# test module is held like the code it tests).
+# The source-file ceiling the brief check warns of at launch, a file near it
+# named for a split by responsibility; no gate fails a file past it. Globs are
+# space-separated, from the repo root (Python's PurePath.full_match); HELD names
+# the files the ceiling covers, and one of those is exempt when one of EXEMPT
+# matches and none of COUNTED does (a test module is held like the code it
+# tests). A declaration or seed module (the part examples, the example estate,
+# the settings) is one list that grows with what it declares, so it is exempt.
 SEVERINO_FILE_LINE_LIMIT = "1000"
 SEVERINO_FILE_LINE_HELD = "**/*.py **/*.go **/*.js **/*.css"
-SEVERINO_FILE_LINE_EXEMPT = "**/*_test.go **/*.gen.go **/*.min.js **/migrations/** **/node_modules/** **/vendor/** **/tests/**"
+SEVERINO_FILE_LINE_EXEMPT = "**/*_test.go **/*.gen.go **/*.min.js **/migrations/** **/node_modules/** **/vendor/** **/tests/** hq/platform/core/part_examples/** hq/platform/core/example_estate/** hq/config/settings.py"
 SEVERINO_FILE_LINE_COUNTED = "**/tests/**/test*.py"
 # `uv run`, `uv sync` and `uv export` refuse a uv.lock that pyproject.toml has
 # moved past, as `--locked` does. So do `uv lock` and `uv add`: change the lock
@@ -69,6 +71,11 @@ UV_LOCKED = "1"
 # Go builds with the release mise installs and never downloads one, here and
 # in the image.
 GOTOOLCHAIN = "local"
+# Every go test runs its tests. Go's test cache rechecks only the files a test
+# opens inside its module (`go help test`), and the controller's tests read
+# hq/config, deploy and the bridge's messages outside it, so a cached pass
+# would stand for a tree whose inputs changed.
+GOFLAGS = "-count=1"
 
 [tools]
 node = "26.13.1"

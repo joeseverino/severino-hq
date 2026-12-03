@@ -3,7 +3,7 @@
 from hq.platform.core.included_parts import TOPOLOGY_MAP
 from hq.platform.core.templatetags.table_tags import DATA_TABLE
 from hq.platform.core.tests.browser.selectors import SELECTORS
-from tools.browser.probes import Check, Plant
+from tools.browser.probes import Check, Example, Plant, Role
 from tools.browser.probes.describe import DESCRIBE, PAINTED_PART
 from tools.browser.widths import TARGET_MIN
 
@@ -11,9 +11,10 @@ from tools.browser.widths import TARGET_MIN
 # page's edge it is cut off, and a box that clips or scrolls what it holds
 # without being allowed to hides it. A chip row, a lane or a code block
 # scrolled past the edge of a phone is content nobody finds; a name cut off
-# with an ellipsis is a deliberate truncation. What is hidden (`visibility`),
-# such as a filter bar's sizer, is seen nowhere. ``ANY_SCROLLER`` allows every
-# box that scrolls, whatever it is.
+# with an ellipsis is a deliberate truncation, and a field's own value scrolls
+# under its caret by design, so a reader reaches all of it there. What is
+# hidden (`visibility`), such as a filter bar's sizer, is seen nowhere.
+# ``ANY_SCROLLER`` allows every box that scrolls, whatever it is.
 SIDEWAYS = (
     "(allowed) => {"
     + DESCRIBE
@@ -48,7 +49,7 @@ SIDEWAYS = (
     const r = box(el);
     if (r.width < 2 || r.height < 2 || !el.checkVisibility({ visibilityProperty: true }) || held(el)) continue;
     const style = getComputedStyle(el);
-    const boxed = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX);
+    const boxed = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX) && !el.matches('input, textarea, select');
     if (boxed && !allows(el) && el.scrollWidth > el.clientWidth + 1 && style.textOverflow !== 'ellipsis') {
       found.push(`${describe(el)} holds ${el.scrollWidth}px in ${el.clientWidth}px (overflow-x: ${style.overflowX})`);
     } else if (seen(el, r).right > width + 1 || seen(el, r).left < -1) {
@@ -61,8 +62,9 @@ SIDEWAYS = (
 
 ANY_SCROLLER = None
 
-# A target a pointer cannot reliably hit: under 24 by 24 CSS px (WCAG 2.5.8)
-# and none of the criterion's exceptions it can be measured for. The area a
+# A target a pointer cannot reliably hit: one under another target of its own
+# layer, which takes its press, or one under 24 by 24 CSS px (WCAG 2.5.8) with
+# none of the criterion's exceptions it can be measured for. The area a
 # target is hit through is its box, grown by a pseudo-element it positions
 # over the space beside it, and for a tick box by the labels that tick it.
 # ``floating`` names the panels drawn over the page, each a layer of its own.
@@ -187,8 +189,16 @@ SMALL_TARGETS = (
       // Clipped wholly away by a box around it (the parts a `line_list` has
       // no room for): no pointer reaches it until what holds it shows it.
       if (clippedAway(el, drawn)) continue;
-      if (covered(el, drawn)) beneath.push(el);
-      else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating)});
+      if (covered(el, drawn)) {
+        // Under another target of its own layer (a full-size input over the
+        // zone that holds it): a press at its center reaches that one instead.
+        const taker = document.elementFromPoint((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2)
+          .closest(selector);
+        if (taker && layerOf(taker, floating) === layerOf(el, floating)) {
+          found.push(`${describe(el)} in ${describe(el.parentElement)} lies under ${describe(taker)}, which takes its press`);
+        }
+        beneath.push(el);
+      } else targets.push({el, drawn, r: area(el), layer: layerOf(el, floating)});
     }
     // Neither's neighbor: one holds the other, or they lie in different layers.
     const apart = (a, b) => a.el.contains(b.el) || b.el.contains(a.el) || a.layer !== b.layer;
@@ -478,6 +488,14 @@ def _cover(top, width, height):
     )
 
 
+# A zone a file input covers whole, a link in its corner styled by ``link``.
+_UNDER_AN_INPUT = (
+    '<div style="position: relative; width: 300px; height: 120px">'
+    '<a href="#" class="example-under" style="display: inline-block; padding: 8px; {link}">Example file</a>'
+    '<input type="file" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0"></div>'
+)
+
+
 # A popover's foot laid in the 3px a heading's ``::after`` hangs above it:
 # 1px above the heading's box.
 _LAY_THE_POPOVER = """() => {
@@ -519,10 +537,20 @@ _GRID_ITEM = (
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "sideways": Check(
-        (SIDEWAYS, SELECTORS["sideways"]), reader_sees="content past the page's edge or clipped out of its box"
+        (SIDEWAYS, SELECTORS["sideways"]),
+        role=Role.GATE,
+        reader_sees="content past the page's edge or clipped out of its box",
+        # A field whose value is longer than its box, the field itself in view.
+        clear=(
+            Example(
+                '<p style="inline-size: 12rem"><input type="url" style="inline-size: 100%; text-overflow: clip" '
+                'value="https://example.com/a/path/long/enough/to/run/past/the/end/of/its/field/"></p>'
+            ),
+        ),
     ),
     "overlaps": Check(
         (OVERLAPS, SELECTORS["floating"]),
+        role=Role.GATE,
         reader_sees="one box drawn over another",
         # A grid item laid across the track of the item beside it (a phone
         # row's name cell under its buttons) is judged by what it draws: a
@@ -539,10 +567,13 @@ CHECKS = {
             ),
         ),
     ),
-    "into a neighbor": Check(INTO_A_NEIGHBOR, reader_sees="what a box holds drawn over the box beside it"),
+    "into a neighbor": Check(
+        INTO_A_NEIGHBOR, role=Role.GATE, reader_sees="what a box holds drawn over the box beside it"
+    ),
     "small targets": Check(
         (SMALL_TARGETS, [SELECTORS["target"], TARGET_MIN, SELECTORS["floating"], SELECTORS["table_scroll"]]),
-        reader_sees="a control too small to hit",
+        role=Role.GATE,
+        reader_sees="a control too small to hit, or under another that takes its press",
         # Each pair of small targets side by side, so neither is spaced clear
         # of the other.
         plants=(
@@ -611,16 +642,24 @@ CHECKS = {
                 setup="() => document.querySelector('main dialog').showModal()",
                 finds=("a.example-within",),
             ),
+            # A link in a zone a transparent file input covers: a press on it
+            # opens the picker. Stood over the input, it takes its own.
+            Plant(_UNDER_AN_INPUT.format(link=""), finds=("a.example-under in div lies under input",)),
         ),
+        clear=(Example(_UNDER_AN_INPUT.format(link="position: relative; z-index: 1")),),
     ),
-    "cut rings": Check((CUT_RINGS, SELECTORS["target"]), reader_sees="a focus ring cut off by what holds its control"),
+    "cut rings": Check(
+        (CUT_RINGS, SELECTORS["target"]), role=Role.GATE, reader_sees="a focus ring cut off by what holds its control"
+    ),
     "frames short of their box": Check(
         (NARROW_FRAMES, SELECTORS["table_scroll"]),
+        role=Role.REPORT,
         reader_sees="a table's frame ending short of the box it heads",
         part=DATA_TABLE,
     ),
     "map": Check(
         (MAP, [SELECTORS["map"], SELECTORS["map_lane"], SELECTORS["map_node"]]),
+        role=Role.REPORT,
         reader_sees="a map scrolling inside the page, or a lane with nothing in it",
         part=TOPOLOGY_MAP,
         # The stylesheet hides a lane with no node in it, so the plant is a
@@ -633,5 +672,7 @@ CHECKS = {
             ),
         ),
     ),
-    "chrome insets": Check(CHROME_INSETS, reader_sees="a sticky part drawn under the header or the page's nav"),
+    "chrome insets": Check(
+        CHROME_INSETS, role=Role.GATE, reader_sees="a sticky part drawn under the header or the page's nav"
+    ),
 }

@@ -9,7 +9,7 @@ those readings, and a page says when they were taken.
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import partial
 from types import SimpleNamespace as Row
@@ -36,7 +36,7 @@ from ..display_words import as_members
 from ..figured import Figure
 from ..github_public import github_repository, repository_key
 from ..images import ImageRef, affected, compare, newer, version
-from ..moments import Span, moment
+from ..moments import Span, moment, when
 from ..projection import projection_scope, read_once
 from ..standards import Check, Examples
 from ..tone import Phrase, Tone
@@ -167,6 +167,16 @@ class Running:
             id=str(record.get("id", "")),
             unit=str(record.get("unit", "")),
         )
+
+    @classmethod
+    def unlisted(
+        cls, spec: dict[str, Any], observed_at: Any, watchers: dict[tuple[str, str], tuple[str, bool]]
+    ) -> Running:
+        """A declared container its machine's listing left out with every
+        other: what HQ knows of it is its name and when it was last listed."""
+
+        found = cls.of(spec, observed_at, watchers)
+        return replace(found, state=ContainerState.UNLISTED, status=f"Last listed {when(observed_at)}")
 
     def __post_init__(self) -> None:
         as_members(self)
@@ -366,10 +376,11 @@ class ImageStanding(ImageStandingWords, ImageFindings):
         return CURRENT
 
     @property
-    def reading(self) -> Freshness:
-        """Its registry reading's age, judged by how often an image is read."""
+    def reading(self) -> Freshness | None:
+        """Its registry reading's age, judged by how often an image is read;
+        None for an image built on its host, which no registry publishes."""
 
-        return freshness(IMAGE_KIND, self.read_at)
+        return None if self.built_here else freshness(IMAGE_KIND, self.read_at)
 
     @property
     def newest(self) -> bool:

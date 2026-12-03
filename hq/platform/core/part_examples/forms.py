@@ -1,10 +1,11 @@
 """The form parts' examples: a field of each kind, a form, its errors and its actions."""
 
+from dataclasses import dataclass
 from typing import override
 
 from django import forms
 
-from hq.platform.application.forms import ChoiceCards, MultipleFileField, SuffixedInput
+from hq.platform.application.forms import ChoiceCards, FileField, MultipleFileField, SuffixedInput
 from hq.platform.core.template_parts import Example
 
 
@@ -38,6 +39,25 @@ class ExampleFiles(forms.Form):
     )
 
 
+@dataclass(frozen=True)
+class _StoredFile:
+    """A file a record already holds, as a model's file field hands it to its form."""
+
+    name: str
+    url: str
+
+
+class ExampleStored(forms.Form):
+    """A record's file, held already: one it may let go of, and one it must keep."""
+
+    may_clear = FileField(label="Example receipt", max_bytes=1024 * 1024, required=False)
+    kept = FileField(label="Example receipt", max_bytes=1024 * 1024)
+
+    def __init__(self) -> None:
+        stored = _StoredFile("example-receipt.pdf", "#example-receipt")
+        super().__init__(initial={"may_clear": stored, "kept": stored})
+
+
 class _ExampleWhole(forms.Form):
     """A form refused as a whole, its error above its fields."""
 
@@ -64,6 +84,14 @@ DROPZONE = Example(
         "hint": "CSV or JSON, several at once",
     }
 )
+_STORED = '{{% include "partials/_dropzone.html" with field=form.{field} title="Drop an example receipt here" %}}'
+DROPZONE_STATES = {
+    # A file it holds, which the form may clear: the file's link and the box
+    # that clears it each take their own press, the rest of the zone the picker's.
+    "stored": Example(_STORED.format(field="may_clear"), lambda: {"form": ExampleStored()}),
+    # A file it holds and must keep: its link alone, with no box to clear it.
+    "stored-required": Example(_STORED.format(field="kept"), lambda: {"form": ExampleStored()}),
+}
 ROW_FIELD = Example(context=lambda: {"field": ExampleForm()["name"]})
 FORM = Example(
     context=lambda: {

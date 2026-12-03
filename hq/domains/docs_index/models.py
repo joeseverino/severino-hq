@@ -14,8 +14,8 @@ from hq.platform.application.labels import dotted
 from hq.platform.application.references import Kind
 from hq.platform.application.tone import Tone, TonedChoices
 from hq.platform.application.ui import ended
-from hq.platform.core.models import TimestampedModel
 from hq.platform.core.rules import Rule
+from hq.platform.core.timestamped import TimestampedModel
 lazy from hq.platform.application.entity_links import page_url
 
 

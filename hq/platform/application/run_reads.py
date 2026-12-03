@@ -36,6 +36,7 @@ from .security import Capability
 from .tone import Tone
 from .ui import ended
 from .work_runs import (
+    READ,
     RunEvidence,
     Source,
     TaskOutcome,
@@ -247,6 +248,8 @@ class OperationItem(WorkItem):
 def work_item(run: WorkRun) -> WorkItem:
     """A piece of work as every answer says it (``WorkItem``)."""
 
+    if run.source == READ:
+        raise ValueError("A read asked of the controller is no work the list holds.")
     return {
         **_work(run),
         **_evidence(run),

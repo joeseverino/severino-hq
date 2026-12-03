@@ -9,9 +9,12 @@ prints as it always has (docs/Plugins.md, What a template prints).
 
 import functools
 import inspect
+from collections.abc import Callable
+from typing import Any
 
 from django.template import base, defaulttags, library
 from django.templatetags import i18n
+from django.utils.html import conditional_escape
 
 from hq.platform.application.printable import refusal, refused
 from hq.platform.core.template_engine import ours
@@ -28,6 +31,8 @@ PRINTING = (
 )
 # The code of each printing node's render, by which a refusal finds its node.
 _RENDERS = frozenset(node.render.__code__ for node in PRINTING)
+# What `_gated` made, by which `install` knows Django already prints through it.
+_GATES: set[Callable[..., Any]] = set()
 
 
 def _printing() -> base.Node | None:
@@ -56,7 +61,7 @@ def _gated(write):
                 value = refused(reason, f"{origin.template_name or origin.name}:{node.token.lineno}")
         return write(value, *args)
 
-    gated.hq_print_gate = True
+    _GATES.add(gated)
     return gated
 
 
@@ -67,9 +72,9 @@ def install() -> None:
     escaped ``simple_tag``'s result goes through ``conditional_escape``.
     """
 
-    if getattr(base.render_value_in_context, "hq_print_gate", False):
+    if base.render_value_in_context in _GATES:
         return
     gated = _gated(base.render_value_in_context)
     for module in (base, defaulttags, i18n):
-        module.render_value_in_context = gated
-    library.conditional_escape = _gated(library.conditional_escape)
+        vars(module)["render_value_in_context"] = gated
+    vars(library)["conditional_escape"] = _gated(conditional_escape)

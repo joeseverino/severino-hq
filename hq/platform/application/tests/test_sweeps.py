@@ -1,31 +1,25 @@
 """A page a person loads is answered from what is stored, sweeps or not."""
 
-import tempfile
-from pathlib import Path
+from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.bridge_actions import ACTIONS
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application import derivations
+from hq.platform.application.cadence import note_activity
 from hq.platform.application.dashboard import waiting
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.derivations import counting, derive_ahead
 from hq.platform.application.projection import projection_scope
+from hq.platform.application.refused_reports import READINGS_ACTION
 from hq.platform.application.security import web_principal
-from hq.platform.core import ahead
+from hq.platform.core import ahead, database
 from hq.platform.core.attribution import from_the_shell
-from hq.platform.core.bench import seed, unchanged_sweep
-
-
-def markers(directory: Path):
-    """The marker files HQ and its controller touch, kept in ``directory``."""
-
-    return override_settings(
-        SEVERINO_ACTIVITY_MARKER=str(directory / "hq-activity"),
-        SEVERINO_CONTROLLER_HEARTBEAT=str(directory / "controller-heartbeat"),
-        SEVERINO_CONTROLLER_DOORBELL=str(directory / "controller-doorbell"),
-    )
+from hq.platform.core.bench import CONTROLLER, seed, unchanged_sweep
+from hq.platform.core.example_estate import doors
 
 
 class SweepTests(TestCase):
@@ -43,19 +37,17 @@ class SweepTests(TestCase):
         # The first sweep of a seeded estate adopts what it finds; every one
         # after it changes nothing but when it was read. Run from the shell's
         # door, as a bench command runs it.
-        with tempfile.TemporaryDirectory() as kept, markers(Path(kept)), from_the_shell("manage.bench_pages"):
+        with from_the_shell("manage.bench_pages"):
             unchanged_sweep()
 
     def setUp(self):
         derivations.forget()
         self.addCleanup(derivations.forget)
         self.client.force_login(self.seeded.user)
-        # A marker of its own, fresh: whether HQ is in use is part of what an
-        # estate answer is keyed on, and asked ahead it is always in use. Left
-        # to whatever an earlier test wrote, a request here would ask as idle.
-        kept = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (kept / "hq-activity").touch()
-        self.enterContext(markers(kept))
+        # In use: whether HQ is in use is part of what an estate answer is
+        # keyed on, and asked ahead it is always in use, so a request here
+        # asks as one in use does.
+        note_activity()
 
     def _load(self) -> None:
         for name in self.PAGES:
@@ -144,3 +136,23 @@ class SweepTests(TestCase):
             after = self.client.get(reverse("control_plane:findings")).content
         self.assertNotEqual(after, before)
         self.assertEqual(dict(ran), {})
+
+
+class SweepLockTests(TransactionTestCase):
+    def test_a_sweep_derives_without_the_write_lock_and_keeps_what_it_recorded(self):
+        held = []
+
+        def derive(payload):
+            held.append(database.holds_write_lock())
+            raise RuntimeError("A derivation failed.")
+
+        sweep = next(action for action in ACTIONS if action.name == READINGS_ACTION)
+        with (
+            mock.patch("hq.platform.application.sweep.confirm_observed", derive),
+            doors.controller(READINGS_ACTION),
+            self.assertRaises(RuntimeError),
+        ):
+            sweep.run({"controller-id": CONTROLLER}, {"adguard.rewrite": {"ok": True, "records": []}})
+
+        self.assertEqual(held, [False])
+        self.assertTrue(ProviderInventory.objects.filter(kind="adguard.rewrite").exists())

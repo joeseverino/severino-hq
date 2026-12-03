@@ -8,31 +8,29 @@ marked as a prefetch so a page that would act is refused. Its pages are each
 navigation page and every record's page those, and the parts they fetch into
 themselves, link to, read in that order and only as far as a question needs,
 and past them a record's page of each route those and the pages they lead
-to link to, for a template none of those draws;
+to link to (`estate_pages.each_route`), for a template none of those draws;
 a page's templates are the test client's record of what
 it rendered. The component catalog's entries are drawn as its gate draws
 them, once a question reaches past every page (`drawings`).
 """
 
-import re
 from collections.abc import Iterator
 from contextlib import ExitStack
-from html import unescape
 from types import TracebackType
 from typing import Any, Self
-from urllib.parse import urljoin, urlsplit
 
-from django.conf import settings
-from django.urls import Resolver404, resolve
-
-from hq.platform.core.tests.browser.estate_pages import fragments_of, navigation, owner_client
+from hq.platform.core.tests.browser.estate_pages import (
+    fragments_of,
+    links_in,
+    navigation,
+    owner_client,
+    record_address,
+)
 from tools.task import Drawn
 lazy from hq.platform.core.example_estate import REQUEST
 
 # Imported only once a template is looked for past the estate's links.
 lazy from hq.platform.core.tests.browser.catalog.drawings import drawings
-
-_HREF = re.compile(r'\shref="([^"#]+)')
 
 
 class EstatePages:
@@ -46,8 +44,6 @@ class EstatePages:
         self._crawl = self._crawling()
         self._at: dict[str, tuple[Drawn, list[str]] | None] = {}
         self._parts: dict[tuple[object, ...], Any] = {}
-        self._followed: list[str] = []
-        self._follow = self._following()
 
     def __enter__(self) -> Self:
         return self
@@ -84,10 +80,7 @@ class EstatePages:
                 body = response.content.decode()
                 parts: dict[tuple[str, str], str] = {}
                 fragments_of(self._client, landed, body, parts, ask)
-                links = [
-                    urljoin(landed, unescape(href)) for page in (body, *parts.values()) for href in _HREF.findall(page)
-                ]
-                self._at[address] = (Drawn(frozenset(templates)), links)
+                self._at[address] = (Drawn(frozenset(templates)), links_in(landed, (body, *parts.values())))
         return self._at[address]
 
     def at(self, address: str) -> Drawn | None:
@@ -106,27 +99,9 @@ class EstatePages:
                 self._linked.append(address)
                 yield address
 
-    def followed(self) -> Iterator[str]:
-        # What an earlier question followed first, then the rest as it is read.
-        yield from list(self._followed)
-        for address in self._follow:
-            self._followed.append(address)
-            yield address
-
-    def _following(self) -> Iterator[str]:
-        """Breadth first from the linked pages, one record's page of each route none of them is of:
-        a route draws its records alike, and a route has no second page to lead on to, so the walk
-        ends though a calendar's day links the next without end."""
-
-        routes = {resolve(urlsplit(address).path).view_name for address in self.linked()}
-        queue = list(self._linked)
-        for address in queue:
-            drawn = self._draw(address)
-            for record in filter(None, map(_record_address, drawn[1] if drawn else ())):
-                if (route := resolve(record).view_name) not in routes:
-                    routes.add(route)
-                    queue.append(record)
-                    yield record
+    def links(self, address: str) -> list[str]:
+        drawn = self._draw(address)
+        return drawn[1] if drawn else []
 
     def _crawling(self) -> Iterator[str]:
         """Each navigation page, then each record's page it links to: a record's page is drawn only when asked."""
@@ -134,21 +109,8 @@ class EstatePages:
         for address in navigation():
             yield address
             if page := self._draw(address):
-                yield from dict.fromkeys(filter(None, map(_record_address, page[1])))
+                yield from dict.fromkeys(filter(None, map(record_address, page[1])))
 
 
 def _templates(response: Any) -> set[str]:
     return {template.name for template in getattr(response, "templates", ()) if template.name}
-
-
-def _record_address(link: str) -> str | None:
-    """``link``'s path where it is HQ's page of one record, else None."""
-
-    parts = urlsplit(link)
-    if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith(settings.STATIC_URL):
-        return None
-    try:
-        match = resolve(parts.path)
-    except Resolver404:
-        return None
-    return parts.path if match.args or match.kwargs else None

@@ -12,6 +12,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db import models, transaction
 from django.utils import timezone
 
+lazy from hq.platform.core.audit import say_on_save
 lazy from hq.platform.core.models import PersonRole
 
 lazy from . import agent_registry
@@ -122,7 +123,7 @@ def assign(user, role: str) -> None:
         before = row.role
         row.role = role
         row.resolved_at = now
-        row.audit_said = f"{user} is now {Role(role).label.lower()}" + (f", was {before}" if before else "")
+        say_on_save(row, f"{user} is now {Role(role).label.lower()}" + (f", was {before}" if before else ""))
         row.save()
         # A token this person signed in holds what their role holds, so each
         # stream an agent of theirs holds open is told to list its tools again.

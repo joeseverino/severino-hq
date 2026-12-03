@@ -3,6 +3,7 @@ first glance promises; what it does and why is in ``demo/README.md``."""
 
 from collections import Counter
 from datetime import timedelta
+from typing import Literal
 
 from django.utils import timezone
 
@@ -10,13 +11,7 @@ from hq.domains.assets.models import Asset
 from hq.domains.assets.services import serialize_asset
 from hq.domains.assets.specs import UNPRICED
 from hq.domains.control_plane import inbound_worker
-from hq.domains.control_plane.models import (
-    ApprovalRequest,
-    InboundSource,
-    OperationRequest,
-    OperationState,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import ApprovalRequest, InboundSource, OperationRequest, OperationState
 from hq.domains.control_plane.observations.cloudflare import WORKER_KIND
 from hq.domains.control_plane.observations.github import (
     REPOSITORY_KIND,
@@ -32,6 +27,7 @@ from hq.domains.control_plane.observations.host import (
 )
 from hq.domains.control_plane.observations.npm import CERTIFICATE_KIND as PROXY_CERTIFICATE_KIND
 from hq.domains.control_plane.provider_adapters.tailscale import TAILNET_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.expenses.models import Expense
 from hq.domains.jobs import runner
 from hq.domains.jobs.models import Job
@@ -39,7 +35,7 @@ from hq.domains.receipts.models import Receipt
 from hq.domains.receipts.services import UPDATE as RECEIPT_UPDATE, serialize_receipt
 from hq.platform.application import readings
 from hq.platform.application.action_items import item_key
-from hq.platform.application.agent_devices import device_anchor
+from hq.platform.application.agent_devices import APPROVE_AGENT_DEVICE
 from hq.platform.application.approvals import REJECT, offers
 from hq.platform.application.attention import APPROVAL, APPROVALS, INFRASTRUCTURE
 from hq.platform.application.capabilities import run_capability
@@ -62,8 +58,7 @@ from hq.platform.core.models import AgentDevice
 
 # The sets that are the example estate; the empty one has nothing to settle.
 ESTATES = ("showcase", "standard")
-# The agent's request kept waiting for a person, its change to a DNS rewrite,
-# beside the owner's laptop it called from, which they have not approved.
+# The agent's request kept waiting for a person: its change to a DNS rewrite.
 _KEPT_REQUEST = "infrastructure.resource.update"
 # What is left to do on purpose, as the estate declares it beside its records.
 _KEPT = tuple(item_key(INFRASTRUCTURE, matter_key(*finding)) for finding in LEFT_ON_PURPOSE)
@@ -74,6 +69,7 @@ def settle(owner) -> list[str]:
 
     person = web_principal(owner)
     _decide_held(person)
+    _approve_laptop(person)
     # A later scan read the commit adopted, so no scan stands failed or unadoptable.
     automation.rescanned()
     _finish_waiting()
@@ -98,6 +94,21 @@ def _decide_held(person) -> None:
                 idempotency_key=f"demo-reject-{held.id}",
             ).answer
         _refused(answer)
+
+
+def _approve_laptop(person) -> None:
+    """The owner's laptop approved for the assistant that calls from it."""
+
+    device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=LAPTOP_NAME)
+    with doors.page("agent_device"):
+        answer = run_capability(
+            APPROVE_AGENT_DEVICE,
+            {"approved": True},
+            principal=person,
+            target=str(device.pk),
+            idempotency_key="demo-approve-laptop",
+        ).answer
+    _refused(answer)
 
 
 def _refused(answer: dict) -> None:
@@ -246,32 +257,13 @@ def _repository(record: dict) -> dict:
 
     if record["checks"].get("state") == "failure":
         record = {**record, "checks": {**record["checks"], "state": "success", "failing": [], "failures": {}}}
-    if waiting := record.get("waiting"):
-        (reviewer,) = record["environments"][0]["reviewers"]
-        live = [_went_live(run, reviewer) for run in waiting]
-        record = {**record, "waiting": [], "deployments": [*live, *map(_replaced, record["deployments"])]}
+    if record.get("waiting"):
+        record = {**record, "waiting": [], "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
     if alerts := record.get("dependabot_alerts"):
         fixable = [alert for alert in alerts if alert.get("first_patched_version")]
         counts = Counter(alert["severity"] for alert in fixable)
         record = {**record, "dependabot_alerts": fixable, "alerts": {**record["alerts"], "dependabot": dict(counts)}}
     return record
-
-
-def _went_live(run: dict, reviewer: str) -> dict:
-    """A deploy run that waited on ``reviewer``, approved and live with every check passing."""
-
-    return {
-        "environment": run["environments"][0],
-        "sha": run["sha"],
-        "state": "success",
-        "outcome": "live",
-        "check_failed": False,
-        "created_at": run["created_at"],
-        "ended_at": iso(timedelta(minutes=10)),
-        "url": run["url"],
-        "approved_by": reviewer,
-        "verified": [{"name": "Verify the image signature", "conclusion": "success"}],
-    }
 
 
 def _replaced(deployment: dict) -> dict:
@@ -297,7 +289,13 @@ def _file_dropped_receipts(person) -> None:
         if expense is None:
             continue
         details = serialize_receipt(receipt)
-        fields = ("vendor", "date", "amount", "notes", "related_asset")
+        fields: tuple[Literal["vendor", "date", "amount", "notes", "related_asset"], ...] = (
+            "vendor",
+            "date",
+            "amount",
+            "notes",
+            "related_asset",
+        )
         with doors.page("receipts:match", pk=receipt.pk):
             answer = run_capability(
                 RECEIPT_UPDATE,
@@ -332,11 +330,9 @@ def _left_on_purpose(person) -> list[str]:
     kept on purpose gone, stops, since a page would then show it live."""
 
     held = ApprovalRequest.objects.filter(state=ApprovalRequest.State.PENDING, capability=_KEPT_REQUEST)
-    device = AgentDevice.objects.get(identity__client_id=ASSISTANT, name=LAPTOP_NAME)
     kept = [
         *_KEPT,
         *(item_key(APPROVALS, matter_key(APPROVAL, str(pk))) for pk in held.values_list("pk", flat=True)),
-        item_key(APPROVALS, matter_key(APPROVAL, device_anchor(device.pk))),
     ]
     with projection_scope():
         keys = [item["key"] for item in readable_queue(person)]

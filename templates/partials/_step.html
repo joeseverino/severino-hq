@@ -1,5 +1,5 @@
 {% comment %}
-One step or check of a {% steps %} list (partials/_steps.html), drawn by {% step %}:
+One step of a {% steps %} list (partials/_steps.html), drawn by {% step %}:
 {% step icon="card" %}<strong>Public client</strong> {% muted %}Register one.{% endmuted %}{% endstep %}.
 Its icon, then what it says; a step of a numbered list draws its number
 instead. Given `step`, a sequences.Step of a declared workflow: its title,
@@ -9,7 +9,7 @@ where an event did since the last read, then its own title linked to its page
 where it has one (the summary is the fold's toggle, so it holds no link),
 drawn open where one failed. Its options
 are its Part's (frame_tags).
-{% endcomment %}<li{% if done %} class="is-done"{% elif tone %} class="tone-{{ tone }}"{% endif %}{% if title %} title="{{ title }}"{% endif %}>
+{% endcomment %}<li{% if done %} class="is-done"{% elif tone %} class="tone-{{ tone }}"{% endif %}>
   {% if icon %}<span class="band-icon">{% include "partials/_icon.html" with name=icon only %}</span>{% endif %}
   <div>{% if step.parts %}{% section step.title fold=True line=True open=step.opens %}{% list %}{% for part in step.parts %}<li>{% status part.standing.label tone=part.standing.tone icon=part.mark shown=False %}<span>{% if part.link %}{% entity part.link %}{% else %}{{ part.title }}{% endif %} {% muted %}{{ part.line }}{% endmuted %}</span></li>{% endfor %}{% if step.link %}<li>{% status step.standing.label tone=step.standing.tone icon=step.mark shown=False %}<span>{% entity step.link %} {% muted %}{{ step.standing.label }}{% endmuted %}</span></li>{% endif %}{% endlist %}{% aside %}{{ step.line }}{% endsection %}{% elif step %}<strong>{% if step.link %}{% entity step.link %}{% else %}{{ step.title }}{% endif %}</strong> {{ step.standing.label }}{% if step.detail %}{% muted %}{{ step.detail }}{% endmuted %}{% endif %}{% else %}{{ content|safe }}{% endif %}</div>
 </li>

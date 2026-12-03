@@ -17,7 +17,6 @@ from uuid import uuid7
 from django.apps import apps
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
 lazy from django.test import override_settings
 
 lazy from hq.config import sandbox
@@ -31,7 +30,6 @@ lazy from hq.platform.core import bench, example_estate
 lazy from hq.platform.core.attribution import outside_every_door
 lazy from hq.platform.core.audit import stamped
 lazy from hq.platform.core.example_estate import update_steps
-lazy from hq.platform.core.example_estate.testing import clock_at
 lazy from hq.platform.core.middleware import request_operation
 
 # The owner of the set whose extension demo is being written, set only while one is.
@@ -123,6 +121,7 @@ def _read_empty(owner) -> None:
     with no containers, so the claim HQ makes about that is drawn."""
 
     example_estate.docker.read_empty()
+    example_estate.infra.glance_failed()
 
 
 def _reading(owner) -> None:
@@ -236,15 +235,6 @@ def _events_unread(owner) -> None:
     example_estate.events.unread()
 
 
-def _demo(owner) -> None:
-    """The example estate as the demo shows it, beside an edge machine, an
-    exit node whose Caddy serves two names, so its page, its container's and
-    the topology are drawn with what it serves."""
-
-    with example_estate.history.dated(owner):
-        example_estate.infra.edge()
-
-
 def _certificate(days: int) -> Callable[[Any], None]:
     """The example estate with its certificate ``days`` from expiring."""
 
@@ -322,6 +312,13 @@ def _refreshes_asked(owner) -> None:
     example_estate.infra.refreshes_asked()
 
 
+def _stop_held(owner) -> None:
+    """The example estate with a container stop an agent queued, held from
+    the controller because the owner then paused every agent."""
+
+    example_estate.agents.stop_held_by_the_pause(owner)
+
+
 def _policy_change(owner) -> None:
     """The example estate with an agent's change to the tailnet policy held,
     one that opens a port and drops the test that kept it shut, so the
@@ -386,16 +383,10 @@ def _updates(owner, on: str = "") -> None:
     example_estate.automation.asks_to_approve(update, f"example/{example_estate.work.APPS}")
 
 
-def _updates_elsewhere(on: str) -> Callable[[Any], None]:
-    """The updates (``_updates``) applied only by a playbook written for ``on``,
-    a machine declared before the estate, so every scan it reports reaches it."""
+def _updates_elsewhere(owner) -> None:
+    """The updates (``_updates``) applied only by a playbook written for the edge machine."""
 
-    def seed(owner) -> None:
-        apps.get_model("control_plane", "ManagedResource").objects.create(key=on, kind="machine", spec={"name": on})
-        _estate(owner)
-        _updates(owner, on)
-
-    return seed
+    _updates(owner, example_estate.names.EDGE)
 
 
 def _opening(at: str) -> Callable[[Any], None]:
@@ -455,8 +446,8 @@ def _on_estate(plant: Callable[[Any], object], **settings: str) -> Seed:
 
 
 SEEDS: dict[str, Seed] = {
-    "showcase": _on_estate(_demo, SEVERINO_POSTURE="advanced"),
-    "standard": _on_estate(_demo),
+    "showcase": _on_estate(lambda _owner: None, SEVERINO_POSTURE="advanced"),
+    "standard": _on_estate(lambda _owner: None),
     "reading": _on_estate(_reading),
     "read-empty": _on_estate(_read_empty),
     "advised": _on_estate(_advised),
@@ -496,6 +487,7 @@ SEEDS: dict[str, Seed] = {
     "glance-asked": _on_estate(_glance_asked),
     "glance-unanswered": _on_estate(_glance_unanswered),
     "refreshes-asked": _on_estate(_refreshes_asked),
+    "stop-held": _on_estate(_stop_held),
     **{
         f"update-{ended}": _on_estate(_approved(ended))
         for ended in (
@@ -523,7 +515,7 @@ SEEDS: dict[str, Seed] = {
     # The open app update's checks under way.
     "app-update-checks-running": _on_estate(_checks_running),
     # Applied only by a playbook written for another machine.
-    "app-updates-elsewhere": Seed(_updates_elsewhere("edge-01"), _SET_UP),
+    "app-updates-elsewhere": _on_estate(_updates_elsewhere),
     # A fresh install: its one signed-up user, and nothing else.
     "empty": Seed(lambda _owner: None),
     # Years of records, to measure pages at the size they grow to.
@@ -577,31 +569,30 @@ def each_built(names: Iterable[str]) -> Iterator[tuple[str, Any]]:
     Sets written on the estate under the same settings share one build of it,
     inside a savepoint, and each writes onto it inside a savepoint of its own:
     what a set holds is the estate and its own writes, as ``built`` gives it.
-    The clock ticks only as the walk reads it (``clock_at``), so a set
-    planted long after the estate it shares was built stands as it would the
-    moment after.
+    A test's clock ticks only as the walk reads it (``isolation_testing``),
+    so a set planted long after the estate it shares was built stands as it
+    would the moment after.
     """
 
     groups: dict[tuple[bool, frozendict[str, str]], list[str]] = {}
     for name in names:
         seed = get(name)
         groups.setdefault((seed.on_estate, frozendict(seed.settings)), []).append(name)
-    with clock_at(timezone.now(), ticking=True):
-        for (on_estate, held), members in groups.items():
-            with override_settings(**held), transaction.atomic():
-                owner = example_estate.example_owner()
-                if on_estate:
-                    _refuse_held()
-                    _estate(owner)
-                for name in members:
-                    with transaction.atomic():
-                        if on_estate:
-                            get(name).plant(owner)
-                        else:
-                            plant(name, owner)
-                        yield name, owner
-                        transaction.set_rollback(True)
-                transaction.set_rollback(True)
+    for (on_estate, held), members in groups.items():
+        with override_settings(**held), transaction.atomic():
+            owner = example_estate.example_owner()
+            if on_estate:
+                _refuse_held()
+                _estate(owner)
+            for name in members:
+                with transaction.atomic():
+                    if on_estate:
+                        get(name).plant(owner)
+                    else:
+                        plant(name, owner)
+                    yield name, owner
+                    transaction.set_rollback(True)
+            transaction.set_rollback(True)
 
 
 @contextmanager

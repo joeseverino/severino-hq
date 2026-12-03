@@ -28,7 +28,7 @@ def a_sweep(**kinds) -> dict:
 def kind_read(kind: str, when) -> None:
     """Record that a sweep read ``kind`` at ``when``, unless a later read stands."""
 
-    from hq.domains.control_plane.models import ProviderInventory
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
     read = ProviderInventory.objects.filter(kind=kind).first()
     if read is None or read.observed_at < when:

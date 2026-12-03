@@ -8,8 +8,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.derivation_testing import uncached
 from hq.platform.application.inventory_testing import store
 from hq.platform.core.testing import NOBODY, READER, connection, declare, operator
@@ -158,7 +159,7 @@ class FocusedPageTests(TestCase):
             self.assertEqual(ranks, sorted(ranks))
 
     def test_a_domain_is_observed_when_its_zone_reading_is(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         ProviderInventory.objects.exclude(kind="cloudflare.zone").delete()
         read = timezone.now() - timedelta(hours=2)

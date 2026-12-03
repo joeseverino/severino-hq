@@ -1,18 +1,16 @@
 """Derived answers asked again as their inputs change, ahead of the next request."""
 
 import itertools
-import tempfile
 import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
-from django.test import TestCase, TransactionTestCase, override_settings
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 
 from hq.domains.jobs.models import Job
@@ -236,12 +234,8 @@ class AskedAgainTests(Remembering):
             seen.append((derivations.asked_ahead(), recently_used()))
             return _readings()
 
-        # Nobody has used HQ: its activity marker was never written.
-        unused = Path(self.enterContext(tempfile.TemporaryDirectory())) / "hq-activity"
-        with (
-            override_settings(SEVERINO_ACTIVITY_MARKER=str(unused)),
-            declared("test.ahead.use", reads=(READING,)) as (register, _calls),
-        ):
+        # Nobody has used HQ: its activity was never noted.
+        with declared("test.ahead.use", reads=(READING,)) as (register, _calls):
             read = register(use)
             with projection_scope():
                 read()
@@ -406,7 +400,7 @@ class KeptCurrentTests(Remembering):
 def signaling(function: Callable[[], Any], *, calls: int = 1) -> tuple[Callable[[], Any], threading.Event]:
     """``function``, answering as it does, and an event set once it has been
     called ``calls`` times on any thread, which a test waits on for a call
-    another thread makes (a keeper's, a doorbell's)."""
+    another thread makes (a keeper's)."""
 
     called, counted = threading.Event(), itertools.count(1)
 

@@ -69,8 +69,8 @@ class WaitTests(SimpleTestCase):
         self._commit_ends_the_wait()
         self._commit_ends_the_wait()
 
-    def test_a_ring_ends_the_wait_and_every_later_one(self):
+    def test_a_ring_ends_one_wait(self):
         self.writes.ring()
 
         self.assertFalse(self.writes.wait(None))
-        self.assertFalse(self.writes.wait(None))
+        self._commit_ends_the_wait()

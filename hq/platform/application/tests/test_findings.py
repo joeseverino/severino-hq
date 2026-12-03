@@ -6,7 +6,8 @@ from django.test import TestCase
 from django.utils import timezone
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import MANAGER, READER, connection, declare
 
 from ..findings.derived import FINDINGS_SCHEMA_VERSION, derive_findings, findings

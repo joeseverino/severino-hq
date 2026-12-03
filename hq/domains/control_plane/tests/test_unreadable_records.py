@@ -3,7 +3,7 @@
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.adoption import unmanaged
 from hq.platform.application.inventory import live_spec
 

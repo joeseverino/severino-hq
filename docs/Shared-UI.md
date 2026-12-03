@@ -60,7 +60,7 @@ and those that hold across parts in [Design](Design.md).
 | `{% facts %}` | `heading` | Every label and its value a page shows, each a `{% fact %}`; given `items=` it draws each item as a fact and encloses nothing. After `{% heading %}`, what its facts are about, over them. | `{% facts layout="band" %}{% fact "Running" value="3" url="/example/" %}{% endfacts %}` |
 | `{% filter_bar %}` | `choices`, `summary` | Every query a page asks of what it lists, in one bar: its search and any controls of its own, its `choices` part, the one button that sends them, then its `summary` part. A list's table toolbar is the same bar. | `{% filter_bar search="Filter by name" query=q filtered=narrowed clear=every_url %}{% choices %}{% select "kind" kinds label="Kind" every="kind" %}{% endfilter_bar %}` |
 | `{% layout %}` | nothing | A run of a page's sections, laid out as its kind says. | `{% layout %}{% section "Example identity" %}<p>An example line.</p>{% endsection %}{% section "Example link" %}<p>Another example line.</p>{% endsection %}{% endlayout %}` |
-| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
+| `{% list %}` | nothing | A list, each `<li>` an item, read as its kind says. | `{% list %}<li>{% status high %}</li><li>An example advisory</li>{% endlist %}{% list kind="dots" %}<li><a href="/example/">example-host</a></li><li>2 days ago</li><li>on <a href="/example/">example-host-01</a></li>{% endlist %}{% list kind="prose" %}<li>An example sentence.</li><li>Another example sentence.</li>{% endlist %}{% list kind="chips" %}<li><a href="/example/">Example page</a></li><li><a href="/example/2/">Another example page</a></li>{% endlist %}{% list kind="codes" %}<li><code>example:read</code></li><li><code>example:write</code></li>{% endlist %}{% list kind="labeled" %}<li><span>Example network</span> <code>192.0.2.10</code></li><li><span>Example tailnet</span> <code>192.0.2.20</code></li>{% endlist %}` |
 | `{% listed %}` | nothing | A run of items given as values, each a thing's link or a name, drawn as its kind says. | `{% listed hosts of="service" %}{% listed tags kind="codes" %}<p>Built on {% listed tags kind="words" code=True %}</p>` |
 | `{% muted %}` | nothing | Words said quietly beside what they are about: a context line, a sentence under a value. A cell or a list item holds it; a run of parts said quietly is `{% list kind="dots" muted=True %}`. | `{% muted element="p" %}A sentence under it.{% endmuted %}` |
 | `{% notice %}` | `title` | Every banner and message a page shows, in one of its tones; a message among the page's messages is the same part in a toast's placement. A title the page composes is its `{% title %}` part, after the body. | `{% notice tone="warning" title="2 jobs failed" %}<p>What to do.</p>{% endnotice %}` |
@@ -165,6 +165,7 @@ and those that hold across parts in [Design](Design.md).
 | `list` | `data_*` | | | Each a `data-` attribute. |
 | `listed` | `items`, first and unnamed | required |  | The items: each a thing's link, or a name. |
 | `listed` | `code` | `False` |  | Each name drawn as code, as `codes` draws every one. |
+| `listed` | `counted` |  |  | What the items are, as `counted` words them: past the first few, a sentence says the rest as their count, which opens them. |
 | `listed` | `kind` | `"dots"` |  | `dots`, a run on one line, a dot between each; `codes`, names in code; `words`, names in a sentence, as "a, b and c". |
 | `listed` | `last` | `"and"` | `and`, `or` | The word before a sentence's last name. |
 | `listed` | `mark` |  |  | The sentence's mark after its last name, held to it. |
@@ -384,11 +385,14 @@ the whole as `more_label` and `more_url`, the section's quiet link. An empty pre
 ### check_ladder (host only)
 
 **Checks read down a ladder.** `{% check_ladder %}` draws checks one after another, each a `{%
-check_rung %}`. A rung holds its tick for how it stands (`state`: met, unmet, or unavailable when
-not read), its `kind`, the statement with the `evidence` it was read from, and a `more` part
-saying what opening it shows. Its `body` part is what it opens to. `route=True` draws the rungs as
-the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body draws
-its checks as rows of it.
+check_rung %}`. A check's result is `{% check_rung result=result %}`, a `CheckResult` whole: its
+tick and tone are the result's, its summary says the check and the evidence it was read from, a
+few words, and it opens to why it stands so, what each count names, the rules behind it and what
+would let HQ read it. A rung that is no check's result, a stop of a route, holds its tick for how
+it stands (`state`: met, unmet, or unavailable when not read), its `kind`, its statement, a `more`
+part saying what opening it shows, and the `body` part it opens to. `route=True` draws the rungs
+as the stops of a route, the connection panel's path to HQ, and a ladder inside a rung's body
+draws its checks as rows of it.
 
 **A route reads in one direction.** A route is one surface, each stop on one line with its mark
 on the line; a stop no check reads draws what it is (its rung's `icon`), untoned, in place of the
@@ -730,8 +734,10 @@ with its mark before it, its value large under it, its detail under that. What a
 follow it in a `<small>` ("9 containers"), in the label's voice. A link in a value is the value's
 ink, underlined only under the pointer and the focus, its fact tinted, so only a toned fact's value
 is colored. A fact whose one target is its value's link is that link whole, its label and detail
-pressed as its value is; one holding another target keeps each its own. A value whose words hold
-nothing but a link (a `prose` span around it) is that link alone. Given `{% heading %}`,
+pressed as its value is; one holding another target keeps each its own. A value that sets a link
+among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+page never wraps it itself; a detail's line that holds nothing but a link (a `<small>` around it)
+is that link alone. Given `{% heading %}`,
 `{% panel %}` and `{% foot %}` parts and an `id`, its value is the button that opens the panel
 in place, as a menu does, and each `data_*` option is its attribute, so a fragment region in the
 band holds facts refreshed in place as its own (`core/_dashboard_glance.html`).
@@ -978,9 +984,10 @@ written by hand, is refused by the `list` shape. A list with no item draws nothi
 writes each `<li>` under its own test.
 
 A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
-Its `<li>`s each run their parts inline a small gap apart, and an item that reads as a sentence is
-marked `.prose`. In a table's cell its items are the cell's own lines: a status and the line under
-it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
+Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
+among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
+page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
 holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
 under that label.
 
@@ -1006,10 +1013,17 @@ name). `of="service"` makes each name a link to its page. Items each drawn with 
 own are a `{% list %}`'s `<li>`s. The template loaders refuse a loop's `forloop.last` and a
 `|join` (`hand_drawn`'s `hand-join`), so no page chooses its own separator.
 
+A sentence of names that grows with what HQ reads (connections it could not read, records left
+unchanged) takes `counted="connection"`: its first three names stand in the sentence and the rest
+are said as their count, "a, b, c and 4 more connections", a button whose panel says them. The
+panel opens over the page, so nothing on the line moves.
+
 ### live_region (host only)
 
 The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
 `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
+`until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
+to hear, when the page asks for it again (an ask's `Standing.left`).
 
 ### muted
 
@@ -1062,7 +1076,14 @@ in, reserved before anything is said. In a page's head it takes no room: the hea
 keep their room. Under way that is "Refreshing…" for any work; a failure's sentence is cut to the
 line, whole in its title. The note is then heard and not seen, and once the work lands the head is
 drawn again, its line saying the new reading's age. A head with no reading line says it on one
-line in the gap beneath the head, as wide as the head, cut there and whole in its title.
+line in the gap beneath the head, as wide as the head, cut there and whole in its title. Beside a
+section's heading (a queue's Refresh) it says it on its button's line, before the button.
+
+**A wait ends.** A read asked of the controller waits as long as a read request lives
+(`read_request_lifetime`). Its standing carries that end (`Standing.until`), the control asks for
+itself again then (`data-fragment-until`), and a read nobody answered by it stands failed, saying
+who did not answer, until it is asked again or the controller's next read settles it. A failure whose
+work has a page of its own (`Standing.url`) links its sentence there. Nothing counts up for good.
 
 Pressing it posts to a view that declares only what it asks (`asks.AskMixin`): the request runs
 the work's capability, stores the ask and answers at once with the page it was pressed on, which
@@ -1720,7 +1741,9 @@ section inside a section heads itself a level down inside the outer frame, and s
 any other frame (a card, a form, a band's cell). The frame's `--surface-inset` is 0 there, so its
 head draws no rule and its body adds no frame or inset of its own. A part that draws its own title
 (a dialog, an insight card) wraps what it holds in `{% headed %}…{% endheaded %}`, so a section
-inside heads itself a level under that title. A `<pre>` in a section's body wraps and scrolls only
+inside heads itself a level under that title. A dialog is the frame of the sections its body
+stacks: each draws no frame of its own there, and they stand a stack gap apart. A `<pre>` in a
+section's body wraps and scrolls only
 in height. Two of one heading name their own ids, and `id` is the section's own (a link to it, a
 region refreshed in place).
 
@@ -1808,8 +1831,8 @@ written as a class.
 ### steps (host only)
 
 A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
-no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says; `tone` colors the
-icon (a numbered step's number) by how a check stands, `done` draws a finished step quiet, and `title` is its tooltip. Steps
+no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
+draws a finished step quiet. A check's result is a `{% check_rung %}`, never a step. Steps
 done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
 its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
 `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never

@@ -7,13 +7,13 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations.github import (
     FULL_READ_EVERY,
     PULL_REQUEST_KIND,
     REPOSITORY_KIND,
     WORKFLOW_RUN_KIND,
 )
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..github_repositories import due, plan
 from ..inventory import record_inventory

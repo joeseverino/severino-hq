@@ -3,12 +3,13 @@
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 lazy from datetime import date
 
-lazy from django.db.models import Model
-
 from .labels import field_label
+
+if TYPE_CHECKING:
+    from django.db.models import Model
 
 
 def search_lines(value: Any, labels: Mapping[str, str] = MappingProxyType({})) -> Iterator[str]:
@@ -78,7 +79,7 @@ class SearchDefinition:
     shown as the passage it matched."""
 
     scope: str
-    model: type
+    model: type[Model]
     identifier_field: str
     fields: tuple[str, ...]
     label: str = ""
@@ -90,7 +91,7 @@ class SearchDefinition:
     identifiers: tuple[str, ...] = ()
 
     @classmethod
-    def of(cls, model: type, identifier_field: str, fields: tuple[str, ...], **options: Any) -> Self:
+    def of(cls, model: type[Model], identifier_field: str, fields: tuple[str, ...], **options: Any) -> Self:
         """A resource's search, whose scope and label its ``ResourceSpec``
         supplies from its own name and label."""
 

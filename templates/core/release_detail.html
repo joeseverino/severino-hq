@@ -42,7 +42,7 @@ of its deployment.
   {% facts label="Deployment" %}
     {% fact "Commit" %}{% if release.commit_url %}{% entity release.commit_url|outside label=release.commit|slice:":7" code=True %}{% else %}<code>{{ release.commit|slice:":7" }}</code>{% endif %}{% detail %}{% if release.subject %}<small>{{ release.subject }}</small>{% endif %}{% endfact %}
     {% if release.pull_request %}{% fact "Pull request" %}{% entity release.pull_request.url|outside label=pull %}{% endfact %}{% endif %}
-    {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="Deploy" %}{% endfact %}{% endif %}
+    {% if release.run_url %}{% fact "Deploy run" %}{% entity release.run_url|outside label="GitHub Actions" %}{% endfact %}{% endif %}
     {% if release.approved_by %}{% fact "Approved by" value=release.approved_by %}{% endif %}
     {% if release.previous %}{% fact "Previous release" %}<a href="{{ release.previous.url }}"><code>{{ release.previous.short }}</code></a>{% endfact %}{% endif %}
     {% if release.failed %}{% fact "Failed units" %}{% listed release.failed kind="codes" %}{% endfact %}{% endif %}

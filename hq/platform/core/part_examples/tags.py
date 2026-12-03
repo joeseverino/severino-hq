@@ -1,5 +1,6 @@
 """The examples of the parts a tag draws, beyond the facts and the section."""
 
+from typing import Any
 lazy import json
 lazy from dataclasses import replace
 lazy from datetime import timedelta
@@ -29,6 +30,7 @@ lazy from hq.platform.application.machines import MachineState
 lazy from hq.platform.application.pages import PageAction, RowMark, RowOrder
 lazy from hq.platform.application.payload_words import ChangeRow
 lazy from hq.platform.application.security import MCP_INTERFACE
+lazy from hq.platform.application.standards import Check, CheckResult, Counted, Reading, tallied
 lazy from hq.platform.application.tables import Cell, DataTable, TableColumn
 lazy from hq.platform.core.models import AgentIdentity
 lazy from hq.platform.core.part_examples.records import absences
@@ -278,11 +280,9 @@ STEPS_STATES = {
             "pin": Do("Pin example-app's image by its digest", value="example/app:1.2@sha256:" + "0f" * 32),
         },
     ),
-    # Steps and checks side by side: met, unmet, done and plain.
+    # Steps side by side: done and plain.
     "states": Example(
-        '{% section "Example standard" %}{% steps %}'
-        '{% step icon="check-circle" tone="good" title="An example check holds." %}<strong>Example met</strong> <span class="muted">Stops an example.</span>{% endstep %}'
-        '{% step icon="shield" tone="attention" %}<strong>Example unmet</strong> <span class="muted">An example is open: <a href="/example/">close it.</a> Stops an example.</span>{% endstep %}'
+        '{% section "Example steps" %}{% steps %}'
         '{% step icon="check-circle" done=True %}<strong>Example done</strong> <span class="muted">Done.</span>{% endstep %}'
         '{% step icon="card" %}<strong>Example step</strong> <span class="muted">An example sentence that says what the step is for.</span>{% endstep %}'
         "{% endsteps %}{% endsection %}"
@@ -541,7 +541,7 @@ COMMAND_STATES = {
         "<code>docker compose up -d {{ service }}</code> in that directory."
         "{% notes %}<li><strong>Remove</strong> <code>pid: host</code></li>"
         '<li><code>user</code> <span class="muted">Its files must be readable by 1000:1000.</span></li>'
-        '<li class="prose"><strong>Not included</strong> <span class="muted">An example reason it leaves out,'
+        '<li><strong>Not included</strong> <span class="muted">An example reason it leaves out,'
         ' with <a href="/example/">an example link</a>.</span></li>'
         "{% endcommand %}{% endsection %}",
         {
@@ -559,6 +559,46 @@ COMMAND_STATES = {
 }
 
 
+def _check_results() -> dict[str, Any]:
+    """A result of each standing, as a check ladder's rungs say them: one met
+    from a value, one not met with the rules it rests on, and one not read
+    with what would read it and the names behind each of its counts."""
+
+    def result(label: str, reading: Reading) -> CheckResult:
+        check = Check("example", label, lambda _subject: reading, "an example stranger reaching HQ", "", unmet=label)
+        return CheckResult(check, reading)
+
+    counts = (
+        Counted("not checked", tuple(f"app-{at}.example.com" for at in range(1, 7)), "service"),
+        Counted("checked", ("example.com", "an-example-service-with-a-long-name.example.com"), "service"),
+    )
+    return {
+        "met": result("Example address is known", Reading.met("192.0.2.10", detail="Example HQ knows this address.")),
+        "unmet": result(
+            "Example policy admits the device",
+            Reading.unmet(
+                "example-tag:example-device-with-a-long-name.example.com",
+                detail="No example rule admits it.",
+                rules=("example:rule-one", "example:rule-two"),
+            ),
+        ),
+        "unread": result(
+            "Example tokens hold what HQ uses",
+            Reading.unavailable(
+                tallied(counts),
+                fix="connect example",
+                fix_url="/example/setup/",
+                detail="Example HQ cannot confirm these tokens.",
+                counts=counts,
+            ),
+        ),
+    }
+
+
+# A check's result not met, opened to why, with the rules it rests on.
+CHECK_RUNG = Example("{% check_ladder %}{% check_rung result=unmet open=True %}{% endcheck_ladder %}", _check_results)
+
+
 CHECK_LADDER_STATES = {
     # A route as a check ladder: a stop that holds, opened to its own checks
     # (one read from a value, one that does not hold with the rules it rests
@@ -567,20 +607,15 @@ CHECK_LADDER_STATES = {
         '{% section "Example path 4" %}{% check_ladder route=True %}'
         '{% check_rung state="met" kind="Device" open=True data_example="device" %}example-laptop{% detail %}Example OS'
         '{% more %}2 checks{% page %}<a href="/example/machines/example-laptop/">example-laptop</a>{% body %}<p>Example HQ confirmed this example device.</p>'
-        "{% check_ladder %}"
-        '{% check_rung state="met" evidence="192.0.2.10" %}Example address is the device\'s'
-        "{% body %}<p>The address the request came from is the device's own.</p>{% endcheck_rung %}"
-        '{% check_rung state="unmet" evidence=long %}Example policy admits the device'
-        "{% body %}<p>No example rule admits it.</p>{% list %}<li><code>example:rule-one</code></li>"
-        "<li><code>example:rule-two</code></li>{% endlist %}{% endcheck_rung %}"
-        "{% endcheck_ladder %}{% endcheck_rung %}"
+        "{% check_ladder %}{% check_rung result=met %}{% check_rung result=unmet open=True %}{% endcheck_ladder %}"
+        "{% endcheck_rung %}"
         '{% check_rung kind="Tailnet" %}example-tailnet.example.com{% more %}Details'
         "{% body %}<p>Example HQ could not read the tailnet.</p>{% endcheck_rung %}"
         '{% check_rung state="unmet" kind="HQ" open=True %}hq.example.com{% more %}Details'
         "{% body %}<p>This request disagrees with what example HQ read here.</p>"
         '{% notice tone="warning" %}Point example-hq.example.com at the example proxy.{% endnotice %}{% endcheck_rung %}'
         "{% endcheck_ladder %}{% endsection %}",
-        {"long": "example-tag:example-device-with-a-long-name.example.com"},
+        _check_results,
     ),
     # A route with no stop open, so it runs across its box: a stop that holds,
     # stops no check reads, each drawn as what it is, and one not read. The
@@ -608,15 +643,14 @@ CHECK_LADDER_STATES = {
         "{% body %}<p>An example machine no check reads.</p>{% endcheck_rung %}"
         "{% endcheck_ladder %}{% endsection %}",
     ),
-    # Checks read down as rows, with no route: each in a frame of its own.
+    # Checks read down as rows, with no route: each in a frame of its own, one
+    # of each standing, the one not read opened to what would read it and the
+    # names behind each of its counts.
     "states": Example(
         '{% section "Example checks 2" %}{% check_ladder %}'
-        '{% check_rung state="met" evidence="192.0.2.10" %}Example address is known'
-        "{% body %}<p>Example HQ knows this address.</p>{% endcheck_rung %}"
-        '{% check_rung state="unmet" %}Example sign-in is linked{% body %}<p>No example account links it.</p>'
-        "{% endcheck_rung %}"
-        "{% check_rung %}Example lock is read{% body %}<p>Example HQ could not read it.</p>{% endcheck_rung %}"
+        "{% check_rung result=met %}{% check_rung result=unmet %}{% check_rung result=unread open=True %}"
         "{% endcheck_ladder %}{% endsection %}",
+        _check_results,
     ),
 }
 

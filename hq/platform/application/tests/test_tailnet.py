@@ -13,7 +13,7 @@ admin group) so a refusal cannot be observed there and is built here.
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 from ..tailnet import device_at, may_reach, proposed_grant
 

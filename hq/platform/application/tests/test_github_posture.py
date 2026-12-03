@@ -36,7 +36,7 @@ def kept(**changes):
 
 class PostureTests(TestCase):
     def test_an_item_is_as_old_as_the_oldest_repository_reading_it_names(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         store(private=True, access=kept(token="write"), variables=[])
         read = timezone.now() - timedelta(hours=2)

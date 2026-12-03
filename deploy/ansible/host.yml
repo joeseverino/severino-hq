@@ -108,11 +108,6 @@
         argv: ["{{ host_program }}", "controller"]
       changed_when: false
 
-    - name: Preflight the content index
-      ansible.builtin.command:
-        argv: [docker, exec, "{{ container }}", hq-controller, job, content.sync]
-      changed_when: false
-
     - name: Install the release's other units
       ansible.builtin.copy:
         src: "{{ tree }}/deploy/systemd/{{ item }}"
@@ -187,6 +182,15 @@
       loop: "{{ enabled.results | rejectattr('status.UnitFileState', 'equalto', 'static') | rejectattr('item', 'in', pass_starters) | list }}"
       loop_control:
         label: "{{ item.item }}"
+
+    # An instance a shipped drop-in wants has no file of its own to enable:
+    # what wants it starts it at boot, and this on an install. What starts a
+    # controller pass is again left to hq-host.
+    - name: Start every instance the release's units want
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+      loop: "{{ wanted | difference(pass_starters) }}"
 
     # A run queued while host.json named no automation entry rang a doorbell
     # that started a worker that took nothing, and nothing rings it again. The

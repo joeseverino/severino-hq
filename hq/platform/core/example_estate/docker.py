@@ -77,23 +77,26 @@ def containers():
     store(portainer.VOLUME_KIND, *_volumes())
     store(portainer.STACK_KIND, *(_stack(name) for name, _port, _image in CONTAINERS))
     store(portainer.NETWORK_KIND, _network())
-    store(
-        portainer.ENVIRONMENT_KIND,
-        {
-            "connection_ref": PORTAINER,
-            "id": 1,
-            "name": MACHINE,
-            "host": MACHINE,
-            "address": LAN,
-            "local": True,
-            "type": "docker",
-            "status": "up",
-            "agent_version": "2.24.0",
-            "docker_version": "27.3.1",
-            "snapshot_at": iso(timedelta(minutes=4)),
-        },
-    )
+    store(portainer.ENVIRONMENT_KIND, _environment())
     _registries()
+
+
+def _environment(status="up", docker_version="27.3.1", taken=timedelta(minutes=4)):
+    """The host's one Docker environment, as Portainer's snapshot ``taken`` ago says it."""
+
+    return {
+        "connection_ref": PORTAINER,
+        "id": 1,
+        "name": MACHINE,
+        "host": MACHINE,
+        "address": LAN,
+        "local": True,
+        "type": "docker",
+        "status": status,
+        "agent_version": "2.24.0",
+        "docker_version": docker_version,
+        "snapshot_at": iso(taken),
+    }
 
 
 # How long before the empty read the containers were last listed.
@@ -116,6 +119,8 @@ def read_empty():
     ):
         store(kind)
     ManagedResource.objects.filter(kind=CONTAINER_KIND).update(last_observed_at=timezone.now() - LISTED_BEFORE)
+    # Portainer says its environment is down, from the snapshot it took before.
+    store(portainer.ENVIRONMENT_KIND, _environment(status="down", docker_version="27.2.0", taken=LISTED_BEFORE))
 
 
 def _on_machine(**fields):
@@ -239,25 +244,38 @@ def _network():
     )
 
 
+# The letters GitHub draws an advisory's id from.
+_GHSA = "23456789cfghjmpqrvwx"
+
+
+def _ghsa(name):
+    """A stable advisory id for ``name``, in GitHub's form."""
+
+    drawn = "".join(
+        _GHSA[int(pair, 16) % len(_GHSA)] for pair in (hexed("ghsa", name)[i : i + 2] for i in range(0, 24, 2))
+    )
+    return f"GHSA-{drawn[:4]}-{drawn[4:8]}-{drawn[8:]}"
+
+
 def _advisory(name, vulnerable, patched=""):
     return {
-        "id": f"GHSA-example-{name}",
+        "id": _ghsa(name),
         "severity": "high",
-        "summary": f"Example advisory against {name}",
-        "url": f"https://github.com/advisories/GHSA-example-{name}",
+        "summary": f"Denial of service through crafted requests in {name}",
+        "url": f"https://github.com/advisories/{_ghsa(name)}",
         "vulnerabilities": [[vulnerable, patched]],
     }
 
 
 def _package_finding(name, severity, fixed=()):
     return {
-        "id": f"GHSA-example-{name}",
+        "id": _ghsa(name),
         "package": "openssl",
         "installed": "3.3.2-r1",
         "fixed": list(fixed),
         "severity": severity,
-        "summary": f"Example package finding {name}",
-        "url": f"https://github.com/advisories/GHSA-example-{name}",
+        "summary": "Out-of-bounds read in X.509 name checks",
+        "url": f"https://github.com/advisories/{_ghsa(name)}",
     }
 
 

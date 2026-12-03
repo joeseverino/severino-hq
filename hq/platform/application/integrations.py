@@ -3,7 +3,7 @@
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import ValidationError
@@ -62,7 +62,15 @@ class IntegrationGraph:
         )
 
 
-def _index[Spec](
+class Named(Protocol):
+    """A contribution indexed by its name."""
+
+    @property
+    def name(self) -> str:
+        """What it is indexed by."""
+
+
+def _index[Spec: Named](
     label: str,
     specs: Iterable[Spec],
     violations: list[IntegrationViolation],
@@ -81,7 +89,7 @@ def _index[Spec](
     return indexed
 
 
-def _validated_index[Spec](
+def _validated_index[Spec: Named](
     label: str,
     specs: Iterable[Any],
     expected_type: type[Spec],

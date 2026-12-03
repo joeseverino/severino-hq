@@ -19,7 +19,8 @@ from django.core.exceptions import ImproperlyConfigured
 lazy from django.utils import timezone
 
 lazy from hq.domains.jobs.models import Job, JobState
-lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due as is_due, run, start
+lazy from hq.domains.jobs.runner import ALREADY_RUNNING, SCHEDULER, Progress, due_at, run, start
+lazy from hq.platform.core import bindings
 lazy from hq.platform.core.outside_requests import connections_of_its_own
 
 from .asks import FAILED, Ask, Asked, AskedAnswer, Standing
@@ -32,6 +33,7 @@ from .record_errors import RecordConflict, RecordNotFound
 from .refusal_codes import Code
 from .refusal_status import RefusalEnvelope, refuse
 from .security import WAITING_INTERFACES, Principal, internal_principal, person_of
+from .titled import Titled
 from .ui import ended
 lazy from .cadence import request_boot_reads
 lazy from .domains import host_specs
@@ -56,7 +58,7 @@ class OutboundWork:
 
     Every control and answer for the work reads its words from here. Work about
     one record names it in ``subject_label``; work about none may declare
-    ``every`` so the host's ``due`` timer keeps its data current.
+    ``every`` so HQ keeps its data current (``start_due``).
     """
 
     # The job's kind, the capability's name and the last segment of the route.
@@ -81,7 +83,7 @@ class OutboundWork:
     effect: Effect = Effect.REMOTE_WRITE
     execution_notes: tuple[str, ...] = ()
     # For work about no one record: once this long has passed since it last
-    # succeeded, the host's due timer does it.
+    # succeeded, HQ starts it.
     every: timedelta | None = None
     # What its button says where that is shorter than the label ("Refresh").
     verb: str = ""
@@ -209,8 +211,8 @@ def declared_work() -> dict[str, OutboundWork]:
 
 
 def host_work() -> tuple[OutboundWork, ...]:
-    """The host's own work, which nobody is offered: what its timer and units
-    ask for by name."""
+    """The host's own work, which nobody is offered: what its units ask for
+    by name, and HQ starts itself."""
 
     return tuple(work for name, work in declared_work().items() if name in _host())
 
@@ -395,7 +397,8 @@ def _scheduler() -> Principal:
 
 
 def run_for_host(name: str) -> dict[str, Any]:
-    """Do the host's own work a unit asked for to its end, and say how it ended.
+    """Do the host's own work asked for over the bridge (the release
+    rehearsal's) to its end, and say how it ended.
 
     A live job of the same kind is the answer, not a failure: the work is
     being done.
@@ -419,10 +422,20 @@ def start_reading(name: str) -> bool:
 
 def start_for_host(name: str) -> bool:
     """Start the host's own work on a thread of its own, for HQ that learned it
-    is due sooner than the timer would find it; False when it is already running."""
+    is due; False when it is already running."""
 
-    work = _host_named(name)
+    return _start(_host_named(name))
+
+
+def _start(work: OutboundWork) -> bool:
+    """Start ``work`` on a job of its own as HQ's scheduler; False when it is
+    refused or already running."""
+
     principal = _scheduler()
+    if work.offered:
+        principal.require(work.required_capability)
+    if _refusal(work, ""):
+        return False
     try:
         start(
             work.name,
@@ -436,6 +449,10 @@ def start_for_host(name: str) -> bool:
     return True
 
 
+# HQ's start, a door of its own: what it writes is HQ's, under this operation.
+START = Titled("hq.start", "Asked for what HQ reads as it starts")
+
+
 def start_due_at_start() -> tuple[str, ...]:
     """Start the host's own work due as HQ starts serving, each on a job of its
     own, and ask for what a new image reads (``request_boot_reads``); the
@@ -443,7 +460,7 @@ def start_due_at_start() -> tuple[str, ...]:
     again."""
 
     started = []
-    with connections_of_its_own():
+    with connections_of_its_own(), bindings.audit_operation(operation=START, principal=_scheduler()):
         for work in host_work():
             try:
                 if work.due_at_start is not None and work.due_at_start() and start_for_host(work.name):
@@ -457,16 +474,24 @@ def start_due_at_start() -> tuple[str, ...]:
     return tuple(started)
 
 
-def due(now: datetime | None = None) -> tuple[OutboundWork, ...]:
-    """The declared work whose cadence has come round: never done, or last
-    done well longer ago than its ``every``, and not being done now."""
+def start_due() -> datetime | None:
+    """Start each piece of declared work whose cadence has come round, the
+    host's and the extensions', on a job of its own, and say when the next
+    comes due with time alone: None when none can, as when each is being done
+    and its end is the write that asks again (``runner.due_at``)."""
 
-    now = now or timezone.now()
-    return tuple(
-        work
-        for work in declared_work().values()
-        if work.every is not None and is_due(work.name, work.every, now=now, subject="")
-    )
+    waiting = []
+    for work in declared_work().values():
+        if work.every is None or (at := due_at(work.name, work.every)) is None:
+            continue
+        if at > timezone.now():
+            waiting.append(at)
+        else:
+            try:
+                _start(work)
+            except Exception:  # one piece that cannot start leaves the rest to start
+                logger.exception("outbound_work.not_started name=%s", work.name)
+    return min(waiting, default=None)
 
 
 def last_job(name: str, subject: str = "") -> Any:

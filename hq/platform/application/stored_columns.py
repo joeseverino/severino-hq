@@ -180,7 +180,7 @@ def _columns(node: Any) -> set[str]:
     if isinstance(node, tuple | list):
         return set().union(*map(_columns, node))
     if isinstance(node, F):
-        return {node.name.split(LOOKUP_SEP)[0]}
+        return {node.name.split(LOOKUP_SEP)[0]}  # type: ignore[attr-defined]  # django-stubs leaves out F.name
     if isinstance(node, BaseExpression):
         return set().union(*map(_columns, node.get_source_expressions()))
     return set()
@@ -285,7 +285,7 @@ def _column_rules(column: Any, *, empty: bool) -> tuple[Any, ...]:
         rules.append(NonEmpty())
     # An integer column's own range is the database's, never a rule a client
     # works within, so only the bounds its declaration names hold.
-    bounding = column._validators if isinstance(column, IntegerField) else column.validators
+    bounding = column._validators if isinstance(column, IntegerField) else column.validators  # type: ignore[attr-defined]  # private, left out of django-stubs
     lows = [rule.limit_value for rule in bounding if isinstance(rule, MinValueValidator)]
     highs = [rule.limit_value for rule in bounding if isinstance(rule, MaxValueValidator)]
     rules += [Field(ge=max(lows))] if lows else []

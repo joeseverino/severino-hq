@@ -46,6 +46,7 @@ func TestExecuteRefusesWritesThatNoManagingConnectionApproves(t *testing.T) {
 		{"managing connection", supplied(managing(adguard)), declared, nil, true, nil},
 		{"undeclared kind fails closed", supplied(managing(adguard)), runtime.ControllerRegistry{}, nil, true, ErrUndeclared},
 		{"undeclared kind still plans", supplied(adguard), runtime.ControllerRegistry{}, nil, false, nil},
+		{"kind acting on the controller's machine needs no connection", supplied(), runtime.ControllerRegistry{ControllerMachine: []runtime.ResourceKind{dispatchKind}}, nil, true, nil},
 		// A named connection of another provider is refused, whatever it manages.
 		{"named connection of another provider", supplied(managing(adguard), edge), declared, Object{"connection_ref": "edge"}, true, ErrForeignConnection},
 		{"named connection nobody supplied", supplied(managing(adguard)), declared, Object{"connection_ref": "nowhere"}, true, ErrForeignConnection},
@@ -128,7 +129,7 @@ func TestUnconnectedKindSaysConnectedFalseOnTheWire(t *testing.T) {
 		t.Fatal("an unconnected kind was read")
 		return nil, nil
 	}
-	found, err := controller.Inventory(t.Context(), nil, nil, nil)
+	found, err := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestUnconnectedKindSaysConnectedFalseOnTheWire(t *testing.T) {
 	}
 	read := inventoryController("beta.thing")
 	read.readers["beta.thing"] = func(context.Context) ([]any, error) { return []any{}, nil }
-	found, _ = read.Inventory(t.Context(), nil, nil, nil)
+	found, _ = read.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})
 	if data, _ := json.Marshal(found["beta.thing"]); strings.Contains(string(data), "connected") {
 		t.Fatalf("a read kind carries connected: %s", data)
 	}
@@ -161,7 +162,7 @@ func TestReadFailuresBecomeReportFields(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			controller := inventoryController("alpha.thing")
 			controller.readers["alpha.thing"] = func(context.Context) ([]any, error) { return nil, c.err }
-			found, _ := controller.Inventory(t.Context(), nil, nil, nil)
+			found, _ := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})
 			report := found["alpha.thing"]
 			if report.OK || report.Refusal != c.refusal || report.Error != c.text || !utf8.ValidString(report.Error) {
 				t.Fatalf("%+v", report)
@@ -196,7 +197,7 @@ func TestInventoryReadsProviderGroupsConcurrentlyWithoutRacing(t *testing.T) {
 		}
 	}
 	snap, done := controller.BeginSnapshot(t.Context())
-	found, err := controller.Inventory(snap, nil, nil, nil)
+	found, err := controller.Inventory(snap, runtime.SweepRead{EveryKind: true})
 	done()
 	if err != nil || len(found) != len(kinds) {
 		t.Fatalf("%v %d", err, len(found))
@@ -217,7 +218,7 @@ func TestOnlyReadsTheKindsAsked(t *testing.T) {
 	for _, kind := range []string{"alpha.one", "beta.one"} {
 		controller.readers[kind] = func(context.Context) ([]any, error) { return []any{kind}, nil }
 	}
-	found, _ := controller.Inventory(t.Context(), []runtime.ResourceKind{"beta.one"}, nil, nil)
+	found, _ := controller.Inventory(t.Context(), runtime.SweepRead{Kinds: []runtime.ResourceKind{"beta.one"}})
 	if _, read := found["alpha.one"]; read || len(found) != 1 {
 		t.Fatalf("%+v", found)
 	}
@@ -234,7 +235,7 @@ func TestACarriedKindIsNotRead(t *testing.T) {
 			return []any{kind}, nil
 		}
 	}
-	found, _ := controller.Inventory(t.Context(), nil, []runtime.ResourceKind{"beta.one"}, nil)
+	found, _ := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true, CarryKinds: []runtime.ResourceKind{"beta.one"}})
 	if called["beta.one"] || !found["beta.one"].Carried || !called["alpha.one"] || found["alpha.one"].Carried {
 		t.Fatalf("%+v, readers called %v", found, called)
 	}
@@ -248,7 +249,7 @@ func TestAnUndeclaredKindIsRefusedAShell(t *testing.T) {
 		_, err := controller.commands().SSH(ctx, "beta", "status", nil)
 		return []any{}, err
 	}
-	found, _ := controller.Inventory(t.Context(), nil, nil, nil)
+	found, _ := controller.Inventory(t.Context(), runtime.SweepRead{EveryKind: true})
 	if report := found["beta.api"]; report.OK || !strings.Contains(report.Error, ErrNoShell.Error()) {
 		t.Fatalf("an undeclared kind reached a shell: %+v", report)
 	}

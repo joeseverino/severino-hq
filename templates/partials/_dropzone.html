@@ -4,19 +4,23 @@ Dropzone: a file field that also accepts a drop.
   {% include "partials/_dropzone.html" with field=form.files title="Drop exports here"
      hint="CSV or JSON · several at once" %}
 
-The real <input type="file"> covers the zone, so clicking anywhere opens the
-picker and a browser drop lands on the input natively. JavaScript only adds the
-drag highlight and the list of chosen files: with it unavailable the field
-still selects, validates, and submits. The hint and the errors carry the ids
-the input's aria-describedby names.
+The real <input type="file"> covers the zone, so pressing anywhere opens the
+picker and a browser drop lands on the input natively. A file the field
+already holds (its link, and the box that clears it) stands over the input,
+so each answers its own press (forms.css). The title is the input's label.
+JavaScript only adds the drag highlight and the list of chosen files: with it
+unavailable the field still selects, validates, and submits. The hint and the
+errors carry the ids the input's aria-describedby names. The file it holds is
+named in a line of words ("Currently: <file>"), so the zone reads as words
+(`.prose`).
 {% endcomment %}
 <div class="field{% if field.errors %} has-errors tone-serious{% endif %}">
-  <label class="dropzone" data-dropzone>
+  <div class="dropzone prose" data-dropzone>
     {{ field }}
-    <span class="dropzone-title">{{ title|default:field.label }}</span>
-    <span class="dropzone-hint"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ hint|default:field.help_text }}</span>
+    <label class="dropzone-title"{% if field.id_for_label %} for="{{ field.id_for_label }}"{% endif %}>{{ title|default:field.label }}</label>
+    {% with said=hint|default:field.help_text %}{% if said %}<span class="dropzone-hint"{% if field.auto_id %} id="{{ field.auto_id }}_helptext"{% endif %}>{{ said }}</span>{% endif %}{% endwith %}
     <ul class="dropzone-files" data-dropzone-files hidden></ul>
     <template data-dropzone-file><li></li></template>
-  </label>
+  </div>
   {{ field.errors }}
 </div>

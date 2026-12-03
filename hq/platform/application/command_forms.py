@@ -12,7 +12,7 @@ from .command_fields import ACCEPTS, MAX_BYTES, among_now, for_agents, is_upload
 from .command_targets import CommandTargetOption
 from .contracts import Effect
 from .describe import meanings
-from .forms import ListField, ReadAt, UploadField
+from .forms import ListField, ReadAt, UploadField, mark
 from .integration_specs import IDEMPOTENCY_FIELD, capability_schema, command_schema
 from .json_schemas import LOCAL, fields as whole_fields, labeled_choices
 from .labels import field_label
@@ -501,8 +501,7 @@ def command_form_class(
                 else "I understand this stops or deletes something."
             )
         )
-        # Read by templates/django/forms/field.html, which draws it as the callout closing the form.
-        controls["__confirm_effect"].confirms = True
+        mark(controls["__confirm_effect"], confirms=True)
     return type(
         f"{schema.get('title', 'Capability')}WebForm",
         (CapabilityCommandForm,),

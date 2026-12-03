@@ -366,7 +366,9 @@ def button(
             label, offer, classes=classes, title=title, disabled=disabled, pressed=pressed, hit=hit, context=context
         )
     words = _button_words(label, icon, count, arrow, unseen="glyph" in look.split())
-    named = {"class": classes, "title": title} | {key.replace("_", "-"): val for key, val in attributes.items()}
+    named = {"class": classes, "title": title, "data-hit": hit} | {
+        key.replace("_", "-"): val for key, val in attributes.items()
+    }
     if (disabled and not submit) or current:
         state = {"role": "button", "aria-disabled": "true", "tabindex": "0"} if disabled else {"aria-current": "page"}
         return format_html("<span{}>{}</span>", html_attributes(named | state), words)
@@ -455,15 +457,7 @@ def as_ask(action):
     follows it: a row's Refresh, standing as the read it asks for does."""
 
     values = asdict(action) if is_dataclass(action) else action
-    url = values["url"]
-    return Ask(
-        values["label"],
-        url,
-        standing=asks.read_now_standing(url),
-        follows="estate",
-        title=values.get("reason", ""),
-        compact=True,
-    )
+    return asks.read_ask(values["label"], values["url"], title=values.get("reason", ""), compact=True)
 
 
 def words(
@@ -534,11 +528,15 @@ def live_region(
     name: Annotated[str, Describe("The read set it is drawn from (`derived_inputs`)."), Reads(_read_set)],
     drawn: Annotated[Any, Describe("Whether it follows that set now.")] = True,
     at: Annotated[str | None, Describe("Its own address; the page's own when empty.")] = None,
+    until: Annotated[
+        int | None, Describe("Seconds until it reads otherwise with no change to hear, when the page asks again.")
+    ] = None,
 ):
     """The hooks of a part of a page drawn from a read set (its Part's rules)."""
 
     fetched = {} if at is None else {"data-fragment": at or True}
-    return html_attributes({"data-fragment-live": name if drawn else "", **fetched})
+    due = str(until) if drawn and until is not None else ""
+    return html_attributes({"data-fragment-live": name if drawn else "", "data-fragment-until": due, **fetched})
 
 
 def ask_button(
@@ -645,6 +643,8 @@ slotted(
         rules="""
         The one writer of `data-fragment-live`, through `page_parts.html_attributes` as a part's
         `data_fragment_live` is; its set is one `derived_inputs` declares (`hand_drawn`'s live-region shape).
+        `until` writes `data-fragment-until`, the seconds until the region reads otherwise with no change
+        to hear, when the page asks for it again (an ask's `Standing.left`).
         """,
         function=live_region,
         example=Example('<div{% live_region "estate" at="" %}>An example line.</div>'),

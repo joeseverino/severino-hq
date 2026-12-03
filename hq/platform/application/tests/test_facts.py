@@ -6,8 +6,8 @@ from unittest import mock
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.observations import ObservationRecord, ObservationSpec, registry
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 def store(kind, *records, reachable=True, error="", age=timedelta(0)):

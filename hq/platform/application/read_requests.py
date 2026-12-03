@@ -16,13 +16,18 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderConnection, ProviderInventory, ReadRequest
+from hq.domains.control_plane.models import ProviderConnection, ReadRequest
 from hq.domains.control_plane.observations.contract import read_together
 lazy from hq.platform.core.attribution import continuing
+lazy from hq.platform.core.audit import say_on_delete
 
-lazy from .cadence import every_sweep
+lazy from . import entity_links
+lazy from .cadence import every_sweep, swept
 lazy from .connections.credential_sight import fed_kinds
-lazy from .projection import iso, read_once
+lazy from .facts import kinds_tried
+lazy from .projection import read_once
+lazy from .references import Kind
+lazy from .sweep_verdict import SweepStep, step_tried
 
 
 def read_request_lifetime() -> timedelta:
@@ -48,14 +53,15 @@ class ForcedRead:
     def label(self) -> str:
         return " ".join(filter(None, (self.connection_ref or self.kind or "every connection", self.subject)))
 
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "connection_ref": self.connection_ref,
-            "kind": self.kind,
-            "subject": self.subject,
-            "requested_at": iso(self.requested_at),
-            "kinds": list(self.kinds) if self.kinds is not None else None,
-        }
+    @property
+    def reads(self) -> entity_links.EntityLink:
+        """What it reads: its connection's page, its kind, or every connection."""
+
+        if self.connection_ref:
+            return entity_links.entity_link(Kind.CONNECTION, self.connection_ref)
+        if self.kind:
+            return entity_links.EntityLink(label=entity_links.kind_label(self.kind), kind=self.kind, title=self.kind)
+        return entity_links.EntityLink(label="Every connection")
 
 
 def connection_providers(connection_ref: str) -> tuple[str, ...]:
@@ -74,39 +80,44 @@ def connection_providers(connection_ref: str) -> tuple[str, ...]:
 
 def forced_kinds(connection_ref: str, kind: str) -> tuple[str, ...] | None:
     """The kinds a read of one connection or one kind forces, with every kind
-    read in the same pass as one (``read_together``); None is every kind."""
+    read in the same pass as one (``read_together``); None is every kind.
+    Only a kind the sweep reads (``swept``): one no pass reads forces none,
+    so its ask is answered at once rather than by a pass that never comes."""
 
     if kind:
-        return tuple(sorted(read_together((kind,))))
-    if connection_ref:
-        return tuple(
-            dict.fromkeys(found for provider in connection_providers(connection_ref) for found in fed_kinds(provider))
-        )
-    return None
+        found: Iterable[str] = sorted(read_together((kind,)))
+    elif connection_ref:
+        found = (each for provider in connection_providers(connection_ref) for each in fed_kinds(provider))
+    else:
+        return None
+    return tuple(dict.fromkeys(each for each in found if swept(each)))
 
 
 @dataclass(frozen=True, slots=True)
 class ReadMoments:
-    """When each kind was last read, answered or not, and each connection last
-    probed: the moments every answer to a read is judged by."""
+    """When each kind was last read, answered or not, each connection last
+    probed, and a pass last probed them all: the moments every answer to a
+    read is judged by."""
 
     read: Mapping[str, datetime]
     probed: Mapping[str, datetime]
+    # When a pass was last told to probe the connections, which answers an
+    # ask of one whether the probe reached it, failed, or no longer finds it.
+    probing: datetime | None = None
 
     @classmethod
     def now(cls) -> ReadMoments:
-        found = ProviderInventory.objects.values_list("kind", "read_at")
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))
-        return cls(dict(found), probed)
+        return cls(kinds_tried(), probed, step_tried(SweepStep.CONNECTIONS))
 
     def answered(self, asked: datetime, kinds: tuple[str, ...] | None, connection_ref: str = "") -> bool:
         """Whether a read of ``kinds`` (None: every kind a sweep reads), and
         of ``connection_ref`` where one is named, asked at ``asked`` was
         answered: each read after it, never only stored after it."""
 
-        if connection_ref and self.probed.get(connection_ref, asked) <= asked:
+        if connection_ref and max(self.probed.get(connection_ref, asked), self.probing or asked) <= asked:
             return False
         if kinds is None:
             swept_at = [at for kind, at in self.read.items() if every_sweep(kind)]
@@ -124,17 +135,11 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
     """Read requests not yet answered and not yet expired, oldest first: of
     ``asked`` where a caller holds every request already, else of all."""
 
-    since = timezone.now() - read_request_lifetime()
     if asked is None:
+        since = timezone.now() - read_request_lifetime()
         # Read once for every caller a page draws, each container's plan among them.
         asked = read_once("read_requests.pending", lambda: tuple(ReadRequest.objects.filter(requested_at__gte=since)))
-    requests = sorted(
-        (request for request in asked if request.requested_at >= since), key=lambda request: request.requested_at
-    )
-    if not requests:
-        return ()
-    moments = ReadMoments.now()
-    reads = (
+    return unanswered(
         ForcedRead(
             request.connection_ref,
             request.kind,
@@ -143,9 +148,19 @@ def forced_reads(asked: Iterable[ReadRequest] | None = None) -> tuple[ForcedRead
             request.traceparent,
             request.subject,
         )
-        for request in requests
+        for request in asked
     )
-    return tuple(read for read in reads if not moments.answered(read.requested_at, read.kinds, read.connection_ref))
+
+
+def unanswered(reads: Iterable[ForcedRead]) -> tuple[ForcedRead, ...]:
+    """Of ``reads``, those not yet answered and not yet expired, oldest first."""
+
+    since = timezone.now() - read_request_lifetime()
+    pending = sorted((read for read in reads if read.requested_at >= since), key=lambda read: read.requested_at)
+    if not pending:
+        return ()
+    moments = ReadMoments.now()
+    return tuple(read for read in pending if not moments.answered(read.requested_at, read.kinds, read.connection_ref))
 
 
 def askers(kinds: Iterable[str]) -> dict[str, str]:
@@ -168,7 +183,7 @@ def settle_read_requests() -> int:
     settled = [request for request in every if (request.connection_ref, request.kind, request.subject) not in pending]
     for request in settled:
         named = " ".join(filter(None, (request.connection_ref or request.kind or "every connection", request.subject)))
-        request.audit_gone = f"Read of {named} answered"
+        say_on_delete(request, f"Read of {named} answered")
         with continuing(request.traceparent):
             request.delete()
     return len(settled)

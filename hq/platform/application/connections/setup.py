@@ -18,6 +18,7 @@ from hq.domains.control_plane.provider_spec import ConnectionShape, Setting
 
 lazy from ..entity_links import web_url
 lazy from ..page_reads import need
+lazy from ..ui import ended
 lazy from .credential_sight import credential_sight
 
 # 1Password's own names for the built-in fields a setting can come from.
@@ -145,7 +146,8 @@ def _field(setting: Setting) -> ItemField:
         return ItemField(name, "", f"The item's own {name} field.{optional}", setting.secret)
     if setting.url is not None:
         return ItemField("website", "", f"The item's website: the service's address.{optional}", setting.secret)
-    return ItemField(setting.label, "", f"A field labeled {setting.label}.{optional}", setting.secret)
+    holds = setting.holds or ended(f"A field labeled {setting.label}")
+    return ItemField(setting.label, "", f"{holds}{optional}", setting.secret)
 
 
 REFERENCE_HEADER = """# Connections

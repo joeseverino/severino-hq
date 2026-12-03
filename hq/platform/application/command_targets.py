@@ -46,9 +46,11 @@ def item_name(item: dict[str, Any]) -> str:
 
 def _option(item: dict[str, Any], value: str, resource: str, key: str) -> CommandTargetOption:
     kind = item.get("kind")
-    # A choice addressed by its kind (a type of reading) is a type, under none.
+    label = named_record(resource, value) or item_name(item) or value
+    # A choice addressed by its kind (a type of reading) is a type, under
+    # none, and so is one whose name already says its type (a connection).
     group = kind_label(kind) if isinstance(kind, str) and kind.strip() and key != "kind" else ""
-    return CommandTargetOption(value, named_record(resource, value) or item_name(item) or value, group)
+    return CommandTargetOption(value, label, "" if group.casefold() in label.casefold() else group)
 
 
 def _told_apart(listed: list[tuple[CommandTargetOption, str]]) -> list[CommandTargetOption]:

@@ -11,11 +11,11 @@ gone by with none newer.
 from dataclasses import dataclass
 from datetime import datetime
 
-from hq.domains.control_plane.observations.r2 import BACKUP_KIND
+from hq.domains.control_plane.observations.r2 import BACKUP_KIND, R2BackupRecord
 
 from .. import unit_timers
 from ..freshness import missed
-from ..moments import Span, moment, when
+from ..moments import Span, when
 from ..projection import read_once
 from ..tone import Tone
 from ..ui import counted
@@ -24,7 +24,7 @@ from .steps import Do
 lazy from ..connections.rows import connection_rows
 lazy from ..derivations import passed
 lazy from ..entity_links import entity_link
-lazy from ..facts import stored_snapshots
+lazy from ..facts import loaded, stored_snapshot
 lazy from .unit import unit_causes, unit_machine
 
 RULE = "offsite-backup-late"
@@ -79,20 +79,20 @@ def off_site_copies() -> tuple[OffSiteCopy, ...]:
 
 
 def _copies() -> tuple[OffSiteCopy, ...]:
-    snapshot = next(iter(stored_snapshots().get(BACKUP_KIND, ())), None)
-    records = {str(record.get("connection_ref", "")): record for record in (snapshot.records if snapshot else ())}
+    snapshot = stored_snapshot(BACKUP_KIND)
+    records = {record.connection_ref: record for record in loaded(snapshot, R2BackupRecord)}
     found: dict[str, OffSiteCopy] = {}
     for row in connection_rows():
         if row.provider != PROVIDER or row.connection_ref in found:
             continue
-        record = records.get(row.connection_ref, {})
+        record = records.get(row.connection_ref)
         found[row.connection_ref] = OffSiteCopy(
             connection_ref=row.connection_ref,
             set_up_at=row.created_at,
             manages=row.manages,
-            key=str(record.get("key", "")),
-            uploaded_at=moment(record.get("uploaded_at")),
-            copies=int(record.get("copies", 0) or 0),
+            key=record.key if record else "",
+            uploaded_at=record.uploaded_at if record else None,
+            copies=record.copies if record else 0,
             read_at=snapshot.observed_at if snapshot else None,
             answered=snapshot is not None and snapshot.connected and snapshot.reachable,
         )

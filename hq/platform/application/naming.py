@@ -8,10 +8,12 @@ declares what it would do with each fact; this is the half that queries.
 """
 
 from functools import partial
+from typing import Any
 
 from hq.domains.control_plane.names import certificate_covers, normalized_hostname
-from hq.domains.control_plane.provider_spec import NameContext
+from hq.domains.control_plane.provider_spec import NameContext, ProviderSpec
 from hq.domains.control_plane.providers import PROVIDERS, read_spec
+lazy from hq.domains.control_plane.models import ManagedResource
 
 from .infrastructure import (
     declared_machines,
@@ -73,7 +75,7 @@ def _reported_zones() -> tuple[tuple[str, ...], bool]:
     return read_once("naming.reported_zones", _load_reported_zones)
 
 
-def _enabled_resolved() -> tuple[tuple[object, object, object], ...]:
+def _enabled_resolved() -> tuple[tuple[ManagedResource, ProviderSpec, dict[str, Any] | Exception], ...]:
     """Every enabled resource with a provider, its spec resolved once.
 
     `(resource, provider, spec)`, where spec is the exception resolving raised

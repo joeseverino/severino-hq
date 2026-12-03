@@ -294,11 +294,10 @@ def _coordinated(host: Path, top: Path, mine: list[_Package], api: int) -> _Coor
     if common and Path(common).parent.resolve() != top.resolve():
         return None
     known = branches(top)
-    # The default is among them, so a tree nearest it, or pushed under a name the repository lacks,
-    # composes the set as named, as CI composes the default's.
-    default = default_branch(top)
-    lands = landing(host, {*known, default})
-    if lands is None or lands.branch == default or lands.branch not in known:
+    # A tree landing on the default, or on a name the repository lacks, composes the set as named, as CI
+    # composes the default's.
+    lands = landing(host, known)
+    if lands is None or lands.branch == default_branch(top) or lands.branch not in known:
         return None
     branch = lands.branch
     relative = [package.root.relative_to(top).as_posix() for package in mine]
@@ -456,10 +455,49 @@ def at_commit(commit: str, environ: Mapping[str, str] = os.environ) -> Pick:
         return Pick((), (), str(said))
 
 
+# How long a composing step waits on a checkout's fetch before it reads the upstream as last fetched.
+FETCH_SECONDS = 5
+
+
+def behind(checkout: Path) -> str | None:
+    """What a composing step says when ``checkout`` stands behind its upstream, with the command that brings
+    it up, or None where it is current or tracks nothing. The upstream is fetched first, bounded, and never
+    merged: the checkout is its owner's, and an extension that merged on GitHub is otherwise unseen here."""
+
+    if not (upstream := git(checkout, "rev-parse", "--abbrev-ref", "@{upstream}")):
+        return None
+    try:
+        fetched = (
+            subprocess.run(
+                ["git", "-C", str(checkout), "fetch", "--quiet"],
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+                capture_output=True,
+                timeout=FETCH_SECONDS,
+                check=False,
+            ).returncode
+            == 0
+        )
+    except subprocess.TimeoutExpired:
+        fetched = False
+    count = int(git(checkout, "rev-list", "--count", "HEAD..@{upstream}") or 0)
+    if not count:
+        return None
+    when = "" if fetched else ", as last fetched (the fetch did not finish)"
+    return (
+        f"{repository(checkout)} stands {count} behind {upstream}{when}, so what merged there since is not composed:"
+        f" git -C '{checkout}' pull --ff-only brings it up."
+    )
+
+
 def shell() -> None:
     """For tools/lib/extension-set.sh: the pick for the tree in argv[1] as four lines, its sources, its
-    plugins, what it says and the commit of each repository it composes."""
+    plugins, what it says and the commit of each repository it composes. Each checkout named that stands
+    behind its upstream is said first on stderr, once a run, as the pick's own line is."""
 
+    if not os.environ.get("HQ_EXTENSIONS_SAID"):
+        tops = dict.fromkeys(package.top for source in _named(os.environ)[1] if (package := _package(source)))
+        for said in filter(None, map(behind, tops)):
+            print(said, file=sys.stderr)
     picked = for_tree(Path(sys.argv[1]).resolve())
     print(":".join(picked.sources), ",".join(picked.plugins), picked.said, "; ".join(picked.commits), sep="\n")
 

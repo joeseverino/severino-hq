@@ -6,7 +6,6 @@ from django import template
 from django.utils.safestring import mark_safe
 
 from hq.platform.application.page_parts import html_attributes
-from hq.platform.application.tone import tone_of
 from hq.platform.core.part_examples import sequence, tags
 from hq.platform.core.template_parts import Option, Part, slotted
 from hq.platform.core.templatetags.facts_tags import FACT
@@ -110,8 +109,8 @@ slotted(
         name="steps",
         rules="""
         A list of short steps (`{% steps %}`) is laid out in rows of as many columns as fit, up to four, so
-        no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says; `tone` colors the
-        icon (a numbered step's number) by how a check stands, `done` draws a finished step quiet, and `title` is its tooltip. Steps
+        no column stands empty beside a long step. Each step is `{% step icon=... %}`: its icon, then what it says, and `done`
+        draws a finished step quiet. A check's result is a `{% check_rung %}`, never a step. Steps
         done in order are `{% steps numbered=True %}`: wider columns, as many as fit up to three, so a short run fills a wide frame; each step's number stands where its icon would be, on its title's baseline, so
         its steps take no icon. A step an operator takes on their own machine (a `ByHand`) or in words (a
         `Do`), each with its notes, is `partials/_operator_step.html` given `step`: HQ offers it and never
@@ -129,11 +128,11 @@ slotted(
         as it is drawn. A part an event told HQ of since its record was read says who told it, until the
         next read replaces it.
         """,
-        example='{% steps %}{% step icon="check-circle" tone="good" %}Example check holds.{% endstep %}{% endsteps %}',
+        example='{% steps %}{% step icon="card" %}Register an example client.{% endstep %}{% endsteps %}',
         classes=("is-numbered", "is-sequence", "step-list"),
         partial="partials/_steps.html",
         pieces=("partials/_operator_step.html",),
-        about="A list of short steps or checks, each a `{% step %}`, in as many columns as fit.",
+        about="A list of short steps, each a `{% step %}`, in as many columns as fit.",
         options={
             "numbered": Option(about="Steps done in order: one column, each its number in place of its icon."),
             "of": Option(about="A `sequences.Sequence`, drawn whole, each step numbered with its parts."),
@@ -150,12 +149,10 @@ slotted(
         classes=("is-done",),
         draws=(FACT,),
         partial="partials/_step.html",
-        about="One step or check of a `{% steps %}` list: its icon, or its number, then what it says.",
+        about="One step of a `{% steps %}` list: its icon, or its number, then what it says.",
         options={
             "icon": Option(reads=drawn, about="The icon before what it says."),
-            "tone": Option(reads=tone_of, about="How the step stands, the color of its icon."),
             "done": Option(about="A finished step, drawn quiet."),
-            "title": Option(about="Its tooltip."),
         },
     ),
 )

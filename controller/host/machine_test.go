@@ -36,8 +36,10 @@ type fakeHost struct {
 	failSays string
 	active   []string
 	running  string
-	out      bytes.Buffer
-	machine  *Machine
+	// source is the source label of the image HQ runs.
+	source  string
+	out     bytes.Buffer
+	machine *Machine
 	// boot is what starting the web unit does to the host, as an image's
 	// entrypoint would.
 	boot func()
@@ -107,8 +109,8 @@ func (f *fakeHost) program(ctx context.Context, name string, args ...string) *ex
 		return answer(f.sudoRules, 0)
 	case strings.HasPrefix(call, "docker run") && strings.Contains(call, "ANSIBLE_STDOUT_CALLBACK=ansible.posix.json"):
 		return answer(`{"plays": [], "stats": {}}`, 0)
-	case strings.HasPrefix(call, "docker inspect --format {{.Config.Image}}"):
-		return answer(f.running+"\n", 0)
+	case strings.HasPrefix(call, "docker inspect --format {{println .Config.Image}}"):
+		return answer(f.running+"\n"+f.source, 0)
 	case strings.HasPrefix(call, "docker inspect --format {{.Image}}"):
 		return answer(imageID+"\n", 0)
 	case strings.HasPrefix(call, "docker create"):
@@ -212,7 +214,8 @@ func newFakeHost(t *testing.T) *fakeHost {
 	f.ship("severino-hq-secrets.service.d/10-root-owned-exec.conf", "[Service]\n")
 	f.ship("severino-hq-secrets.timer", "[Timer]\nOnBootSec=30s\n")
 	f.ship("severino-hq-controller.service", "[Service]\nExecStart=/bin/true\n")
-	f.ship("severino-hq-controller.path", "[Path]\nPathExists=/run/severino-hq/controller-doorbell\nUnit=severino-hq-controller.service\n")
+	f.ship("severino-hq-ring@.path", "[Path]\nPathExists=/run/severino-hq/%i-doorbell\nUnit=severino-hq-%i.service\n")
+	f.ship("paths.target.d/severino-hq-ring.conf", "[Unit]\nWants=severino-hq-ring@controller.path\n")
 	f.ship("severino-hq-connect.conf.example", "[Service]\n")
 	if err := os.MkdirAll(filepath.Join(lib, "deploy", "tmpfiles"), 0o755); err != nil {
 		t.Fatal(err)
@@ -331,8 +334,9 @@ func TestShippedIsWhatSystemdReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"severino-hq-controller.path",
+		"paths.target.d/severino-hq-ring.conf",
 		"severino-hq-controller.service",
+		"severino-hq-ring@.path",
 		"severino-hq-secrets.service",
 		"severino-hq-secrets.service.d/10-root-owned-exec.conf",
 		"severino-hq-secrets.timer",

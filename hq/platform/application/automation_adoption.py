@@ -32,6 +32,7 @@ from pydantic import (
 from hq.domains.control_plane.models import AdoptedCatalog, ManagedResource, SourceProposal
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
+lazy from hq.platform.core.audit import say_on_delete
 
 from . import automation_sources
 from .answer_fields import CallMessage
@@ -829,7 +830,7 @@ def derive_records(*, principal: Principal) -> None:
                 current_key=key if current else None,
             )
     for record in ManagedResource.objects.filter(kind=OPERATION_KIND, operations=None).exclude(key__in=named):
-        record.audit_gone = f"Forgot {record.key}: no longer adopted"
+        say_on_delete(record, f"Forgot {record.key}: no longer adopted")
         record.delete()
 
 

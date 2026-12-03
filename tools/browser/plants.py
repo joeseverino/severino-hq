@@ -6,7 +6,20 @@ from typing import override
 from tools.browser.gate import BrowserGate
 from tools.browser.probes import Plant
 from tools.browser.reading import probe, taken
-from tools.browser.survey import CHECKS, examples, findings_of
+from tools.browser.survey import CHECKS, examples, findings_of, geometry_probes
+
+# Two lines drawn over each other in the page, and two in a popover its button
+# shows over them: what the page holds beneath a popover is the page's.
+_OVER_AND_BENEATH = "/".join(("popover", "over-and-beneath"))
+_LINE = '<p style="position: fixed; top: {}; left: 40px; margin: 0">example {}</p>'
+_A_POPOVER_OVER_A_CLASH = (
+    _LINE.format("300px", "clashed")
+    + _LINE.format("300px", "under")
+    + '<button popovertarget="example-popover">Example</button><div id="example-popover" popover>'
+    + _LINE.format("400px", "first")
+    + _LINE.format("400px", "second")
+    + "</div>"
+)
 
 
 def unmatched(finds, found):
@@ -45,7 +58,10 @@ class CheckExampleTests(BrowserGate):
     @classmethod
     @override
     def render(cls):
-        return {page: probe(example.markup, **example.values) for page, (_check, example, _probe) in examples().items()}
+        drawn = {
+            page: probe(example.markup, **example.values) for page, (_check, example, _probe) in examples().items()
+        }
+        return drawn | {_OVER_AND_BENEATH: probe(_A_POPOVER_OVER_A_CLASH)}
 
     def test_every_check_finds_its_plants_and_passes_its_clear(self):
         """A plant is found as it says, each finding once and nothing more;
@@ -76,3 +92,15 @@ class CheckExampleTests(BrowserGate):
                         self.fail(
                             f"{check} on {page}: {json.dumps({'not found': missing, 'found beside': more}, indent=1)}"
                         )
+
+    def test_a_shown_popover_is_judged_by_what_it_adds(self):
+        """A popover is charged with the lines it draws over each other, and
+        never with what already overlaps in the page beneath it."""
+
+        self.start(java_script_enabled=True)
+        self.open(_OVER_AND_BENEATH, 1360)
+        probes = {"overlapping text": geometry_probes()["overlapping text"]}
+        found = self.added_by_each_popover(lambda: self.checked(probes))
+        shown = "overlapping text, with #example-popover shown"
+        self.assertEqual(list(found), [shown])
+        self.assertEqual(unmatched(('"example first"',), found[shown]), ([], []))

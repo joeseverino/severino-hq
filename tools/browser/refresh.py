@@ -183,7 +183,7 @@ class PressedRefreshBrowserTests(ExampleEstateGate):
         pressing.click()
 
     def test_pressing_a_heads_ask_moves_nothing_and_draws_the_reading_in_place(self):
-        pages = _head_asks(self.navigation, self.pages)
+        pages = _head_asks(self.estate, self.pages)
         self.assertGreater(len(pages), 1, "the estate drew almost no head with an ask")
         for path in pages:
             for width in LANDS_AT:

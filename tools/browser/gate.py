@@ -42,6 +42,7 @@ from tools.browser.probes.palette import (
     losses,
     lost_fills,
 )
+from tools.browser.probes.rows import MOVED_BY_OPENING
 from tools.browser.probes.settle import (
     DEAF_WHILE_PROBED,
     FONTS_READY,
@@ -57,7 +58,7 @@ from tools.browser.reading import _in_one_trip, taken
 from tools.browser.shots import shoot_page
 from tools.browser.survey import (
     CHECKS,
-    drawn_by,
+    finding,
     findings_of,
     geometry_probes,
     palette_probes,
@@ -72,7 +73,7 @@ lazy from hq.platform.core.tests.browser import catalog
 if TYPE_CHECKING:
     from playwright.sync_api import Browser, BrowserContext, Playwright
 from tools.browser.policy import _LIFTED_SHEETS, lifted, named_by_every_page, policy, policy_reports
-from tools.browser.popovers import HIDE_POPOVER, POPOVER_KINDS, SHOW_POPOVER
+from tools.browser.popovers import ShowsPopovers
 from tools.browser.watched import _HOLDS_THE_TEST, _Watched, failure_name, pickles_beside
 
 # How long a test waits on the page for anything it asks: an action, a
@@ -254,7 +255,7 @@ def findings_in(said, check):
     return None
 
 
-class BrowserGate(SimpleTestCase):
+class BrowserGate(ShowsPopovers, SimpleTestCase):
     """A browser over pages rendered once, every request answered locally.
 
     A subclass says what it renders (``render``); the browser then asks only
@@ -636,11 +637,11 @@ class BrowserGate(SimpleTestCase):
         place = f"{browser_engine()} on {MACHINE} {type(self).__name__}: {self.where_found(params)}"
         again = self.rerun(params, found)
         findings = [
-            verdicts.Finding(check, said, place, *drawn_by(check, said), self.id(), again)
+            finding(check, said, place, self.id(), again)
             for check, lines in found.items()
             for said in (line if isinstance(line, str) else json.dumps(line, sort_keys=True) for line in lines)
         ]
-        new = {verdicts.signature(finding.check, finding.said) for finding in findings} - self.shot
+        new = {verdicts.signature(each.check, each.said) for each in findings} - self.shot
         self.shot |= new
         return findings, bool(new)
 
@@ -822,7 +823,7 @@ class BrowserGate(SimpleTestCase):
                     for check, (returned, value, ms) in zip(probes, outcomes, strict=False):
                         self.spent(CHECK_COSTS, check, ms / 1000, f"{self.where()} {where}")
                         take(check, findings_of(check, returned, value), where)
-                take("opening rows moves", moved, f"at {width}px")
+                take(MOVED_BY_OPENING, moved, f"at {width}px")
 
         folds = self.page.evaluate_handle(PRESS, self.css(SELECTORS["row_fold"]))
         if self.page.evaluate("(pressed) => pressed.length", folds):
@@ -933,37 +934,3 @@ class BrowserGate(SimpleTestCase):
                 self.spent(CHECK_COSTS, check, seconds, where)
             found[check] = findings_of(check, returned, value, drawn, path)
         return found
-
-    @contextmanager
-    def popover_shown(self, place):
-        """The popover at ``place`` shown as a reader shows it
-        (``SHOW_POPOVER``) for as long as the block runs: what names it in a
-        finding and in a shot, and whether it hangs from an anchor; None for
-        one no reader can show."""
-
-        shown = self.page.evaluate(SHOW_POPOVER, place)
-        try:
-            yield shown
-        finally:
-            if shown is not None:
-                self.page.evaluate(HIDE_POPOVER, place)
-
-    def each_popover_kind(self, *, anchored=False):
-        """Each kind of popover on the page shown on its own in turn, as a
-        reader shows one: what names it in a finding and in a shot, and how
-        many more of its kind it stands for. Shown all at once they would lie
-        over one another, which no reader sees, and where each lands would
-        hang on which drew last. ``anchored``, only those hung from an anchor
-        in the page (a menu's panel, a filter's choices): a centered one, a
-        modal, covers the page by design and is held by the dialog checks."""
-
-        kinds = self.page.evaluate(POPOVER_KINDS)
-        judged = set()
-        for place, kind in enumerate(kinds):
-            if kind in judged:
-                continue
-            with self.popover_shown(place) as shown:
-                if shown is None or (anchored and not shown[2]):
-                    continue
-                judged.add(kind)
-                yield tuple(shown[:2]), kinds.count(kind) - 1

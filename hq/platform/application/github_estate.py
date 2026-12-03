@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.contract import ReadingPart, stored_records
+from hq.domains.control_plane.observations.contract import ReadingPart
 from hq.domains.control_plane.observations.github import (
     CODE_SCANNING,
     DEPENDABOT,
@@ -54,7 +54,7 @@ from .tone import Phrase, Severity, Tone
 from .ui import counted
 from .workflow_contracts import ActionLink
 lazy from .app_updates import app_updates
-lazy from .facts import snapshots_of
+lazy from .facts import loaded, snapshots_of
 lazy from .images import GHCR, ImageRef
 
 # An admission artifact that lapses stops the composition admitting its
@@ -603,8 +603,8 @@ def _by_repository[R: WorkflowRunRecord | PullRequestRecord](kind: str, shape: t
 
     found: dict[str, list[R]] = {}
     for snapshot in snapshots_of(kind):
-        for record in stored_records(kind, snapshot.records):
-            if isinstance(record, shape) and record.repository:
+        for record in loaded(snapshot, shape):
+            if record.repository:
                 found.setdefault(record.repository, []).append(record)
     return found
 
@@ -622,8 +622,8 @@ def _load() -> dict[str, Repository]:
         for item in snapshot.refused_parts:
             if isinstance(item, Mapping):
                 refused_by_repo.setdefault(str(item.get("scope", "")), []).append(str(item.get("part", "")))
-        for record in stored_records(REPOSITORY_KIND, snapshot.records):
-            if isinstance(record, RepositoryRecord) and record.repository:
+        for record in loaded(snapshot, RepositoryRecord):
+            if record.repository:
                 name = record.repository
                 # A record carried across sweeps holds what it held when it
                 # was read, so its age is that read's, never the sweep's.

@@ -1,12 +1,14 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,8 +72,10 @@ type Controller struct {
 	// LookPath finds a host program to lend the container.
 	LookPath func(name string) (string, error)
 	Now      func() time.Time
-	// Stdout and Stderr receive the controller's own output.
+	// Stdout and Stderr receive the controller's own output, and Log the line
+	// each pass ends with (passLine).
 	Stdout, Stderr io.Writer
+	Log            *slog.Logger
 }
 
 // Pass is what one launch asks of the controller.
@@ -93,6 +97,10 @@ const (
 	// connections only the events one (eventsReads).
 	Listen
 )
+
+func (p Pass) String() string {
+	return [...]string{Plan: "plan", Apply: "apply", Glance: "glance", Listen: "listen"}[p]
+}
 
 // partial is whether the pass is given less than a controller pass: no
 // certificate state, unit socket, host reading or way to hand work to root.
@@ -129,13 +137,19 @@ func glanceReads(connection connections.Connection) bool {
 }
 
 // Run launches one pass.
-func (c *Controller) Run(ctx context.Context, pass Pass) error {
+func (c *Controller) Run(ctx context.Context, pass Pass) (err error) {
+	line := c.passLine(pass)
+	defer func() { line.end(err) }()
 	if err := c.Connections(); err != nil {
 		return err
 	}
-	if pass == Apply && !c.due(ctx) {
-		fmt.Fprintln(c.Stdout, "Nothing is due, so no pass runs.")
-		return nil
+	if pass == Apply {
+		due := c.due(ctx, line)
+		line.took("due")
+		if !due {
+			line.message = "Nothing is due, so no pass runs."
+			return nil
+		}
 	}
 	if !pass.partial() {
 		if err := c.prepareACME(); err != nil {
@@ -151,19 +165,22 @@ func (c *Controller) Run(ctx context.Context, pass Pass) error {
 		return err
 	}
 	defer os.RemoveAll(run)
+	line.took("prepare")
 
 	lent, err := c.copySecrets(ctx, run, pass)
 	if err != nil {
 		return err
 	}
+	line.took("secrets")
 	if pass == Listen && lent == 0 {
-		fmt.Fprintln(c.Stdout, "No events connection is configured, so there is no socket to hold.")
+		line.message = "No events connection is configured, so there is no socket to hold."
 		return nil
 	}
 	image, source, err := c.image(ctx)
 	if err != nil {
 		return err
 	}
+	line.took("image")
 	own := c.beginRun()
 	defer own.end()
 	role := map[Pass]string{Glance: "glance", Listen: "listener"}[pass]
@@ -263,27 +280,75 @@ func (c *Controller) Run(ctx context.Context, pass Pass) error {
 	// A stop is passed on to the container (docker run's signal proxy), which
 	// a killed client would leave running.
 	command.Cancel = func() error { return command.Process.Signal(syscall.SIGTERM) }
+	line.took("readings")
 	err = command.Run()
+	line.took("container")
 	if !pass.partial() {
 		// A pass that failed after minting still leaves tokens worth running.
 		c.takeHandoffs(run)
+		line.took("handoffs")
 	}
 	return err
 }
 
 // due is whether an applying pass has anything to do: a grant's token to
-// mint, or what HQ says is due (`hq-controller pass-due`). A pass runs when
-// HQ cannot say, so a missed answer never strands work.
-func (c *Controller) due(ctx context.Context) bool {
-	if slices.ContainsFunc(c.Grants, func(grant Grant) bool { return grant.Due(c.Now()) }) {
+// mint, or what HQ says is due (`hq-controller pass-due`), and line's reason
+// says which. A pass runs when HQ cannot say, so a missed answer never
+// strands work.
+func (c *Controller) due(ctx context.Context, line *passLine) bool {
+	if i := slices.IndexFunc(c.Grants, func(grant Grant) bool { return grant.Due(c.Now()) }); i >= 0 {
+		line.reason = "The " + c.Grants[i].Name + " grant's token is due."
 		return true
 	}
 	var answer runtime.PassDue
-	if err := c.askHQ(ctx, &answer, "pass-due"); err != nil || !answer.OK {
-		fmt.Fprintf(c.Stderr, "HQ did not say whether a pass is due, so one runs: %v\n", err)
+	err := c.askHQ(ctx, &answer, "pass-due")
+	if err == nil && !answer.OK {
+		err = errors.New("HQ answered not ok")
+	}
+	if err != nil {
+		line.reason = "HQ did not say whether a pass is due: " + err.Error()
 		return true
 	}
+	line.reason = answer.Reason
 	return answer.Due
+}
+
+// passLine is the one line a pass ends with: why it ran and what each phase
+// took, so a pass's cost and cause are read from the journal. The
+// container's own phases are in the line it prints (runtime.PassPhases).
+type passLine struct {
+	log             *slog.Logger
+	now             func() time.Time
+	start, last     time.Time
+	pass            Pass
+	message, reason string
+	phases          []any
+}
+
+func (c *Controller) passLine(pass Pass) *passLine {
+	now := c.Now()
+	return &passLine{log: cmp.Or(c.Log, slog.Default()), now: c.Now, start: now, last: now, pass: pass,
+		message: "The controller pass ended."}
+}
+
+// took records the phase that ends now.
+func (p *passLine) took(phase string) {
+	now := p.now()
+	p.phases = append(p.phases, slog.Duration(phase, now.Sub(p.last)))
+	p.last = now
+}
+
+func (p *passLine) end(err error) {
+	attrs := []any{slog.String("event", "host.controller.pass"), slog.String("pass", p.pass.String())}
+	if p.reason != "" {
+		attrs = append(attrs, slog.String("reason", p.reason))
+	}
+	attrs = append(attrs, p.phases...)
+	attrs = append(attrs, slog.Duration("took", p.now().Sub(p.start)))
+	if err != nil {
+		attrs = append(attrs, slog.Any("error", err))
+	}
+	p.log.Info(p.message, attrs...)
 }
 
 // unitSocket lends the pass the unit socket's directory, the only way it
@@ -440,18 +505,20 @@ var repository = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9_.-]+/[A-Za
 // image is what HQ runs, and the repository its OCI source label names,
 // blank when it names none: delivery then has nothing to follow.
 func (c *Controller) image(ctx context.Context) (string, string, error) {
-	out, err := c.Command(ctx, "docker", "inspect", "--format", "{{.Config.Image}}", hostcore.Container).Output()
+	// A container's labels hold its image's, save one its run set (moby's
+	// daemon/commit.go merge), so the container answers both at once.
+	out, err := c.Command(ctx, "docker", "inspect", "--format",
+		`{{println .Config.Image}}{{index .Config.Labels "org.opencontainers.image.source"}}`, hostcore.Container).Output()
 	if err != nil {
 		return "", "", errors.New("could not resolve the image HQ runs")
 	}
-	image, err := Pinned(strings.TrimSpace(string(out)))
+	reference, label, _ := strings.Cut(string(out), "\n")
+	image, err := Pinned(strings.TrimSpace(reference))
 	if err != nil {
 		return "", "", err
 	}
-	label, _ := c.Command(ctx, "docker", "inspect", "--format",
-		`{{index .Config.Labels "org.opencontainers.image.source"}}`, image).Output()
 	source := ""
-	if found := repository.FindStringSubmatch(strings.TrimSpace(string(label))); found != nil {
+	if found := repository.FindStringSubmatch(strings.TrimSpace(label)); found != nil {
 		source = found[1]
 	}
 	return image, source, nil

@@ -1,7 +1,7 @@
 """Probes of how words are marked: a cut with its ellipsis, a bold the font
 has, a fill that ends between words, and small print under what it notes."""
 
-from tools.browser.probes import Check
+from tools.browser.probes import Check, Role
 from tools.browser.probes.describe import DESCRIBE, PAINTED_PART, TEXT_SHOWN
 
 # A line cut with an ellipsis says it was cut, but only where the ellipsis is
@@ -145,16 +145,19 @@ NOTES_APART = (
 # The survey checks these probes answer (`probes/__init__.py`).
 CHECKS = {
     "cut with no ellipsis": Check(
-        CUT_WITH_NO_ELLIPSIS, reader_sees="a value cut off mid-word with no mark that it goes on"
+        CUT_WITH_NO_ELLIPSIS, role=Role.GATE, reader_sees="a value cut off mid-word with no mark that it goes on"
     ),
     "faked weights": Check(
-        FAKED_WEIGHTS, reader_sees="words in a bold their font lacks, smeared thicker by the browser"
+        FAKED_WEIGHTS, role=Role.REPORT, reader_sees="words in a bold their font lacks, smeared thicker by the browser"
     ),
     "words across a fill": Check(
         WORDS_ACROSS_A_FILL,
+        role=Role.REPORT,
         reader_sees="a word half on a bar drawn behind it and half off, read as a highlight cut short",
     ),
     "notes apart": Check(
-        (NOTES_APART, "small"), reader_sees="small print set to one side of the line it notes, paired with nothing"
+        (NOTES_APART, "small"),
+        role=Role.REPORT,
+        reader_sees="small print set to one side of the line it notes, paired with nothing",
     ),
 }

@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,6 +155,7 @@ func newLaunch(t *testing.T) *launch {
 		LookPath: func(string) (string, error) { return "", errors.New("absent") },
 		Now:      time.Now,
 		Stdout:   io.Discard, Stderr: io.Discard,
+		Log: slog.New(slog.DiscardHandler),
 	}
 	return l
 }
@@ -211,6 +212,53 @@ func TestAnIdlePassStartsNoContainer(t *testing.T) {
 			l.run(t, Apply)
 			if started := l.args != nil; started != c.starts {
 				t.Errorf("the pass's container started: %v, want %v", started, c.starts)
+			}
+		})
+	}
+}
+
+// Each pass ends with one line saying why it ran and what each phase took, so
+// its cost and cause are read from the journal; the container is given the
+// repository the image HQ runs names as its source.
+func TestAPassEndsWithOneLineOfItsCauseAndPhases(t *testing.T) {
+	cases := []struct {
+		name, answer, reason string
+		phases               []string
+	}{
+		{"due", `{"ok":true,"due":true,"reason":"Work is queued."}`, `reason="Work is queued."`,
+			[]string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"}},
+		{"idle", `{"ok":true,"due":false,"reason":""}`, "", []string{"due", "took"}},
+		{"unanswered", "", `reason="HQ did not say whether a pass is due: `,
+			[]string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLaunch(t)
+			l.passDue = c.answer
+			l.controller.Grants = nil
+			l.f.source = "https://github.com/example/app"
+			var out bytes.Buffer
+			l.controller.Log = slog.New(slog.NewTextHandler(&out, nil))
+			l.run(t, Apply)
+			lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+			if len(lines) != 1 {
+				t.Fatalf("the pass wrote %d lines: %q", len(lines), out.String())
+			}
+			line := lines[0]
+			t.Log(line)
+			if !strings.Contains(line, "event=host.controller.pass") || !strings.Contains(line, "pass=apply") {
+				t.Errorf("the line does not name the pass: %s", line)
+			}
+			if c.reason != "" && !strings.Contains(line, c.reason) || c.reason == "" && strings.Contains(line, "reason=") {
+				t.Errorf("the line's reason is not %q: %s", c.reason, line)
+			}
+			for _, phase := range []string{"due", "prepare", "secrets", "image", "readings", "container", "handoffs", "took"} {
+				if got, want := regexp.MustCompile(` `+phase+`=\d`).MatchString(line), slices.Contains(c.phases, phase); got != want {
+					t.Errorf("the line holds %s: %v, want %v: %s", phase, got, want, line)
+				}
+			}
+			if l.args != nil && !slices.Contains(l.envs(), "SEVERINO_HQ_SOURCE_REPOSITORY=example/app") {
+				t.Errorf("the container is not given the image's source: %v", l.envs())
 			}
 		})
 	}
@@ -549,16 +597,16 @@ func TestHostRootsAndTheOpCLIAreLent(t *testing.T) {
 
 func TestReportedIsEveryUnitWithAStateOfItsOwn(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "a-.service.d"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "paths.target.d"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"a.service":                   "",
-		"job@.service":                "",
-		"a.timer":                     "[Timer]\nUnit=job@one.service\n",
-		"b.timer":                     "[Timer]\nUnit=other@one.service\n",
-		"a.path":                      "[Path]\nUnit=a.service\n",
-		"a-.service.d/10-failed.conf": "[Unit]\nOnFailure=job@two.service  job@.service job@$(id).service a.service\n",
+		"a.service":                    "",
+		"job@.service":                 "",
+		"a.timer":                      "[Timer]\nUnit=job@one.service\n",
+		"b.timer":                      "[Timer]\nUnit=other@one.service\n",
+		"a.path":                       "[Path]\nUnit=a.service\n",
+		"paths.target.d/10-wants.conf": "[Unit]\nWants=job@two.service  job@.service job@$(id).service a.service\n",
 	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
@@ -776,7 +824,7 @@ func TestAListenerWithNoEventsConnectionStartsNothing(t *testing.T) {
 // connections it is given.
 func TestNoPassHoldsTheAutomationWorkersKey(t *testing.T) {
 	for _, pass := range []Pass{Plan, Apply, Glance, Listen} {
-		t.Run(fmt.Sprint(pass), func(t *testing.T) {
+		t.Run(pass.String(), func(t *testing.T) {
 			l := newLaunch(t)
 			glanceDocument(t, l)
 			withRunnerConnection(t, l.controller.SecretDir)
@@ -859,7 +907,7 @@ func withRunnerConnection(t *testing.T, secrets string) {
 // hand root work.
 func TestAPartialPassIsGivenNothingElseOfTheControllers(t *testing.T) {
 	for _, pass := range []Pass{Glance, Listen} {
-		t.Run(fmt.Sprint(pass), func(t *testing.T) {
+		t.Run(pass.String(), func(t *testing.T) {
 			l := newLaunch(t)
 			glanceDocument(t, l)
 			for _, dir := range []string{filepath.Dir(l.controller.UnitSocket), l.controller.CertStore} {

@@ -3,8 +3,6 @@ production request is answered on, and where receipt files are written."""
 
 import tempfile
 from contextlib import ExitStack, contextmanager
-from datetime import timedelta
-from itertools import count
 from pathlib import Path
 from unittest import mock
 
@@ -12,7 +10,6 @@ from django.test import override_settings
 from django.utils import timezone
 
 from hq.domains.receipts.models import Receipt
-from hq.platform.application.derivation_testing import following
 
 from . import doors
 from .names import HQ, HQ_REVISION, HQ_SOURCE, LAN, SSO, container_id
@@ -26,12 +23,9 @@ PEAK = 118 * 1_048_576
 def as_production():
     """The settings and host facts a production request is answered under."""
 
-    # The estate's controller reports to this HQ, so its pages ask for their
-    # readings as production's do (cadence.WorkerStanding.here).
-    heartbeat = Path(tempfile.mkdtemp()) / "controller-heartbeat"
-    heartbeat.touch()
     # Its own cgroup, as its container shows it: the most it held since it started.
-    (heartbeat.parent / "memory.peak").write_text(f"{PEAK}\n")
+    cgroup = Path(tempfile.mkdtemp())
+    (cgroup / "memory.peak").write_text(f"{PEAK}\n")
     with ExitStack() as stack:
         stack.enter_context(
             override_settings(
@@ -43,8 +37,7 @@ def as_production():
                 SESSION_COOKIE_NAME="__Host-sessionid",
                 SECURE_SSL_REDIRECT=True,
                 SECURE_SSL_HOST=HQ,
-                SEVERINO_CONTROLLER_HEARTBEAT=str(heartbeat),
-                SEVERINO_CGROUP_DIR=str(heartbeat.parent),
+                SEVERINO_CGROUP_DIR=str(cgroup),
                 # The commit this build says it is, and where it came from.
                 SEVERINO_HQ_REVISION=HQ_REVISION,
                 SEVERINO_HQ_SOURCE=HQ_SOURCE,
@@ -80,19 +73,9 @@ def sign_in(client, owner):
 
 
 @contextmanager
-def clock_at(at, *, ticking=False):
+def clock_at(at):
     """Django's clock held at ``at``, so a decision the estate dates in the
-    past is written as it was then: its own time and its row's words alike.
+    past is written as it was then: its own time and its row's words alike."""
 
-    ``ticking`` starts it there and moves it a microsecond on at each read,
-    every derivation's clock with it, so a walk's acts keep their order and
-    how long the walk takes never shows in what it writes or reads.
-    """
-
-    if not ticking:
-        with mock.patch.object(timezone, "now", return_value=at):
-            yield
-        return
-    moments = (at + timedelta(microseconds=step) for step in count())
-    with mock.patch.object(timezone, "now", side_effect=lambda: next(moments)), following(timezone.now):
+    with mock.patch.object(timezone, "now", return_value=at):
         yield

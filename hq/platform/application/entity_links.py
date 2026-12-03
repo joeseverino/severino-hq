@@ -247,6 +247,9 @@ def kind_label(kind: str) -> str:
     # A reading only HQ's own work takes is called what that work is.
     if kind not in PROVIDERS and kind not in OBSERVATIONS and (reader := reader_of(kind)):
         return job_names()[reader]
+    # A connection's records are of the kind its provider is, called what its connection is.
+    if kind in CONNECTION_LABELS:
+        return provider_label(kind)
     return registry_label(kind)
 
 
@@ -416,6 +419,12 @@ class Addressed(Protocol):
 
     def get_absolute_url(self) -> str:
         """The address of the record's own page."""
+
+
+def page_of(row: object) -> str:
+    """The address of a record's own page, or "" for a model that declares none, as Django leaves each to."""
+
+    return str(row.get_absolute_url()) if hasattr(row, "get_absolute_url") else ""
 
 
 def record_link(row: Addressed, section: str = "") -> EntityLink:

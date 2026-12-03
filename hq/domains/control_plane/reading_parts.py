@@ -11,7 +11,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from hq.platform.application.describe import Describe, listed
 lazy from hq.platform.application.entity_links import provider_label
@@ -23,8 +23,10 @@ from .provider_adapters.contracts import (
     FAILURES,
     PERMISSION_REFUSAL,
 )
-lazy from .models import ProviderInventory
 lazy from .providers import PROVIDERS
+
+if TYPE_CHECKING:
+    from .provider_inventory import ProviderInventory
 
 # The whole kind on one scope: a zone whose certificate packs are refused
 # while other zones read.

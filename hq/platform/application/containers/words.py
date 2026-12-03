@@ -7,7 +7,7 @@ these from here, so each phrase has one owner.
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst, get_text_list
 
@@ -18,6 +18,9 @@ from ..images import version
 from ..tone import Phrase
 from ..ui import agreed, counted, ended
 lazy from ..upgrades import weigh
+
+if TYPE_CHECKING:
+    from .running import ImageStanding
 
 # Whether a newer version is published, apart from what is known against it,
 # and whether moving to it is worth doing (``ImageStandingWords.held_back``).
@@ -31,7 +34,7 @@ class ImageStandingWords:
     """The reading of a standing's facts; mixed into ``containers.ImageStanding``."""
 
     @property
-    def checkable(self) -> bool:
+    def checkable(self: ImageStanding) -> bool:
         """Whether anything was checked for vulnerabilities: its source's
         advisories, or its packages against OSV. A source named but never
         read has checked nothing."""
@@ -39,13 +42,13 @@ class ImageStandingWords:
         return self.upstream_read_at is not None or bool(self.checked)
 
     @property
-    def awaiting_read(self) -> bool:
+    def awaiting_read(self: ImageStanding) -> bool:
         """Whether its source is known and its advisories are only not read yet."""
 
         return bool(self.source) and not self.checkable
 
     @property
-    def vulnerabilities(self) -> str:
+    def vulnerabilities(self: ImageStanding) -> str:
         """What is known against the version that runs, in a few words."""
 
         if self.advisories:
@@ -61,7 +64,7 @@ class ImageStandingWords:
         return "none serious" if self.findings else "none known"
 
     @property
-    def vulnerabilities_note(self) -> str:
+    def vulnerabilities_note(self: ImageStanding) -> str:
         """The sentence behind ``vulnerabilities``, where it needs one."""
 
         if self.advisories:
@@ -71,6 +74,8 @@ class ImageStandingWords:
             return ended(f"Critical or high. {self.latest} fixes {them}")
         if self.awaiting_read:
             return self.unread or "HQ has not read its source's advisories yet."
+        if not self.checkable and self.built_here:
+            return "Built on its host, with no package list to check."
         if not self.checkable:
             return "The image does not say where its source is, and its publisher provides no package list."
         if self.unfixed and self.fix_unread:
@@ -84,14 +89,14 @@ class ImageStandingWords:
         return self.checked_against
 
     @property
-    def unfixed_said(self) -> str:
+    def unfixed_said(self: ImageStanding) -> str:
         """Why nothing raises what no release fixes, as a reading says it:
         no release carries a fix its packages name, or no fix is published."""
 
         return "no release yet" if self.packaged_fix else "no fix yet"
 
     @property
-    def checked_against(self) -> str:
+    def checked_against(self: ImageStanding) -> str:
         """What was checked for what is known against it, as a reason says it."""
 
         parts = [
@@ -101,7 +106,7 @@ class ImageStandingWords:
         return f"Checked {get_text_list(parts, 'and')}" if parts else ""
 
     @property
-    def _packages_checked(self) -> str:
+    def _packages_checked(self: ImageStanding) -> str:
         """How many packages OSV was asked about, of the ones its publisher
         lists where it asked about fewer, so it agrees with that list."""
 
@@ -110,7 +115,7 @@ class ImageStandingWords:
         return f"{checked} of {counted(listed, 'package')}" if listed > checked else counted(checked, "package")
 
     @property
-    def vulnerabilities_said(self) -> Answer:
+    def vulnerabilities_said(self: ImageStanding) -> Answer:
         """``vulnerabilities`` as a fact says it, over its sentence and the
         first of what is known against it, in its tone."""
 
@@ -122,7 +127,7 @@ class ImageStandingWords:
         )
 
     @property
-    def recommended(self) -> bool:
+    def recommended(self: ImageStanding) -> bool:
         """Whether moving to its newest release is worth doing: it brings no
         known vulnerability of its own and, where the running version has one
         to act on, fixes at least one. Everything that offers the move reads this."""
@@ -130,7 +135,7 @@ class ImageStandingWords:
         return bool(self.newer) and not self.held_back
 
     @property
-    def held_back(self) -> str:
+    def held_back(self: ImageStanding) -> str:
         """Why its newest release is no move to make, "" where it is one or none is published."""
 
         if not self.newer:
@@ -143,7 +148,7 @@ class ImageStandingWords:
         return ""
 
     @property
-    def update_state(self) -> str:
+    def update_state(self: ImageStanding) -> str:
         """Whether a newer version is published and worth moving to, whatever
         is known against this one."""
 
@@ -164,7 +169,7 @@ class ImageStandingWords:
         return UP_TO_DATE if self.newest else UPDATE_UNKNOWN
 
     @property
-    def update(self) -> str:
+    def update(self: ImageStanding) -> str:
         """The update state in a few words."""
 
         if self.built_here:
@@ -177,7 +182,7 @@ class ImageStandingWords:
         return "up to date" if state == UP_TO_DATE else "unknown"
 
     @property
-    def update_note(self) -> str:
+    def update_note(self: ImageStanding) -> str:
         """Why the update state is unknown or its newest release held back,
         or "" when it is known."""
 

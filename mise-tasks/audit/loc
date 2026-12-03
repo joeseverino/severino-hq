@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="The working tree's lines per language and per area (host code, Python and Go tests, templates, CSS, scripts, Go controller, tools) as scc counts them, generated and vendored files (.gitattributes) and what git ignores left out; with --base, each row that moved from that ref to the working tree, and the total; reach for it to state a landing's net lines added or removed; read-only"
+#MISE description="The working tree's lines per language and per area (host code, test support, Python and Go tests, templates, CSS, scripts, Go controller, tools) as scc counts them, generated and vendored files (.gitattributes) and what git ignores left out; with --base, each row that moved from that ref to the working tree, and the total; reach for it to state a landing's net lines added or removed; read-only"
 #MISE hide=true
 #MISE extends="audit"
 #MISE depends=["setup:sandbox aqua:boyter/scc"]
@@ -25,6 +25,7 @@ area_scc() {
         --count-as-pattern 're:(^|/)tests/.*\.py$:Python tests:Python' \
         --count-as-pattern 're:_test\.go$:Go tests:Go' \
         --count-as-pattern 're:^controller/.*\.go$:Go controller:Go' \
+        --count-as-pattern 're:^(hq|hq_sdk)/(.*/)?((example_estate|part_examples)/.*|[a-z_]*testing|bench[a-z_]*|seeds?)\.py$:Test support:Python' \
         --count-as-pattern 're:^(hq|hq_sdk|hq_runner)/.*\.py$:Host code:Python' \
         --count-as-pattern 're:^templates/.*\.html$:Templates:HTML' \
         --count-as-pattern 're:^static/.*\.css$:CSS:CSS' \

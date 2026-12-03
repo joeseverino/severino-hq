@@ -9,8 +9,9 @@ from unittest import mock
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
-from hq.domains.control_plane.models import ManagedResource, ProviderConnection, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource, ProviderConnection
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.api.tests.tokens import ISSUER, RESOURCE, _serving, _token
 from hq.platform.core.testing import READER, declare
 from hq.platform.core.tests.estate_sizes import (

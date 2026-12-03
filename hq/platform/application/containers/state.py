@@ -29,6 +29,9 @@ class ContainerState(Toned):
     DEAD = "dead", Tone.SERIOUS
     # A record that names no state Docker has.
     UNKNOWN = "unknown", Tone.SERIOUS
+    # One its machine's listing left out while it listed none there
+    # (``emptied``): what it last was is unknown since.
+    UNLISTED = "not listed", Tone.SERIOUS
 
     @classmethod
     def read(cls, word: str) -> ContainerState:
@@ -48,21 +51,30 @@ class ContainerCount:
 
     running: int
     total: int
+    # Those its machine's last listing left out (``ContainerState.UNLISTED``),
+    # neither running nor stopped as far as HQ knows.
+    unlisted: int = 0
 
     @classmethod
     def of(cls, states: Iterable[ContainerState]) -> ContainerCount:
         found = list(states)
-        return cls(running=sum(1 for state in found if state.running), total=len(found))
+        return cls(
+            running=sum(1 for state in found if state.running),
+            total=len(found),
+            unlisted=sum(1 for state in found if state is ContainerState.UNLISTED),
+        )
 
     @property
     def stopped(self) -> int:
-        return self.total - self.running
+        return self.total - self.running - self.unlisted
 
     @property
     def said(self) -> str:
         """The count as every page says it (``_container_count.html``)."""
 
-        return f"{self.running} of {measured(self.total, 'running')}"
+        listed = f"{self.running} of {measured(self.total - self.unlisted, 'running')}"
+        unlisted = measured(self.unlisted, "not listed")
+        return unlisted if self.unlisted == self.total else f"{listed}, {unlisted}" if self.unlisted else listed
 
 
 class HealthCheck(Toned):

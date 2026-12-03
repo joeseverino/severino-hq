@@ -58,8 +58,10 @@ _KEY_REFUSED = "Permission denied ("
 # connect to (``sshconnect.c``) or the login whose key it refused
 # (``sshconnect2.c``), held to the run's own logins.
 _DELEGATED = "_ansible_delegated_vars"
+# A login starts a word: tried at every position of a long message without
+# that, the search is quadratic in the message's length.
 _SSH_NAMED = re.compile(
-    r"connect to host (?P<host>\S+) port (?P<port>\d+):|(?P<user>[^\s@]+)@(?P<at>\S+): Permission denied \("
+    r"connect to host (?P<host>\S+) port (?P<port>\d+):|(?<!\S)(?P<user>[^\s@]+)@(?P<at>\S+): Permission denied \("
 )
 
 # The action of Ansible's own check of a role's arguments, which it runs

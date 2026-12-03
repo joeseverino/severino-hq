@@ -2,7 +2,7 @@
 ending each way, and a run working and one waiting now.
 
 Each is carried out through the paths a real one takes. The repository is
-synthetic, three ``example.*`` procedures with a default for every input, so a
+synthetic, three ``homelab.*`` procedures with a default for every input, so a
 seed can ask for a run knowing only its id.
 """
 
@@ -59,11 +59,11 @@ from hq.platform.core.models import UpstreamReading
 
 from . import doors
 from .agents import CLAIMS, ruled
-from .names import LAPTOP_NAME, MACHINE, back, hexed, share
+from .names import EDGE, GITHUB_LOGIN, MACHINE, back, hexed, share
 from .testing import clock_at
 
 # The automation worker, as it names itself when it claims.
-WORKER = "example-automation-worker"
+WORKER = "playbook-worker"
 CLAIMS_RUNS = ((OPERATION_KIND, "run"),)
 CLAIMS_SCANS = ((SOURCE_KIND, "scan"),)
 # The namespace a run's id is drawn from, with its idempotency key.
@@ -71,9 +71,9 @@ _RUNS = uuid5(NAMESPACE_URL, "https://example.com/runs")
 _APPLIES = uuid5(NAMESPACE_URL, "https://example.com/applies")
 _FIXES = uuid5(NAMESPACE_URL, "https://example.com/fixes")
 
-CACHE_FLUSH = "example.cache_flush"
-DISK_REPORT = "example.disk_report"
-PACKAGE_UPGRADE = "example.package_upgrade"
+CACHE_FLUSH = "homelab.cache_flush"
+DISK_REPORT = "homelab.disk_report"
+PACKAGE_UPGRADE = "homelab.package_upgrade"
 # The example repository the host names as its source, and the commit its scan reads.
 SOURCE_REPOSITORY = "example/playbooks"
 REVISION = hexed("playbooks", "revision", length=40)
@@ -102,7 +102,7 @@ PROCEDURES = (
             "timeout_seconds": 300,
             "retry": "observe_first",
             # An author's placeholder, which reads as markup.
-            "recovery": ["The cache refills as it is read; journalctl -u example-cache@<name>.service says why not."],
+            "recovery": ["The cache refills as it is read; journalctl -u cache@<name>.service says why not."],
         },
         title="Empty a cache",
         preconditions=["The cache's service is running on the machine."],
@@ -145,7 +145,7 @@ PROCEDURES = (
         {
             "id": PACKAGE_UPGRADE,
             "effect": "infrastructure_change",
-            "privilege": "example.package_admin",
+            "privilege": "package_admin",
             "timeout_seconds": 1800,
             "retry": "never",
             "recovery": ["Pin the package back to its last version and restart what uses it."],
@@ -185,13 +185,19 @@ def _files(procedures: tuple[dict[str, Any], ...] = PROCEDURES) -> list[dict[str
 
 # The profiles of the worker's logins: the read account's, and each
 # privilege a commit of the example repository names.
-PROFILES = ("read", "example.cache_admin", "example.package_admin")
+PROFILES = ("read", "cache_admin", "package_admin")
 
 
 def _reaches() -> list[dict[str, str]]:
-    """The worker's logins: each machine HQ knows, as each profile."""
+    """The worker's logins: each machine HQ manages, as each profile. A
+    person's own laptop or phone has no runner connection."""
 
-    return [{"machine": machine.name, "profile": profile} for machine in machine_catalog() for profile in PROFILES]
+    return [
+        {"machine": machine.name, "profile": profile}
+        for machine in machine_catalog()
+        if machine.is_server
+        for profile in PROFILES
+    ]
 
 
 def catalog(
@@ -204,7 +210,7 @@ def catalog(
         "repository": SOURCE_REPOSITORY,
         "branch": "main",
         "revision": revision,
-        "verification": {"verified": True, "reason": "valid", "committer": "example-maintainer"},
+        "verification": {"verified": True, "reason": "valid", "committer": GITHUB_LOGIN},
         "procedures": [dict(procedure) for procedure in procedures],
         "files": _files(procedures),
         "unpinned": [{"path": path, "kind": "plugins"} for path in plugins],
@@ -228,7 +234,7 @@ def _moved(procedure: dict[str, Any], *, declared: dict[str, Any] | None = None,
 def _renamed(procedure: dict[str, Any], name: str, **found: Any) -> dict[str, Any]:
     """A new procedure the repository grew from ``procedure``: its files and id named ``name``."""
 
-    declared = {"id": f"example.{name}", **found.pop("declared", {})}
+    declared = {"id": f"homelab.{name}", **found.pop("declared", {})}
     return _moved(
         procedure, declared=declared, sidecar=f"playbooks/{name}.hq.yml", playbook=f"playbooks/{name}.yml", **found
     )
@@ -239,7 +245,7 @@ _FLUSH, _REPORT, _UPGRADE = PROCEDURES
 # procedure that frees space, so adopting it widens what a run may do, and
 # the upgrade leaves the repository; reading a mount's use stays as it is.
 WIDENED = (
-    _moved(_FLUSH, declared={"privilege": "example.cache_admin"}),
+    _moved(_FLUSH, declared={"privilege": "cache_admin"}),
     _REPORT,
     _renamed(
         _REPORT,
@@ -317,21 +323,27 @@ def adopted(person: Principal) -> None:
     """The example repository scanned by its worker, and what it found
     adopted by ``person``."""
 
-    scan = _scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=20))
+    _adopt(_scanned("example-scan", catalog(), "Read the playbooks.", timedelta(days=20)), person)
+
+
+def _adopt(scan: OperationRequest, person: Principal) -> None:
+    """What ``scan`` found, adopted by ``person`` the day it was read."""
+
     with doors.page("command", name="automation.source.adopt"):
         _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
-    # Adopted the day it was read, as the scan was.
     adopted_at = scan.created_at + timedelta(hours=1)
     AdoptedCatalog.objects.filter(proposal_id=scan.result["proposal"]).update(
         created_at=adopted_at, updated_at=adopted_at
     )
     # Each procedure's record was written by that adoption.
-    ManagedResource.objects.filter(kind=OPERATION_KIND).update(created_at=adopted_at, updated_at=adopted_at)
+    ManagedResource.objects.filter(kind=OPERATION_KIND, created_at__gt=adopted_at).update(
+        created_at=adopted_at, updated_at=adopted_at
+    )
     # A seed's transaction has not committed, so this process reads what it adopted now.
     catch_up()
 
 
-APPS_APPLY = "example.apps_apply"
+APPS_APPLY = "homelab.apps_apply"
 APPLY_REVISION = _commit("Apply each app's Compose pins.")
 
 
@@ -368,21 +380,20 @@ def applies_updates(person: Principal, hosts: tuple[str, ...]) -> None:
     applying app updates on ``hosts``, scanned and adopted by ``person``."""
 
     found = catalog((*PROCEDURES, _apply(hosts)), APPLY_REVISION)
-    scan = _scanned("example-scan-apply", found, "Read the playbooks.", timedelta(days=2))
-    with doors.page("command", name="automation.source.adopt"):
-        _ran(ADOPT, {"proposal": scan.result["proposal"]}, principal=person, key=f"example-adopt-{scan.pk}")
-    catch_up()
+    _adopt(_scanned("example-scan-apply", found, "Read the playbooks.", timedelta(days=2)), person)
     with numbered(_APPLIES):
         _applying(person, hosts[0])
 
 
 def _applying(person: Principal, host: str) -> None:
     """The applier's run on ``host``, asked by ``person`` once the estate's
-    working run there ended, which applied its commit; nothing holds the
-    applier after it, so each update it applies is offered its press."""
+    working and waiting runs there ended, which applied its commit; nothing
+    holds the applier after it, so each update it applies is offered its press."""
 
     for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.CLAIMED):
         _reported(DONE)(held.operation)
+    for held in OperationHost.objects.filter(host=host, operation__state=OperationRequest.State.QUEUED):
+        finished(held.operation)
     applier = operation_registry()[APPS_APPLY]
     _asked(
         applier,
@@ -438,7 +449,7 @@ def fixed_from_finding(owner) -> None:
     for working in OperationRequest.objects.filter(state=OperationRequest.State.CLAIMED, input__hosts=[MACHINE]):
         _outlived(working)
     found = f"finding:filesystem-nearly-full:machine:{MACHINE}"
-    cleanup = operation_registry()["example.disk_cleanup"]
+    cleanup = operation_registry()["homelab.disk_cleanup"]
     with numbered(_FIXES):
         _asked(cleanup, MACHINE, person, timedelta(hours=1), _reported(DONE), approver=person, finding=found)
 
@@ -479,10 +490,10 @@ def unattended() -> None:
 
 
 # The id the agent's runs are found by, as an investigation's would be.
-CORRELATION = "example-investigation-7"
+CORRELATION = "incident-7"
 # Where the run that waits acts, and where the read last ran, which a
-# person can run it on again: the laptop, since a phone runs no playbook.
-WAITING_ON = READ_ON = LAPTOP_NAME
+# person can run it on again: the edge, the other machine HQ manages.
+WAITING_ON = READ_ON = EDGE
 # How long the working run's worker holds it from the moment the estate is
 # built: as long as anyone browses it, so the run reads as working throughout.
 WORKING_LEASE = timedelta(hours=8)
@@ -552,12 +563,12 @@ UNREACHABLE = Ended(
 )
 KEY_REFUSED = Ended(
     Ending.KEY_REFUSED,
-    message="example-cache-admin",
+    message="cache-admin",
     events=(
         (
             "Read what the cache holds",
             "refused",
-            "Task failed: Failed to connect to the host via ssh: example-cache-admin@192.0.2.20: Permission denied (publickey).",
+            "Task failed: Failed to connect to the host via ssh: cache-admin@192.0.2.20: Permission denied (publickey).",
         ),
     ),
 )
@@ -636,12 +647,12 @@ ENDS_WELL = {CACHE_FLUSH: DONE, DISK_REPORT: REPORTED, PACKAGE_UPGRADE: UPGRADED
 
 
 def procedures() -> list[OperationManifest]:
-    """The ``example.*`` procedures adopted, each one a seed can ask for with no inputs, by id."""
+    """The ``homelab.*`` procedures adopted, each one a seed can ask for with no inputs, by id."""
 
     return [
         manifest
         for operation_id, manifest in sorted(operation_registry().items())
-        if operation_id.split(".")[0] == "example"
+        if operation_id.split(".")[0] == "homelab"
         and not any(field.is_required() for field in manifest.input_type.model_fields.values())
     ]
 
@@ -691,10 +702,12 @@ def runs(
     _asked(first, server, person, timedelta(days=1), _reported(PREVIEWED), approver=approver, check=True)
     if others:
         _asked(others[0], read_on, person, timedelta(hours=5), _reported(REPORTED), approver=approver)
-    # Now: one run working on the server, one waiting.
+    # Now: one run working on the server, one waiting. Both are the operator's
+    # own: a run an agent asked for and a person approved stands on its card
+    # until its outcome has been shown, which a saved copy never ends.
     _asked(first, server, person, timedelta(minutes=3), _working(UNDER_WAY), approver=approver)
     if len(others) > 1:
-        _asked(others[1], waiting_on, agent, timedelta(minutes=1), lambda _run: None, approver=approver)
+        _asked(others[1], waiting_on, person, timedelta(minutes=1), lambda _run: None, approver=approver)
     changes = [manifest for manifest in supplied if manifest.effect.changes]
     if changes:
         _held(changes[-1], server, agent, owner)

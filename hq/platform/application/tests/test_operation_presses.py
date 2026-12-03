@@ -8,7 +8,8 @@ from itertools import count
 from django.test import TestCase
 from django.utils import timezone
 
-from hq.domains.control_plane.models import OperationRequest, ProviderInventory
+from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import declare
 
 from .. import cadence

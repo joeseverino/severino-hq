@@ -35,8 +35,10 @@ from .contracts import (
     ConnectionSpec,
 )
 from .lifecycle import WORKING, Lifecycle, connection_standings, probed, standing
-lazy from ..entity_links import link_url
-lazy from .credential_sight import Standing, read_through
+lazy from ..entity_links import entity_link, link_url
+lazy from ..routes import reverse
+lazy from ..url_query import with_query
+lazy from .credential_sight import Sight, Standing, read_through, sight_by_connection, unread
 
 # The family the controller observes on HQ's behalf. It leads every inventory
 # because it is the one the page is about; the gateways beside it are the
@@ -224,11 +226,36 @@ class ConnectionView:
             return ""
         if self.lifecycle == Lifecycle.STALE:
             return last_read(observed)
+        if self.lifecycle == Lifecycle.READ_FAILED:
+            return "; ".join(seen.failure for seen in self.unread)
         if self.lifecycle == Lifecycle.UNREACHABLE:
             return f"Last tried {when(observed)}" if observed else ""
         if self.keyless_use:
             return ""
         return AUTHORITY_LABELS[self.authority]
+
+    @property
+    def unread(self) -> tuple[Sight, ...]:
+        """The readings through it that failed or came back empty, which hold
+        it at ``READ_FAILED``."""
+
+        if self.lifecycle != Lifecycle.READ_FAILED:
+            return ()
+        return unread(sight_by_connection()[0].get(self.instance.connection_ref))
+
+    @property
+    def state_url(self) -> str:
+        """The open problems of the machine a reading listed none on, which
+        name what it left unlisted; "" for any other state."""
+
+        parts = [found.part for seen in self.unread for found in seen.emptied if found.part]
+        return with_query(reverse("action_items"), {"about": entity_link("machine", parts[0]).url}) if parts else ""
+
+    @property
+    def says_fault(self) -> bool:
+        """Whether ``state_line`` is drawn as a fault: a permission missing, or a reading failed."""
+
+        return self.says_missing or self.lifecycle == Lifecycle.READ_FAILED
 
     @property
     def keyless_use(self) -> bool:

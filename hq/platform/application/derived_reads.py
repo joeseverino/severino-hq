@@ -7,9 +7,8 @@ so none can be returned.
 """
 
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from hq.domains.control_plane.models import ProviderInventory
 from hq.domains.control_plane.names import is_hostname, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 
@@ -33,6 +32,7 @@ lazy from .connections.answers import CredentialRecord, TallyPart
 lazy from .connections.credential_sight import credential_sight, standing
 lazy from .entity_links import entity_link, provider_label
 lazy from .estate import estate_reading
+lazy from .facts import stored_snapshot
 lazy from .glance import machine_metrics
 lazy from .hq_self import serving
 lazy from .infrastructure import enabled_resources
@@ -52,6 +52,9 @@ lazy from .tailnet_signers import signer_of
 lazy from .topology import relation_graph
 lazy from .topology_estate import machine_nodes, stood_for
 lazy from .zones import ZONE_KIND, find_zone, told_apart
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 
 def _moment(value: Any) -> str | None:
@@ -387,7 +390,7 @@ def _reading(kind: str, row: ProviderInventory | None) -> ReadingItem:
 
 
 def _rows(kinds) -> dict[str, ProviderInventory]:
-    return {row.kind: row for row in ProviderInventory.objects.filter(kind__in=list(kinds))}
+    return {kind: row for kind in kinds if (row := stored_snapshot(kind)) is not None}
 
 
 def list_readings(*, provider: str | None = None, limit: int = 50) -> dict[str, Any]:

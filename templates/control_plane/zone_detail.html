@@ -20,22 +20,18 @@ four domains behind a click and then need a second one to go anywhere.
 
 {% if not public_dns_enabled %}
   {% notice tone="info" title="Read-only records" %}
-    <p>
-      Public DNS changes are off, so HQ does not change these records. Set
-      <code>SEVERINO_INFRASTRUCTURE_ENABLE_PUBLIC_DNS</code> to allow changes.
-    </p>
+    <p>Public DNS changes are off in HQ's settings.</p>
   {% endnotice %}
 {% endif %}
 
 {% if not domain.declaration %}
   {% notice tone="warning" %}
-    <p>HQ shows its records but will not change them.</p>
     {% if adopt %}
       <p>{% include "partials/_page_action.html" with action=adopt only %}</p>
     {% elif domain.observed_only %}
-      {% muted element="p" %}HQ can read this domain, but the credential it reads with cannot change it.{% endmuted %}
+      {% muted element="p" %}Its credential cannot change it.{% endmuted %}
     {% endif %}
-  {% title %}{{ domain.name }} is not managed{% endnotice %}
+  {% title %}Read-only{% endnotice %}
 {% endif %}
 
 {% comment %}

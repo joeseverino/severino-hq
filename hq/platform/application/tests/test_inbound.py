@@ -54,7 +54,10 @@ class ApplyEventsTests(TestCase):
         from .. import cadence
         from ..inbound import apply_events
 
-        with mock.patch.object(cadence, "_ring", return_value=True), self.captureOnCommitCallbacks(execute=True):
+        with (
+            mock.patch.object(cadence, "_ring", return_value=True) as self.ring,
+            self.captureOnCommitCallbacks(execute=True),
+        ):
             return apply_events(batch)
 
     def test_a_declared_event_is_stored_once_and_makes_its_reading_due(self):
@@ -100,22 +103,61 @@ class ApplyEventsTests(TestCase):
             bridged("inventory", {"portainer.container": {"ok": True, "records": [recreated]}})
         start.assert_called_once_with("registry.refresh")
 
-    def test_a_job_systemd_ended_any_way_makes_the_unit_reading_due(self):
+    def test_a_job_systemd_ended_makes_the_unit_reading_due_unless_it_changes_nothing_held(self):
         """For any unit on the host, HQ's or not, as severino-hq-events.service
         tells of systemd's JobRemoved: the unit's name, and the job's id and
-        when it was heard as the delivery. One that ended done reads the unit
-        HQ may hold failed, so it clears."""
+        when it was heard as the delivery. A job that failed, timed out or was
+        canceled reads the units; one that ended done reads them only where HQ
+        holds its unit failed, which the read clears, and is otherwise stored
+        with nothing asked, so no pass starts."""
 
-        for result in ("done", "failed", "timeout", "canceled"):
+        from hq.domains.control_plane.models import InboundEvent
+
+        from ..inventory_testing import store
+
+        unit = {"load": "loaded", "file_state": "static", "sub": "dead", "read_at": "2026-11-26T11:00:00Z"}
+        store(
+            "host.unit",
+            {**unit, "unit": "example-pull@7ad6909.service", "active": "failed", "result": "exit-code"},
+            {**unit, "unit": "example-reconcile.service", "active": "inactive", "result": "success"},
+        )
+        held = {
+            "example-pull@7ad6909.service": "failed",
+            "example-reconcile.service": "working",
+            "example-new.service": "unread",
+        }
+        for subject, state in held.items():
+            for result in ("done", "failed", "timeout", "canceled"):
+                with self.subTest(unit=state, result=result):
+                    ReadRequest.objects.all().delete()
+
+                    answer = self.apply({"source": "host", "events": [{
+                        "provider": "host", "event": f"unit.job.{result}", "subject": subject,
+                        "delivery_id": f"job-4021-{subject}-{result}", "received_at": "2026-11-26T12:00:00Z",
+                    }]})  # fmt: skip
+
+                    reads = [] if result == "done" and state != "failed" else ["host.unit"]
+                    self.assertEqual((asked(), answer["asked"], answer["applied"]), (reads, reads, 1))
+                    self.assertEqual(InboundEvent.objects.get(event=f"unit.job.{result}", subject=subject).reads, reads)
+                    self.assertEqual(self.ring.called, bool(reads))
+
+    def test_an_own_run_that_went_wrong_is_stored_and_asks_nothing(self):
+        """A job of HQ's own pass or run that failed, timed out or was
+        canceled: the read it would ask rings the controller, so a pass that
+        failed would ask the next."""
+
+        from hq.domains.control_plane.models import InboundEvent
+
+        for result in ("failed", "timeout", "canceled"):
             with self.subTest(result=result):
-                ReadRequest.objects.all().delete()
-
-                self.apply({"source": "host", "events": [{
-                    "provider": "host", "event": f"unit.job.{result}", "subject": "example-pull@7ad6909.service",
-                    "delivery_id": f"job-4021-{result}", "received_at": "2026-11-26T12:00:00Z",
+                answer = self.apply({"source": "host", "events": [{
+                    "provider": "host", "event": f"own_run.{result}", "subject": "severino-hq-controller.service",
+                    "delivery_id": f"job-4033-{result}", "received_at": "2026-11-26T12:00:00Z",
                 }]})  # fmt: skip
 
-                self.assertEqual(asked(), ["host.unit"])
+                self.assertEqual((asked(), answer["asked"], answer["applied"]), ([], [], 1))
+                self.assertTrue(InboundEvent.objects.filter(event=f"own_run.{result}").exists())
+                self.assertFalse(self.ring.called)
 
     def test_a_cloudflare_alert_makes_its_reading_and_the_alert_history_due(self):
         """As the Worker forwards a Cloudflare notification: its alert_type,

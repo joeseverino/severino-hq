@@ -284,7 +284,7 @@ class OutsiderTextTests(TestCase):
     """What a stranger typed reaches HQ through an inventory, and cannot stop it."""
 
     def test_a_contact_submission_holding_a_secret_lands_with_it_struck(self):
-        from hq.domains.control_plane.models import ProviderInventory
+        from hq.domains.control_plane.provider_inventory import ProviderInventory
 
         for shape, secret in SECRETS.items():
             with self.subTest(shape=shape), self.assertLogs("severino.bridge", "WARNING"):

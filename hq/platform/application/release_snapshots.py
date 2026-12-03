@@ -5,15 +5,16 @@ keeps the release itself (``releases``).
 Taken from readings HQ already holds, never from the host: its own
 container's ``portainer.runtime`` record, its machine's ``host.unit``
 records, and the ``host.rehearsal`` record of the image it runs, beside the
-memory peak its own cgroup holds. A repository
-read that shows production's newest release live with no snapshot asks for
-them, once, and the first sweep after which the container's and the units'
-are newer than the release's end, the container has run ``SETTLE``, and the
-rehearsal is the release's or was read since the ask without it, writes the
-snapshot.
+memory peak its own cgroup holds. While production's newest release is
+live with no snapshot, a pass comes due for them once its container has run
+``SETTLE`` (``settles_at``), and the first sweep after which the container's
+and the units' are newer than the release's end, the container has run
+``SETTLE``, and the rehearsal is the release's or was read since that moment
+without it, writes the snapshot.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,7 @@ from hq.domains.control_plane.observations.host import (
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, RUNTIME_KIND
 from hq.platform.core.models import ReleaseSnapshot
 
-from . import deploy_outcomes, readings
+from . import deploy_outcomes
 from .moments import moment
 from .page_measures import bytes_per_row, page_bytes, page_queries
 from .release_measures import (
@@ -58,8 +59,7 @@ from .release_measures import (
 )
 from .titled import Titled
 lazy from . import hq_self
-lazy from .cadence import ask
-lazy from .facts import kept_by, stored_snapshots
+lazy from .facts import kept_by, stored_snapshot
 lazy from .findings.unit import UnitState
 lazy from .hq_context.release_part import release
 
@@ -67,8 +67,9 @@ lazy from .hq_context.release_part import release
 TAKE = Titled("hq.release.snapshot", "Kept what HQ read of a release")
 # The units whose last run a release keeps, each by the word a page names it by.
 TIMED = {CONTROLLER_UNIT: "Controller", GLANCE_UNIT: "Glance", DRIFT_UNIT: "Drift check"}
-# The release whose readings were last asked for, so they are asked once.
-ASKED = "release-snapshot-asked"
+# What a snapshot is taken from, which a pass reads once its release settles
+# (``settles_at``).
+READS = (UNIT_KIND, RUNTIME_KIND, CONTAINER_KIND, REHEARSAL_KIND)
 # The measure a container's memory is, by how the controller counted it
 # (``portainer.MEMORY_BASES``); any other count is its usage whole.
 BASES = {"anon": ANONYMOUS, "usage less inactive file": WORKING_SET}
@@ -125,13 +126,23 @@ def keep(commit: str, taken: KeptRelease) -> ReleaseSnapshot:
     return snapshot
 
 
-def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
-    """Keep production's newest release's readings once HQ holds ones newer
-    than the release, taken once its container ran ``SETTLE``, when it is
-    live, runs here and has none kept; the snapshot kept, or None.
-    ``repository_read`` is whether the sweep that calls this stored the
-    repository's reading: only one asks for the readings."""
+@dataclass(frozen=True, slots=True)
+class _Settling:
+    """Production's newest live release with no snapshot kept, and what HQ
+    holds of the container and the units it is taken from."""
 
+    running: Any
+    since: datetime | None
+    runtime: Mapping[str, Any]
+    units: Any
+    read: datetime | None
+    # Whether the container's and the units' readings are newer than the release.
+    fresh: bool
+    # When HQ's container has run ``SETTLE``; None where it does not run the release.
+    settled_at: datetime | None
+
+
+def _settling() -> _Settling | None:
     container = hq_self.own_container()
     running = release(container)
     production = running.production
@@ -141,37 +152,61 @@ def settle(*, repository_read: bool) -> ReleaseSnapshot | None:
     if ReleaseSnapshot.objects.filter(commit=commit).exists():
         return None
     since = moment(production.get("ended_at")) or moment(production.get("created_at"))
-    units = next(iter(stored_snapshots().get(UNIT_KIND, ())), None)
+    units = stored_snapshot(UNIT_KIND)
     runtime = (container.runtime or {}) if container is not None else {}
     started, read = moment(runtime.get("started_at")), moment(runtime.get("usage_read_at"))
-    read_after = [read, units.observed_at if units is not None else None]
-    fresh = since is not None and all(at is not None and at > since for at in read_after)
+    read_after = (read, units.observed_at if units is not None else None)
+    return _Settling(
+        running=running,
+        since=since,
+        runtime=runtime,
+        units=units,
+        read=read,
+        fresh=since is not None and all(at is not None and at > since for at in read_after),
+        settled_at=started + SETTLE if started is not None and running.runs_deployed else None,
+    )
+
+
+def settles_at() -> datetime | None:
+    """When a pass reads ``READS`` for production's newest live release with
+    no snapshot kept: once its container has run ``SETTLE``, or the release's
+    end while a container read older than the release still names the image
+    before it; None while none waits."""
+
+    settling = _settling()
+    if settling is None:
+        return None
+    return settling.settled_at if settling.fresh else settling.since
+
+
+def settle() -> ReleaseSnapshot | None:
+    """Keep production's newest release's readings once HQ holds ones newer
+    than the release, taken once its container ran ``SETTLE``, when it is
+    live, runs here and has none kept; the snapshot kept, or None."""
+
+    settling = _settling()
+    if settling is None or not settling.fresh or settling.settled_at is None or settling.read is None:
+        return None
     # Every release's figures at one uptime, so two compare like with like.
-    up = read - started if started is not None and read is not None else None
-    asked = readings.stored(ASKED)
-    asked_at = asked.observed_at if asked is not None and asked.value == commit else None
-    if fresh and up is not None and up >= SETTLE and running.runs_deployed:
-        rehearsal = _rehearsal(running.revision, asked_at)
-        if rehearsal is not None:
-            states = [row for row in UnitState.rows(units) if row.unit]
-            record = rehearsal if isinstance(rehearsal, HostRehearsalRecord) else None
-            return keep(
-                commit,
-                KeptRelease(
-                    went_live_at=since,
-                    subject=str(production.get("subject") or ""),
-                    failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
-                    extensions=record.extensions if record else (),
-                    pages_unread=record.reason if record else str(rehearsal),
-                    measurements=(*(rehearsed(record) if record else ()), *_production(runtime, up, states)),
-                ),
-            )
-    # Asked once a release: a container read older than the release still
-    # names the image before it.
-    if repository_read and asked_at is None:
-        ask(reads=(UNIT_KIND, RUNTIME_KIND, CONTAINER_KIND, REHEARSAL_KIND))
-        readings.record(ASKED, commit)
-    return None
+    if settling.read < settling.settled_at:
+        return None
+    rehearsal = _rehearsal(settling.running.revision, settling.settled_at)
+    if rehearsal is None:
+        return None
+    states = [row for row in UnitState.rows(settling.units) if row.unit]
+    record = rehearsal if isinstance(rehearsal, HostRehearsalRecord) else None
+    up = settling.read - settling.settled_at + SETTLE
+    return keep(
+        settling.running.deployed,
+        KeptRelease(
+            went_live_at=settling.since,
+            subject=str(settling.running.production.get("subject") or ""),
+            failed=tuple(sorted(str(state.unit) for state in states if state.failed and not state.foreign)),
+            extensions=record.extensions if record else (),
+            pages_unread=record.reason if record else str(rehearsal),
+            measurements=(*(rehearsed(record) if record else ()), *_production(settling.runtime, up, states)),
+        ),
+    )
 
 
 def own_peak() -> int | None:
@@ -184,16 +219,16 @@ def own_peak() -> int | None:
         return None
 
 
-def _rehearsal(revision: str, asked_at: datetime | None) -> HostRehearsalRecord | str | None:
+def _rehearsal(revision: str, asked_at: datetime) -> HostRehearsalRecord | str | None:
     """The rehearsal's record of the image stamped ``revision``, which a
     release promoted from its pull request stamps with that head rather than
-    the commit deployed; else, once a read asked for at ``asked_at`` came
-    back without it, why its pages were not read; else None, to wait for it."""
+    the commit deployed; else, once a read due at ``asked_at`` came back
+    without it, why its pages were not read; else None, to wait for it."""
 
     if (found := kept_by(REHEARSAL_KIND, "revision", HostRehearsalRecord).get(revision)) is not None:
         return found
-    stored = next(iter(stored_snapshots().get(REHEARSAL_KIND, ())), None)
-    if stored is None or asked_at is None or stored.read_at <= asked_at:
+    stored = stored_snapshot(REHEARSAL_KIND)
+    if stored is None or stored.read_at <= asked_at:
         return None
     return f"rehearsal not read: {stored.error}" if stored.error else "no rehearsal of this release read"
 

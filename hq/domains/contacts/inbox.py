@@ -8,18 +8,22 @@ what it read (``_laid_over``).
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.conf import settings
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import Applied, ManagedResource
 from hq.domains.control_plane.observations.cloudflare import CONTACT_SUBMISSION_KIND
 from hq.domains.control_plane.provider_adapters.cloudflare import CONTACT_INBOX_KIND
 from hq.platform.application.conditions import DEGRADED, holding
 from hq.platform.application.tone import Tally
 lazy from hq.platform.application.entity_links import entity_link
+lazy from hq.platform.application.facts import stored_snapshot
 lazy from hq.platform.application.projection import read_once
 lazy from hq.platform.application.references import Kind
+
+if TYPE_CHECKING:
+    from hq.domains.control_plane.provider_inventory import ProviderInventory
 
 READING = CONTACT_SUBMISSION_KIND
 DECLARATION = CONTACT_INBOX_KIND
@@ -60,7 +64,8 @@ class Inbox:
 
 
 def _stored() -> ProviderInventory | None:
-    return ProviderInventory.objects.filter(kind=READING, connected=True).first()
+    stored = stored_snapshot(READING)
+    return stored if stored is not None and stored.connected else None
 
 
 def declaration() -> ManagedResource | None:
@@ -142,7 +147,7 @@ def _waiting(rows: list[dict[str, Any]], spec: dict[str, Any]) -> int:
 
 
 def _refusal(resource: ManagedResource | None) -> str:
-    if resource is None or resource.generation == resource.observed_generation:
+    if resource is None or resource.applied is not Applied.BEHIND:
         return ""
     return next((str(item.get("message", "")) for item in holding(resource.conditions, DEGRADED)), "")
 

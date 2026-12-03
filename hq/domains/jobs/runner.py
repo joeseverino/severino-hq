@@ -335,32 +335,32 @@ def _end(job: Job, said: str, ended, *, ok: bool = True, **outcome: Any) -> date
     return row.created_at if row is not None else ended
 
 
-# The hourly timer that asks for due work fires a few minutes late or early,
-# so work counts as due this much before its cadence comes round: an hourly
-# piece last done 58 minutes ago is done now, not an hour from now.
-SLACK = timedelta(minutes=10)
+# Work on a cadence whose last attempt failed is tried again this long after
+# that attempt, rather than as soon as it ends.
+RETRY = timedelta(hours=1)
 
 
-def due(kind: str, every: timedelta, *, now: datetime, subject: str | None = None) -> bool:
-    """Whether work of ``kind`` is due: never done, or last done at least
-    ``every`` less ``SLACK`` ago, and not running now. ``subject`` narrows to
-    jobs about that subject."""
+def due_at(kind: str, every: timedelta) -> datetime | None:
+    """When work of ``kind``, about no one subject, next comes due: ``every``
+    after it last succeeded, at once when it never has, ``RETRY`` after an
+    attempt that failed since, and None while it runs."""
 
-    jobs = Job.objects.filter(kind=kind)
-    if subject is not None:
-        jobs = jobs.filter(request__subject=subject)
+    jobs = Job.objects.filter(kind=kind, request__subject="")
     if jobs.filter(state__in=(Job.State.QUEUED, Job.State.RUNNING)).exists():
-        return False
-    last = jobs.filter(state=Job.State.SUCCEEDED).order_by("-finished_at").values_list("finished_at", flat=True).first()
-    return last is None or now - last >= every - SLACK
+        return None
+    ended = jobs.exclude(finished_at=None).order_by("-finished_at")
+    succeeded = ended.filter(state=Job.State.SUCCEEDED).values_list("finished_at", flat=True).first()
+    tried = ended.values_list("finished_at", flat=True).first()
+    at = timezone.now() if succeeded is None else succeeded + every
+    return at if tried is None or tried == succeeded else max(at, tried + RETRY)
 
 
 def reap(kind: str | None = None) -> int:
     """Mark jobs whose process stopped without finishing.
 
     Done before a job of the kind is recorded, which is when a stale one
-    blocks, and by the hourly ``due`` work for the rest; a page shows a stale
-    job as stopped early without writing it (``Job.seen_state``).
+    blocks, and as the rest lapse (``host_work.start_scheduled``); a page
+    shows a stale job as stopped early without writing it (``Job.seen_state``).
     """
     live = Job.objects.filter(LAPSE.q(timezone.now())).select_related("requested_by")
     if kind:

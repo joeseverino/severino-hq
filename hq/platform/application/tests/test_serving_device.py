@@ -5,7 +5,8 @@ from unittest import mock
 from django.test import RequestFactory, TestCase, override_settings
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ManagedResource, ProviderInventory
+from hq.domains.control_plane.models import ManagedResource
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.testing import declare
 from hq.platform.core.tests.forwarding import arrived
 

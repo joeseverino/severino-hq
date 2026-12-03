@@ -14,17 +14,14 @@ from datetime import datetime
 from typing import Any
 
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.models import (
-    ManagedResource,
-    OperationRequest,
-    ProviderConnection,
-    ProviderInventory,
-)
+from hq.domains.control_plane.models import ManagedResource, OperationRequest, ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.domains.control_plane.providers import (
     PROVIDERS,
     STORED_KINDS,
@@ -32,11 +29,12 @@ from hq.domains.control_plane.providers import (
     read_spec,
     record_spec,
     registry_label,
+    reported_asks,
 )
 from hq.domains.control_plane.reading_parts import clean_refused_parts, refused_parts
 from hq.platform.application.labels import field_label
 from hq.platform.core.attribution import continuing
-from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event
+from hq.platform.core.audit import CONNECTION_AUDIT_TYPE, record_event, say_on_delete
 from hq.platform.core.digests import canonical
 from hq.platform.core.models import AuditLog
 lazy from hq.domains.control_plane.bridge_actions import Admitted, admission
@@ -49,7 +47,7 @@ from .ui import counted, ended
 lazy from . import readings
 lazy from .connections.credential_sight import READABLE, standing
 lazy from .entity_links import entity_link, record_name
-lazy from .facts import inventory_records
+lazy from .facts import every_snapshot, inventory_records
 lazy from .payload_words import value_words
 lazy from .projection import iso
 lazy from .references import Kind
@@ -320,6 +318,7 @@ def _record_change(row: ProviderInventory, before: list[Any], after: list[Any], 
         type_label=READING_AUDIT_TYPE,
         message=f"{registry_label(row.kind)} changed: {', '.join(parts)}",
         metadata={"kind": row.kind, "controller_id": controller_id, "new": added, "gone": gone},
+        name=f"{registry_label(row.kind)}, as its provider holds them",
     )
 
 
@@ -474,7 +473,7 @@ def _forget(resource: ManagedResource, why: str) -> bool:
     if operations.filter(state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)).exists():
         return False
     operations.delete()
-    resource.audit_gone = f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}"
+    say_on_delete(resource, f"Forgot {record_name(resource.kind, resource.spec, resource.key)}: {why}")
     resource.delete()
     return True
 
@@ -501,10 +500,11 @@ def read_as(kind: str, replaced: dict[str, Any], current: dict[str, Any]) -> boo
     return found is not None and not _differences(kind, replaced, found)
 
 
-def read_since(kind: str, moment: datetime) -> bool:
-    """Whether a read of ``kind`` answered at or after ``moment``."""
+def reads_since(kind: Any, moment: Any) -> QuerySet[ProviderInventory]:
+    """The read of ``kind`` that answered at or after ``moment``, if one did;
+    either may be an outer reference, for a query over many."""
 
-    return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment).exists()
+    return ProviderInventory.objects.filter(kind=kind, observed_at__gte=moment)
 
 
 def strike_removed(kind: str, spec: dict[str, Any]) -> None:
@@ -542,7 +542,7 @@ def _differences(kind: str, declared: dict[str, Any], found: dict[str, Any]) -> 
     unobservable = PROVIDERS[kind].unobservable_fields
     return tuple(
         (field, value_words(value), value_words(found.get(field, "")))
-        for field, value in declared.items()
+        for field, value in {**declared, **reported_asks(kind)}.items()
         if field in found and field not in unobservable and _text(found.get(field, "")) != _text(value)
     )
 
@@ -859,7 +859,7 @@ def inventory_state() -> tuple[dict[str, Any], ...]:
 
     found = []
     # A kind no connection could read is not a reading of zero.
-    for snapshot in ProviderInventory.objects.filter(connected=True):
+    for snapshot in (row for row in every_snapshot() if row.connected):
         seen = standing(snapshot.kind, snapshot)
         found.append(
             {

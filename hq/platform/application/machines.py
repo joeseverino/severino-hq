@@ -10,7 +10,7 @@ printer and the offline CA, which nothing will ever sweep.
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, TypedDict
 
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.names import normalized_hostname
@@ -35,7 +35,7 @@ lazy from .answers.machine import MachineRecord, MachineRow
 lazy from .connections.lifecycle import WORKING, Lifecycle, connection_standing
 lazy from .connections.rows import connection_rows
 lazy from .entity_links import entity_link
-lazy from .facts import Subject, kept_by, snapshots_of
+lazy from .facts import Subject, emptied_through, kept_by, snapshots_of
 lazy from .infrastructure import enabled_resources
 lazy from .machine_roles import role_context, roles_of
 lazy from .projection import read_once
@@ -334,6 +334,9 @@ def machine(name: str, *, served_at: tuple[str, ...] | None = None) -> Machine |
 
 
 def _containers() -> dict[str, list[Running]]:
+    """Each machine's containers as its last listing found them, and those
+    of a machine it listed none on as last seen (``emptied``), never dropped."""
+
     watchers = container_watchers()
     found: dict[str, list[Running]] = {}
     for snapshot in snapshots_of(CONTAINER_KIND):
@@ -341,6 +344,10 @@ def _containers() -> dict[str, list[Running]]:
             host = str(record.get("host", ""))
             if host:
                 found.setdefault(host, []).append(Running.of(record, snapshot.observed_at, watchers))
+    for part in emptied_through(CONTAINER_KIND, ""):
+        found.setdefault(part.part, []).extend(
+            Running.unlisted(resource.spec, resource.last_observed_at, watchers) for resource in part.resources
+        )
     return found
 
 
@@ -564,7 +571,13 @@ def _held_through(spec: dict[str, Any], provider: Any) -> str:
     return next(iter(refs)) if len(refs) == 1 else ""
 
 
-def container_context(host: str, name: str) -> dict[str, object]:
+class ContainerContext(TypedDict):
+    machine: Machine | None
+    running: Running | None
+    serves: tuple[str, ...]
+
+
+def container_context(host: str, name: str) -> ContainerContext:
     """What else a declared container is tied to, and what it is doing.
 
     The services are the inverse of the runtime claim: a service page resolves

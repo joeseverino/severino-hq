@@ -1,5 +1,6 @@
 """The layout gate over the example estate: every page the navigation reaches,
-and a record's page of each kind it lists.
+a record's page of each kind it lists, and one of each route those lead to
+(`estate_pages.each_route`), the walk dev:look names an estate page from.
 
 ``layout.LayoutBrowserTests`` holds its invariants over the stress
 estate, which is built to break layouts and covers the pages it was built for.
@@ -9,7 +10,8 @@ navigation, as a reader sees it: script on, deferred parts loaded, at a phone,
 a tablet and a laptop, in the light palette and the dark.
 
 Each page is rendered once, opened once per width, and every check runs on
-that one load; a finding names its check, page, width and theme.
+that one load, read as `every_layout_check_holds` reads it (`findings`); a
+finding names its check, page, width and theme.
 """
 
 import re
@@ -43,7 +45,6 @@ lazy from hq.platform.core.example_estate.testing import as_production, sign_in
 # (`SCRIPTED`), as HQ is read in Safari; another engine is a second opinion
 # at a phone and a laptop.
 SECOND_OPINION_AT = (PHONE_SCREEN[0], WIDE)
-THEMES = ("light", "dark")
 # A page the policy refuses a style element on, answered as HQ answers one,
 # opened last: a browser sends a report once it gets to it, so the report this
 # page draws is what the sweep waits for, and it comes after any the pages
@@ -51,7 +52,7 @@ THEMES = ("light", "dark")
 _REFUSED = "/example-refused/"
 _STYLED = '<!doctype html><html><head><meta charset="utf-8"><style>p { color: red }</style></head><body><p>Example</p></body></html>'
 # The checks a shown popover's own boxes and lines are held to: its rows are
-# laid out by the same primitives as the page's, over whatever lies beneath.
+# laid out by the same primitives as the page's.
 _IN_A_POPOVER = ("overlaps", "overlapping text", "touching text")
 
 
@@ -61,12 +62,12 @@ class ExampleEstateGate(BrowserGate):
     classes below, so two workers run them side by side."""
 
     scripted = True
-    navigation: tuple[str, ...]
+    estate: tuple[str, ...]
 
     @classmethod
     @override
     def render(cls):
-        cls.navigation, answers = estate_once()
+        cls.estate, answers = estate_once()
         return answers
 
     @override
@@ -109,7 +110,7 @@ class ExampleEstateGate(BrowserGate):
 
 
 class ExampleEstateBrowserTests(ExampleEstateGate):
-    """Every navigation page of the example estate keeps the layout rules."""
+    """Every page of the example estate's walk keeps the layout rules."""
 
     def opened(self, path, width):
         """What holds once every disclosure on the page is open, and inside
@@ -122,26 +123,24 @@ class ExampleEstateBrowserTests(ExampleEstateGate):
         self.page.evaluate(SETTLE)
         found = {"sideways, opened": self.page.evaluate(SIDEWAYS, self.css(SELECTORS["sideways"]))}
         probes = {check: probe for check, probe in geometry_probes().items() if check in _IN_A_POPOVER}
-        for (label, _slug), _alike in self.each_popover_kind():
-            self.page.evaluate(SETTLE)
-            found |= {f"{check}, with {label} shown": said for check, said in self.checked(probes).items()}
-        return found
+        return found | self.added_by_each_popover(lambda: self.checked(probes))
 
     @sweep
     def test_every_navigation_page_keeps_the_layout_rules(self):
-        """Each page keeps the layout rules and sends ``/csp-report/`` nothing."""
+        """Each page of the estate's walk keeps the layout rules and sends ``/csp-report/`` nothing."""
 
-        self.assertGreater(len(self.navigation), 10, "the navigation led almost nowhere")
+        self.assertGreater(len(self.estate), 10, "the navigation led almost nowhere")
         webkit = self.browser.browser_type.name == "webkit"
-        for path in self.mine(self.navigation):
+        for path in self.mine(self.estate):
             for width in SCRIPTED.at(self.draws_a_table) if webkit else SECOND_OPINION_AT:
                 with self.subTest(page=path, width=width):
                     self.visit(path, width)
-                    found = self.geometry(path, width)
-                    for theme in THEMES if width in PALETTE_AT else ():
-                        was = self.in_scheme(theme)
+                    # The light palette is the one loaded, which `findings` reads.
+                    found = self.findings(path, width)
+                    if width in PALETTE_AT:
+                        was = self.in_scheme("dark")
                         self.page.evaluate(SETTLE)
-                        found |= {f"{check} ({theme})": said for check, said in self.palette().items()}
+                        found |= {f"{check} (dark)": said for check, said in self.palette().items()}
                         self.in_scheme(was)
                     found |= self.opened(path, width)
                     found["unanswered"], self.unanswered = self.unanswered, []

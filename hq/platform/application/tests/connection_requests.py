@@ -3,7 +3,7 @@
 from django.test import RequestFactory
 from django.utils import timezone
 
-from hq.domains.control_plane.models import ProviderInventory
+from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.core.tests.forwarding import arrived
 
 from .people import someone

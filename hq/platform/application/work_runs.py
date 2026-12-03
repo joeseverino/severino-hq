@@ -6,10 +6,10 @@ much work has run.
 """
 
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 from django.db.models import Case, CharField, Exists, F, IntegerField, OuterRef, Q, QuerySet, Value, When
 from django.db.models.fields.json import KT
@@ -31,26 +31,40 @@ from .doors import NOBODY, Attribution
 from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
+from .run_readings import Reading, StatedKind, worded
 from .tone import Tally, Tone, Toned
-from .ui import counted
+from .ui import agreed, counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
 lazy from .automation_runs import run_profile
-lazy from .cadence import AUTOMATION_WORK, automation_standing, swept
+lazy from .cadence import AUTOMATION_WORK, CONTROLLER_REFRESH, automation_standing, swept
+lazy from .controller import held
 lazy from .entity_links import entity_link
 lazy from .history import Acts, asked_by, asking, who_did_each
-lazy from .labels import dotted
+lazy from .labels import dotted, lower_first
 lazy from .outbound_work import job_names
 lazy from .read_requests import read_request_lifetime
 lazy from .references import Kind
 lazy from .resource_operations import FOLLOWED
 
 if TYPE_CHECKING:
+    from django_stubs_ext import WithAnnotations
+
     from .entity_links import EntityLink
+    from .read_requests import ForcedRead
+
+    class _Seen(TypedDict):
+        seen: str
+        title: str
+
+    # An operation as ``seen_as_runs`` reads it.
+    type SeenRun = WithAnnotations[OperationRequest, _Seen]
 
 type Source = Literal["job", "run"]
 JOB: Source = "job"
 RUN: Source = "run"
+# A read asked of the controller, which no list of work unions.
+READ: Literal["read"] = "read"
 
 
 class TaskOutcome(Toned):
@@ -78,6 +92,7 @@ STANDS = {
     JobState.SUCCEEDED: DONE,
     JobState.FAILED: FAILED,
     JobState.LOST: FAILED,
+    JobState.CANCELLED: FAILED,
 }
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
@@ -123,33 +138,6 @@ RECENT = 10
 _RUN_KIND = tuple(capability_name("\0").split("\0"))
 
 
-@dataclass(frozen=True, slots=True)
-class StatedKind:
-    """What the records of a reading only a playbook states mean, in the
-    shape a swept reading's ``ObservationSpec`` declares it: what the reading
-    is called, each record's name, what it says and the tone of what it
-    says."""
-
-    label: str
-    title: Callable[[Mapping[str, Any]], str]
-    describe: Callable[[Mapping[str, Any]], str]
-    tone: Callable[[Mapping[str, Any]], Tone]
-
-
-@dataclass(frozen=True, slots=True)
-class Reading:
-    """One reading a run stated, in words: its kind and what it is called
-    ("" where HQ declares nothing of it), its machine, each record's name,
-    what it says and its tone ("" where its kind declares none), and how many
-    records it holds."""
-
-    kind: str
-    label: str
-    host: str
-    records: tuple[tuple[str, str, str], ...]
-    count: int
-
-
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
 
@@ -161,15 +149,6 @@ def wording(kind: str) -> ObservationSpec | StatedKind | None:
     spec, or a playbook's own (``_stated_kinds``)."""
 
     return OBSERVATIONS.get(kind) or _stated_kinds().get(kind)
-
-
-def _worded(kind: str, host: str, records: Sequence[Mapping[str, Any]]) -> Reading:
-    declared = wording(kind)
-    if declared is None:
-        return Reading(kind, "", host, (), len(records))
-    toned = declared.tone if isinstance(declared, StatedKind) else lambda _record: ""
-    worded = tuple((declared.title(record), declared.describe(record), toned(record)) for record in records)
-    return Reading(kind, declared.label, host, worded, len(records))
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,19 +196,17 @@ class RunEvidence:
         kind HQ declares none for is named and counted, its records left to
         ``raw_readings``."""
 
-        return tuple(_worded(str(each["kind"]), str(each["host"]), each["records"]) for each in self.stated)
+        return tuple(
+            worded(str(each["kind"]), str(each["host"]), each["records"], wording(str(each["kind"])))
+            for each in self.stated
+        )
 
     def _toned(self, *tones: Tone) -> tuple[tuple[str, Tone], ...]:
-        return tuple(
-            (dotted(title, said), Tone(tone))
-            for reading in self.readings
-            for title, said, tone in reading.records
-            if tone in tones
-        )
+        return tuple((said, Tone(tone)) for reading in self.readings for said, tone in reading.told if tone in tones)
 
     @property
     def amiss(self) -> tuple[tuple[str, Tone], ...]:
-        """Each record of its readings whose kind says it in a tone to act on, with that tone."""
+        """Each clause its readings' kinds word in a tone to act on, with that tone."""
 
         return self._toned(Tone.ATTENTION, Tone.SERIOUS)
 
@@ -246,24 +223,32 @@ class RunEvidence:
 
     @property
     def told(self) -> str:
-        """What its readings say it did, in a line: each record to act on,
-        else each its kind says in a good tone; "" where none says either.
-        A task's warnings stand beside the task, never in what the run did."""
+        """What its readings say it did, in a sentence: each clause to act
+        on, else each its kind says in a good tone; "" where none says either.
+        What each record is (a revision, a digest) is the run's detail. A
+        task's warnings stand beside the task, never in what the run did."""
 
-        return "; ".join(line for line, _tone in self.amiss or self._toned(Tone.GOOD))
+        said = [line for line, _tone in self.amiss or self._toned(Tone.GOOD)]
+        return "; ".join(said[:1] + [lower_first(line) for line in said[1:]])
 
     @property
     def tallied(self) -> str:
-        """How its tasks ended, counted by outcome ("4 tasks: 2 ok and 2
-        skipped"); "" with none ended."""
+        """How many of its tasks ended and what they did, in words ("8 tasks;
+        2 changed something", "3 tasks; none changed anything and 1 failed");
+        "" with none ended. Each task's outcome is the run's detail."""
 
         tally = Tally(str(event.get("outcome") or "") for event in self.events)
-        ended = tally.drawn(each for each in TaskOutcome if each != TaskOutcome.STARTED)
-        if len(ended) == 1:
-            ((count, outcome),) = ended
-            return f"{counted(count, 'task')} {outcome}"
-        said = get_text_list([f"{count} {outcome}" for count, outcome in ended], "and")
-        return f"{counted(sum(count for count, _outcome in ended), 'task')}: {said}" if ended else ""
+        ended = sum(tally[each] for each in TaskOutcome if each != TaskOutcome.STARTED)
+        if not ended:
+            return ""
+        changed = tally[TaskOutcome.CHANGED]
+        did = (
+            f"{agreed(ended, 'it', str(changed))} changed something"
+            if changed
+            else agreed(ended, "it changed nothing", "none changed anything")
+        )
+        amiss = (f"{count} {outcome}" for count, outcome in tally.drawn(TaskOutcome) if outcome.tone == Tone.SERIOUS)
+        return f"{counted(ended, 'task')}; {get_text_list([did, *amiss], 'and')}"
 
     @property
     def raw_readings(self) -> str:
@@ -295,7 +280,7 @@ class RunEvidence:
 class WorkRun:
     """One piece of work in the row every list of work draws."""
 
-    source: Source
+    source: Source | Literal["read"]
     id: str
     # What it is in words, and the name the list filters it by: a job's kind,
     # or the command a run's procedure is run through.
@@ -323,6 +308,8 @@ class WorkRun:
     actions: tuple[Any, ...] = ()
     # The key of the record an operation is queued against; empty for a job.
     resource: str = ""
+    # What a read asked of the controller reads, which is no record's key.
+    reads: EntityLink | None = None
 
     @property
     def tone(self) -> Tone:
@@ -350,7 +337,7 @@ class WorkRun:
         """The record an operation is queued against, linked where it is shown,
         so a reader that only judges how the run stands reads no names."""
 
-        return entity_link(Kind.RESOURCE, self.resource) if self.resource else None
+        return self.reads or (entity_link(Kind.RESOURCE, self.resource) if self.resource else None)
 
     @property
     def url(self) -> str:
@@ -379,13 +366,20 @@ def job_seen_state(now: datetime) -> Case:
 
 
 def run_seen_state(now: datetime) -> Case:
-    """A run's state as a job's is said (``OperationState.as_job``), where a
-    claimed run whose lease has run out has stopped early whether or not the
-    next claim has ended it yet, as a job nothing has heard from has."""
+    """A run's state as a job's is said, which ``OperationState`` shares but
+    for a claim, where a run whose worker stopped reporting has stopped
+    early: claimed with its lease run out, whether or not the next claim has
+    ended it yet, as a job nothing has heard from has, and once HQ ends it
+    (``Ending.UNKNOWN``)."""
 
     return Case(
-        When(OPERATION_LAPSE.q(now), then=Value(JobState.LOST)),
-        *(When(state=state, then=Value(state.as_job.value)) for state in OperationState),
+        When(
+            OPERATION_LAPSE.q(now)
+            | Q(state=OperationState.CANCELLED, **{f"result__{OUTCOME}__ending": Ending.UNKNOWN}),
+            then=Value(JobState.LOST),
+        ),
+        When(state=OperationState.CLAIMED, then=Value(JobState.RUNNING)),
+        default=F("state"),
         output_field=CharField(),
     )
 
@@ -581,7 +575,24 @@ def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) 
     return said[profile]
 
 
-def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None) -> list[WorkRun]:
+def _held(operation: OperationRequest, seen: JobState, said: dict[str, str]) -> str:
+    """Why queued work a controller does is offered to no claim
+    (``controller.held``), "" for any other. ``said`` keeps every held one's,
+    so a list asks once."""
+
+    if seen != JobState.QUEUED or operation.action in AUTOMATION_WORK:
+        return ""
+    if _HELD not in said:
+        said[_HELD] = ""
+        said.update(held(OperationRequest.objects.exclude(action__in=AUTOMATION_WORK)))
+    return said.get(str(operation.pk), "")
+
+
+# Where ``said`` notes that ``_held`` has asked.
+_HELD = "controller.held"
+
+
+def run_rows(operations: Iterable[SeenRun], now: datetime | None = None) -> list[WorkRun]:
     """Operations read through ``seen_as_runs`` as the row every list of work
     draws, who asked for each read in one query."""
 
@@ -597,6 +608,7 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
             now,
             who.get(str(operation.pk), NOBODY),
             untaken=_untaken(operation, JobState(operation.seen), said),
+            held=_held(operation, JobState(operation.seen), said),
         )
         for operation in found
     ]
@@ -604,7 +616,8 @@ def run_rows(operations: Iterable[OperationRequest], now: datetime | None = None
 
 def controllers_waiting(limit: int = 50) -> list[WorkRun]:
     """The operations the controller has to take or is taking, oldest first:
-    every action but a run or a scan, which HQ's playbook worker takes."""
+    every action but a run or a scan, which HQ's playbook worker takes. One
+    no claim is offered yet says why (``controller.held``)."""
 
     waiting = OperationRequest.objects.filter(state__in=UNENDED).exclude(action__in=AUTOMATION_WORK)
     return run_rows(seen_as_runs(waiting.select_related("resource").order_by("created_at"))[:limit])
@@ -681,9 +694,9 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
         if source == JOB:
             built.append(job_run(jobs[pk], title, by))
         else:
-            built.append(
-                _run_row(runs[pk], JobState(seen), title, now, by, untaken=_untaken(runs[pk], JobState(seen), said))
-            )
+            run, stands = runs[pk], JobState(seen)
+            untaken, held_by = _untaken(run, stands, said), _held(run, stands, said)
+            built.append(_run_row(run, stands, title, now, by, untaken=untaken, held=held_by))
     return built
 
 
@@ -706,6 +719,26 @@ def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
         finished=job.finished_at,
         duration=job.duration_seconds,
         percent=100 if seen == JobState.SUCCEEDED else job.percent,
+    )
+
+
+def read_run(read: ForcedRead) -> WorkRun:
+    """A read asked of the controller, waiting its turn since it was asked, by what it reads."""
+
+    return WorkRun(
+        source=READ,
+        id="",
+        title=CONTROLLER_REFRESH.words(),
+        kind=CONTROLLER_REFRESH.name,
+        state=JobState.QUEUED.value,
+        word=JobState.QUEUED,
+        note="",
+        by=NOBODY,
+        created_at=read.requested_at,
+        started=None,
+        finished=None,
+        duration=None,
+        reads=read.reads,
     )
 
 
@@ -751,9 +784,11 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
     found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
     seen = found.select_related("resource").annotate(seen=run_seen_state(now)).order_by("created_at")
     newest = {(operation.resource.key, operation.action): operation for operation in seen}
+    said: dict[str, str] = {}
     return {
-        key: (_run_row(operation, JobState(operation.seen), "", now, NOBODY), operation)
+        key: (_run_row(operation, stands, "", now, NOBODY, held=_held(operation, stands, said)), operation)
         for key, operation in newest.items()
+        for stands in (JobState(operation.seen),)
     }
 
 
@@ -787,10 +822,18 @@ def standing_word(state: str) -> str:
 
 
 def _run_row(
-    operation: OperationRequest, seen: JobState, title: str, now: datetime, by: Attribution, *, untaken: str = ""
+    operation: OperationRequest,
+    seen: JobState,
+    title: str,
+    now: datetime,
+    by: Attribution,
+    *,
+    untaken: str = "",
+    held: str = "",
 ) -> WorkRun:
     """One operation as the row every list of work draws; one that waits
-    while no worker will take it (``untaken``) says it has not started, and why."""
+    while no worker will take it (``untaken``) says it has not started, and
+    why, and one no claim is offered yet (``held``) says why."""
 
     asked = operation.input or {}
     result = operation.result or {}
@@ -831,7 +874,7 @@ def _run_row(
         if stuck
         else STOPPED_REPORTING
         if lapsed
-        else ""
+        else held
         if operation.state in UNENDED
         else _said(operation, problem, evidence),
         by=by,
@@ -884,7 +927,7 @@ def run_said(result: Mapping[str, Any], evidence: RunEvidence | None = None) -> 
     task, host = found["task"], found["host"]
     match Ending(found["ending"]):
         case Ending.SUCCEEDED:
-            said = evidence.told or message or evidence.tallied
+            said = evidence.told or message or (f"Ran {evidence.tallied}" if evidence.tallied else "")
         case Ending.TASK_FAILED:
             said = f"{task} failed on {host}"
         case Ending.UNREACHABLE:

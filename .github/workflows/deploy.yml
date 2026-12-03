@@ -233,13 +233,15 @@ jobs:
     steps:
       - *deployments-token
       # The deploy outcomes, and the module that reads which release
-      # production ran before, and nothing else.
+      # production ran before with the one it imports, and nothing else.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            deploy
-            tools/pipeline
+            /deploy/
+            /tools/pipeline/
+            /hq/platform/application/release_timeline.py
       - name: Set the deployment's status
         id: status
         env:

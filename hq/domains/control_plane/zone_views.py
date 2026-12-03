@@ -276,7 +276,9 @@ class ZoneDetailView(RecordPageMixin, TemplateView):
     @override
     def get_page_actions(self):
         name = self.record["name"]
-        return (_pin_action(name, name in self.pins), *declaration_actions(self.record["declaration"]))
+        key = self.record["declaration"]
+        declared = ManagedResource.objects.filter(key=key).first() if key else None
+        return (_pin_action(name, name in self.pins), *declaration_actions(declared))
 
     @override
     def get_context_data(self, **kwargs):

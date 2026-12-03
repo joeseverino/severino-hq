@@ -1,0 +1,6 @@
+id: connections-read-once
+valid:
+  - 'rows = connection_rows()'
+  - 'held = ProviderConnection.objects.filter(controller_id=controller_id)'
+invalid:
+  - 'rows = tuple(ProviderConnection.objects.all())'
