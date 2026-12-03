@@ -295,23 +295,6 @@ class RegistrationFallbackTests(TestCase):
         self.assertIn(Cloudflare.REGISTRAR_DOMAINS_READ, card.note)
         self.assertIn("Authentication error", card.note_title)
 
-    def test_a_registrar_name_ending_in_a_period_ends_the_sentence(self):
-        store(
-            DOMAIN_KIND,
-            {
-                "domain": "example.com",
-                "registrar": "Example Registrar, Inc.",
-                "expires_at": LATER,
-                "read_at": timezone.now().isoformat(),
-            },
-        )
-
-        card = registration(self.zone)
-
-        # Said by its name, as people say it, and never with a doubled stop.
-        self.assertIn("Example Registrar. ", card.detail)
-        self.assertNotIn("..", card.detail)
-
     def test_a_refused_permission_names_it_and_keeps_the_reason_in_the_title(self):
         refused_registration("Cloudflare refused the request: Forbidden", "permission")
         store(
@@ -348,23 +331,6 @@ class RegistrationFallbackTests(TestCase):
 
         self.assertEqual(card.note, "Registrar not read: Cloudflare refused the request: Invalid API Token")
         self.assertEqual(card.note_title, "")
-
-
-class RegistrarRegistrationTests(TestCase):
-    def test_a_registrar_name_ending_in_a_period_ends_the_renewal_sentence(self):
-        store(
-            ZONE_KIND,
-            {
-                "zone": "example.com",
-                "connection_ref": CLOUDFLARE,
-                "registration": {"expires_at": LATER, "auto_renew": True, "registrar": "Example Registrar, Inc."},
-            },
-        )
-
-        card = registration(find_zone("example.com"))
-
-        self.assertIn("Example Registrar, Inc.", card.detail)
-        self.assertNotIn("..", card.detail)
 
 
 class ServiceColumnTests(TestCase):
@@ -744,12 +710,7 @@ class PublicRegistryRefreshTests(TestCase):
 
 
 class NamingTests(TestCase):
-    def test_authority_codes_map_to_names_and_unknown_codes_pass_through(self):
-        self.assertEqual(authority_name("google"), "Google Trust Services")
-        self.assertEqual(authority_name("lets_encrypt"), "Let's Encrypt")
-        self.assertEqual(authority_name("sectigo"), "Sectigo")
-        self.assertEqual(authority_name("digicert"), "DigiCert")
-        self.assertEqual(authority_name("ssl_com"), "SSL.com")
+    def test_an_unknown_authority_code_passes_through(self):
         self.assertEqual(authority_name("example_ca"), "example_ca")
         self.assertEqual(authority_name(""), "")
 

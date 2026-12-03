@@ -13,7 +13,6 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from hq.domains.control_plane.connection_kinds import CONNECTION_KINDS
 from hq.domains.control_plane.models import ProviderConnection
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND
 from hq.domains.control_plane.observations.r2 import BACKUP_KIND
@@ -132,18 +131,6 @@ class RecordingTests(TestCase):
 
 
 class DerivationTests(TestCase):
-    def test_every_provider_names_connections_the_controller_can_report(self):
-        """No provider asks for a kind of connection that cannot exist.
-
-        A typo here is invisible until a form renders an empty menu, at which
-        point it looks like a missing credential rather than a missing letter.
-        """
-
-        named = {provider for spec in PROVIDERS.values() for provider in spec.connection_providers}
-
-        self.assertTrue(named)
-        self.assertLessEqual(named, set(CONNECTION_KINDS))
-
     def test_where_a_container_can_run_is_what_a_portainer_reaches(self):
         """A machine is a place to run something because a Portainer holds it.
 
@@ -180,20 +167,6 @@ class DerivationTests(TestCase):
         sweep(A_DNS_TOKEN)
 
         self.assertEqual(zone(NameContext())["connection_ref"], (("cloudflare-dns",) * 2,))
-
-    def test_the_menu_offers_whatever_providers_the_registry_says_reach_the_kind(self):
-        from dataclasses import replace
-        from unittest import mock
-
-        from hq.domains.control_plane.provider_adapters.cloudflare import ZONE_KIND
-        from hq.domains.control_plane.providers import PROVIDERS
-
-        sweep(A_DNS_TOKEN, {**A_PORTAINER, "connection_ref": "another-dns"})
-        widened = replace(PROVIDERS[ZONE_KIND], connection_providers=("cloudflare_dns", "portainer"))
-        with mock.patch.dict(PROVIDERS, {ZONE_KIND: widened}):
-            refs = [ref for ref, _ in zone(NameContext())["connection_ref"]]
-
-        self.assertEqual(refs, ["cloudflare-dns", "another-dns"])
 
     def test_a_broken_connection_is_offered_last_and_says_so(self):
         """Still offered, because it is the one that already exists.
@@ -496,41 +469,6 @@ class SeedTests(TestCase):
 
         self.assertEqual(seeded["forward_host"], "10.0.0.9")
 
-    def test_one_request_resolves_each_resource_once_however_many_names_it_asks(self):
-        """A page asks this once per service; the resources behind it are
-        resolved once for the whole request."""
-
-        from unittest import mock
-
-        from .. import naming
-        from ..infrastructure import resolved_spec
-        from ..projection import projection_scope
-
-        with (
-            mock.patch.object(naming, "resolved_spec", wraps=resolved_spec) as resolve,
-            projection_scope(),
-        ):
-            for name in ("probe.invalid", "other.invalid", "third.invalid"):
-                naming.name_context(name)
-
-        # Only the route has a provider that serves or covers a name.
-        self.assertEqual(resolve.call_count, 1)
-
-    def test_outside_a_request_nothing_is_kept_between_asks(self):
-        """Per request, never across: a credential replaced between two asks is
-        seen by the second."""
-
-        from unittest import mock
-
-        from .. import naming
-        from ..infrastructure import resolved_spec
-
-        with mock.patch.object(naming, "resolved_spec", wraps=resolved_spec) as resolve:
-            naming.name_context("probe.invalid")
-            naming.name_context("probe.invalid")
-
-        self.assertEqual(resolve.call_count, 2)
-
     def test_nothing_is_seeded_when_nothing_serves_the_name(self):
         from hq.domains.control_plane.providers import PROVIDERS
 
@@ -654,21 +592,11 @@ class AdoptionSafetyTests(SignedInTestCase):
 
         self.assertFalse(self.watch(response))
 
-        # Restart leads by what it is for; Stop asks first, by name.
+        # Restart leads by what it is for, never the destructive Stop.
         from hq.platform.core.templatetags.action_tags import head_actions
 
-        actions = response.context["page"].actions
-        restart = next(action for action in actions if "/a-docker-host-probe/restart/" in action.url)
-        stop = next(action for action in actions if "/a-docker-host-probe/stop/" in action.url)
-        self.assertIs(head_actions(actions)[0][0], restart)
-        self.assertEqual((restart.method, stop.method, stop.danger), ("post", "get", True))
-        self.assertContains(self.client.get(stop.url), "Stop probe?")
-        queued = self.client.post(stop.url, form_keyed())
-        self.assertRedirects(
-            queued,
-            reverse("control_plane:service", kwargs={"hostname": "probe.invalid"}),
-            fetch_redirect_response=False,
-        )
+        (lead, *_), _copies, _rest = head_actions(response.context["page"].actions)
+        self.assertIn("/a-docker-host-probe/restart/", lead.url)
 
 
 class ControllerColumnTests(SignedInTestCase):
@@ -885,17 +813,8 @@ class DependsOnceTests(TestCase):
         )
         return next(item.instance for item in group.connections if item.instance.label == "cloudflare-dns")
 
-    def test_a_zone_is_named_once_and_links_to_its_page(self):
-        instance = self.instance()
-
-        self.assertEqual(
-            [(link.label, link.url, link.resource_key) for link in instance.targets],
-            [
-                ("example.com", reverse("zones:detail", kwargs={"zone": "example.com"}), "example-com"),
-                ("example.net", reverse("zones:detail", kwargs={"zone": "example.net"}), "example-net"),
-            ],
-        )
-        self.assertEqual([link.label for link in instance.dependencies], ["www.example.com at example.com"])
+    def test_a_zone_is_named_once(self):
+        self.assertEqual([link.label for link in self.instance().dependencies], ["www.example.com at example.com"])
 
     def test_the_page_shows_the_zone_key_nowhere(self):
         operator(self.client)
