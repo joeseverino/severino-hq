@@ -7,7 +7,6 @@ import json
 import os
 import pickle
 import pstats
-import resource
 import sys
 import traceback
 import unittest
@@ -342,37 +341,14 @@ class ClassTimedSuite(unittest.TestSuite):
             record(first, monotonic() - began)
 
 
-@dataclass(frozen=True)
-class Spent:
-    """A moment of a run: the load average, the clock, and the CPU its process
-    and every child it has reaped spent, a parallel run's workers included once
-    the run ends."""
-
-    load: tuple[float, float, float]
-    wall: float
-    cpu: float
-
-    @classmethod
-    def now(cls) -> Spent:
-        own, workers = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
-        return cls(os.getloadavg(), monotonic(), own.ru_utime + own.ru_stime + workers.ru_utime + workers.ru_stime)
-
-
-def report_class_times(result, stream, began: Spent) -> None:
-    """Every class of a run, the slowest first, under the load the machine was
-    under and the run's wall and CPU: CPU short of the wall times the cores
-    says a class's seconds were spent waiting for one. Appended to the job's
-    summary on GitHub too."""
+def report_class_times(result, stream) -> None:
+    """Every class of a run, the slowest first, appended to the job's summary
+    on GitHub too. What the run spent is tools/lib/measured's line."""
 
     times = sorted(vars(result).get("class_times", {}).items(), key=lambda item: item[1], reverse=True)
     if not times:
         return
-    ended = Spent.now()
-    load = " / ".join(f"{a:.2f} {b:.2f} {c:.2f}" for a, b, c in (began.load, ended.load))
-    heading = (
-        f"Slowest test classes (load average at start / end: {load}; "
-        f"{ended.wall - began.wall:.1f}s wall, {ended.cpu - began.cpu:.1f}s CPU on {os.process_cpu_count()} cores)"
-    )
+    heading = "Slowest test classes"
     stream.write(f"\n{heading}:\n")
     for name, seconds in times:
         stream.write(f"  {seconds:8.1f}s  {name}\n")

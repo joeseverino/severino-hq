@@ -26,7 +26,7 @@ case "${args}" in
     "coverage run"*)
         echo "Ran 3 tests in 0.100s"
         echo
-        echo "Slowest test classes (load average at start / end: 1.00 1.00 1.00 / 2.00 2.00 2.00):"
+        echo "Slowest test classes:"
         echo "      12.5s  example.tests.test_slow.SlowTests"
         echo "OK" ;;
     "coverage report"*)
