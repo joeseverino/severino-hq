@@ -5,6 +5,7 @@ from datetime import timedelta
 from hq.domains.control_plane.models import ManagedResource
 from hq.platform.core.testing import connection, declare
 
+from ....findings.steps import ByHand, Why
 from ....refused_reports import note
 from ...inventory_records import kind_read
 from ...test_findings import observed
@@ -54,19 +55,34 @@ def estate(*rows: Callable[[], object], raises: tuple[Says, ...] = (), **reading
     return Example(readings=readings, given=lambda: [row() for row in rows], raises=raises)
 
 
-def machine(*containers: Callable[[], object], read: bool = True, raises: tuple[Says, ...] = ()) -> Example:
-    """example-host, read through its Portainer environment (or a read of it that failed), its containers read now."""
+def machine(
+    *containers: Callable[[], object],
+    listed: tuple[str, ...] = (),
+    agent: bool = False,
+    read: bool = True,
+    raises: tuple[Says, ...] = (),
+) -> Example:
+    """example-host, read through its Portainer environment (its own socket,
+    or an agent's; or a read of it that failed), its containers read now,
+    listing those ``listed``."""
 
-    environment = {"connection_ref": "example-portainer", "id": 2, "name": "example-env", "host": "example-host"}
+    on_host = {"connection_ref": "example-portainer", "host": "example-host"}
+    environment = {
+        **on_host,
+        "id": 2,
+        "name": "example-env",
+        "local": not agent,
+        "type": "agent" if agent else "docker",
+    }
     return estate(
         held("example-host", MACHINE, seen=None, spec={"name": "example-host", "addresses": ["192.0.2.30"]}),
         *containers,
-        lambda: kind_read(CONTAINER, AT),
         raises=raises,
         **{
-            "portainer.environment": ({**environment, "local": True, "type": "docker", "status": "up"},)
+            CONTAINER: tuple({**on_host, "name": name} for name in listed),
+            "portainer.environment": ({**environment, "status": "up"},)
             if read
-            else stored(reachable=False, error="unreachable")
+            else stored(reachable=False, error="unreachable"),
         },
     )
 
@@ -106,6 +122,17 @@ def published(*facts: dict):
 
 SKIPPED = on("skipped.example.com at 10.0.0.10", "Missing from HQ's last read")
 EMPTY = on("example-host", "Portainer's example-env environment lists no containers")
+# Portainer found by its image's label, escaped for the ssh line's double quotes.
+READER = "docker restart \\$(docker ps -q --filter label=io.portainer.server=true)"
+
+
+def emptied(restarted: str, opens: str, command: str) -> tuple[Raised]:
+    """The environment listing nothing, its step restarting ``restarted`` example-host as root by ``command``."""
+
+    label = f"Restart {restarted} example-host, so {opens} the Docker socket again"
+    run = ByHand(label, f"ssh example-host \"sudo sh -c '{command}'\"", Why.CHANNEL, "example-host")
+    return (Raised(EMPTY, presses=(REFRESH,), steps=(run,)),)
+
 
 EXAMPLES = (
     Examples(
@@ -156,7 +183,28 @@ EXAMPLES = (
     Examples(
         "environment-read-empty",
         fires=(
-            machine(box("web", ago(hours=3)), box("db", ago(hours=3)), raises=offering(EMPTY, REFRESH)),
+            # Docker's socket mounted into Portainer, which is what restarting it reopens.
+            machine(
+                box("web", ago(hours=3)), box("db", ago(hours=3)), raises=emptied("Portainer on", "it opens", READER)
+            ),
+            # A declared socket proxy that Portainer reaches Docker through: the proxy first, then Portainer.
+            machine(
+                box("web", ago(hours=3)),
+                box("socket-proxy", ago(hours=3), holds_docker_socket=True),
+                raises=emptied(
+                    "socket-proxy, then Portainer, on", "they open", f"docker restart socket-proxy && {READER}"
+                ),
+            ),
+            # An agent environment, read through the agent on the machine.
+            machine(
+                box("web", ago(hours=3)),
+                agent=True,
+                raises=emptied(
+                    "the Portainer agent on",
+                    "it opens",
+                    "docker restart \\$(docker ps -q --filter label=io.portainer.agent=true)",
+                ),
+            ),
             # Unread, the environment is named by its machine.
             machine(
                 box("web", ago(hours=3)),
@@ -165,7 +213,7 @@ EXAMPLES = (
             ),
         ),
         # The environment answered, so the one it no longer lists is a claim about that one.
-        quiet=(machine(box("web", ago(hours=3)), box("db")),),
+        quiet=(machine(box("web", ago(hours=3)), box("db"), listed=("db",)),),
     ),
     Examples(
         "skipped-by-a-sweep",
@@ -173,7 +221,10 @@ EXAMPLES = (
             estate(held("skipped", seen=ago(hours=6)), held("swept"), raises=offering(SKIPPED)),
             # HQ cannot create a container again.
             machine(
-                box("web", ago(hours=3)), box("db"), raises=offering(on("web", "Missing from HQ's last read"), UPDATE)
+                box("web", ago(hours=3)),
+                box("db"),
+                listed=("db",),
+                raises=offering(on("web", "Missing from HQ's last read"), UPDATE),
             ),
             # Nor one that only says what HQ watches, so nothing is pressed.
             estate(
@@ -186,7 +237,7 @@ EXAMPLES = (
             HEALTHY,
             # Nobody asked for one switched off to be true.
             estate(held("skipped", seen=ago(hours=6), enabled=False), held("swept")),
-            machine(box("web", ago(hours=3), on_demand=True), box("db")),
+            machine(box("web", ago(hours=3), on_demand=True), box("db"), listed=("db",)),
         ),
     ),
     Examples(

@@ -5,6 +5,8 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 
+lazy from django.utils.text import get_text_list
+
 from hq.domains.control_plane.models import Applied
 from hq.domains.control_plane.observations.host import CONTROLLER_UNIT, SECRETS_UNIT
 from hq.domains.control_plane.observations.portainer import CONTAINER_KIND, ENVIRONMENT_KIND
@@ -20,6 +22,7 @@ from ..infrastructure import DRIFT_LABEL, enabled_resources
 from ..labels import field_label, lower_first, plural
 from ..moments import Span, when
 from ..reading_facts import refusals
+from ..references import Kind
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
@@ -37,9 +40,11 @@ from .model import (
     reconcile_remedy,
 )
 from .steps import ByHand, Does, Fix, Why, read_again
-lazy from ..facts import inventory_records
+lazy from ..containers.standard import socket_holders
+lazy from ..facts import Emptied, emptied_through, inventory_records
 lazy from ..moments import moment
 lazy from ..sequences import spoken_for
+lazy from ..topology_estate import machine_nodes
 lazy from .steps import on_unit
 
 
@@ -68,11 +73,11 @@ def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
     found = []
     # A machine whose whole environment read empty is one claim about the
     # environment (``_environment_read_empty``), never one per container.
-    emptied = {node.id for nodes in _emptied_machines(estate).values() for node in nodes}
+    emptied = {resource.key for part in emptied_through(CONTAINER_KIND, "") for resource in part.resources}
     records = tuple(estate.records())
     for held in records:
         node = held.record
-        if node.id in emptied or not _left_behind(estate, node):
+        if Kind.RESOURCE.identity_in(node.id) in emptied or not _left_behind(estate, node):
             continue
         newest = estate.latest_by_kind[node.kind_key]
         siblings = sum(
@@ -108,56 +113,59 @@ def _left_behind(estate: FindingEstate, node: TopologyNode) -> bool:
     )
 
 
-def _emptied_machines(estate: FindingEstate) -> dict[str, tuple[TopologyNode, ...]]:
-    """Each machine whose containers a read listed before and the last read
-    listed none of, with those containers, by machine id.
-
-    A machine's containers are read through one Portainer environment, so
-    every one of them left behind at once is that environment answering with
-    nothing, which says nothing about any one container. One still listed
-    means the environment answered, and the others are each their own claim.
-    """
-
-    by_id = {node.id: node for node in estate.nodes()}
-    held: dict[str, list[TopologyNode]] = {}
-    for edge in estate.topology.edges:
-        node = by_id.get(edge.target)
-        if edge.kind != "runs" or node is None or node.kind_key != CONTAINER_KIND:
-            continue
-        if node.id in estate.observed and node.managed and not node.on_demand:
-            held.setdefault(edge.source, []).append(node)
-    return {
-        machine: tuple(sorted(nodes, key=lambda node: node.label))
-        for machine, nodes in held.items()
-        if machine in by_id and all(_left_behind(estate, node) for node in nodes)
-    }
-
-
-# What reaches Docker for an environment, and so what to restart when it
-# answers with nothing: Portainer itself for its local socket, the agent on
-# the machine for an agent environment. Each is found by the label its image
-# carries (Portainer's and the agent's Dockerfiles), so the command names no
-# container the empty read could not.
+# What reads Docker for an environment: Portainer itself for a local one, the
+# agent on the machine for an agent environment. Each is found by the label its
+# image carries (Portainer's and the agent's Dockerfiles), so the command names
+# no container the empty read could not.
 _PORTAINER = ("Portainer", "io.portainer.server=true")
 _AGENT = ("the Portainer agent", "io.portainer.agent=true")
 _AGENT_TYPES = frozenset({"agent", "edge agent"})
+# A name Docker gives a container (moby's daemon/names RestrictedNamePattern),
+# so one written into the command is one word to the shell.
+_CONTAINER_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 
 
-def _environment_on(machine: str) -> dict:
-    """The Portainer environment the last read filed on ``machine``, or none."""
+def _environment_on(emptied: Emptied) -> dict:
+    """The Portainer environment the last read filed for ``emptied``'s machine, or none."""
 
     return next(
-        (dict(record) for _snapshot, record in inventory_records(ENVIRONMENT_KIND) if record.get("host") == machine),
+        (
+            dict(record)
+            for _snapshot, record in inventory_records(ENVIRONMENT_KIND)
+            if record.get("host") == emptied.part and record.get("connection_ref") == emptied.connection_ref
+        ),
         {},
     )
 
 
-def _holder(environment: dict) -> tuple[str, str]:
+def _reader(environment: dict) -> tuple[str, str]:
     """What reads Docker for this environment, and the label that finds its container."""
 
     if environment.get("local"):
         return _PORTAINER
     return _AGENT if environment.get("type") in _AGENT_TYPES else ("", "")
+
+
+def _restart(machine: str, environment: dict) -> tuple[ByHand, ...]:
+    """Restart what holds Docker's socket on ``machine``, as its declarations
+    name it (``socket_holders``), then what reads Docker through it: each
+    holder keeps the socket Docker replaced, and the reader its link to it."""
+
+    holders = sorted(name for host, name in socket_holders() if host == machine and _CONTAINER_NAME.fullmatch(name))
+    reader, label = _reader(environment)
+    commands = [f"docker restart {' '.join(holders)}"] if holders else []
+    if reader:
+        commands.append(f"docker restart $(docker ps -q --filter label={label})")
+    if not commands:
+        return ()
+    held = get_text_list(holders, "and")
+    restarted = f"{held}, then {reader}," if holders and reader else held or reader
+    return ByHand.on(
+        machine,
+        f"Restart {restarted} on {machine}, so {'they open' if holders else 'it opens'} the Docker socket again",
+        commands[0] if not reader else f"sh -c '{' && '.join(commands)}'",
+        Why.CHANNEL,
+    )
 
 
 def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -168,29 +176,25 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
     every container runs on. Restarting what holds the socket brings it back.
     """
 
-    by_id = {node.id: node for node in estate.nodes()}
+    seen = {node.id for node in estate.nodes()}
+    records = estate.by_key()
     newest = estate.latest_by_kind.get(CONTAINER_KIND)
     found = []
-    for machine_id, containers in sorted(_emptied_machines(estate).items()):
-        machine = by_id[machine_id].label
-        environment = _environment_on(machine)
+    for emptied in emptied_through(CONTAINER_KIND, ""):
+        machine = emptied.part
+        if (subject := machine_nodes()(machine)) not in seen:
+            continue
+        environment = _environment_on(emptied)
         name = str(environment.get("name", "") or "")
-        holder, label = _holder(environment)
-        last = max(estate.observed[node.id] for node in containers)
-        restart = (
-            ByHand.on(
-                machine,
-                f"Restart {holder} on {machine}, so it opens the Docker socket again",
-                f"sh -c 'docker restart $(docker ps -q --filter label={label})'",
-                Why.CHANNEL,
-            )
-            if holder
-            else ()
+        restart = _restart(machine, environment)
+        containers = sorted(
+            (records[resource.key].record for resource in emptied.resources if resource.key in records),
+            key=lambda node: node.label,
         )
         found.append(
             Finding(
                 rule="environment-read-empty",
-                subject=machine_id,
+                subject=subject,
                 # A refresh reads the containers, which is what proves it.
                 scope=CONTAINER_KIND,
                 part=name,
@@ -204,13 +208,13 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                 explanation=" ".join(
                     (
                         "What holds Portainer's Docker socket keeps one that no longer answers.",
-                        *(() if holder else ("Restart what gives Portainer its Docker socket.",)),
+                        *(() if restart else ("Restart what gives Portainer its Docker socket.",)),
                     )
                 ),
                 evidence=(
                     ("Environment", name or machine),
                     *((("Status", str(environment["status"])),) if environment.get("status") else ()),
-                    ("Listed until", when(last)),
+                    ("Listed until", when(emptied.listed_at)),
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
@@ -805,7 +809,7 @@ RULES: tuple[FindingRule, ...] = (
         "Docker lists no containers",
         Tone.SERIOUS,
         _environment_read_empty,
-        operator_action="Restart Portainer, or its agent, on the machine.",
+        operator_action="Restart what holds Docker's socket on the machine, then Portainer or its agent.",
         no_help_reason="HQ restarts containers through Portainer, which cannot reach Docker there.",
         bars={Tone.SERIOUS: "a Docker environment that had containers lists none"},
     ),
