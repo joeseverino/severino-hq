@@ -160,7 +160,7 @@ def waiting_for_approval() -> tuple[Finding, ...]:
     """One item per change an agent asked for, then per one approved whose
     work is under way or just ended. Nothing is written until a person decides."""
 
-    return (*_pending(), *_applying())
+    return _pending() + _applying()
 
 
 # How long an approved request's card stays as its work's outcome once that ends.
