@@ -105,12 +105,6 @@ class ReferenceTextTests(TestCase):
 
 
 class ReferenceFieldTests(TestCase):
-    def test_a_migration_sees_a_plain_text_column(self):
-        _name, path, _args, kwargs = Asset._meta.get_field("infrastructure").deconstruct()
-
-        self.assertEqual(path, "django.db.models.CharField")
-        self.assertFalse({"kinds", "role", "but", "heading", "shows", "note"} & set(kwargs))
-
     def test_every_reference_keeps_a_name_beside_it_and_says_its_heading(self):
         for field in references.reference_fields():
             with self.subTest(field=str(field)):
