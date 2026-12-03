@@ -36,7 +36,7 @@ from .routes import reverse
 from .tone import Phrase, Tone
 from .ui import button_classes, ended
 lazy from . import cadence
-lazy from .action_links import read_now_payload
+lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
 lazy from .cadence import every_sweep
 lazy from .facts import stored_snapshots
 lazy from .read_requests import ReadMoments, forced_kinds, read_request_lifetime
@@ -249,8 +249,11 @@ class Ask:
 def operation_ask(capability: str, target: str, label: str, url: str, *, title: str, primary: bool) -> Ask | None:
     """The press of the command ``capability`` on ``target`` that asks the
     controller for its verb, saying how the operation it last asked for
-    stands until its result is read; None for a command that asks for none."""
+    stands until its result is read; None for a command that asks for none.
+    A read asked of the controller stands as the read its address names."""
 
+    if capability == READ_NOW_CAPABILITY:
+        return read_ask(label, url, title=title, primary=primary)
     action = ASKED_ACTION.get(capability)
     if action is None or not target:
         return None
@@ -263,6 +266,14 @@ def operation_ask(capability: str, target: str, label: str, url: str, *, title: 
         settling=followed.settling,
         title=title,
         primary=primary,
+    )
+
+
+def read_ask(label: str, url: str, *, title: str, primary: bool = False, compact: bool = False) -> Ask:
+    """The press of a read asked of the controller at ``url``, standing as that read does."""
+
+    return Ask(
+        label, url, standing=read_now_standing(url), follows="estate", title=title, primary=primary, compact=compact
     )
 
 

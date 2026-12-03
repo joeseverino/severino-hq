@@ -207,12 +207,15 @@ def read_now_link(
     connection_refs: Iterable[str] = (),
     kinds: Iterable[str] = (),
     every_connection: bool = False,
+    name: str = "read_now",
+    recommended: bool = False,
 ) -> ActionLink | None:
     """A POST asking the controller to read connections, kinds or everything now.
 
     None when ``principal`` may not ask. The subjects ride in the URL, a
     parameter each, so every renderer posts the same request. Asked of
-    everything, it says the command's "all" words.
+    everything, it says the command's "all" words. ``name`` and
+    ``recommended`` are a remedy's, where a finding offers it.
     """
 
     spec = _permitted_spec(READ_NOW_CAPABILITY, principal)
@@ -227,13 +230,14 @@ def read_now_link(
     ]
     named = (*refs, *types)
     return command_action(
-        "read_now",
+        name,
         READ_NOW_CAPABILITY,
         with_query(destination, params),
         method="POST",
         target=named[0] if len(named) == 1 else "",
         variant="all" if every_connection else "",
         reason="Reads it again now.",
+        recommended=recommended,
     )
 
 

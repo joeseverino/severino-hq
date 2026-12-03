@@ -22,6 +22,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
 from ..action_links import (
+    READ_NOW_CAPABILITY,
     ActionLink,
     action_with_return,
     command_action,
@@ -194,18 +195,25 @@ def _playbooks(
     return fixes, investigations
 
 
-def _press(fix: Does, principal: Principal, subject: TopologyNode | None) -> Press | None:
+def _press(
+    fix: Does, principal: Principal, subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
+) -> Press | None:
     """The press that runs ``fix`` for this principal, or None for one who may
     not run it, or where its command is not mounted.
 
     Absent rather than disabled: an offer that cannot work is worse than no
     offer. The effect is the capability registry's, so a command that becomes
     destructive tomorrow is never offered tomorrow without anyone editing a rule.
+    Reading again reads what the finding rests on (``reads``), posted at once,
+    so a fix with nothing to read offers nothing, never the command's form.
     """
 
     allowed, effect = _permitted(fix.capability, principal)
     if not allowed or effect is None or effect is Effect.DESTRUCTIVE:
         return None
+    if fix.capability == READ_NOW_CAPABILITY:
+        read = read_now_link(principal, **asdict(reads), name="remedy", recommended=True) if reads else None
+        return Press(read) if read else None
     action = next(
         (
             candidate
@@ -232,30 +240,38 @@ def _press(fix: Does, principal: Principal, subject: TopologyNode | None) -> Pre
 
 
 def _steps(
-    finding: Finding, adopted: Iterable[Does], principal: Principal, subject: TopologyNode | None
+    finding: Finding,
+    adopted: Iterable[Does],
+    principal: Principal,
+    subject: TopologyNode | None,
+    reads: cadence.ControllerSweepCommand | None,
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
     ``offered``; else, where nothing is left, its rule's ``operator_action`` in words."""
 
-    if steps := offered((*finding.fixes, *adopted), principal, subject):
+    if steps := offered((*finding.fixes, *adopted), principal, subject, reads):
         return steps
     found = rules.rule_for(finding.rule)
     return (Do(found.operator_action),) if found else ()
 
 
 def offered(
-    fixes: Iterable[Does | ByHand | Do], principal: Principal, subject: TopologyNode | None = None
+    fixes: Iterable[Does | ByHand | Do],
+    principal: Principal,
+    subject: TopologyNode | None = None,
+    reads: cadence.ControllerSweepCommand | None = None,
 ) -> tuple[Step, ...]:
     """What this principal is shown of ``fixes``, on a finding or any page: each
     command HQ runs that they may press, each route once, then the rest in
-    order, a ``Does`` they may not press said by its ``by_hand``."""
+    order, a ``Does`` they may not press said by its ``by_hand``. ``reads`` is
+    what a fix that reads again reads."""
 
     pressed: dict[tuple[str, str], Press] = {}
     rest: list[ByHand | Do] = []
     for fix in fixes:
         if not isinstance(fix, Does):
             rest.append(fix)
-        elif (press := _press(fix, principal, subject)) is not None:
+        elif (press := _press(fix, principal, subject, reads)) is not None:
             pressed.setdefault((press.link.method, press.link.url), press)
         elif fix.by_hand is not None:
             rest.append(fix.by_hand)
@@ -285,7 +301,7 @@ def _resolved(
         fixes=(),
         offers=(*finding.offers, *diagnostics, *subject_reads),
         investigations=investigations,
-        steps=_steps(finding, adopted, principal, subject),
+        steps=_steps(finding, adopted, principal, subject, wanted),
         no_help_reason=_no_help_reason(finding),
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),

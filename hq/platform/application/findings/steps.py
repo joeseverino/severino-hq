@@ -14,7 +14,7 @@ from pydantic import Field
 
 lazy from hq.domains.control_plane.observations.host import UNIT_KIND
 
-from ..action_links import ActionLink
+from ..action_links import READ_NOW_CAPABILITY, ActionLink
 from ..command_fields import Describe
 from ..display_words import QUOTED, display
 from ..effects import Effect
@@ -111,6 +111,8 @@ class Does:
             raise ValueError(f"{self.capability!r} is not a command HQ has.")
         if spec.effect == Effect.DESTRUCTIVE:
             raise ValueError(f"{self.capability!r} is destructive, and a finding never offers it as a press.")
+        if self.capability == READ_NOW_CAPABILITY and (self.target or self.variant or self.url or self.intent):
+            raise ValueError("Reading again reads what its finding rests on (`read_again`), and names nothing else.")
 
     @property
     def label(self) -> str:
@@ -131,6 +133,13 @@ class Does:
             return self.url, self.method
         url, answers_get = command_reach(self.capability, self.target, self.variant)
         return url, "GET" if answers_get else "POST"
+
+
+def read_again() -> Does:
+    """Read again what a finding rests on: derivation presses it with the
+    finding's own ``read_now``, one post its row answers in place."""
+
+    return Does(READ_NOW_CAPABILITY)
 
 
 @display

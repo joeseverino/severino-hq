@@ -36,7 +36,7 @@ from .model import (
     per_connection,
     reconcile_remedy,
 )
-from .steps import ByHand, Does, Fix, Why
+from .steps import ByHand, Does, Fix, Why, read_again
 lazy from ..facts import inventory_records
 lazy from ..moments import moment
 lazy from ..sequences import spoken_for
@@ -54,10 +54,6 @@ def _when(label: str, at: date | str | None) -> tuple[str, str]:
     """A "last read" or "last seen" fact: how long ago, or never."""
 
     return (label, "never" if at is None else when(at))
-
-
-def _read_again(variant: str = "") -> Does:
-    return Does(CONTROLLER_REFRESH.name, variant=variant)
 
 
 def _skipped_by_a_sweep(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -218,7 +214,7 @@ def _environment_read_empty(estate: FindingEstate) -> tuple[Finding, ...]:
                     *((_when(LAST_READ, newest),) if newest else ()),
                     *(("Not listed", node_link(node)) for node in containers),
                 ),
-                fixes=(_read_again(), *restart),
+                fixes=(read_again(), *restart),
                 no_help_reason=cannot_run_commands(machine),
             )
         )
@@ -278,7 +274,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     _when(LAST_READ, newest),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(_read_again(),),
+                fixes=(read_again(),),
             )
         )
     # A kind with no observation at all has no newest to be behind, so the loop
@@ -300,7 +296,7 @@ def _kind_never_swept(estate: FindingEstate) -> tuple[Finding, ...]:
                     ("In HQ", str(estate.declared_counts.get(kind_key, 0))),
                     ("Read every", Span(sweep_interval())),
                 ),
-                fixes=(_read_again(),),
+                fixes=(read_again(),),
             )
         )
     return tuple(found)
@@ -343,7 +339,7 @@ def _controller_stopped(estate: FindingEstate, machine: str, controller: str, ki
             ("Not read", ", ".join(sorted(_many(kind) for kind in kinds))),
             *((_when(LAST_READ, last),) if last else ()),
         ),
-        fixes=(_read_again("all"),),
+        fixes=(read_again(),),
         no_help_reason=cannot_run_commands(machine),
         affected_scopes=tuple(sorted(kinds)),
         look_into=_controller(machine),
@@ -700,9 +696,9 @@ def _connections_lost(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Last reported", node_link(each)) for each in sorted(connections, key=lambda each: each.label)),
                     ("None since", since),
                 ),
-                fixes=(_read_again(), *_refresh_steps(node.label)),
+                # The refresh job reports them, which no read of HQ's starts.
+                fixes=_refresh_steps(node.label),
                 no_help_reason=cannot_run_commands(node.label),
-                # The refresh job is what reports them.
                 look_into=LookInto(machine=node.label, service_unit=SECRETS_UNIT),
             )
         )

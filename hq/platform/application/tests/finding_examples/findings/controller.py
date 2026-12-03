@@ -125,7 +125,7 @@ EXAMPLES = (
                 given=lambda: connection(
                     "cloudflare_dns", "example-dns", reachable=False, unreported_at=AT - timedelta(hours=1)
                 ),
-                raises=offering(on("example-controller", "The controller reports no connections"), REFRESH),
+                raises=(Raised(on("example-controller", "The controller reports no connections")),),
             ),
         ),
         quiet=(Example(),),

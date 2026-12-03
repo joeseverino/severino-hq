@@ -9,7 +9,7 @@ lazy from django.template.loader import render_to_string
 
 from hq.domains.control_plane.observations.host import SECRETS_UNIT
 from hq.platform.application.action_links import READ_NOW_CAPABILITY, read_now_payload
-from hq.platform.application.asks import Ask, AskMixin, read_now_standing
+from hq.platform.application.asks import AskMixin, read_ask
 from hq.platform.application.connections.context import connections_context
 from hq.platform.application.findings.steps import ByHand, Why, on_unit
 from hq.platform.application.pages import PageAction, PageMixin
@@ -55,15 +55,7 @@ class ConnectionListView(PageMixin, TemplateView):
         actions.append(PageAction("Your connection", inspect, modal="connection"))
         read_all = found.read_all
         if read_all:
-            actions.append(
-                Ask(
-                    read_all.label,
-                    read_all.url,
-                    standing=read_now_standing(read_all.url),
-                    follows="estate",
-                    title=read_all.reason,
-                )
-            )
+            actions.append(read_ask(read_all.label, read_all.url, title=read_all.reason))
         return tuple(actions)
 
     @override

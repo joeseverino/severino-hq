@@ -457,15 +457,7 @@ def as_ask(action):
     follows it: a row's Refresh, standing as the read it asks for does."""
 
     values = asdict(action) if is_dataclass(action) else action
-    url = values["url"]
-    return Ask(
-        values["label"],
-        url,
-        standing=asks.read_now_standing(url),
-        follows="estate",
-        title=values.get("reason", ""),
-        compact=True,
-    )
+    return asks.read_ask(values["label"], values["url"], title=values.get("reason", ""), compact=True)
 
 
 def words(

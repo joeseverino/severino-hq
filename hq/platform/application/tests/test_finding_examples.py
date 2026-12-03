@@ -7,8 +7,10 @@ from importlib import import_module
 from itertools import zip_longest
 from typing import Any
 from unittest import mock
+from urllib.parse import urlsplit
 
 from django.db import transaction
+from django.http import QueryDict
 from django.test import TestCase, override_settings
 
 from hq.domains.control_plane.models import ManagedResource
@@ -18,6 +20,7 @@ from hq.platform.core.testing import connection
 
 from .. import hq_self
 from ..action_items import item_key
+from ..action_links import READ_NOW_CAPABILITY, read_now_payload
 from ..attention import finding_why
 from ..dashboard import estate_rows, work_queue
 from ..derivation_testing import uncached
@@ -265,6 +268,10 @@ class EveryRuleTests(TestCase):
                 finding.presses or finding.subject or finding.subject_link or finding.primary,
                 "it has something to press or a page to open",
             )
+            for press in finding.presses:
+                if press.capability == READ_NOW_CAPABILITY:
+                    self.assertEqual(press.method, "POST", "reading again is a post, never the command's form")
+                    self.assertTrue(read_now_payload(QueryDict(urlsplit(press.url).query)), "it reads what it rests on")
             gate = read_gate(finding, walked.subjects.get(finding.subject))
             self.assertIsNotNone(gate, "its read gate is derived from what it is about")
             self.assertEqual(finding.read_capabilities, gate)
