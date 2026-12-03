@@ -14,8 +14,6 @@ After=docker.service network-online.target
 # render that asked for it. hq-host waits for the rendered file instead, so a
 # boot starts both at once and HQ comes up as soon as its environment is there.
 Wants=network-online.target
-# Try for as long as it takes: a boot whose render failed is retried.
-StartLimitIntervalSec=0
 
 [Service]
 # Ready means healthy: hq-host notifies only when HQ answers its health

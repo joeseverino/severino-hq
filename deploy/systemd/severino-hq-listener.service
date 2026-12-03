@@ -6,8 +6,6 @@ PartOf=severino-hq-web.service
 After=network-online.target docker.service severino-hq-secrets.service severino-hq-web.service
 Wants=network-online.target
 Requires=docker.service
-# Started again however often it fails.
-StartLimitIntervalSec=0
 
 [Service]
 Type=simple

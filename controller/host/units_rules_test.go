@@ -81,6 +81,23 @@ func TestTheShippedUnitsKeepTheirRules(t *testing.T) {
 	}
 }
 
+// A service that hits systemd's start limit fails the path unit or timer that
+// started it, and a failed path unit watches nothing until started again, so
+// no service HQ ships may end with a start limit.
+func TestNoShippedServiceHasAStartLimit(t *testing.T) {
+	shipped, err := Shipped(shippedUnits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range shipped {
+		if strings.HasSuffix(unit, ".service") {
+			if limit, _ := effective(t, shippedUnits, unit, "StartLimitIntervalSec"); limit != "0" {
+				t.Errorf("%s ends with StartLimitIntervalSec=%q, not 0", unit, limit)
+			}
+		}
+	}
+}
+
 // execsSudo is each controller file that runs sudo, and the hq-host
 // subcommand that reaches it. TestOnlyTheseFilesRunSudo holds the list
 // whole, so a new caller of sudo names the subcommand a unit must let run it.

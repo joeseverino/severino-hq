@@ -49,10 +49,11 @@ STARTERS = (".timer", ".path", ".socket")
 # mount, whose files are not there while it is inactive.
 KEPT_ACTIVE = (*STARTERS, ".mount")
 # How often systemd must have restarted a service on its own for HQ to call it
-# a loop. Above systemd's default StartLimitBurst of 5: a service restarting
-# faster than its start limit allows is stopped and failed, ``unit-failed``'s
-# to say, so a count past it is a loop systemd does not end. A start or
-# ``systemctl reset-failed`` sets the count back to zero.
+# a loop. HQ's own services have no start limit
+# (``severino-hq-.service.d/10-start-limit.conf``), so systemd never ends a
+# loop of theirs; another service restarting faster than systemd's default
+# StartLimitBurst of 5 allows is stopped and failed, ``unit-failed``'s to say.
+# A start or ``systemctl reset-failed`` sets the count back to zero.
 RESTARTING_FROM = 10
 # How long a restarted service must have been active, when it was read, to
 # have settled: longer than a loop's RestartSec and one run before it stops.

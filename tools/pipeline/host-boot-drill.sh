@@ -10,8 +10,9 @@
 # start nothing, and leave the file's path alone, then come up healthy once
 # the file is there. A crash and a reboot must bring it back the same way. A
 # release that cannot serve must fail its start, and the previous release
-# must come back, as a deploy's rollback brings it back. The unit runs in the
-# sandbox every HQ service shares, so the drill proves HQ serves inside it.
+# must come back, as a deploy's rollback brings it back. The unit runs with
+# the drop-ins every HQ service shares, so the drill proves HQ serves inside
+# its sandbox and comes back however often it is started.
 # The setup is `hq-host setup`, the half of `hq-host install` after it verifies
 # and pulls the runner, since CI's images carry no Compose signature: applied
 # through nsenter on this systemd, it must then check clean, and verify must
@@ -41,7 +42,7 @@ env_file="$secrets/severino_hq_env"
 registry=severino-hq-drill-registry
 registry_image=registry:3@sha256:38907510915c3f1604c7e83d6ab602ab3020d092f73bdaed8696773693ff768c
 dropin=/etc/systemd/system/severino-hq-web.service.d
-sandbox=/etc/systemd/system/severino-hq-.service.d
+shared=/etc/systemd/system/severino-hq-.service.d
 
 drill=/usr/local/lib/severino-hq-drill
 units=/etc/systemd/system
@@ -139,7 +140,8 @@ sudo docker rm "$container" >/dev/null
 sudo chmod 0755 "$lib/deploy/bin/hq-host"
 printf '%s\n' "$pinned" | sudo tee /var/lib/severino-hq/release >/dev/null
 sudo install -m 0644 "$root/deploy/systemd/severino-hq-web.service" /etc/systemd/system/severino-hq-web.service
-sudo install -D -m 0644 "$root/deploy/systemd/severino-hq-.service.d/20-sandbox.conf" "$sandbox/20-sandbox.conf"
+sudo install -d -m 0755 "$shared"
+sudo install -m 0644 "$root"/deploy/systemd/severino-hq-.service.d/*.conf "$shared/"
 # The image's own start period rather than a host's: a release that cannot
 # serve fails its start after this, and a healthy one is ready well inside it.
 sudo install -d -m 0755 "$dropin"
