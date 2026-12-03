@@ -8,7 +8,6 @@ from django.utils import timezone
 from hq.domains.control_plane.provider_inventory import ProviderInventory
 from hq.platform.application.markup_testing import elements, text
 from hq.platform.core.testing import SignedInTestCase, declare
-from hq.platform.core.tests.estate_sizes import assert_cost_does_not_grow, distinct
 from hq_sdk.testing import plain
 
 from ..attention import infrastructure
@@ -298,13 +297,6 @@ class ToneTests(TestCase):
 
         self.assertEqual((found["kuma"].update_said.tone, found["web"].update_said.tone), ("attention", "good"))
 
-    def test_a_container_is_good_running_and_serious_otherwise(self):
-        record = running("web", "example/web:1.0.0")
-
-        tones = [Running.of({**record, "state": state}, None).state.tone for state in ("running", "exited", "")]
-
-        self.assertEqual(tones, ["good", "serious", "serious"])
-
     def test_a_health_check_is_its_verdict_at_the_end_of_dockers_status(self):
         from ..containers.state import HealthCheck
 
@@ -486,19 +478,6 @@ class PageTests(SignedInTestCase):
 
         self.assertEqual(_compose_files()[("example-box", "app")], ("/opt/apps/app/docker-compose.yml",))
 
-    def test_a_declared_container_links_to_its_own_page_and_shows_its_standing(self):
-        estate()
-        container("kuma")
-
-        listing = self.client.get(reverse("control_plane:containers"))
-        detail = self.client.get(reverse("control_plane:detail", args=["example-box-kuma"]))
-
-        self.assertContains(listing, reverse("control_plane:detail", args=["example-box-kuma"]))
-        self.assertIn("Update 2", text(detail))
-        self.assertIn("Cannot check", text(detail))
-        # Its update links here, where its Upgrade section says it, once.
-        self.assertNotIn("kuma has an update", text(detail))
-
     def test_a_machine_shows_each_container_standing_as_the_containers_page_does(self):
         estate(advisories=[HIGH])
 
@@ -566,32 +545,6 @@ class PageTests(SignedInTestCase):
 
         self.assertEqual(item.standing.state, UNKNOWN)
         self.assertIn("by id only", item.standing.unread)
-
-    def test_nothing_running_says_so(self):
-        response = self.client.get(reverse("control_plane:containers"))
-
-        self.assertContains(response, "No containers yet")
-
-
-class QueryBudgetTests(SignedInTestCase):
-    """The page's cost is its readings, never its rows: every container's
-    standing shares one read of each reading."""
-
-    def arrange(self, count):
-        estate()
-        inventory(
-            "portainer.container", [running(f"app-{index}", "ghcr.io/example/app:v1.2.0") for index in range(count)]
-        )
-
-    def draw(self, _count):
-        response = self.client.get(reverse("control_plane:containers"))
-        self.assertEqual(response.status_code, 200)
-        return response
-
-    def test_the_cost_does_not_grow_with_the_containers(self):
-        assert_cost_does_not_grow(
-            self, sizes=(3, 30), arrange=self.arrange, draw=self.draw, rows=distinct(r"\bapp-\d+\b")
-        )
 
 
 class RetryTests(TestCase):

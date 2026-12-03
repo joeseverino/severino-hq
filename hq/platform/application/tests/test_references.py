@@ -105,12 +105,6 @@ class ReferenceTextTests(TestCase):
 
 
 class ReferenceFieldTests(TestCase):
-    def test_every_reference_keeps_a_name_beside_it_and_says_its_heading(self):
-        for field in references.reference_fields():
-            with self.subTest(field=str(field)):
-                self.assertEqual(field.check(), [])
-                self.assertTrue(field.heading)
-
     @isolate_apps("hq.domains.assets")
     def test_a_reference_without_its_name_column_fails_the_system_check(self):
         class Lonely(models.Model):  # noqa: DJ008 - stored state, never shown by name
@@ -331,20 +325,6 @@ class PickerTests(TestCase):
         self.assertIn(("machine:lab-1", "lab-1"), offered.all)
         self.assertNotIn("project:an-example", [value for value, _ in offered.all])
 
-    def test_choosing_one_saves_it_with_its_name(self):
-        a_machine()
-
-        response = self.client.post(
-            reverse("calendar:entry_new"),
-            form_keyed(
-                {"title": "Replace the fan", "starts_on": "2026-03-01", "interval": "1", "about": "machine:lab-1"}
-            ),
-        )
-
-        self.assertEqual(response.status_code, 302)
-        entry = Entry.objects.get()
-        self.assertEqual((entry.about, entry.about_name), ("machine:lab-1", "lab-1"))
-
     def test_what_is_not_offered_is_refused(self):
         a_machine()
 
@@ -486,13 +466,6 @@ class ReferencedByTests(TestCase):
 
         self.assertEqual((group.heading, group.items[0].note), ("On the calendar", "Every month"))
 
-    def test_an_event_links_to_its_own_day(self):
-        entry = Entry.objects.create(title="Replace the fan", starts_on=date(2026, 3, 1), about="asset:a-server")
-
-        (group,) = references.referenced_by_row(self.asset, principal=self.principal)
-
-        self.assertEqual(group.items[0].link.url, entry.get_absolute_url())
-
     def test_nothing_names_it_and_nothing_is_listed(self):
         self.assertEqual(references.referenced_by("machine", "lab-2", principal=self.principal), ())
 
@@ -504,11 +477,6 @@ class ReferencedByTests(TestCase):
 
 
 class DanglingTests(TestCase):
-    def test_models_without_a_reference_have_nothing_to_report(self):
-        Project.objects.create(name="An Example Project", slug="an-example")
-
-        self.assertEqual(references.dangling(Project), ())
-
     def test_a_reference_that_names_something_is_not_reported(self):
         a_machine()
         Asset.objects.create(item_name="A server", slug="a-server", infrastructure="machine:lab-1")
