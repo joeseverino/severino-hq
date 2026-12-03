@@ -155,7 +155,7 @@ LIST = Part(
     A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
     Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
     among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-    page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+    page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
     are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
     holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
     under that label.
@@ -194,6 +194,13 @@ LIST = Part(
             '<li class="muted">and 2 more on its page</li>'
             "{% endlist %}{% endsection %}",
             lambda: {"high": Severity.HIGH, "low": Severity.LOW},
+        ),
+        # Sentences in a notice: one whole a link, then one with a link among its words.
+        "in-a-notice": Example(
+            '{% notice tone="warning" %}{% list kind="prose" %}'
+            '<li><a href="/example/held/">example-agent wants to run “Upgrade packages” on example-host-01</a></li>'
+            '<li>Adopting ends the run on <a href="/example/host/">example-host-02</a>.</li>'
+            "{% endlist %}{% title %}Example held requests{% endnotice %}"
         ),
         # In a table: a row's notes under its name, and a list the open row shows under its label.
         "in-a-row": Example(

@@ -986,7 +986,7 @@ writes each `<li>` under its own test.
 A plain list read down (a row's notes, a record's statuses, a section's records) is `{% list %}`.
 Its `<li>`s each run their parts inline a small gap apart. An item of any kind that sets a link
 among its words ("on example-host-01") is drawn as words, its link underlined as one of them, so a
-page never marks it; a link alone in its item stays the whole of it. In a table's cell its items
+page never marks it; a link alone in its item stays the whole of it, in a notice too. In a table's cell its items
 are the cell's own lines: a status and the line under it, links one to a line, a name's notes. They sit at the row's rhythm with no gap, and a line that
 holds a link is a target tall. `below="Label"` makes a `down` list a block the open row shows
 under that label.
