@@ -12,7 +12,7 @@ from django.views.generic import TemplateView
 from hq.platform.application.freshness import unswept
 from hq.platform.application.images import ImageRef
 from hq.platform.application.list_pages import ListPageMixin
-from hq.platform.application.moments import Span, moment
+from hq.platform.application.moments import moment
 from hq.platform.application.pages import RecordPageMixin
 from hq.platform.application.release_measures import SETTLE, Testbed
 from hq.platform.application.releases import RELEASES
@@ -126,8 +126,10 @@ class ReleaseView(RecordPageMixin, TemplateView):
         context["image"] = ImageRef.parse(self.record["image"])
         pull = self.record["pull_request"]
         context["pull"] = f"#{pull['number']}" if pull else ""
-        # What a release's readings and pages wait on before any is taken.
-        context["unread"] = unswept(after=Span(SETTLE))
+        # What a release's readings and pages wait on before any is taken:
+        # the first sweep once it has run ``SETTLE``.
+        began = moment(self.record["live_from"])
+        context["unread"] = unswept(began + SETTLE if began is not None else None)
         testbeds = list(dict.fromkeys(Testbed(each["testbed"]) for each in self.record["figures"]))
         context["charts"] = release_trend.charts(self.record["history"], testbeds, self.record["commit"])
         context["figures"] = release_trend.figures_table(self.record)

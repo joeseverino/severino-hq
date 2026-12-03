@@ -353,11 +353,11 @@ def never_read(kind: str) -> NotRead:
     return NotRead(reader(kind), cadence(kind))
 
 
-def unswept(after: Span | None = None) -> NotRead:
+def unswept(due: datetime | None = None) -> NotRead:
     """What waits on the controller's sweep before anything of it is read,
-    once it has run ``after``."""
+    first at ``due`` where that is known."""
 
-    return NotRead("the controller", cadence(), after)
+    return NotRead("the controller", cadence(), when(due) if due is not None and not reached(due) else "")
 
 
 def freshness(

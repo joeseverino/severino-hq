@@ -55,6 +55,7 @@ from .names import (
     BUILT,
     CONTAINERS,
     GITHUB,
+    GITHUB_LOGIN,
     HQ_DIGEST,
     MACHINE,
     NEWER,
@@ -238,7 +239,7 @@ def repositories():
             # Production's releases, as many as the reading keeps (``rehearsals``).
             record["deployments"] = [_deployment(release) for release in rehearsals.RELEASES]
             record["environments"] = [
-                {"name": "production", "reviewers": ["example"], "wait_minutes": 0, "branches": ["main"]}
+                {"name": "production", "reviewers": [GITHUB_LOGIN], "wait_minutes": 0, "branches": ["main"]}
             ]
             # A deploy waiting on production's reviewer, approved on GitHub.
             record["waiting"] = [
@@ -246,7 +247,7 @@ def repositories():
                     "id": 4100,
                     "name": "Deploy",
                     "environments": ["production"],
-                    "sha": hexed("release", name, length=40),
+                    "sha": rehearsals.APPROVED.sha,
                     "created_at": iso(timedelta(minutes=20)),
                     "url": "https://github.com/example/hq/actions/runs/4100",
                 }
@@ -703,7 +704,7 @@ def _deployment(release: rehearsals.Release) -> dict:
         "created_at": iso(ended + timedelta(minutes=6)),
         "ended_at": iso(ended),
         "url": f"https://github.com/example/hq/actions/runs/{run}",
-        "approved_by": "example",
+        "approved_by": GITHUB_LOGIN,
         "verified": [{"name": "Verify the image signature", "conclusion": "success"}] if running else [],
         "subject": release.subject,
         **(
@@ -718,6 +719,18 @@ def _deployment(release: rehearsals.Release) -> dict:
             else {}
         ),
     }
+
+
+def approved() -> dict:
+    """The deploy that waited on production's reviewer (``rehearsals.APPROVED``),
+    approved and live with every check passing, as GitHub records it, and what
+    HQ read of itself once it had run ``SETTLE``."""
+
+    hq = internal_principal(doors.CONTROLLER)
+    with doors.controller("sweep"), bindings.audit_operation(operation=release_snapshots.TAKE, principal=hq):
+        release_snapshots.keep(rehearsals.APPROVED.sha, _readings(rehearsals.APPROVED, 0))
+    verified = [{"name": "Verify the image signature", "conclusion": "success"}]
+    return {**_deployment(rehearsals.APPROVED), "state": "success", "verified": verified}
 
 
 def releases() -> None:

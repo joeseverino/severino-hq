@@ -242,32 +242,13 @@ def _repository(record: dict) -> dict:
 
     if record["checks"].get("state") == "failure":
         record = {**record, "checks": {**record["checks"], "state": "success", "failing": [], "failures": {}}}
-    if waiting := record.get("waiting"):
-        (reviewer,) = record["environments"][0]["reviewers"]
-        live = [_went_live(run, reviewer) for run in waiting]
-        record = {**record, "waiting": [], "deployments": [*live, *map(_replaced, record["deployments"])]}
+    if record.get("waiting"):
+        record = {**record, "waiting": [], "deployments": [work.approved(), *map(_replaced, record["deployments"])]}
     if alerts := record.get("dependabot_alerts"):
         fixable = [alert for alert in alerts if alert.get("first_patched_version")]
         counts = Counter(alert["severity"] for alert in fixable)
         record = {**record, "dependabot_alerts": fixable, "alerts": {**record["alerts"], "dependabot": dict(counts)}}
     return record
-
-
-def _went_live(run: dict, reviewer: str) -> dict:
-    """A deploy run that waited on ``reviewer``, approved and live with every check passing."""
-
-    return {
-        "environment": run["environments"][0],
-        "sha": run["sha"],
-        "state": "success",
-        "outcome": "live",
-        "check_failed": False,
-        "created_at": run["created_at"],
-        "ended_at": iso(timedelta(minutes=10)),
-        "url": run["url"],
-        "approved_by": reviewer,
-        "verified": [{"name": "Verify the image signature", "conclusion": "success"}],
-    }
 
 
 def _replaced(deployment: dict) -> dict:

@@ -113,6 +113,9 @@ RELEASES = (
 RUNNING = RELEASES[0]
 # A release after it, which its rehearsal refused: its deploy is the newest.
 REFUSED = Release("refused", "Read each check of the rehearsal", 290, 0.02, "not-deployed")
+# The deploy that waits on production's reviewer; the demo approves it,
+# and it goes live after ``RUNNING`` and the estate's last server error.
+APPROVED = Release("approved", "Say who approved each deploy", 288, 0.06, changes=((4, FEWER),))
 # What a check that holds finds, where that is more than "ok".
 _HELD = {"migrate": "ok,12", "live": "untouched"}
 # Releases older than any the GitHub reading keeps, newest first, each
@@ -162,18 +165,23 @@ def _drawn(page: str, changes: frozenset[str]) -> dict:
     }
 
 
+def _at(release: Release) -> int:
+    """Its place in ``RELEASES``; one newer than them all stands first."""
+
+    return RELEASES.index(release) if release in RELEASES else 0
+
+
 def pages(release: Release) -> tuple[RehearsedPage, ...]:
     """Each page as ``release``'s rehearsal drew it: every change it and the
-    live releases before it made. Only the running one draws the last page."""
+    live releases before it made. Only the newest live one draws the last page."""
 
-    at = RELEASES.index(release)
     made = [
         (place, change)
-        for earlier in RELEASES[at:]
+        for earlier in (RELEASES[RELEASES.index(release) :] if release in RELEASES else (release, *RELEASES))
         if earlier.went_live or earlier is release
         for place, change in earlier.changes
     ]
-    listed = listed_pages() if release is RUNNING else listed_pages()[:-1]
+    listed = listed_pages() if release in (RUNNING, APPROVED) else listed_pages()[:-1]
     return tuple(
         RehearsedPage.model_validate(_drawn(page, frozenset(change for place, change in made if place == index)))
         for index, page in enumerate(listed)
@@ -228,7 +236,7 @@ def held(release: Release) -> dict[str, int]:
     """Its rehearsal's web container: the bytes it held before the walk and
     at most, and milliseconds from its start to ready."""
 
-    at = RELEASES.index(release)
+    at = _at(release)
     return {
         "memory_before": (release.memory_mb + 30) * 1_048_576,
         "memory_peak": (release.memory_mb + 52 + at % 3 * 4) * 1_048_576,

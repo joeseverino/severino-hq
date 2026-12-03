@@ -27,7 +27,6 @@ lazy from hq.platform.application.findings.model import Finding, opens
 lazy from hq.platform.application.findings.steps import ByHand, Do, Why
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
-lazy from hq.platform.application.moments import Span
 lazy from hq.platform.application.pages import PageAction
 lazy from hq.platform.application.pieces import Partial
 lazy from hq.platform.application.relationships import Relationships
@@ -421,12 +420,10 @@ EMPTY_STATE_STATES = {
         '{% fact "Example image" value="example-1.2.3" %}'
         "{% endfacts %}{% endsection %}"
     ),
-    # An absence that says why: what reads it, how often, and how long it runs first.
+    # An absence that says why: what reads it, and when it first does.
     "absent": Example(
         '{% include "partials/_empty_state.html" with absent=absent %}',
-        lambda: {
-            "absent": NotRead("the example controller", missed(timedelta(minutes=5), 2), Span(timedelta(hours=1)))
-        },
+        lambda: {"absent": NotRead("the example controller", missed(timedelta(minutes=5), 2), "in 40 minutes")},
     ),
 }
 

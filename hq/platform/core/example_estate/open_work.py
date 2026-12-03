@@ -4,7 +4,7 @@ newest runs on each branch, and its alerts."""
 
 from datetime import timedelta
 
-from .names import UPDATER, hexed, iso
+from .names import GITHUB_LOGIN, UPDATER, hexed, iso
 
 
 def open_work(name):
@@ -59,7 +59,7 @@ def open_work(name):
                 "number": 43,
                 "title": "Read the thumbnail size from the library's settings",
                 "url": f"{url}/pull/43",
-                "author": "example",
+                "author": GITHUB_LOGIN,
                 "draft": True,
                 "created_at": iso(timedelta(days=2)),
                 "updated_at": iso(timedelta(hours=6)),
@@ -72,7 +72,7 @@ def open_work(name):
                 "number": 44,
                 "title": "Resize thumbnails on upload",
                 "url": f"{url}/pull/44",
-                "author": "example",
+                "author": GITHUB_LOGIN,
                 "draft": False,
                 "created_at": iso(timedelta(hours=5)),
                 "updated_at": iso(timedelta(hours=1)),
