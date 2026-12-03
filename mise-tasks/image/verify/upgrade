@@ -9,6 +9,8 @@
 set -eu
 # shellcheck source=tools/lib/heavy-turn.sh
 . ./tools/lib/heavy-turn.sh
+# shellcheck source=tools/lib/production-images.sh
+. ./tools/lib/production-images.sh
 
 # As GitLab's migration pipeline runs each migration on a production-like
 # clone before merge: CI cannot read production's data, so the release before
@@ -30,16 +32,11 @@ else
     previous="${UPGRADE_FROM:-}"
 fi
 if [ -z "${previous}" ]; then
-    commit="$(python3 -m tools.pipeline.production running --if-live)"
-    if [ -z "${commit}" ]; then
-        echo "No release of HQ is live, so there is no upgrade to drill."
-        exit 0
-    fi
-    # The tag CI's Build job gives a main commit's host image.
-    previous="ghcr.io/${repository}:sha-$(printf '%.12s' "${commit}")"
-    # The one platform CI publishes the host image for, its runners'; a
-    # machine of another runs it emulated.
-    docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
+    previous="$(production_images '')"
+fi
+if [ -z "${previous}" ]; then
+    echo "No release of HQ is live, so there is no upgrade to drill."
+    exit 0
 fi
 UPGRADE_FROM="${previous}" UPGRADE_SCALE="${scale}" UPGRADE_ESTATE="ghcr.io/${repository}/upgrade-estate" \
     exec tools/pipeline/image-health.sh "${IMAGE:-severino-hq:ci-local}"

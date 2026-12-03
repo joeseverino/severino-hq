@@ -5,8 +5,8 @@ when no other release was live: the Deploy workflow's compare link.
 ``running`` prints the commit production runs now, and fails while none is
 live or what runs is unknown: the one the Deploy Worker workflow deploys the
 Worker from. With ``--if-live`` it prints nothing while none is live, as in a
-deployment of HQ that never deployed: the one the upgrade drill upgrades from
-(mise-tasks/image/verify/upgrade). Stdlib only: the jobs that run it set up no
+deployment of HQ that never deployed: the one the upgrade drills upgrade from
+(tools/lib/production-images.sh). Stdlib only: the jobs that run it set up no
 toolchain.
 """
 

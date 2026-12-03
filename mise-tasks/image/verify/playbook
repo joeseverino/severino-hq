@@ -10,6 +10,8 @@ set -eu
 . ./tools/lib/heavy-turn.sh
 # shellcheck source=tools/lib/local-registry.sh
 . ./tools/lib/local-registry.sh
+# shellcheck source=tools/lib/production-images.sh
+. ./tools/lib/production-images.sh
 
 if [ "$(cat /proc/1/comm 2>/dev/null || true)" != systemd ] || ! sudo -n true 2>/dev/null; then
     if [ "${CI:-}" = true ]; then
@@ -28,17 +30,12 @@ HQ_IMAGE="$(local_registry_pin "${image}" severino-hq:molecule)"
 HQ_RUNNER="$(local_registry_pin "${runner}" severino-hq-runner:molecule)"
 export HQ_IMAGE HQ_RUNNER
 
-# The upgrade starts from the release production runs, by the tags CI's Build
-# job gives a main commit's images, on the one platform it publishes them for.
-commit="$(python3 -m tools.pipeline.production running --if-live)"
-if [ -n "${commit}" ]; then
-    repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
-    tag="sha-$(printf '%.12s' "${commit}")"
-    for previous in "ghcr.io/${repository}:${tag}" "ghcr.io/${repository}/runner:${tag}"; do
-        docker pull --quiet --platform linux/amd64 "${previous}" >/dev/null
-    done
-    previous_image="$(local_registry_pin "ghcr.io/${repository}:${tag}" severino-hq-previous:molecule)"
-    previous_runner="$(local_registry_pin "ghcr.io/${repository}/runner:${tag}" severino-hq-runner-previous:molecule)"
+# The upgrade starts from the release production runs.
+previous="$(production_images '' /runner)"
+if [ -n "${previous}" ]; then
+    # The two references, one a line.
+    previous_image="$(local_registry_pin "${previous%%[[:space:]]*}" severino-hq-previous:molecule)"
+    previous_runner="$(local_registry_pin "${previous##*[[:space:]]}" severino-hq-runner-previous:molecule)"
 else
     echo "No release of HQ is live, so there is no upgrade to set up."
 fi
