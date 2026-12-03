@@ -3,8 +3,8 @@
 The interface checks read source, and source can say one thing in many ways; a
 page is one thing. This signs in, seeds the example estate, starts from every
 route that takes no argument and follows the links it finds, so detail pages
-are reached without anyone listing them. Extensions installed alongside HQ are
-crawled the same way, which is how the extension gate covers their pages.
+are reached without anyone listing them. The plugin check crawls the pages an
+extension reaches the same way (``installed_pages``).
 
 Every page it reaches must answer, and each must have one heading, no form inside a form, no id used
 twice, and no em dash or count that disagrees with its noun ("1 resources",
@@ -226,7 +226,21 @@ class RenderedPageTests(SignedInTestCase):
             # as part of that page, not as a page of its own.
             if "<main" in html:
                 yield path, page
-            queue.extend(_onward(page.links, seen))
+            queue.extend(to for to in _onward(page.links, seen) if self.follows(path, to))
+
+    def follows(self, at: str, to: str) -> bool:
+        """Whether the crawl goes on from the page at ``at`` to the one it links at ``to``."""
+
+        return True
+
+    def assert_reached(self, crawled: set[str]) -> None:
+        self.assertGreater(len(crawled), 20, "The crawl reached too few pages to mean anything.")
+        # The estate's own records are reached from the pages, not listed.
+        estate_pages = {
+            reverse("control_plane:machine", args=[names.MACHINE]),
+            *(reverse("projects:detail", args=[slug]) for _name, slug, *_rest in records.PROJECTS),
+        }
+        self.assertEqual(estate_pages - crawled, set())
 
     def test_every_page_keeps_the_rules(self):
         problems: list[str] = []
@@ -256,13 +270,7 @@ class RenderedPageTests(SignedInTestCase):
             )
             if BRACKETED.search(text):
                 problems.append(f"{path}: plural in brackets: {BRACKETED.search(text).group()!r}")
-        self.assertGreater(len(crawled), 20, "The crawl reached too few pages to mean anything.")
-        # The estate's own records are reached from the pages, not listed.
-        estate_pages = {
-            reverse("control_plane:machine", args=[names.MACHINE]),
-            *(reverse("projects:detail", args=[slug]) for _name, slug, *_rest in records.PROJECTS),
-        }
-        self.assertEqual(estate_pages - crawled, set())
+        self.assert_reached(crawled)
         self.assertEqual(problems, [])
 
 
@@ -305,13 +313,21 @@ class GetHasNoEffectTests(TestCase):
 
     maxDiff = None
 
+    def walked(self):
+        """The routes walked, each with the path it answers."""
+
+        return _routes()
+
+    def assert_walked(self, actions: int) -> None:
+        self.assertTrue(actions, "The walk found no route that answers only POST.")
+
     def test_a_get_to_an_action_is_refused_and_writes_nothing(self):
         operator = Client(raise_request_exception=False)
         operator.force_login(get_user_model().objects.create_superuser("example-operator"))
         anonymous = Client(raise_request_exception=False)
         problems: list[str] = []
         actions = 0
-        for route, path in _routes():
+        for route, path in self.walked():
             if not path:
                 problems.append(f"{route.path}: no argument the walk can fill")
                 continue
@@ -332,5 +348,5 @@ class GetHasNoEffectTests(TestCase):
                     problems.append(f"{path}: a GET from {caller} answered {response.status_code}")
                 if tables:
                     problems.append(f"{path}: a GET from {caller} wrote {', '.join(tables)}")
-        self.assertTrue(actions, "The walk found no route that answers only POST.")
+        self.assert_walked(actions)
         self.assertEqual(problems, [])

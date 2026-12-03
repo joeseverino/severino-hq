@@ -118,8 +118,9 @@ MYPYPATH="$hq_root" "$python" -m mypy --show-traceback --cache-dir "$work/mypy"
 # The template checks read every template Django loads, so they hold the
 # plugin's wording and markup as they hold the host's; the view checks read
 # every routed view's source, the plugin's included. A package keeps no copy
-# of any of them.
-"$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.test_rendered \
+# of any of them. Its pages and routes are read where it reaches the host's
+# (installed_pages), the host's own crawl being the host suite's.
+"$python" "$hq_root/manage.py" test "$django_app" hq.platform.application.tests.test_plugins hq.platform.application.tests.installed_pages \
     hq.platform.application.tests.test_action_words.DeclaredWordsTests \
     hq.platform.application.tests.test_architecture_primitives.FragmentPrimitiveTests \
     hq.platform.application.tests.test_action_words.CallSiteWordsTests \

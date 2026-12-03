@@ -303,6 +303,9 @@ The check:
 - enforces SDK-only imports;
 - type checks it;
 - runs Django checks, migration drift checks and the extension's tests;
+- holds every page of the extension, and every host page that takes no
+  argument, to the rules each page keeps, and refuses a GET of its routes
+  that answer only POST;
 - then installs the package (built as a wheel) with `--no-deps` into a clean
   host environment.
 
