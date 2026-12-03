@@ -33,6 +33,7 @@ from .contracts import Effect
 from .integration_specs import CapabilitySpec, command_adapter
 from .projection import iso
 from .reach import is_documentation, is_public, network_of
+from .reasons import Reason
 from .security import Capability, Principal
 from .tables import Cell, DataTable, TableColumn
 lazy from .facts import kept_by
@@ -61,8 +62,12 @@ FIRST = "first"
 AGAIN = "again"
 
 
-def _stripped(value: Any) -> Any:
-    return value.strip() if isinstance(value, str) else value
+def _stripped(value: object) -> str:
+    # Text alone: Pydantic's address type reads a number, or false, as an
+    # address of its own.
+    if not isinstance(value, str):
+        raise ValueError
+    return value.strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,7 +95,7 @@ class AddressCommand:
 
     address: Annotated[
         IPvAnyAddress,
-        Checked(_stripped, mode="before"),
+        Checked(_stripped, Reason("ip_address", "must be an IP address"), mode="before"),
         Field(title="IP address"),
         Describe("", api="The IP address to look up.", examples=("1.1.1.1",)),
     ]

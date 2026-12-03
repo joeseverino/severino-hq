@@ -21162,7 +21162,8 @@
         "type": "string"
       },
       "ManifestEntry": {
-        "anyOf": [
+        "description": "A doc of the manifest, in the shape its doc type and content take.",
+        "oneOf": [
           {
             "$ref": "#/components/schemas/ManifestDoc",
             "title": "Manifest doc"
@@ -21176,7 +21177,6 @@
             "title": "Manifest content"
           }
         ],
-        "description": "A doc of the manifest, in the shape its doc type and content take.",
         "title": "Manifest entry"
       },
       "ManifestExternalUrl": {

@@ -2,15 +2,10 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import date, time
-from decimal import Decimal
-from functools import cache
-from typing import Annotated, Any, Final, Literal, NamedTuple, TypeAliasType, TypedDict, final, get_type_hints
-from uuid import UUID
+from typing import Annotated, Any, Final, Literal, NamedTuple, TypedDict, final
 
-from jsonschema import Draft202012Validator, validators
-from jsonschema.exceptions import ValidationError as JSONSchemaError
-from pydantic import ConfigDict, TypeAdapter, ValidationError as PydanticValidationError, with_config
+from pydantic import ConfigDict, with_config
+from pydantic_core import to_json
 
 from hq.platform.core import bindings
 from hq.platform.core.audit import audit_connection, record_event, tallied
@@ -37,7 +32,6 @@ from .integration_specs import (
     CapabilitySpec,
     capability_schema,
     command_adapter,
-    command_schema,
     kept_by,
     takes_consent,
     takes_sent_fields,
@@ -528,120 +522,30 @@ def validate_command(spec: CapabilitySpec, payload: dict[str, Any], target: str 
     so a rule that reads two fields reads them as the record will hold them.
     """
 
-    sent = payload
     kept = kept_by(spec) if target is not None else None
     if kept is not None:
         (current,) = _target_keyword(spec, target).values()
         payload = {**kept.read(current), **payload}
-    mistyped = _mistyped(spec.command_type, sent)
-    if mistyped:
-        raise PydanticValidationError.from_exception_data(spec.name, mistyped)
-    return command_adapter(spec.command_type).validate_python(payload)
+    # Read as JSON in strict mode, the form every door's payload holds: the
+    # published schema's types are the only ones taken, so ``0`` is never
+    # false nor ``"3"`` a number, and a day or a UUID is its text.
+    return command_adapter(spec.command_type).validate_json(to_json(_one_number(payload)), strict=True)
 
 
-# What Pydantic calls a value of the wrong JSON type, by the type the schema
-# gives; the first a union lists names the refusal.
-_TYPE_ERRORS = {
-    "array": "list_type",
-    "boolean": "bool_type",
-    "integer": "int_type",
-    "null": "none_required",
-    "number": "float_type",
-    "object": "dict_type",
-    "string": "string_type",
-}
-# A value a door hands HQ already parsed: the text the schema says, as Python holds it.
-_JSON_TYPES = Draft202012Validator.TYPE_CHECKER
-_SENT_TYPES = _JSON_TYPES.redefine_many(
-    {
-        "number": lambda checker, value: _JSON_TYPES.is_type(value, "number") or isinstance(value, Decimal),
-        "string": lambda checker, value: isinstance(value, str | date | time | UUID),
-    }
-)
-_Sent = validators.extend(Draft202012Validator, type_checker=_SENT_TYPES)
+def _one_number(value: Any) -> Any:
+    """``value`` with each whole float as the integer JSON Schema reads it as.
 
-
-@cache
-def _published(command_type: type) -> Any:
-    return _Sent(command_schema(command_type))
-
-
-def _mistyped(command_type: type, payload: Any) -> list[Any]:
-    """Each value ``payload`` sends in a JSON type its published schema does not give it.
-
-    Pydantic's lax mode, which reads a form's text, takes ``0`` for false and
-    ``"3"`` for 3; a door's payload is held to the document's types first, so
-    what the document refuses is refused. The rest Pydantic judges.
+    JSON has one number type, and the schema calls ``2.0`` an integer, where a
+    strict read takes only ``2``.
     """
 
-    found = []
-    for error in _published(command_type).iter_errors(payload):
-        wrong = _wrong_type(error)
-        if wrong is None:
-            continue
-        wanted, held = wrong
-        first = wanted[0] if isinstance(wanted, list) else wanted
-        found.append({"type": _TYPE_ERRORS[first], "loc": tuple(held.absolute_path), "input": held.instance})
-    return found
-
-
-def as_documented(command_type: type, payload: dict[str, Any]) -> dict[str, Any]:
-    """``payload`` with each field the document's types refuse read as the command's own type reads it.
-
-    A form posts text: a weekday's checkbox sends ``"0"`` where the document
-    says an integer. The web door reads its form through this before the call,
-    so what it sends, holds for approval and records is the JSON an agent
-    would send. A field its type does not read stays as sent, for the call's
-    refusal to name.
-    """
-
-    wrong = {error["loc"][0] for error in _mistyped(command_type, payload) if error["loc"]}
-    return {
-        name: _read_as_typed(command_type, name, value) if name in wrong else value for name, value in payload.items()
-    }
-
-
-def _read_as_typed(command_type: type, name: str, value: Any) -> Any:
-    adapter = _field_adapter(command_type, name)
-    if adapter is None:
-        return value
-    try:
-        return adapter.dump_python(adapter.validate_python(value), mode="json")
-    except PydanticValidationError:
-        return value
-
-
-@cache
-def _field_adapter(command_type: type, name: str) -> TypeAdapter[Any] | None:
-    hint = get_type_hints(command_type, include_extras=True).get(name)
-    if hint is None:
-        return None
-    # Closed as the command's own validator is (``command_adapter``), so a
-    # field it would refuse is never read into one it takes.
-    alias: Any = TypeAliasType(f"{command_type.__name__}_{name}", hint)
-    return TypeAdapter(alias, config=ConfigDict(extra="forbid"))
-
-
-def _wrong_type(error: JSONSchemaError) -> tuple[Any, JSONSchemaError] | None:
-    """The JSON type ``error`` says a value should have been sent in, and the
-    error that holds the value; ``None`` for an error of another kind.
-    """
-
-    if error.validator == "type":
-        return error.validator_value, error
-    if error.validator not in {"anyOf", "oneOf"} or not error.context:
-        return None
-    if all(branch.validator == "type" and not branch.relative_path for branch in error.context):
-        return error.context[0].validator_value, error
-    by_branch: dict[Any, list[tuple[Any, JSONSchemaError]]] = {}
-    for found in error.context:
-        wrong = _wrong_type(found)
-        by_branch.setdefault(found.relative_schema_path[0], []).extend(() if wrong is None else (wrong,))
-    if not all(by_branch.values()):
-        return None
-    return max(
-        (wrong for found in by_branch.values() for wrong in found), key=lambda wrong: len(wrong[1].absolute_path)
-    )
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _one_number(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_one_number(item) for item in value]
+    return value
 
 
 # What a declaration write the consent does not admit is refused with.

@@ -7,7 +7,7 @@ from functools import partial
 from typing import Annotated, Any, Literal, NotRequired, Required, TypeAliasType, TypedDict, final
 
 from django.db.models import Count, QuerySet
-from pydantic import ConfigDict, Field, with_config
+from pydantic import ConfigDict, Discriminator, Field, Tag, with_config
 
 from hq.domains.docs_index import frontmatter_schema
 from hq.domains.docs_index.importer import (
@@ -241,7 +241,15 @@ def _entry_shape(name: str, doc: str, *, word: str, doc_type: Any, doc_id: Any, 
             shape[field] = NotRequired[typed | None]
     entry: Any = TypedDict(name, shape)  # type: ignore[misc]  # built from the frontmatter schema
     entry.__doc__ = doc
-    return with_config(ConfigDict(extra="allow"))(entry)
+    return Annotated[with_config(ConfigDict(extra="allow"))(entry), Tag(name)]
+
+
+def _entry_shape_of(entry: object) -> str:
+    """The shape ``entry`` is read as, so a refusal names that shape's fields alone."""
+
+    if not isinstance(entry, dict) or entry.get("doc_type") != CONTENT_DOC_TYPE:
+        return "ManifestDoc"
+    return "ManifestContent" if entry.get("content_type") else "ManifestDraft"
 
 
 type ManifestDocType = Annotated[one_of(sorted(frontmatter_schema.DOC_TYPES - {CONTENT_DOC_TYPE})), _DOC_TYPE_SAID]
@@ -275,6 +283,7 @@ type ManifestEntry = Annotated[
             content=True,
         )
     ),
+    Discriminator(_entry_shape_of),
     Describe("A doc of the manifest, in the shape its doc type and content take."),
 ]
 

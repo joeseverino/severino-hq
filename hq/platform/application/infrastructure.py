@@ -74,8 +74,8 @@ def _of_its_kind(spec: Any, validate: ValidatorFunctionWrapHandler, info: Valida
     """The spec as its kind's provider validates it, its refusals under ``spec``."""
 
     validated: dict[str, Any] = validate(spec)
-    # No kind is there when its own field was refused.
-    kind = info.data.get("kind")
+    # No kind is there when its own field was refused, or the spec is read alone.
+    kind = (info.data or {}).get("kind")
     return validate_spec(kind, validated) if kind in DECLARABLE else validated
 
 

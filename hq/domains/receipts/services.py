@@ -74,11 +74,12 @@ class ReceiptMetadataCommand:
     related_asset: Annotated[ReceiptAsset, Field(title="Asset")] = None
 
 
-def _decoded(data: bytes) -> bytes:
+def _decoded(data: object) -> object:
     """``data`` decoded from base64, refusing a character outside its
-    alphabet, which the standard decoder drops."""
+    alphabet, which the standard decoder drops; anything but text is left
+    for ``bytes`` to refuse."""
 
-    return base64.b64decode(data, validate=True)
+    return base64.b64decode(data, validate=True) if isinstance(data, str | bytes) else data
 
 
 # The file a receipt keeps: what its form's picker offers, and what a call may send.
@@ -95,7 +96,7 @@ class ReceiptFile:
     content_type: str
     content: Annotated[
         bytes,
-        Checked(_decoded, Reason("base64", "must be base64")),
+        Checked(_decoded, Reason("base64", "must be base64"), mode="before"),
         Field(json_schema_extra={"format": "base64"}),
         Field(description="The file's bytes, base64-encoded."),
     ]
