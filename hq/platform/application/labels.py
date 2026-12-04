@@ -73,6 +73,16 @@ def lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
 
 
+def restates(said: str, word: str, *, opening: bool = False) -> bool:
+    """Whether ``said`` is only ``word``'s words, case, stops and separators
+    aside ("Waiting…", ``get_resource`` and "Get resource"), or with
+    ``opening`` begins with them ("Waiting for checks"): the one compare of
+    two texts, so a line that only says another again is left out alike everywhere."""
+
+    words, own = (re.findall(r"[^\W_]+", text.casefold()) for text in (said, word))
+    return bool(own) and (words[: len(own)] if opening else words) == own
+
+
 def sentence(text: str) -> str:
     """A label in sentence case, as every status reads: "exited" → "Exited",
     "Changed outside HQ" as it is. The rest of the words keep their own case,

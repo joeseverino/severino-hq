@@ -15,7 +15,7 @@ from .display_words import QUOTED, display, refused
 from .drawings import AllocationBar, Dots, Trend
 from .non_empty import RequiredText, holds_something
 from .tone import Tone, words_and_tone
-lazy from .labels import dotted
+lazy from .labels import dotted, restates
 lazy from .ui import agreed, counted_forms, ended
 
 
@@ -79,7 +79,11 @@ class Answer:
         return words_and_tone(self.lead)[1]
 
     def __post_init__(self) -> None:
-        kept = tuple(line for line in self.because if line and not _restates(line, self.short))
+        kept = tuple(
+            line
+            for line in self.because
+            if line and not (isinstance(line, str) and restates(line, self.short, opening=True))
+        )
         object.__setattr__(self, "because", kept)
         if re.search(r"[.:;!?](?:\s|\Z)", self.short):
             refused(
@@ -147,13 +151,6 @@ class Kpi:
             object.__setattr__(self, "is_zero", self.is_zero or not count.count)
         if self.detail_url and not self.detail:
             raise ValueError("Kpi detail_url needs a detail: a link is said by its words.")
-
-
-def _restates(line: str | RowLink, short: str) -> bool:
-    """Whether ``line`` opens by saying ``short`` again ("Waiting" and "Waiting for…")."""
-
-    said, word = (" ".join(re.findall(r"[\w']+", str(text).casefold())) for text in (line, short))
-    return isinstance(line, str) and bool(word) and f"{said} ".startswith(f"{word} ")
 
 
 @display

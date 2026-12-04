@@ -29,6 +29,7 @@ lazy from hq.domains.jobs.models import JobState
 
 from .derived_inputs import region
 from .describe import Describe, listed
+from .labels import restates
 from .moments import Elapsed, Span
 from .projection import read_once
 from .quoted import Quoted
@@ -94,16 +95,6 @@ class StandingAnswer(TypedDict):
     seconds: Annotated[int, Describe("How long ago the work was asked for, in whole seconds; 0 when it was not.")]
     percent: Annotated[int | None, Describe("How far along the work is, where it knows; null where it does not.")]
     url: Annotated[str, Describe("The work's own page: a playbook run's or a scan's; empty where it has none.")]
-
-
-def _bare(said: str) -> str:
-    return said.strip().rstrip(".…").strip().casefold()
-
-
-def restates(sentence: str, word: str) -> bool:
-    """Whether ``sentence`` says nothing ``word`` does not, its stops aside."""
-
-    return bool(sentence) and _bare(sentence) == _bare(word)
 
 
 @dataclass(frozen=True, slots=True)
