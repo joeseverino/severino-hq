@@ -18,7 +18,7 @@ from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import day_span, projection_scope
-from hq.platform.application.references import Kind, Reference, resolve
+from hq.platform.application.references import Kind, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
@@ -28,7 +28,7 @@ lazy from hq.platform.application.approvals import awaiting_ids
 lazy from hq.platform.application.automation_adoption import procedures as adopted_procedures
 lazy from hq.platform.application.automation_sources import adopted_revision, decisions, of_audit_entry, playbook_table
 
-from .audit import audited_labels, audited_subjects, subject_of
+from .audit import audited_labels, audited_subjects, subject_of, subject_reference
 from .audit_words import change_rows, words_of
 from .models import AuditLog
 
@@ -252,11 +252,12 @@ def _subject(event: AuditLog) -> str:
 
 
 def subject_words(subject: str, principal: Any) -> str:
-    """What the thing an event is about is called: a reference by the thing it
-    names, else a record's key by the record's name."""
+    """What the thing an event is about (``subject_reference``) is called: a
+    declaration by its record's name, anything else by the thing it names."""
 
-    if Reference.parse(subject) is None:
-        return record_label(subject)
+    about = subject_reference(subject)
+    if about.kind == Kind.RESOURCE:
+        return record_label(about.identity)
     found = resolve(subject, principal=principal)
     return found.label if found is not None else subject
 

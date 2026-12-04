@@ -29,6 +29,7 @@ lazy from django.utils import timezone
 from hq.platform.application.payload_words import changed_words
 from hq.platform.application.request import context as request_context
 lazy from hq.platform.application.doors import Attribution
+lazy from hq.platform.application.references import Kind, Reference
 lazy from hq.platform.application.request.identity import signed_in
 
 from . import speculation, tracing
@@ -42,17 +43,8 @@ logger = getLogger("severino.audit")
 _AUDITED_MODELS: dict[type[Model], str] = {}
 
 
-@dataclass(frozen=True, slots=True)
-class Subject:
-    """What a registered model's rows are about, where that is not the row
-    itself: the key ``key`` reads off the row's record, and ``kind``, the
-    ``entity_links`` kind of record that key names, whose page a row opens."""
-
-    key: Callable[[Any], str]
-    kind: str
-
-
-_SUBJECTS: dict[type[Model], Subject] = {}
+# What each registered model's rows are about, where that is not the row itself.
+_SUBJECTS: dict[type[Model], Callable[[Any], Reference]] = {}
 # What a person calls an instance of a registered model, where its str() is a key.
 _NAMES: dict[type[Model], Callable[[Any], str]] = {}
 # The connection a registered model's rows went through, where it names one.
@@ -314,7 +306,7 @@ def register_audit(
     observation: Iterable[str] = (),
     connection: Callable[[Any], str] | None = None,
     redact_for: Callable[[Any], Iterable[str]] | None = None,
-    subject: Subject | None = None,
+    subject: Callable[[Any], Reference] | None = None,
     named: Callable[[Any], str] | None = None,
     required: bool = False,
 ) -> None:
@@ -322,7 +314,7 @@ def register_audit(
 
     `redact` names fields whose values never reach the log, `redact_for` more
     for one instance. `connection` gives an instance's connection_ref,
-    `observation` the fields that only record HQ looking, `subject` the record
+    `observation` the fields that only record HQ looking, `subject` the thing
     a row is about, `named` what a person calls an instance whose own name is
     a key they do not know it by. `required` fails the save with its row, for
     a change that must not commit unrecorded.
@@ -330,9 +322,6 @@ def register_audit(
 
     if model in _AUDITED_MODELS:
         return
-    # A row names its model by its label alone, so one label's rows are about one kind.
-    if subject is not None and (other := _labeled(type_label)) is not None and other.kind != subject.kind:
-        raise ValueError(f"The audit label {type_label!r} is about a {other.kind}, not a {subject.kind}.")
     _AUDITED_MODELS[model] = type_label
     if subject is not None:
         _SUBJECTS[model] = subject
@@ -416,21 +405,9 @@ def _connection_of(extract: Callable[[Any], str] | None, instance) -> str:
         return ""
 
 
-def subject_kind(type_label: str) -> str | None:
-    """The kind of record the rows filed under ``type_label`` are about, as
-    their model declared it (``Subject.kind``), or None."""
-
-    subject = _labeled(type_label)
-    return subject.kind if subject is not None else None
-
-
-def _labeled(type_label: str) -> Subject | None:
-    return next((subject for model, subject in _SUBJECTS.items() if _AUDITED_MODELS[model] == type_label), None)
-
-
 def subject_of(obj: Model | None) -> str | None:
-    """The key of the record a row about ``obj`` is about, in the words its
-    model registered (``register_audit``'s ``subject``), or None."""
+    """What a row about ``obj`` is about, as its model registered it
+    (``register_audit``'s ``subject``) and ``subject_reference`` reads it back, or None."""
 
     if obj is None:
         return None
@@ -438,10 +415,19 @@ def subject_of(obj: Model | None) -> str | None:
     if subject is None:
         return None
     try:
-        return str(subject.key(obj) or "") or None
+        about = subject(obj)
     except Exception:  # attribution never blocks the event
         logger.exception("Could not name the subject of an audited %s", type(obj))
         return None
+    # A declaration is stored by its key alone, so its own rows and every row
+    # about it share one ``?about=`` story.
+    return (about.identity if about.kind == Kind.RESOURCE else str(about)) if about.identity else None
+
+
+def subject_reference(stored: str) -> Reference:
+    """The thing a row's stored ``subject`` names, as ``subject_of`` stored it."""
+
+    return Reference.parse(stored) or Reference(Kind.RESOURCE, stored)
 
 
 def audit_events() -> QuerySet[AuditLog]:

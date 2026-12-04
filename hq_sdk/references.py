@@ -9,6 +9,7 @@ helpers: docs/Plugins.md, References.
 from hq.platform.application.references import (
     CERTIFICATE,
     Referable,
+    Reference,
     ReferenceField,
     as_stored,
     dangling,
@@ -19,6 +20,7 @@ from hq.platform.application.references import (
 __all__ = [
     "CERTIFICATE",
     "Referable",
+    "Reference",
     "ReferenceField",
     "as_stored",
     "dangling",

@@ -201,10 +201,10 @@ A handler leaves its authority to the runner, which checks what the spec
 requires before it calls the handler. A row written with nothing bound is
 refused, as `record_event` is, so a row nobody bound is a door's defect and
 fails where it runs. A model whose rows are about another record (an operation on a
-declaration, a decision on one) passes `register_audit(..., subject=Subject(key,
-kind))`: `key` returns that record's key, so one indexed read of the log's
-`subject` is the record's whole story, and `kind` is the `entity_links` kind
-whose page the key opens. A change to a row is written by its model's
+declaration, a decision on one) passes `register_audit(..., subject=about)`:
+`about` returns the `Reference` (from `hq_sdk.references`) to that thing, its
+kind the `entity_links` kind whose page it opens, so one indexed read of the
+log's `subject` is the thing's whole story. A change to a row is written by its model's
 registration alone: the code saving it calls `say_on_save(row, sentence)`
 (`say_on_delete` before a delete, both from `hq_sdk.audit`) for the sentence its row says, and
 `register_audit(..., required=True)` fails the save when its row cannot be
@@ -1155,6 +1155,8 @@ says when its first read comes in `due`, where that is known.
 where it is drawn (`hq_sdk.ui.when`), and a threshold is asked of `reached`.
 It also retires `CadenceWeek`'s `hit` and `no_data` for one `state`,
 `"hit"`, `"miss"` or `"no-data"`, so a period cannot be both.
+`PLUGIN_API_VERSION` 40 retires `hq_sdk.audit.Subject`: `register_audit`'s
+`subject` returns a `Reference`, which carries its own kind.
 
 A notice is `{% notice tone=... title=... %}body{% endnotice %}`, with a
 title the page composes as its `{% title %}` part after the body

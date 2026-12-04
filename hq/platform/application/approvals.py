@@ -31,7 +31,7 @@ from .contracts import Effect
 from .derivations import as_of, reached
 from .held_answer import HELD, ApprovalApplied, ApprovalRejected, HeldCall, serialize_approval
 from .record_errors import HostRefusal, PolicyError, RecordNotFound
-from .references import Reference
+from .references import Kind, Reference
 from .refusal_codes import Code
 from .refusal_status import refusal_of, refuse
 from .sealing import Sealed, sealer
@@ -85,14 +85,12 @@ def is_destructive(spec, command: Any) -> bool:
 AUDIT_LABEL = "Approval"
 
 
-def audit_subject(held: ApprovalRequest) -> str:
-    """What an approval's audit rows are about: the key of the declaration it
-    changes, else a reference to the thing of its own kind it acts on (a pull
-    request, a project), which no record key names."""
+def audit_subject(held: ApprovalRequest) -> Reference:
+    """What an approval's audit rows are about: the declaration it changes,
+    else the thing of its own kind it acts on (a pull request, a project)."""
 
-    if not held.resource_kind or held.resource_kind in PROVIDERS:
-        return held.resource_key
-    return str(Reference(held.resource_kind, held.resource_key))
+    declared = not held.resource_kind or held.resource_kind in PROVIDERS
+    return Reference(Kind.RESOURCE if declared else held.resource_kind, held.resource_key)
 
 
 class ApprovalError(PolicyError):

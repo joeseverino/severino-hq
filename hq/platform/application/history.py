@@ -36,7 +36,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 lazy from hq.domains.control_plane.models import ApprovalRequest, ManagedResource, OperationRequest, ReadRequest
-lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_kind
+lazy from hq.platform.core.audit import ROUTINE_EVENTS, audited_labels, subject_reference
 lazy from hq.platform.core.audit_words import words_of
 lazy from hq.platform.core.models import AuditLog, object_type_label, object_type_plural
 
@@ -693,11 +693,11 @@ def _kept(chains: Iterable[dict[str, list[Any]]]) -> frozenset[str]:
     read in one query, so a step about one since removed opens no page."""
 
     about = {
-        row.subject
+        subject.identity
         for steps in chains
         for rows in steps.values()
         for row in rows
-        if row.subject and subject_kind(row.object_type) == Kind.RESOURCE
+        if row.subject and (subject := subject_reference(row.subject)).kind == Kind.RESOURCE
     }
     held = ManagedResource.objects.filter(key__in=about).values_list("key", flat=True) if about else ()
     return frozenset(held)
@@ -718,16 +718,15 @@ def _uuid(operation: str) -> UUID | None:
 
 def _record_page(rows: list[Any], kept: frozenset[str]) -> str:
     """The page of the record a step's ``rows`` are about (its own rows'
-    ``subject``, else the rest's: a merge's, never the run it queued), of the
-    kind its model declares it (``Subject.kind``), else none; none for a
-    declaration HQ no longer holds (``kept``)."""
+    ``subject``, else the rest's: a merge's, never the run it queued), as
+    ``subject_reference`` reads it, else none; none for a declaration HQ no
+    longer holds (``kept``)."""
 
     own = HistoryLine(rows[0].created_at, events=tuple(rows)).own
-    kind, about = next(
-        ((kind, row.subject) for row in (*own, *rows) if row.subject and (kind := subject_kind(row.object_type))),
-        ("", ""),
-    )
-    return entity_link(kind, about).url if kind and (kind != Kind.RESOURCE or about in kept) else ""
+    about = next((subject_reference(row.subject) for row in (*own, *rows) if row.subject), None)
+    if about is None or (about.kind == Kind.RESOURCE and about.identity not in kept):
+        return ""
+    return entity_link(about.kind, about.identity).url
 
 
 def runs(found: Iterable[Moment]) -> list[HistoryLine]:
