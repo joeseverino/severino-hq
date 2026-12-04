@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import COMMIT, PULL_REQUEST_KIND, REPOSITORY
 lazy from hq.domains.control_plane.names import normalized_hostname
+lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST
 lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
@@ -138,8 +139,9 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
         then = None
     else:
         then = {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
+    # The open pull request, by the `owner/name#number` its reading is titled.
     return ApprovalSubject(
-        PULL_REQUEST_KIND,
+        OPEN_PULL_REQUEST,
         f"{command.repository}#{command.number}",
         {
             "head": updates[0].head,

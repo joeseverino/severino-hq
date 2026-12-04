@@ -14,7 +14,10 @@ class ControlPlaneConfig(AppConfig):
 
     @override
     def ready(self):
-        from hq.platform.application.approvals import AUDIT_LABEL as APPROVAL_AUDIT_LABEL
+        from hq.platform.application.approvals import (
+            AUDIT_LABEL as APPROVAL_AUDIT_LABEL,
+            audit_subject as approval_subject,
+        )
         from hq.platform.application.entity_links import record_name
         from hq.platform.application.references import Kind
         from hq.platform.core.audit import Subject, register_audit
@@ -60,7 +63,7 @@ class ControlPlaneConfig(AppConfig):
         register_audit(
             ApprovalRequest,
             APPROVAL_AUDIT_LABEL,
-            subject=Subject(lambda held: held.resource_key, Kind.RESOURCE),
+            subject=Subject(approval_subject, Kind.RESOURCE),
             required=True,
         )
         # Who asked for a connection to be read now, and when.

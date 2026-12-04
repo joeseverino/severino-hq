@@ -231,7 +231,9 @@ def node_name(node: Any) -> str:
     return node.name or node.label
 
 
-def _record_label(key: str) -> str:
+def record_label(key: str) -> str:
+    """What a person calls the record filed as ``key``; the key itself for one HQ does not track."""
+
     return record_names().get(key, key) if key else key
 
 
@@ -261,7 +263,7 @@ def provider_label(provider: str) -> str:
 
 # A kind whose identity is HQ's filing of it, by what a person calls it instead.
 _NAMED: Mapping[str, Callable[[str], str]] = {
-    Kind.RESOURCE: _record_label,
+    Kind.RESOURCE: record_label,
     Kind.CONNECTION: _connection_label,
     Kind.CAPABILITY: _command_label,
     Kind.DEVICE: _device_label,
@@ -362,7 +364,7 @@ def entity_link(
     if provider is not None:
         if record is None:
             # A declaration: its page in HQ.
-            named = _record_label(identity)
+            named = record_label(identity)
             return EntityLink(
                 label=label or named,
                 url=page_url(Kind.RESOURCE, identity),

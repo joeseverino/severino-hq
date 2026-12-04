@@ -11,14 +11,14 @@ from django.views.generic import DetailView, TemplateView
 from hq.platform.application import approval_review, approvals, history
 from hq.platform.application.audit_specs import audit_rows
 from hq.platform.application.doors import door_words
-from hq.platform.application.entity_links import entity_link
+from hq.platform.application.entity_links import entity_link, record_label
 from hq.platform.application.labels import dotted
 from hq.platform.application.list_pages import ListPageMixin
 from hq.platform.application.moments import stamp_day
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.payload_words import path_words, value_words
 from hq.platform.application.projection import day_span, projection_scope
-from hq.platform.application.references import Kind
+from hq.platform.application.references import Kind, Reference, resolve
 from hq.platform.application.routes import reverse
 from hq.platform.application.security import Capability, web_principal
 from hq.platform.application.tables import TableColumn
@@ -184,7 +184,7 @@ class AuditLogListView(ListPageMixin, TemplateView):
         """The record the log is narrowed to, by the name it stands for; "" for none."""
 
         about = self._about()
-        return entity_link(Kind.RESOURCE, about).label if about else ""
+        return subject_words(about, web_principal(self.request.user)) if about else ""
 
     def _awaiting(self) -> bool:
         """The log narrowed to requests still waiting for a person."""
@@ -251,6 +251,16 @@ def _subject(event: AuditLog) -> str:
     return ""
 
 
+def subject_words(subject: str, principal: Any) -> str:
+    """What the thing an event is about is called: a reference by the thing it
+    names, else a record's key by the record's name."""
+
+    if Reference.parse(subject) is None:
+        return record_label(subject)
+    found = resolve(subject, principal=principal)
+    return found.label if found is not None else subject
+
+
 def about_url(key: str) -> str:
     """The log narrowed to one record's whole story (``?about=``)."""
 
@@ -315,7 +325,7 @@ class AuditLogDetailView(PageMixin, DetailView):
         # A row about the operation itself has its id as its object's, already said there.
         context["operation_id"] = event.operation_id if event.operation_id != event.object_id else ""
         if subject := _subject(event):
-            context["about"] = (entity_link(Kind.RESOURCE, subject).label, about_url(subject))
+            context["about"] = (subject_words(subject, web_principal(self.request.user)), about_url(subject))
         # Everything else in the metadata, minus what those rows already say.
         context["extra"] = metadata_rows(metadata)
 
