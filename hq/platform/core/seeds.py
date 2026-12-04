@@ -521,6 +521,7 @@ SEEDS: dict[str, Seed] = {
             "applying",
             "applied",
             "applied-behind",
+            "applying-beside-stale",
         )
     },
     # The open app update's new image, whose publisher attaches no package list.

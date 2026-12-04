@@ -27,9 +27,14 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # apply refused, that and a commit merged since that leaves the app alone
 # (its deployment one HQ refused to ask GitHub for), still applying, applied,
 # or applied by a run that left its container on the release before, read
-# from GitHub since.
+# from GitHub since; and still applying, its merge read beside an older pull
+# request of the same app that Renovate has yet to rebase.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
+BESIDE_STALE = "applying-beside-stale"
+_UNDER_WAY = (APPLYING, BESIDE_STALE)
+# The release the older pull request moves the updated app to.
+_STALE_RELEASE = "2024.11.4-ubu2404-ls46"
 # The approval's steps in the order each queues the next, and how long each
 # waits for its worker and then takes.
 _PREVIEW, _MERGE, _APPLY = range(3)
@@ -125,6 +130,16 @@ def _merged_on_main(update: dict, merged: str) -> None:
         },
         repository=f"example/{APPS}",
     )
+
+
+def _stale_pull() -> None:
+    """Renovate's older pull request of the updated app, to a release before
+    the one merged, its pin moved from what the default branch held before
+    the merge."""
+
+    update = app_update(APPS, number=56, newer={UPDATED_APP: _STALE_RELEASE})
+    stale = {**update, "head": hexed("stale", APPS, length=40), "branch": f"renovate/{UPDATED_APP}-patch"}
+    amend(PULL_REQUEST_KIND, {"connection_ref": GITHUB, "repository": f"example/{APPS}", **stale})
 
 
 def _stopped() -> None:
@@ -248,15 +263,17 @@ def approval(owner, ended: str) -> None:
             }
         },
     )
-    if ended == APPLYING:
+    if ended in _UNDER_WAY:
         _applying(applied)
     if ended == APPLIED:
         # Read after its apply, the container runs what the pull request pins.
         (image,) = (each["after"] for app in update["apps"] for each in app["images"])
         docker.recreated(UPDATED_APP, image)
     # GitHub's events make the read that holds the merge long before an apply ends.
-    if failed or ended == BEHIND:
+    if failed or ended in (BEHIND, BESIDE_STALE):
         _merged_on_main(update, merged)
+    if ended == BESIDE_STALE:
+        _stale_pull()
     if failed:
         _stopped()
     if ended == MERGED_SINCE:
@@ -266,8 +283,8 @@ def approval(owner, ended: str) -> None:
         _deployed(
             applied,
             merged,
-            "in_progress" if ended == APPLYING else "failure" if failed else "success",
-            told=ended == APPLYING,
+            "in_progress" if ended in _UNDER_WAY else "failure" if failed else "success",
+            told=ended in _UNDER_WAY,
         )
     merge = record(
         pull,

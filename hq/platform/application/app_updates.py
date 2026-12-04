@@ -9,7 +9,7 @@ and their image, and the move is judged by the one judge every upgrade uses
 (``upgrades.weigh``). Every page, the API and MCP read ``app_updates()``.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -279,8 +279,24 @@ def _app_updates() -> tuple[AppUpdate, ...]:
                     )
                     if _app(path) == app
                 }
-                found.append(_update(repository, pull, change, files, running, checks))
+                if not any(_based_off(repository, files, image) for image in change.get("images") or ()):
+                    found.append(_update(repository, pull, change, files, running, checks))
     return tuple(found)
+
+
+def _based_off(repository: Repository, files: set[str], image: Mapping[str, Any]) -> bool:
+    """Whether the pull request moves ``image`` from a pin its repository's
+    default branch has moved off since: behind its base, it moves nothing
+    until Renovate rebases or closes it. A service it adds, or one the head
+    holds no image for, is judged by nothing here."""
+
+    before = ImageRef.parse(str(image.get("before") or ""))
+    held = tuple(_at_head(repository, files, str(image.get("service") or "")))
+    return (
+        before is not None
+        and bool(held)
+        and not any(each.name == before.name and _same(each, before.tag, before.digest) for each in held)
+    )
 
 
 def _update(
@@ -678,26 +694,37 @@ def _build(repository: Repository, app: str) -> Mapping[str, Any] | None:
 def _pinned_at_head(item: Container, repository: Repository) -> ImageRef | None:
     """The image the default branch's head pins for ``item``, where it is not what runs."""
 
-    tails = set(map(_tail, item.compose_files))
     service = str((item.runtime or {}).get("service", "") or "")
+    held = _at_head(repository, set(map(_tail, item.compose_files)), service)
+    pinned = next((each for each in held if each.name == item.standing.image.name), None)
+    return None if pinned is None or _runs(item, pinned) else pinned
+
+
+def _at_head(repository: Repository, tails: set[str], service: str) -> Iterator[ImageRef]:
+    """The images the default branch's head pins in the Compose files
+    ``tails``, for ``service`` where both say one."""
+
     for each in repository.compose_images or ():
         pinned = ImageRef.parse(str(each.get("image") or ""))
         if (
-            pinned is None
-            or _tail(str(each.get("path") or "")) not in tails
-            or pinned.name != item.standing.image.name
-            or (service and each.get("service") and each["service"] != service)
+            pinned is not None
+            and _tail(str(each.get("path") or "")) in tails
+            and not (service and each.get("service") and each["service"] != service)
         ):
-            continue
-        return None if _runs(item, pinned) else pinned
-    return None
+            yield pinned
 
 
 def _runs(item: Container, image: ImageRef) -> bool:
-    """Whether ``item`` runs ``image``: its tag, and its digest where both name one."""
+    """Whether ``item`` runs ``image``."""
 
-    standing = item.standing
-    return image.tag == standing.tag and not (image.digest and standing.digest and image.digest != standing.digest)
+    return _same(image, item.standing.tag, item.standing.digest)
+
+
+def _same(image: ImageRef, tag: str, digest: str) -> bool:
+    """Whether ``image`` names the release ``tag`` and ``digest`` do: its tag,
+    and its digest where both name one."""
+
+    return image.tag == tag and not (image.digest and digest and image.digest != digest)
 
 
 def app_branch(repository: str, app: str) -> Branch | None:

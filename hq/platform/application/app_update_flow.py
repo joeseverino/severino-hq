@@ -357,6 +357,8 @@ UPDATE = SequenceSpec(
         # Its machine refused the login the preview plays as, so it is refused before it is asked.
         "login-refused": Example("update-login-refused", _UPDATED, APPROVE, FAILED, APPROVE),
         "applying": Example("update-applying", _UPDATED, APPLY, RUNNING),
+        # An older pull request of the same app, from the pin the merge moved off, moves nothing.
+        "applying-beside-stale": Example("update-applying-beside-stale", _UPDATED, APPLY, RUNNING),
         "not-applied": Example("update-not-applied", _UPDATED, APPLY, FAILED, APPLY),
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED, APPLY),
