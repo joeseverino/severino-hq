@@ -1617,8 +1617,8 @@
               "operations.id",
               "operations.source",
               "operations.kind",
-              "operations.action",
               "operations.playbook",
+              "operations.action",
               "operations.reason",
               "operations.requested_actor",
               "operations.requested_interface",
@@ -1735,8 +1735,8 @@
               "id",
               "source",
               "kind",
-              "action",
               "playbook",
+              "action",
               "reason",
               "requested_actor",
               "requested_interface",
@@ -3252,6 +3252,7 @@
               "id",
               "source",
               "kind",
+              "playbook",
               "*"
             ],
             "type": "string"
@@ -22374,8 +22375,7 @@
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
           "playbook": {
-            "description": "The id of the playbook a run runs; empty for any other operation.",
-            "type": "string"
+            "$ref": "#/components/schemas/WorkItem/properties/playbook"
           },
           "preview": {
             "$ref": "#/components/schemas/_Work/properties/preview"
@@ -22459,8 +22459,8 @@
           "id",
           "source",
           "kind",
-          "action",
           "playbook",
+          "action",
           "reason",
           "requested_actor",
           "requested_interface",
@@ -22546,7 +22546,7 @@
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
           },
           "playbook": {
-            "$ref": "#/components/schemas/OperationItem/properties/playbook"
+            "$ref": "#/components/schemas/WorkItemPartial/properties/playbook"
           },
           "preview": {
             "$ref": "#/components/schemas/_WorkPartial/properties/preview"
@@ -34511,6 +34511,10 @@
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
           },
+          "playbook": {
+            "description": "The id of the playbook a run runs; empty for a job or any other operation.",
+            "type": "string"
+          },
           "preview": {
             "$ref": "#/components/schemas/_Work/properties/preview"
           },
@@ -34580,7 +34584,8 @@
           "matched",
           "id",
           "source",
-          "kind"
+          "kind",
+          "playbook"
         ],
         "type": "object"
       },
@@ -34674,6 +34679,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "playbook": {
+            "$ref": "#/components/schemas/WorkItem/properties/playbook"
           },
           "preview": {
             "$ref": "#/components/schemas/_WorkPartial/properties/preview"

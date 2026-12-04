@@ -179,6 +179,7 @@ class WorkItem(_Work, _Evidence):
     kind: Annotated[
         str, Describe("What the `kind` filter names it by: a job's kind, or the command a run was asked through.")
     ]
+    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for a job or any other operation.")]
 
 
 def _work(run: WorkRun) -> _Work:
@@ -249,7 +250,6 @@ class OperationItem(WorkItem):
     """One operation asked of a worker, as Runs says it, with what only an operation has."""
 
     action: OperationAction
-    playbook: Annotated[str, Describe("The id of the playbook a run runs; empty for any other operation.")]
     reason: OperationReason
     requested_actor: RequestedActor
     requested_interface: RequestedInterface
@@ -271,6 +271,7 @@ def work_item(run: WorkRun) -> WorkItem:
         "id": run.id,
         "source": run.source,
         "kind": run.kind,
+        "playbook": run.procedure,
     }
 
 

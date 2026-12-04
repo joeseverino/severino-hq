@@ -26,7 +26,7 @@ lazy from hq.platform.application.moments import Span, moment
 lazy from hq.platform.application.outbound_work import SUBJECT_FIELD
 lazy from hq.platform.application.run_pages import run_context
 lazy from hq.platform.application.run_reads import evidence_of
-lazy from hq.platform.application.work_runs import RUN, operation_of, run_word
+lazy from hq.platform.application.work_runs import RUN, run_word
 
 from .models import Job, JobState
 
@@ -90,7 +90,7 @@ class JobListView(ListPageMixin, TemplateView):
         # A run nothing has started ends with its Cancel button, for a reader who may cancel it.
         principal = web_principal(self.request.user)
         action = item["source"] == RUN and cancel_action(
-            item["id"], operation_of(item["kind"]), item["state"], item["effect"], principal
+            item["id"], item["playbook"], item["state"], item["effect"], principal
         )
         # The read says an ended run's duration only, so a page drawn now says how long one has run so far.
         if item["state"] == JobState.RUNNING and (started := moment(item["started_at"])):

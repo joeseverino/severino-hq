@@ -75,7 +75,7 @@ lazy from .resource_operations import (
 lazy from .run_reads import RUNS
 lazy from .sequences import Flow
 lazy from .ui import agreed, ended
-lazy from .work_runs import RUN, WorkRun, operation_of, run_url
+lazy from .work_runs import RUN, WorkRun, run_url
 
 if TYPE_CHECKING:
     from .pages import PageAction
@@ -833,8 +833,7 @@ def listed_with_actions(runs: Iterable[WorkRun], principal: Principal) -> list[W
 
     return [
         replace(run, actions=(action,))
-        if run.source == RUN
-        and (action := cancel_action(run.id, operation_of(run.kind), run.state, run.effect, principal))
+        if run.source == RUN and (action := cancel_action(run.id, run.procedure, run.state, run.effect, principal))
         else run
         for run in runs
     ]

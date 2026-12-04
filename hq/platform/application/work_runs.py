@@ -177,11 +177,6 @@ NEWEST = ("-created_at", "-id")
 # How many runs a machine's or an operation's page shows.
 RECENT = 10
 
-# A run's procedure is named on Runs by the command it is run through: what
-# ``capability_name`` puts before and after the procedure's id. Any other
-# operation is named by its action.
-_RUN_KIND = tuple(capability_name("\0").split("\0"))
-
 
 def _stated_kinds() -> dict[str, StatedKind]:
     """The readings only a playbook states, by kind."""
@@ -348,6 +343,8 @@ class WorkRun:
     evidence: RunEvidence = RunEvidence()
     # How far along a job is, where it knows.
     percent: int | None = None
+    # The id of the procedure a run runs; empty for a job or any other operation.
+    procedure: str = ""
     # A run's effect as its playbook's record pins it, which asking for one,
     # and cancelling one, takes the authority of; empty for a job.
     effect: str = ""
@@ -399,9 +396,7 @@ class WorkRun:
         """Its own page, for a run, a scan or a try of the logins; "" for a job
         or any other operation (a merge, a reconcile), which has none."""
 
-        return (
-            run_url(self.id) if self.source == RUN and (operation_of(self.kind) or self.kind in AUTOMATION_WORK) else ""
-        )
+        return run_url(self.id) if self.source == RUN and (self.procedure or self.kind in AUTOMATION_WORK) else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,13 +432,6 @@ def run_seen_state(now: datetime) -> Case:
         default=F("state"),
         output_field=CharField(),
     )
-
-
-def operation_of(kind: str) -> str:
-    """The procedure a run kind names, or "" when it names none."""
-
-    start, end = _RUN_KIND
-    return kind[len(start) : -len(end)] if kind.startswith(start) and kind.endswith(end) else ""
 
 
 # What each side of the union selects, in its order.
@@ -485,18 +473,19 @@ def _run_title() -> Collate:
     return Collate(Case(*acted, default=run, output_field=CharField()), "NOCASE")
 
 
-def _run_kind() -> Case:
-    """``capability_name`` of the run's procedure, or any other operation's action, as SQL."""
+def _run_procedure() -> Case:
+    """A run's procedure, "" for any other operation, as SQL."""
 
-    start, end = _RUN_KIND
-    return Case(
-        When(
-            action=OperationRequest.Action.RUN,
-            then=Concat(Value(start), KT("input__operation"), Value(end), output_field=CharField()),
-        ),
-        default=F("action"),
-        output_field=CharField(),
-    )
+    run = When(action=OperationRequest.Action.RUN, then=KT("input__operation"))
+    return Case(run, default=Value(""), output_field=CharField())
+
+
+def _run_kind() -> Case:
+    """``_kind_of`` as SQL, with ``capability_name``'s words either side of the procedure."""
+
+    start, end = capability_name("\0").split("\0")
+    run = Concat(Value(start), KT("input__operation"), Value(end), output_field=CharField())
+    return Case(When(action=OperationRequest.Action.RUN, then=run), default=F("action"), output_field=CharField())
 
 
 def _jobs_latest() -> Exists:
@@ -588,25 +577,26 @@ def _kinds() -> list[WorkKind]:
 
     now = timezone.now()
     jobs = (
-        Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"))
+        Job.objects.annotate(seen=job_seen_state(now), title=_job_title(), named=F("kind"), procedure=Value(""))
         .filter(_jobs_latest())
-        .values_list("named", "title", "seen")
+        .values_list("named", "title", "seen", "procedure")
         .order_by()
     )
     runs = (
-        OperationRequest.objects.annotate(seen=run_seen_state(now), title=_run_title(), named=_run_kind())
+        OperationRequest.objects.annotate(
+            seen=run_seen_state(now), title=_run_title(), named=_run_kind(), procedure=_run_procedure()
+        )
         .filter(_runs_latest())
-        .values_list("named", "title", "seen")
+        .values_list("named", "title", "seen", "procedure")
         .order_by()
     )
     titles = automation_adoption.playbook_titles()
     latest: dict[str, WorkKind] = {}
-    for named, title, seen in jobs.union(runs, all=True).order_by():
+    for named, title, seen, procedure in jobs.union(runs, all=True).order_by():
         # A kind asked of several records (a restart) stands as its worst latest
         # run, and of two latest made in the same instant one names it.
         if named not in latest or seen in ENDED_BADLY:
-            operation = operation_of(named)
-            latest[named] = WorkKind(named, run_title(operation, titles) if operation else title, seen)
+            latest[named] = WorkKind(named, run_title(procedure, titles) if procedure else title, seen)
     return list(latest.values())
 
 
@@ -912,6 +902,7 @@ def _run_row(
     problem = next(iter(holding(result.get("conditions"), *PROBLEMS)), None) if seen == JobState.SUCCEEDED else None
     word = NOT_STARTED if stuck else PROBLEM_FOUND if problem else seen
     started, finished = operation.claimed_at, operation.completed_at
+    procedure = str(asked.get("operation") or "") if operation.action == OperationRequest.Action.RUN else ""
     evidence = RunEvidence(
         hosts=tuple(asked.get("hosts") or ()),
         profile=run_profile(operation) if operation.action in AUTOMATION_WORK else "",
@@ -933,7 +924,8 @@ def _run_row(
         id=str(operation.pk),
         # As the author wrote it (``quoted.Quoted``), which SQL's copy is not.
         title=str(operation) if operation.action == OperationRequest.Action.RUN else title,
-        kind=_kind_of(operation.action, str(asked.get("operation") or "")),
+        kind=_kind_of(operation.action, procedure),
+        procedure=procedure,
         state=seen.value,
         word=word,
         # A run not yet ended says only its state, in the State column, unless

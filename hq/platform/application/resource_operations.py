@@ -63,7 +63,7 @@ lazy from .moments import when_day
 lazy from .projection import read_once
 lazy from .resource_capabilities import public_dns_enabled
 lazy from .sequences import Flow, follow_on
-lazy from .work_runs import WorkRun, operation_of, run_row, run_rows, seen_as_runs, shown_result, standing_of
+lazy from .work_runs import WorkRun, run_row, run_rows, seen_as_runs, shown_result, standing_of
 
 
 @stored_in(OperationRequest)
@@ -155,7 +155,6 @@ def serialize_operation(operation: OperationRequest, run: WorkRun | None = None)
     return {
         **work_item(run),
         "action": operation.action,
-        "playbook": operation_of(run.kind),
         "reason": operation.reason,
         "requested_actor": run.by.actor,
         "requested_interface": run.by.interface,
