@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 	"github.com/joeseverino/severino-hq/controller/internal/hostcore"
 	"io"
 	"log/slog"
@@ -132,7 +133,7 @@ func (r *WebRunner) follow(ctx context.Context, client *exec.Cmd, exited chan<- 
 		state, read := r.containerState(ctx)
 		switch {
 		case !read:
-			time.Sleep(r.Poll)
+			_ = clock.Sleep(ctx, r.Poll)
 			continue
 		case state != "running":
 			exited <- err
@@ -145,7 +146,7 @@ func (r *WebRunner) follow(ctx context.Context, client *exec.Cmd, exited chan<- 
 			err = client.Wait()
 		}
 		// At most one client a poll, should attaching end at once.
-		time.Sleep(r.Poll)
+		_ = clock.Sleep(ctx, r.Poll)
 	}
 }
 
@@ -288,10 +289,8 @@ func (r *WebRunner) awaitRendered(ctx context.Context) error {
 		if time.Now().After(deadline) {
 			return fmt.Errorf("%w: %w", ErrNotRendered, err)
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(r.Poll):
+		if err := clock.Sleep(ctx, r.Poll); err != nil {
+			return err
 		}
 	}
 }

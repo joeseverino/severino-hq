@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/joeseverino/severino-hq/controller/internal/clock"
 )
 
 // Lock is a flock(2) lock root takes against a less trusted account, so it
@@ -61,11 +63,9 @@ func (l Lock) take(ctx context.Context, how int) (func(), error) {
 			file.Close()
 			return nil, LockHeld{l.Path}
 		}
-		select {
-		case <-ctx.Done():
+		if err := clock.Sleep(ctx, 200*time.Millisecond); err != nil {
 			file.Close()
-			return nil, ctx.Err()
-		case <-time.After(200 * time.Millisecond):
+			return nil, err
 		}
 	}
 }
