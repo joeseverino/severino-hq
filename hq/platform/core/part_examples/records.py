@@ -24,7 +24,7 @@ lazy from hq.platform.application.display_words import Code
 lazy from hq.platform.application.drawings import AllocationBar, Dot, Dots, Share
 lazy from hq.platform.application.entity_links import EntityLink
 lazy from hq.platform.application.findings.model import Finding, opens
-lazy from hq.platform.application.findings.steps import ByHand, Do, Outside, Why
+lazy from hq.platform.application.findings.steps import ByHand, Do, Why, Yours
 lazy from hq.platform.application.freshness import CURRENT, NEVER, STALE, Freshness, ReadCadence, missed
 lazy from hq.platform.application.integration_specs import ListSort
 lazy from hq.platform.application.pages import PageAction
@@ -926,7 +926,7 @@ def opened_problems():
                     explanation="It serves no name, so nothing breaks when it expires.",
                     evidence=(("Certificate", "example.com"), ("Held in", "example-proxy")),
                     fixes=(renew := Do("Renew the certificate where it is held.", label="Renew the certificate"),),
-                    remedy=Outside(renew, "HQ cannot renew this certificate."),
+                    remedy=Yours(renew, "HQ cannot renew this certificate."),
                 ),
             ),
         )

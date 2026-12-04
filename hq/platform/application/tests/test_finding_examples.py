@@ -122,7 +122,7 @@ def said(finding: Finding, raised: Raised | None = None) -> tuple[Any, ...]:
     reason, evidence, steps and lead only where ``raised`` names them."""
 
     told = tuple(step for step in finding.steps if not isinstance(step, Press))
-    presses = tuple(press.capability for press in finding.presses)
+    presses = tuple(press.capability or press.label for press in finding.presses)
     return (
         finding.said,
         finding.said_here,
@@ -336,7 +336,7 @@ def _as_example(rule: FindingRule, finding: Finding) -> str:
     parts = [f"said={finding.said!r}, here={finding.said_here!r}"]
     if finding.severity != rule.severity:
         parts.append(f"severity=Tone.{Tone(finding.severity).name}")
-    if presses := tuple(press.capability for press in finding.presses):
+    if presses := tuple(press.capability or press.label for press in finding.presses):
         parts.append(f"presses={presses!r}")
     if finding.notice:
         parts.append(f"notice={finding.notice.written!r}")

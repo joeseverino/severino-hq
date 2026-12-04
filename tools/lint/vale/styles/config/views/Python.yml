@@ -131,7 +131,7 @@ scopes:
                    (parenthesized_expression (string (string_content) @prose) @_s)
                    (conditional_expression (string (string_content) @prose) @_s)])))
        (#not-match? @_f "^(debug|info|warning|error|exception|critical|log|getLogger|ImproperlyConfigured|RuntimeError|TypeError|AssertionError|NotImplementedError|KeyError|LookupError|compile|CheckMessage|Error|Warning|add_argument|CommandError|SuspiciousOperation|Http404|SharedValue|Setting)$")
-       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|operator_action|removal_impact|shown_as|verb|wants)$")
+       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|removal_impact|shown_as|verb|wants)$")
        (#not-match? @_s "^[rR]?[bB]")
        (#match? @prose "^\\s*[^ ]*\\s*$|^\\s*[a-z0-9_.:/#?&=%\\- ]*\\s*$"))
 
@@ -159,7 +159,7 @@ scopes:
           name: (identifier) @_k
           value: (string (string_content) @prose) @_s)]
        (#not-match? @_o "^class [^:]*\\bAppConfig\\b")
-       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|operator_action|removal_impact|shown_as)$")
+       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|removal_impact|shown_as)$")
        (#not-match? @_s "^[rR]?[bB]")
        (#match? @prose "^\\s*[^ ]*\\s*$|^\\s*[a-z0-9_.:/#?&=%\\- ]*\\s*$"))
 
@@ -171,7 +171,7 @@ scopes:
                  (parenthesized_expression (string (string_content) @prose) @_s)
                  (conditional_expression (string (string_content) @prose) @_s)])) @_d
        (#not-match? @_d "\"source\": ")
-       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|operator_action|removal_impact|shown_as)$")
+       (#match? @_k "^_?([a-z0-9]+_)*(label|title|lede|subtitle|eyebrow|heading|headline|summary|detail|remedy|help|help_text|description|verbose_name|verbose_name_plural|empty|placeholder|said|message|question|explanation|caption)$|^_?([A-Z0-9]+_)+(LABEL|TITLE|LEDE|SUBTITLE|EYEBROW|HEADING|HEADLINE|SUMMARY|DETAIL|REMEDY|HELP|HELP_TEXT|DESCRIPTION|VERBOSE_NAME|VERBOSE_NAME_PLURAL|EMPTY|PLACEHOLDER|SAID|MESSAGE|QUESTION|EXPLANATION|CAPTION)$|^(many|one|body|intent|gives|unmet|removal_impact|shown_as)$")
        (#not-match? @_s "^[rR]?[bB]")
        (#match? @prose "^\\s*[^ ]*\\s*$|^\\s*[a-z0-9_.:/#?&=%\\- ]*\\s*$"))
 

@@ -6,7 +6,7 @@ operator command that mints a replacement on the operator's machine. HQ offers
 it and never runs it.
 """
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 lazy from urllib.parse import urlsplit
 
 from hq.domains.control_plane.provider_adapters.contracts import (
@@ -14,18 +14,22 @@ from hq.domains.control_plane.provider_adapters.contracts import (
     NETWORK_FAILURE,
     REFUSALS,
 )
+from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
 
 from ..derivations import reached
 from ..entity_links import web_url
 from ..findings.model import Finding, FindingEstate, FindingRule, connections_carrying, fact_values, opens
-from ..findings.steps import ByHand, Do, Outside
+from ..findings.steps import ByHand, Do, Outside, Yours
 from ..moments import moment
 from ..tone import Tone
 from ..ui import counted, ended
 from ..workflow_contracts import ActionLink
 from .lifecycle import UNREPORTED_FACT
 lazy from ..moments import expiry_words
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
 lazy from .credential_mint import address_fields, operator_steps
 
 # Fact keys a connection node carries; ``topology`` writes them.
@@ -70,6 +74,14 @@ def grant_pages(node: Any) -> tuple[ActionLink, ...]:
         for label, url in zip(fact_values(node, GRANT_PAGE), fact_values(node, GRANT_URL), strict=True)
         if web_url(url)
     )
+
+
+def _granted_on(_finding: Finding, node: TopologyNode | None) -> ActionLink:
+    """Where a connection's missing permission is granted: its provider's
+    first page for it, else the connections page, whose step names it."""
+
+    pages = grant_pages(node) if node is not None else ()
+    return pages[0] if pages else opens("Open connections", node.url if node else reverse("control_plane:connections"))
 
 
 def mint_steps(node: Any) -> tuple[ByHand | Do, ...]:
@@ -155,8 +167,7 @@ def missing_permissions(estate: FindingEstate) -> tuple[Finding, ...]:
                     *(("Cannot read", label) for label in unseen),
                 ),
                 fixes=mint_steps(node),
-                primary=next(iter(pages := grant_pages(node)), None),
-                offers=pages[1:],
+                offers=grant_pages(node)[1:],
             )
         )
     return tuple(sorted(found, key=lambda finding: finding.said))
@@ -204,6 +215,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Outside(
             Do("Grant what it is missing, by the step on the connection's page.", label="Grant what it is missing"),
             "Only its provider grants a token a permission.",
+            _granted_on,
         ),
         bars={Tone.ATTENTION: "a token lacks a permission HQ uses"},
     ),
@@ -212,8 +224,7 @@ RULES: tuple[FindingRule, ...] = (
         "Token expiring",
         Tone.ATTENTION,
         expiring,
-        operator_action=Do("Make a new token from the connection's page.", label="Make a new token"),
-        no_help_reason=_CANNOT_ISSUE,
+        remedy=Yours(Do("Make a new token from the connection's page.", label="Make a new token"), _CANNOT_ISSUE),
         bars={
             Tone.SERIOUS: "a token has expired",
             Tone.ATTENTION: "a token is inside its renewal window",

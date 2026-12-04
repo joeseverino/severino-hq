@@ -34,7 +34,7 @@ from .action_links import ActionLink
 from .entity_links import web_url
 from .facts import records_for_connection
 from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Why, Yours
 from .github_public import repository_key
 from .moments import moment, when, when_at
 from .plugins import installed_plugins
@@ -287,10 +287,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         others_spent,
         gathered=True,
-        operator_action=Do(
-            "Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete the other App keys"
+        remedy=Yours(
+            Do("Delete every App key on GitHub that is not HQ's, then rotate HQ's.", label="Delete the other App keys"),
+            "GitHub lists the App's keys only on its settings page.",
         ),
-        no_help_reason="GitHub lists the App's keys only on its settings page.",
         bars={Tone.ATTENTION: "something besides HQ spends the App's requests in an hour"},
     ),
     FindingRule(
@@ -299,11 +299,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         webhook,
         gathered=True,
-        operator_action=Do(
-            "Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
-            label="Fix the failed delivery",
+        remedy=Yours(
+            Do(
+                "Fix what the failed delivery's answer names, and tick each event HQ takes, in the App's settings.",
+                label="Fix the failed delivery",
+            ),
+            "HQ reads the App's settings and never changes them.",
         ),
-        no_help_reason="HQ reads the App's settings and never changes them.",
         bars={Tone.ATTENTION: "the App's newest webhook deliveries failed, or it is not sent an event HQ takes"},
         clears="a delivery succeeds and the App is subscribed to every event HQ takes",
     ),
@@ -313,11 +315,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         unreached,
         gathered=True,
-        operator_action=Do(
-            "Choose the repository in the App's installation settings, or install the App on its account.",
-            label="Choose the repository",
+        remedy=Yours(
+            Do(
+                "Choose the repository in the App's installation settings, or install the App on its account.",
+                label="Choose the repository",
+            ),
+            "Only the account's owner chooses what an installation covers, on GitHub.",
         ),
-        no_help_reason="Only the account's owner chooses what an installation covers, on GitHub.",
         bars={Tone.ATTENTION: "HQ acts on a repository no installation of its App covers"},
         clears="an installation of the App covers every repository HQ acts on",
     ),

@@ -19,9 +19,8 @@ from ..references import Reference
 from ..topology_model import TopologyNode
 from ..ui import counted, ended
 from .model import Fact, Finding, FindingRule, matter_key
-from .steps import Do, Press, Step
+from .steps import Do, Plays, Press, Step
 lazy from ..action_links import command_action, command_url
-lazy from ..automation_runs import runs_procedure
 lazy from .rules import rule_for
 
 # How each consequence is said beneath its cause, and its reason beside it.
@@ -197,20 +196,21 @@ def _one(members: list[Finding]) -> Finding:
 
 def _steps(members: list[Finding], noun: str, key: str) -> tuple[Step, ...]:
     """What one cause says to do for all its ``members``: their step where it
-    is the same; one run over every member's machine where each press runs
-    the one playbook; else that each has its own, which its row offers."""
+    is the same; one run over every member's machine where their rule's
+    playbook (``Plays``) runs the same one on each; else that each has its
+    own, which its row offers."""
 
     steps = {member.steps for member in members}
     if len(steps) == 1:
         return steps.pop()
-    presses = [link for member in members for link in member.presses]
+    presses = [link for member in members for link in member.presses if not link.refusal]
     capabilities = {link.capability for link in presses}
-    if len(capabilities) == 1 and all(member.presses for member in members):
+    if isinstance(members[0].remedy, Plays) and len(capabilities) == 1 and all(member.one_press for member in members):
         (capability,) = capabilities
         hosts = tuple(
             dict.fromkeys(host for link in presses for host in parse_qs(urlsplit(link.url).query).get("hosts", ()))
         )
-        if runs_procedure(capability) and hosts:
+        if hosts:
             url = command_url(capability, hosts=hosts, finding=key)
             return (Press(command_action("remedy", capability, url, method="GET", recommended=True)),)
     return (Do(f"Each {noun} has its own step.", label=f"Open each {noun}"),)

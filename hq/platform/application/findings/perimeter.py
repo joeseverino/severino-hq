@@ -10,11 +10,10 @@ from .model import (
     FindingEstate,
     FindingRule,
     Said,
-    cannot_run_commands,
     connections_carrying,
     per_connection,
 )
-from .steps import Do
+from .steps import Do, Plays, Yours
 
 
 def _reached_but_unmeasured(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -154,8 +153,10 @@ RULES: tuple[FindingRule, ...] = (
         "Ports open to the internet",
         Tone.SERIOUS,
         _perimeter_open,
-        operator_action=Do("Close them in the machine's firewall.", label="Close them in the firewall"),
-        no_help_reason="HQ cannot change the firewall.",
+        remedy=Yours(
+            Do("Close them in the machine's firewall.", label="Close them in the firewall"),
+            "HQ cannot change the firewall.",
+        ),
         bars={Tone.SERIOUS: "a port answers from the internet"},
     ),
     FindingRule(
@@ -163,10 +164,10 @@ RULES: tuple[FindingRule, ...] = (
         "Open ports not tested",
         Tone.ATTENTION,
         _perimeter_unchecked,
-        operator_action=Do(
-            "Have the machine report its public addresses and ports.", label="Have it report its addresses"
+        remedy=Yours(
+            Do("Have the machine report its public addresses and ports.", label="Have it report its addresses"),
+            "HQ cannot change what the machine reports.",
         ),
-        no_help_reason="HQ cannot change what the machine reports.",
         bars={Tone.ATTENTION: "HQ cannot test a machine for ports open to the internet"},
     ),
     FindingRule(
@@ -174,8 +175,7 @@ RULES: tuple[FindingRule, ...] = (
         "Firewall not running",
         Tone.SERIOUS,
         _firewall_stopped,
-        operator_action=Do("Start the firewall, then check it stays running.", label="Start the firewall"),
-        no_help_reason=cannot_run_commands(),
+        remedy=Plays(Do("Start the firewall, then check it stays running.", label="Start the firewall")),
         bars={Tone.SERIOUS: "a machine's firewall is not running"},
     ),
     FindingRule(
@@ -183,8 +183,7 @@ RULES: tuple[FindingRule, ...] = (
         "No visitor counts",
         Tone.ATTENTION,
         _reached_but_unmeasured,
-        operator_action=Do("Turn on analytics for the name.", label="Turn on analytics"),
-        no_help_reason="HQ cannot turn analytics on.",
+        remedy=Yours(Do("Turn on analytics for the name.", label="Turn on analytics"), "HQ cannot turn analytics on."),
         bars={Tone.ATTENTION: "a name visitors reach has no visitor counts"},
     ),
 )

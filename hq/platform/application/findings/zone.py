@@ -6,6 +6,9 @@ finding about something in the domain (a service's setup, the connection that
 reads it) is that thing's own rule's.
 """
 
+from typing import TYPE_CHECKING
+
+from hq.domains.control_plane.consoles import cloudflare_zone
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.platform.application.routes import reverse
@@ -17,11 +20,15 @@ from ..references import Kind
 from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, opens
-from .steps import Do, Outside
+from .steps import Do, Outside, Yours
 lazy from ..facts import inventory_records
 lazy from ..freshness import never_read
 lazy from ..zone_insights import TLS_MODES, caa_issuers, covering
 lazy from ..zones import ZONE_KIND, zone_catalog
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
+    from ..workflow_contracts import ActionLink
 
 ACME_LEFT_OVER = "acme-challenge-left-over"
 CAA_REFUSES_RENEWAL = "caa-refuses-renewal"
@@ -262,6 +269,22 @@ def _dmarc_not_enforcing(estate: FindingEstate) -> tuple[Finding, ...]:
     return tuple(sorted(found, key=lambda finding: finding.said))
 
 
+def _zone_named(finding: Finding, node: TopologyNode | None) -> str:
+    return node.label if node is not None else finding.subject.removeprefix(Kind.ZONE.of(""))
+
+
+def _dns_records(finding: Finding, node: TopologyNode | None) -> ActionLink:
+    """The domain's DNS records at Cloudflare, where a left-over one is deleted."""
+
+    return opens("Open its DNS records", cloudflare_zone(_zone_named(finding, node), "dns", "records"))
+
+
+def _tls_settings(finding: Finding, node: TopologyNode | None) -> ActionLink:
+    """The domain's SSL/TLS settings at Cloudflare, where its posture is set."""
+
+    return opens("Open its SSL/TLS settings", cloudflare_zone(_zone_named(finding, node), "ssl-tls"))
+
+
 # The rules this module raises, beside the detectors that decide them.
 RULES: tuple[FindingRule, ...] = (
     FindingRule(
@@ -272,6 +295,7 @@ RULES: tuple[FindingRule, ...] = (
         remedy=Outside(
             Do("Delete the left-over challenge records at the DNS provider.", label="Delete the challenge records"),
             "HQ removes a challenge record only in the issuance that made it, and these outlived theirs.",
+            _dns_records,
         ),
         bars={Tone.ATTENTION: "a challenge record outlived the issuance it was made for"},
         clears="the challenge records are deleted",
@@ -282,8 +306,10 @@ RULES: tuple[FindingRule, ...] = (
         "CAA refuses a renewal",
         Tone.ATTENTION,
         _caa_refuses,
-        operator_action=Do("Add a CAA record that permits the authority HQ renews with.", label="Add a CAA record"),
-        no_help_reason="HQ does not change a domain's CAA policy for you.",
+        remedy=Yours(
+            Do("Add a CAA record that permits the authority HQ renews with.", label="Add a CAA record"),
+            "HQ does not change a domain's CAA policy for you.",
+        ),
         bars={Tone.ATTENTION: "a domain's CAA records refuse the authority a certificate HQ renews there needs"},
         clears="the CAA records permit that authority",
         gathered=True,
@@ -299,6 +325,7 @@ RULES: tuple[FindingRule, ...] = (
                 label="Raise the domain's TLS posture",
             ),
             "HQ's Cloudflare credentials read a domain's TLS settings and hold no permission to change them.",
+            _tls_settings,
         ),
         bars={Tone.ATTENTION: "another domain here is held to a stronger TLS posture"},
         clears="no domain here holds a stronger posture",
@@ -309,10 +336,10 @@ RULES: tuple[FindingRule, ...] = (
         "SPF over its lookup limit",
         Tone.ATTENTION,
         _spf_over,
-        operator_action=Do(
-            f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut the SPF record's lookups"
+        remedy=Yours(
+            Do(f"Cut the SPF record to {SPF_LOOKUP_LIMIT} DNS lookups or fewer.", label="Cut the SPF record's lookups"),
+            "Which senders to keep is yours to decide.",
         ),
-        no_help_reason="Which senders to keep is yours to decide.",
         card=MAIL_CARD,
         bars={Tone.ATTENTION: f"an SPF record needs more than {SPF_LOOKUP_LIMIT} DNS lookups"},
         clears=f"the SPF record needs {SPF_LOOKUP_LIMIT} lookups or fewer",
@@ -323,10 +350,12 @@ RULES: tuple[FindingRule, ...] = (
         "DMARC not enforcing",
         Tone.ATTENTION,
         _dmarc_not_enforcing,
-        operator_action=Do(
-            "Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set the DMARC policy"
+        remedy=Yours(
+            Do(
+                "Set the DMARC policy to quarantine or reject on the domain's Email page.", label="Set the DMARC policy"
+            ),
+            "When every real sender passes is yours to judge from the reports.",
         ),
-        no_help_reason="When every real sender passes is yours to judge from the reports.",
         card=MAIL_CARD,
         bars={Tone.ATTENTION: "a domain's DMARC policy delivers mail that fails it"},
         clears="the policy quarantines or rejects failing mail",

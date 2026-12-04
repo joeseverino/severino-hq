@@ -16,8 +16,8 @@ from ..reading_facts import OnEachMachine, ReadingRow
 from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import agreed, counted
-from .model import FindingRule, cannot_run_commands
-from .steps import ByHand, Do, Why
+from .model import FindingRule
+from .steps import ByHand, Do, Plays, Why, Yours
 
 SOURCES = "/etc/apt/sources.list.d"
 
@@ -102,11 +102,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _sources_disabled,
         gathered=True,
-        operator_action=Do(
-            "Convert the source to the release's format and enable it again, or delete it.",
-            label="Convert the source, or delete it",
+        remedy=Yours(
+            Do(
+                "Convert the source to the release's format and enable it again, or delete it.",
+                label="Convert the source, or delete it",
+            ),
+            "Whether to turn the source back on is yours to judge.",
         ),
-        no_help_reason=cannot_run_commands(),
         bars={Tone.ATTENTION: "a package source is disabled, so its packages no longer update"},
     ),
     FindingRule(
@@ -115,8 +117,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _security_waiting,
         gathered=True,
-        operator_action=Do("Install the waiting upgrades.", label="Install the waiting upgrades"),
-        no_help_reason=cannot_run_commands(),
+        remedy=Plays(Do("Install the waiting upgrades.", label="Install the waiting upgrades")),
         bars={Tone.ATTENTION: "security upgrades still wait a reading after one first stated them"},
     ),
 )

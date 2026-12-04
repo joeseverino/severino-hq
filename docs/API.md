@@ -595,7 +595,7 @@ Each serialized finding carries its help as `steps`, in order, each told
 apart by its `kind`: `press`, a canonical `ActionLink` to a registered
 capability the reader may run; `run`, a command the operator runs on their own
 machine; `do`, what to do in words. `no_help_reason` says why HQ offers no
-command, and `check` is the link that reads it again. A step is guidance, not a
+command, derived from how the finding is settled, and `check` is the link that reads it again. A step is guidance, not a
 second executor; every mutation still names and enters a registered capability.
 
 MCP's `get_findings` answers the same findings in a shape of its own

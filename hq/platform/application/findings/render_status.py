@@ -29,13 +29,13 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import ended
 from .model import (
+    RUNS_DECLARED_UNITS,
     Finding,
     FindingEstate,
     FindingRule,
     LookInto,
-    cannot_run_commands,
 )
-from .steps import ByHand, Do, Fix, Why
+from .steps import ByHand, Do, Fix, Why, Yours
 lazy from .steps import on_unit
 
 # The renderer's timer starts it every OnUnitActiveSec, up to
@@ -425,10 +425,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _failing,
         gathered=True,
-        operator_action=Do(
-            "Read the refresh job's log, fix the cause, then run it again.", label="Read the refresh job's log"
+        remedy=Yours(
+            Do("Read the refresh job's log, fix the cause, then run it again.", label="Read the refresh job's log"),
+            "HQ reads that the refresh failed, not why.",
         ),
-        no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: f"a refresh fails and nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}",
             Tone.ATTENTION: "the last refresh of credentials failed",
@@ -441,10 +441,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _stale,
         gathered=True,
-        operator_action=Do(
-            "Check the refresh job's timer is on, then run the job.", label="Check the refresh job's timer"
+        remedy=Yours(
+            Do("Check the refresh job's timer is on, then run the job.", label="Check the refresh job's timer"),
+            RUNS_DECLARED_UNITS,
         ),
-        no_help_reason=cannot_run_commands(),
         bars={
             Tone.SERIOUS: (
                 f"nothing has confirmed credentials current for {Span(CONFIRMED_WITHIN)}, "
@@ -459,8 +459,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _sync_stalled,
         gathered=True,
-        operator_action=Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect"),
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Restart 1Password Connect, then run the refresh job.", label="Restart 1Password Connect"),
+            "HQ reads that 1Password Connect stopped syncing, not why.",
+        ),
         bars={Tone.ATTENTION: "1Password Connect no longer reports its sync as active"},
     ),
     FindingRule(
@@ -469,8 +471,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _unread,
         gathered=True,
-        operator_action=Do("Run the refresh job. If this stays, deploy HQ.", label="Run the refresh job"),
-        no_help_reason=cannot_run_commands(),
+        remedy=Yours(
+            Do("Run the refresh job. If this stays, deploy HQ.", label="Run the refresh job"), RUNS_DECLARED_UNITS
+        ),
         bars={Tone.ATTENTION: "HQ cannot read when credentials were last refreshed"},
     ),
 )

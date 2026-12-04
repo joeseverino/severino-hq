@@ -58,14 +58,19 @@ def connection_action_links(spec: ConnectionLinkSpec) -> tuple[ActionLink, ...]:
     return tuple(actions)
 
 
-def read_link(name: str, label: str, url: str, *, reason: str = "", recommended: bool = False) -> ActionLink:
-    """A link that only opens a page: a read, by GET, that runs no command.
+def read_link(
+    name: str, label: str, url: str, *, reason: str = "", recommended: bool = False, refused: str = ""
+) -> ActionLink:
+    """A link that only opens a page: a read, by GET, that runs no command;
+    unusable with ``refused`` where what it stands for cannot be done here now.
 
     The way every offer that is no command's is built, so only
     ``command_action`` gives one an effect, a method or a capability.
     """
 
-    return _built(name=name, label=label, effect=Effect.READ, url=url, reason=reason, recommended=recommended)
+    return _built(
+        name=name, label=label, effect=Effect.READ, url=url, reason=reason, recommended=recommended, refusal=refused
+    )
 
 
 def open_link(name: str, url: str) -> tuple[ActionLink, ...]:

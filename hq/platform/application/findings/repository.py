@@ -36,7 +36,7 @@ from ..tone import Tone
 from ..ui import counted, ended
 from .model import Finding, FindingEstate, FindingRule, Notice, opens
 from .standard import Help, Measured, Per, Standard
-from .steps import Advice, ByHand, Do, Outside, Why
+from .steps import Advice, ByHand, Do, Why, Yours
 lazy from .. import domains
 lazy from ..deploy_flow import failed_on
 lazy from ..plugins import installed_plugins
@@ -289,8 +289,6 @@ def repositories_measured(_estate: FindingEstate | None = None) -> tuple[Measure
     )
 
 
-CANNOT_WRITE = "HQ reads GitHub with read-only tokens and never writes to a repository."
-
 REPOSITORY_STANDARD = Standard(
     name=POSTURE,
     title="Repository checks",
@@ -298,11 +296,11 @@ REPOSITORY_STANDARD = Standard(
     checks=STANDARD,
     subjects=repositories_measured,
     raises=Per.CHECK,
-    remedy=Outside(
+    remedy=Yours(
         Do(
             "Change the setting the check names in each repository that misses it.", label="Change the setting it names"
         ),
-        CANNOT_WRITE,
+        "HQ's GitHub App reads a repository's settings and holds no permission to change them.",
     ),
     bars={
         Tone.SERIOUS: "a repository misses a check HQ's standard holds serious",
@@ -319,10 +317,13 @@ RULES: tuple[FindingRule, ...] = (
         "Deployments awaiting approval",
         Tone.ATTENTION,
         _each(_waiting),
-        operator_action=Do(
-            "Approve or reject the run on GitHub, as one of its required reviewers.", label="Approve or reject the run"
+        remedy=Yours(
+            Do(
+                "Approve or reject the run on GitHub, as one of its required reviewers.",
+                label="Approve or reject the run",
+            ),
+            "Only a required reviewer can approve a deployment.",
         ),
-        no_help_reason="Only a required reviewer can approve a deployment.",
         bars={
             Tone.SERIOUS: f"a run has waited on a reviewer for {WAITING_SERIOUS_AFTER}",
             Tone.ATTENTION: "a run waits on a reviewer",
@@ -336,10 +337,10 @@ RULES: tuple[FindingRule, ...] = (
         "Failing workflows",
         Tone.SERIOUS,
         _each(_failing),
-        operator_action=Do(
-            "Read the failing run's log on GitHub, then fix what it names.", label="Read the failing run's log"
+        remedy=Yours(
+            Do("Read the failing run's log on GitHub, then fix what it names.", label="Read the failing run's log"),
+            "HQ sees that the run failed, not why.",
         ),
-        no_help_reason=CANNOT_WRITE,
         bars={Tone.SERIOUS: "a workflow's latest run on the default branch fails, or a check on its newest commit"},
         domain=PROJECTS,
         gathered=True,
@@ -349,11 +350,13 @@ RULES: tuple[FindingRule, ...] = (
         "Unverified deploys",
         Tone.SERIOUS,
         _each(_unverified),
-        operator_action=Do(
-            "Read the failed step in the deploy's log on GitHub, then fix the repository.",
-            label="Read the deploy's log",
+        remedy=Yours(
+            Do(
+                "Read the failed step in the deploy's log on GitHub, then fix the repository.",
+                label="Read the deploy's log",
+            ),
+            "HQ sees which step failed, not why.",
         ),
-        no_help_reason="HQ sees which step failed, not why.",
         bars={Tone.SERIOUS: "a step of the last deploy's verification failed"},
         domain=PROJECTS,
         gathered=True,
@@ -363,10 +366,12 @@ RULES: tuple[FindingRule, ...] = (
         "Security alerts",
         Tone.ATTENTION,
         _each(_alerts),
-        operator_action=Do(
-            "Upgrade what each alert names, or revoke the leaked credential.", label="Upgrade what each alert names"
+        remedy=Yours(
+            Do(
+                "Upgrade what each alert names, or revoke the leaked credential.", label="Upgrade what each alert names"
+            ),
+            "HQ has no command that upgrades what an alert names.",
         ),
-        no_help_reason=CANNOT_WRITE,
         bars={
             Tone.SERIOUS: "a leaked credential or a critical alert is open",
             Tone.ATTENTION: "a high severity alert is open",
@@ -379,10 +384,10 @@ RULES: tuple[FindingRule, ...] = (
         "Lapsing admissions",
         Tone.ATTENTION,
         _each(_lapsing),
-        operator_action=Do(
-            "Run the extension's admission workflow again on GitHub.", label="Run the admission workflow again"
+        remedy=Yours(
+            Do("Run the extension's admission workflow again on GitHub.", label="Run the admission workflow again"),
+            "HQ has no command that runs a GitHub workflow.",
         ),
-        no_help_reason=CANNOT_WRITE,
         bars={
             Tone.SERIOUS: f"an admission artifact lapses within {ARTIFACT_SERIOUS_DAYS}",
             Tone.ATTENTION: f"an admission artifact lapses within {ARTIFACT_ATTENTION_DAYS}",

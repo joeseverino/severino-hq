@@ -32,7 +32,7 @@ from .model import (
     fact_values,
     opens,
 )
-from .steps import Advice, ByHand, Do, Does, Why
+from .steps import Advice, ByHand, Do, Does, Why, Yours
 lazy from .. import exposure, zones
 lazy from ..containers.running import container_watchers, containers
 lazy from ..facts import inventory_records
@@ -438,10 +438,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _served_not_held,
         gathered=True,
-        operator_action=Do(
-            "Install HQ's certificate again, or point the site at it.", label="Install HQ's certificate again"
+        remedy=Yours(
+            Do("Install HQ's certificate again, or point the site at it.", label="Install HQ's certificate again"),
+            "HQ cannot tell why the site serves another certificate.",
         ),
-        no_help_reason="HQ cannot tell why the site serves another certificate.",
         bars={Tone.SERIOUS: "a site serves a certificate HQ does not hold for it"},
     ),
     FindingRule(
@@ -450,10 +450,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _answered_by_nothing,
         gathered=True,
-        operator_action=Do(
-            "Remove the public record, or add the proxy route that serves the name.", label="Remove the public record"
+        remedy=Yours(
+            Do(
+                "Remove the public record, or add the proxy route that serves the name.",
+                label="Remove the public record",
+            ),
+            "HQ cannot tell whether the name should still exist.",
         ),
-        no_help_reason="HQ cannot tell whether the name should still exist.",
         bars={Tone.ATTENTION: "a public name has no proxy route behind it"},
     ),
     FindingRule(
@@ -462,11 +465,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _routed_to_stopped,
         gathered=True,
-        operator_action=Do(
-            "Start what it leads to, or point the proxy route at what replaced it.",
-            label="Start what the route leads to",
+        remedy=Yours(
+            Do(
+                "Start what it leads to, or point the proxy route at what replaced it.",
+                label="Start what the route leads to",
+            ),
+            "HQ starts a container only through the connection that watches it, and none watches this one.",
         ),
-        no_help_reason="HQ cannot start containers.",
         bars={
             Tone.SERIOUS: "a proxy route leads to a stopped container",
             Tone.ATTENTION: "a proxy route forwards to a port no container publishes",
@@ -478,8 +483,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _gates_guarding_nothing,
         gathered=True,
-        operator_action=Do("Remove the name from the rule.", label="Remove the name from the rule"),
-        no_help_reason="HQ cannot edit Access applications or access lists.",
+        remedy=Yours(
+            Do("Remove the name from the rule.", label="Remove the name from the rule"),
+            "HQ cannot edit Access applications or access lists.",
+        ),
         bars={Tone.NEUTRAL: "an access rule names a name that no longer exists"},
     ),
     FindingRule(
@@ -488,10 +495,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _split_horizon,
         gathered=True,
-        operator_action=Do(
-            "Point the internal and public records at the same machine.", label="Point both records at one machine"
+        remedy=Yours(
+            Do("Point the internal and public records at the same machine.", label="Point both records at one machine"),
+            "HQ cannot tell which one is right.",
         ),
-        no_help_reason="HQ cannot tell which one is right.",
         bars={Tone.ATTENTION: "a name's internal and public records point at different machines"},
     ),
     FindingRule(
@@ -500,11 +507,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _unfronted_ports,
         gathered=True,
-        operator_action=Do(
-            "Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
-            label="Bind the ports to 127.0.0.1",
+        remedy=Yours(
+            Do(
+                "Bind the published ports to 127.0.0.1, or put a proxy route in front of them.",
+                label="Bind the ports to 127.0.0.1",
+            ),
+            CANNOT_EDIT_COMPOSE,
         ),
-        no_help_reason=CANNOT_EDIT_COMPOSE,
         bars={Tone.SERIOUS: "a container's port is open to the internet with no proxy in front"},
     ),
     FindingRule(
@@ -512,8 +521,10 @@ RULES: tuple[FindingRule, ...] = (
         "Service not fully set up",
         Tone.ATTENTION,
         _wiring_incomplete,
-        operator_action=Do("Change the service's records on its page so they agree.", label="Make the records agree"),
-        no_help_reason="HQ cannot tell which of the records is meant.",
+        remedy=Yours(
+            Do("Change the service's records on its page so they agree.", label="Make the records agree"),
+            "HQ cannot tell which of the records is meant.",
+        ),
         bars={Tone.ATTENTION: "a service's records disagree about how it is reached"},
     ),
 )

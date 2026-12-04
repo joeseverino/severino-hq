@@ -172,11 +172,19 @@ three kinds told apart by `kind` (`findings.steps.Step`):
 
 A `Run` with no command or a `Do` with no words or no short words cannot be
 built, so a closed queue row with nothing to press offers its first step.
-Where no step can be offered, `no_help_reason` says why, from the finding or
-its rule (`FindingRule.no_help_reason`, refused at import when blank); `check`
-is the link that reads it again. Resolution (`findings.derived._resolved`)
-leaves a host finding its presses, its own steps, and its rule's
-`operator_action`, a `Do`, when nothing is pressed. An extension's finding
+How a finding is settled is its rule's `remedy`, one of a closed set
+(`findings.steps.Remedy`): `Runs`, a command HQ runs on the finding's subject;
+`Plays`, the adopted playbook that lists the rule among those it `fixes`;
+`Outside`, a step done on a page outside HQ, which it links as the finding's
+primary; `Yours`, a judgment HQ cannot make. A finding that names a command
+itself (a `Does`) is settled as `Runs`. Only `Outside` and `Yours` hold a
+reason, so a rule HQ settles has nowhere to say it cannot: resolution
+(`findings.derived._resolved`) draws a `Runs` or `Plays` press for every
+reader who may run it, refused with why where it cannot run now (held by a
+run, refused by its record, no playbook adopted on that machine), and
+`no_help_reason` is derived from the remedy and that refusal; `check` is the
+link that reads it again. A group of findings keeps one press where their
+rule `Plays` the same playbook on each machine, one run over all of them. An extension's finding
 with no step, remedy, page, reason or held decision is refused when its source
 is read (`plugins.checked_attention`), so the source reads as unreadable. The
 API's findings and MCP's `get_findings` carry the same steps, MCP writing each

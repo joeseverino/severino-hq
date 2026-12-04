@@ -18,8 +18,7 @@ from ..non_empty import RequiredText, holds_something
 from ..references import Kind
 from ..tone import Tone, Urgency
 from ..topology_model import Topology, TopologyNode
-from ..ui import ended
-from .steps import Advice, Do, Does, Press, Remedy, Runs, Step, Yours
+from .steps import Advice, Do, Does, Plays, Press, Remedy, Runs, Step
 
 if TYPE_CHECKING:
     from ..asks import Standing
@@ -100,6 +99,10 @@ def written_fact(label: str, value: str | EntityLink) -> FindingEvidence:
     if isinstance(value, str):
         return {"label": label, "value": value, "url": "", "code": isinstance(value, Code)}
     return {"label": label, "value": value.label, "url": link_url(value.url), "code": False}
+
+
+# Why a finding HQ settles by a command offers this reader no press.
+NOT_YOURS_TO_RUN = "The command that settles it is not one you are granted."
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,11 +291,14 @@ class Finding:
         if presses := self.presses:
             return "" if any(not link.refusal for link in presses) else presses[0].refusal
         remedy = self.remedy
-        if remedy is None or isinstance(remedy, Runs):
+        if remedy is None or isinstance(remedy, Plays):
             return ""
-        if any(not isinstance(step, Do) or step.value or step.text == remedy.why for step in self.steps):
+        # A command no press offers is one this reader is not granted: a
+        # press its record refuses is drawn, with its refusal.
+        why = NOT_YOURS_TO_RUN if isinstance(remedy, Runs) else remedy.why
+        if any(not isinstance(step, Do) or step.value or step.text == why for step in self.steps):
             return ""
-        return remedy.why
+        return why
 
     @property
     def pages(self) -> tuple[ActionLink, ...]:
@@ -317,13 +323,10 @@ class FindingRule:
     title: str
     severity: Tone
     detect: Callable[[FindingEstate], tuple[Finding, ...]]
-    # How its findings are settled: HQ runs it, it is done outside HQ, or it
-    # is its operator's to decide; its step is what a finding with no fix of
-    # its own is shown, and its reason is said only by the variant.
-    remedy: Remedy | None = None
-    # Until every rule declares its remedy: the two it is made from.
-    operator_action: Do | None = None
-    no_help_reason: str = ""
+    # How a finding of it that names no command of its own is settled: HQ
+    # runs a command or an adopted playbook, it is done outside HQ, or it is
+    # its operator's to decide. Only the last two hold a reason.
+    remedy: Remedy = field(kw_only=True)
     subsumes: tuple[str, ...] = ()
     # The card of its subject's page that draws it, where the page has one for
     # the parts it is about ("containers" on a machine's page); empty, the
@@ -354,10 +357,6 @@ class FindingRule:
     def __post_init__(self) -> None:
         as_members(self)
         holds_something(self)
-        if self.remedy is None:
-            if self.operator_action is None or not self.no_help_reason.strip():
-                raise ValueError(f"Finding rule {self.name!r} must say how its findings are settled (remedy).")
-            object.__setattr__(self, "remedy", Yours(self.operator_action, self.no_help_reason))
         if not self.bars.get(self.severity, "").strip():
             raise ValueError(f"Finding rule {self.name!r} must say the bar its {self.severity} findings cross (bars).")
 
@@ -522,10 +521,9 @@ def distinct(findings: Iterable[Finding]) -> tuple[Finding, ...]:
 PLAYBOOK_INVESTIGATION = "playbook-investigation"
 
 
-def cannot_run_commands(machine: str = "") -> str:
-    """Why a fix that is a command on a machine is the owner's to run."""
-
-    return ended(f"HQ cannot run commands on {machine or 'the machine'}")
+# Why a job on a machine is the owner's to start where no press offers it:
+# HQ starts one only through the unit it declares (``steps.on_unit``).
+RUNS_DECLARED_UNITS = "HQ runs a job on a machine only where it declares the job's unit."
 
 
 CANNOT_EDIT_COMPOSE = "HQ cannot edit compose files."

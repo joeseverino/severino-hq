@@ -12,7 +12,7 @@ from ..thresholds import Threshold
 from ..tone import Tone
 from ..ui import ended
 from .model import Finding, FindingEstate, FindingRule, parse_stamp
-from .steps import Do
+from .steps import Do, Yours
 
 # Ninety days, the window a certificate gets: long enough to act on a domain
 # whose renewal failed, short enough not to live in the queue.
@@ -83,8 +83,10 @@ RULES: tuple[FindingRule, ...] = (
         "Domain registration expiring",
         Tone.SERIOUS,
         _registration_lapsing,
-        operator_action=Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew the domain"),
-        no_help_reason="HQ cannot renew a domain.",
+        remedy=Yours(
+            Do("Renew the domain or turn on auto-renew at its registrar.", label="Renew the domain"),
+            "HQ cannot renew a domain.",
+        ),
         bars={
             Tone.SERIOUS: f"a domain that will not renew lapses within {SERIOUS_DAYS}",
             Tone.ATTENTION: f"a domain that will not renew lapses within {WINDOW_DAYS}",

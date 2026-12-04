@@ -128,10 +128,10 @@ class OneCauseTests(SimpleTestCase):
 
 
 class OneStepForAllTests(TestCase):
-    """A cause said of several machines keeps their press where each runs the
-    one playbook, as one run over them all, and else says each has its own."""
+    """A cause said of several machines keeps their press where their rule's
+    playbook runs on each, as one run over them all, and else says each has its own."""
 
-    def alike(self, machine: str, steps) -> Finding:
+    def alike(self, machine: str, steps, **fields) -> Finding:
         return Finding(
             rule="example-release",
             subject=Kind.MACHINE.of(machine),
@@ -139,6 +139,7 @@ class OneStepForAllTests(TestCase):
             severity=Tone.ATTENTION,
             explanation="Example reason.",
             steps=steps,
+            **fields,
         )
 
     def test_a_playbook_each_machine_runs_is_one_run_over_them_all(self):
@@ -147,7 +148,7 @@ class OneStepForAllTests(TestCase):
         from ..automation_runs import capability_name, run_here_url
         from ..findings.derived import offered
         from ..findings.fold import one_per_cause
-        from ..findings.steps import Does
+        from ..findings.steps import Does, Plays
         from .procedures import APP, DB, Supply, manifest
 
         class Asks(Closed):
@@ -156,7 +157,11 @@ class OneStepForAllTests(TestCase):
         Supply(self, manifest(id="example.update", input_type=Asks, fixes=("example-release",)))
         name = capability_name("example.update")
         members = [
-            self.alike(host, offered((Does(name, url=run_here_url("example.update", (host,))),), OPERATOR))
+            self.alike(
+                host,
+                offered((Does(name, url=run_here_url("example.update", (host,))),), OPERATOR),
+                remedy=Plays(Do("Example update.", label="Example update")),
+            )
             for host in (APP, DB)
         ]
 

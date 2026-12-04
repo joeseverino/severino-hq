@@ -9,7 +9,7 @@ the host declined to start one.
 from typing import Any
 
 from .findings.model import Finding, FindingEstate, FindingRule, matter_key, opens
-from .findings.steps import ByHand, Do, Why
+from .findings.steps import ByHand, Do, Why, Yours
 from .findings.unit import HQ_HOST, WORKER_READ, stopped_reporting, unit_causes
 from .security import Principal
 from .tone import Tone
@@ -103,11 +103,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _absent,
         gathered=True,
-        operator_action=Do(
-            f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
-            label="Add an automation entry",
+        remedy=Yours(
+            Do(
+                f"Add an automation entry to {HOST_CONFIGURATION}, then run {HQ_HOST} automation as root.",
+                label="Add an automation entry",
+            ),
+            "HQ cannot change its own machine's setup.",
         ),
-        no_help_reason="HQ cannot change its own machine's setup.",
         bars={
             Tone.SERIOUS: "playbooks stopped reporting, or one profile's worker did",
             Tone.ATTENTION: "playbooks are not set up, or one profile's worker has never reported",

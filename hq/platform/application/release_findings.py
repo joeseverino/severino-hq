@@ -18,7 +18,7 @@ from django.utils.text import get_text_list
 from . import release_measures
 from .action_links import ActionLink, read_link
 from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .moments import moment, when
 from .routes import reverse
 from .tone import Tone
@@ -141,11 +141,13 @@ RULES: tuple[FindingRule, ...] = (
         "Releases live with a check failed",
         Tone.ATTENTION,
         _check_failed,
-        operator_action=Do(
-            "Read the failed check in the Deploy run's log on GitHub, then fix what it names.",
-            label="Read the Deploy run's log",
+        remedy=Yours(
+            Do(
+                "Read the failed check in the Deploy run's log on GitHub, then fix what it names.",
+                label="Read the Deploy run's log",
+            ),
+            "HQ reads that a check failed, not which.",
         ),
-        no_help_reason="HQ reads that a check failed, not which.",
         bars={Tone.ATTENTION: "the release production runs went live with a check failed"},
         clears="a release goes live with every check passing",
         domain="hq.self",
@@ -156,10 +158,10 @@ RULES: tuple[FindingRule, ...] = (
         "Server errors since a release",
         Tone.ATTENTION,
         _server_errors,
-        operator_action=Do(
-            "Read each error's traceback in Errors, then fix what raised it.", label="Read each error's traceback"
+        remedy=Yours(
+            Do("Read each error's traceback in Errors, then fix what raised it.", label="Read each error's traceback"),
+            "HQ keeps what was raised, not why.",
         ),
-        no_help_reason="HQ keeps what was raised, not why.",
         bars={Tone.ATTENTION: "a page answered with a server error since the release production runs went live"},
         clears="a release goes live and no page has answered with a server error since",
         domain="hq.errors",
@@ -170,11 +172,13 @@ RULES: tuple[FindingRule, ...] = (
         "Pages heavier than the release before",
         Tone.ATTENTION,
         _pages_heavier,
-        operator_action=Do(
-            "Open the release's pages, then cut what each heavier page's new queries or bytes draw.",
-            label="Open the release's pages",
+        remedy=Yours(
+            Do(
+                "Open the release's pages, then cut what each heavier page's new queries or bytes draw.",
+                label="Open the release's pages",
+            ),
+            "HQ measures what a page cost, not which change made it cost more.",
         ),
-        no_help_reason="HQ measures what a page cost, not which change made it cost more.",
         bars={
             Tone.ATTENTION: (
                 "a page of the release production runs makes more queries in its rehearsal than in the release "

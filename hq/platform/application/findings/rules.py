@@ -59,7 +59,7 @@ from .model import (
     FindingRule,
     opens,
 )
-from .steps import Do
+from .steps import Do, Yours
 lazy from .. import cadence
 lazy from ..estate import estate_reading
 lazy from ..moments import when
@@ -117,8 +117,10 @@ COULD_NOT_RUN = FindingRule(
     "Checks that could not run",
     Tone.ATTENTION,
     _of_checks_that_raised,
-    operator_action=Do("Read the check's error in Errors, then fix what raised it.", label="Read the check's error"),
-    no_help_reason="HQ keeps what the check raised, not why.",
+    remedy=Yours(
+        Do("Read the check's error in Errors, then fix what raised it.", label="Read the check's error"),
+        "HQ keeps what the check raised, not why.",
+    ),
     bars={Tone.ATTENTION: "a check raised an error, so what it would find is not known"},
     clears="the check runs without an error",
     domain="hq.errors",

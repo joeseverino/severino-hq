@@ -21,7 +21,7 @@ from .certificate_expiry import SERIOUS_DAYS
 from .derivations import as_of, reached
 from .entity_links import record_name
 from .expiry import certificate_expiry, days_until, renewal_opens_at, renewal_window
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .labels import dotted, lower_first
 from .moments import expiry_words, moment, when_day
 from .projection import read_once
@@ -132,10 +132,12 @@ def _renewal(certificate: Certificate) -> Read | None:
 DUE = Finds(
     "certificate-renewal",
     "Certificate renewals due",
-    operator_action=Do(
-        "Renew it from its page, or read on its record why its renewal did not run.", label="Renew it from its page"
+    remedy=Yours(
+        Do(
+            "Renew it from its page, or read on its record why its renewal did not run.", label="Renew it from its page"
+        ),
+        "Only its authority issues the new certificate.",
     ),
-    no_help_reason="Only its authority issues the new certificate.",
     clears="the renewal issues a new certificate",
     under_way="a certificate HQ renews is inside its renewal window",
     failed=f"its renewal failed, or has not run with {SERIOUS_DAYS} left",

@@ -25,7 +25,7 @@ from .conditions import DEGRADED, holding
 from .derivations import reached
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
-from .findings.steps import Do
+from .findings.steps import Do, Remedy
 from .labels import dotted, lower_first
 from .tone import Phrase, Tone
 from .ui import ended
@@ -332,7 +332,7 @@ UNLESS_STALLED = Do("Nothing, unless it stalls: then open its run and read why."
 @dataclass(frozen=True, slots=True)
 class Finds:
     """The finding a subject raises while its way stands at a step: the
-    rule's name and title, what a person does and why HQ cannot, what clears
+    rule's name and title, how it is settled (``Remedy``), what clears
     it, and the bar at each severity: while it stands there, and once the
     step failed or stalled. ``notice``: while it stands there it is news
     about what its subject carries (the commit on its way), which a dismissal
@@ -340,8 +340,7 @@ class Finds:
 
     rule: str
     title: str
-    operator_action: Do
-    no_help_reason: str
+    remedy: Remedy
     clears: str
     under_way: str
     failed: str
@@ -581,8 +580,7 @@ class SequenceSpec[Subject]:
             finds.title,
             Tone.ATTENTION,
             detect,
-            operator_action=finds.operator_action,
-            no_help_reason=finds.no_help_reason,
+            remedy=finds.remedy,
             bars={Tone.ATTENTION: finds.under_way, Tone.SERIOUS: finds.failed},
             clears=finds.clears,
             gathered=True,

@@ -32,7 +32,7 @@ from ..findings.model import (
     opens,
 )
 from ..findings.standard import Help, Measured, Per, Standard
-from ..findings.steps import Advice, ByHand, Do, Outside, Runs, Why
+from ..findings.steps import Advice, ByHand, Do, Why, Yours
 from ..images import fixed_in
 from ..projection import read_once
 from ..references import Kind
@@ -234,8 +234,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         at = state.lines.step
         return {
             "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
-            "fixes": (UNLESS_STALLED,),
-            "evidence": evidence,
+            **_said_once(UNLESS_STALLED, evidence),
         }
     if (held := state.approval.held) and (press := state.yours) is not None:
         # Its press, drawn unusable, says what holds it back; the run in its way is the page it leads with.
@@ -243,12 +242,17 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         return {"primary": state.approval.run or state.step, "fixes": fixes, "evidence": evidence}
     if held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return {"primary": state.step, "fixes": (Do(held, label=state.approval.clears),), "evidence": evidence}
+        return {"primary": state.step, **_said_once(Do(held, label=state.approval.clears), evidence)}
     if (offered := state.offered) is None:
         # No press of the person's moves it now: where its way stands is the one step.
-        way = Do(_way_said(state), label=state.lines.claim if state.lines else "")
-        return {"fixes": (way,), "evidence": evidence}
+        return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)
     return {"evidence": evidence, "fixes": (offered.remedy,)}
+
+
+def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
+    """``step`` as its one step and its reason, so the row says it once."""
+
+    return {"remedy": Yours(step, step.text), "evidence": evidence}
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
@@ -448,7 +452,7 @@ HARDENING_STANDARD = Standard(
     checks=tuple(check for check in STANDARD if check.raised_by == HARDENING),
     subjects=_on_machines,
     raises=Per.SUBJECT,
-    remedy=Outside(
+    remedy=Yours(
         Do("Make the compose change on the container's page.", label="Make the compose change"), CANNOT_EDIT_COMPOSE
     ),
     bars={
@@ -468,8 +472,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(ADVISORY),
         gathered=True,
-        operator_action=Do("Move it to a release that fixes it.", label="Move to a release that fixes it"),
-        no_help_reason=BY_HAND,
+        remedy=Yours(Do("Move it to a release that fixes it.", label="Move to a release that fixes it"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "a container the internet may reach has an advisory no release fixes"},
     ),
@@ -479,7 +482,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UPDATE),
         gathered=True,
-        remedy=Runs(Do("Move it to the newer release.", label="Move to the newer release")),
+        remedy=Yours(Do("Move it to the newer release.", label="Move to the newer release"), BY_HAND),
         card=CONTAINERS_CARD,
         bars={
             Tone.SERIOUS: "a container anyone may reach has a serious vulnerability the newer release fixes",
@@ -493,8 +496,9 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _images(UNPINNED),
         gathered=True,
-        operator_action=Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"),
-        no_help_reason=CANNOT_EDIT_COMPOSE,
+        remedy=Yours(
+            Do("Pin it by digest in its compose file, then recreate it.", label="Pin it by digest"), CANNOT_EDIT_COMPOSE
+        ),
         card=CONTAINERS_CARD,
         bars={Tone.ATTENTION: "an image a registry holds is run by its tag, with no digest"},
     ),

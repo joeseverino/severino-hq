@@ -29,6 +29,7 @@ from hq.domains.control_plane.provider_adapters.github import KIND
 from . import deploy_outcomes
 from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
+from .findings.steps import Yours
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
 from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
@@ -261,8 +262,7 @@ def _carried(deploy: Deploy) -> str:
 ON_ITS_WAY = Finds(
     "deploy-running",
     "Deploys on their way",
-    operator_action=UNLESS_STALLED,
-    no_help_reason="It finishes on its own.",
+    remedy=Yours(UNLESS_STALLED, "It finishes on its own."),
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",
     failed=f"a run failed, or stood past {Span(STALLED_AFTER)}",

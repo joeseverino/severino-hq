@@ -7,12 +7,12 @@ every file field composed (``uploads``).
 
 from hq.domains.control_plane.providers import PROVIDERS
 
+from ..resource_operations import ALLOW_UPLOADS
 from ..tone import Tone
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Do, Does
+from .steps import Does, Runs
 lazy from .. import uploads
 lazy from ..infrastructure import enabled_resources
-lazy from ..resource_operations import ALLOW_UPLOADS
 
 
 def _refusing(estate: FindingEstate) -> tuple[Finding, ...]:
@@ -50,10 +50,7 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _refusing,
         gathered=True,
-        operator_action=Do(
-            "Raise the proxy's largest request to what HQ takes.", label="Raise the proxy's largest request"
-        ),
-        no_help_reason="HQ cannot change a proxy it does not manage.",
+        remedy=Runs(ALLOW_UPLOADS),
         bars={Tone.SERIOUS: "a proxy in front of HQ refuses a request smaller than the largest HQ takes"},
     ),
 )

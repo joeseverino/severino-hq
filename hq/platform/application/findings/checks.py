@@ -16,7 +16,8 @@ from ..url_query import with_query
 from .derived import estate_findings
 from .model import FindingRule
 from .rules import finding_rules
-from .steps import Remedy, Runs
+from .steps import Plays, Remedy, Runs
+lazy from ..capabilities import capability_words
 lazy from ..domains import host_domains
 
 
@@ -45,10 +46,14 @@ def _lines(*said: str) -> Cell:
     return Cell(first, lines=tuple(Cell(line) for line in rest))
 
 
-def _why(remedy: Remedy) -> tuple[Cell, ...]:
-    """Why its remedy is a person's, under its step; nothing for one HQ runs."""
+def _to_resolve(remedy: Remedy) -> Cell:
+    """What settles a rule's findings: the command HQ runs, by its words;
+    else its step, with why it is a person's where it is."""
 
-    return () if isinstance(remedy, Runs) else (Cell(f"By hand: {remedy.why}", muted=True),)
+    if isinstance(remedy, Runs):
+        return Cell(remedy.intent or capability_words(remedy.capability, remedy.variant))
+    why = () if isinstance(remedy, Plays) else (Cell(f"By hand: {remedy.why}", muted=True),)
+    return Cell(remedy.step.text, lines=why)
 
 
 def _open(check: Check) -> Cell:
@@ -82,7 +87,7 @@ COLUMNS = (
     TableColumn(
         "To resolve",
         drop=1,
-        cell=lambda check: Cell(check.rule.remedy.step.text, lines=_why(check.rule.remedy)),
+        cell=lambda check: _to_resolve(check.rule.remedy),
     ),
     TableColumn("Open", kind="numeric", css="key-col", cell=_open),
 )

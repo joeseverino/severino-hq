@@ -14,7 +14,7 @@ from ..standards import Check, CheckResult, Measurement
 from ..tone import Tone
 from ..workflow_contracts import ActionLink
 from .model import Finding, FindingEstate, FindingRule
-from .steps import Advice, Does, Outside, Yours
+from .steps import Advice, Does, Yours
 
 
 class Per(StrEnum):
@@ -60,7 +60,7 @@ class Standard:
     checks: tuple[Check, ...]
     subjects: Callable[[FindingEstate], Iterable[Measured]]
     raises: Per
-    remedy: Outside | Yours
+    remedy: Yours
     bars: dict[str, str]
     primary: Callable[[], ActionLink] | None = None
     helps: Callable[[Check, tuple[Measured, ...]], Help] | None = None
@@ -116,7 +116,7 @@ def worded(
     about: Measured | None = None,
     said: list[Help] | None = None,
     primary: ActionLink | None = None,
-    remedy: Outside | Yours | None = None,
+    remedy: Yours | None = None,
 ) -> Finding:
     """What is wrong as the claim, led by the subject's name for a finding
     about one; what reaches it, else why its checks matter, as the

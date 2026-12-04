@@ -14,7 +14,7 @@ from .findings.model import (
     Said,
     per_connection,
 )
-from .findings.steps import Do, Does
+from .findings.steps import Do, Does, Yours
 from .tailnet_loopback import GRANT_REACHES_ONLY_LOOPBACK, LoopbackGrant, loopback_grants
 from .tone import Tone
 from .ui import agreed, counted, counted_forms
@@ -217,10 +217,10 @@ RULES: tuple[FindingRule, ...] = (
         "Tag no device has",
         Tone.NEUTRAL,
         _tag_granted_to_nobody,
-        operator_action=Do(
-            "Remove the tag from its rules, or tag its devices.", label="Remove the tag, or tag its devices"
+        remedy=Yours(
+            Do("Remove the tag from its rules, or tag its devices.", label="Remove the tag, or tag its devices"),
+            "HQ cannot tell whether the rule or the devices are wrong.",
         ),
-        no_help_reason="HQ cannot tell whether the rule or the devices are wrong.",
         bars={Tone.NEUTRAL: "the policy grants a tag that no device carries"},
     ),
     FindingRule(
@@ -228,11 +228,13 @@ RULES: tuple[FindingRule, ...] = (
         "Tailnet DNS is not a tailnet address",
         Tone.ATTENTION,
         _tailnet_dns_off_tailnet,
-        operator_action=Do(
-            "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
-            label="Set the tailnet's nameserver",
+        remedy=Yours(
+            Do(
+                "In Tailscale's DNS settings, set the nameserver to the DNS server's tailnet address.",
+                label="Set the tailnet's nameserver",
+            ),
+            "HQ cannot change the tailnet's DNS settings.",
         ),
-        no_help_reason="HQ cannot change the tailnet's DNS settings.",
         bars={Tone.ATTENTION: "the tailnet's nameserver is not a tailnet address"},
     ),
     FindingRule(
@@ -240,10 +242,10 @@ RULES: tuple[FindingRule, ...] = (
         "New devices join without approval",
         Tone.ATTENTION,
         _devices_join_without_approval,
-        operator_action=Do(
-            "In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"
+        remedy=Yours(
+            Do("In Tailscale's device management settings, turn on Device approval.", label="Turn on Device approval"),
+            "HQ cannot change this setting.",
         ),
-        no_help_reason="HQ cannot change this setting.",
         bars={Tone.ATTENTION: "a new device can join the tailnet without anyone approving it"},
     ),
     FindingRule(
@@ -251,10 +253,10 @@ RULES: tuple[FindingRule, ...] = (
         "Empty group still granted access",
         Tone.NEUTRAL,
         _empty_group_granted,
-        operator_action=Do(
-            "Remove the group from the policy, or add its members.", label="Remove the group, or add members"
+        remedy=Yours(
+            Do("Remove the group from the policy, or add its members.", label="Remove the group, or add members"),
+            "HQ edits only a policy it manages.",
         ),
-        no_help_reason="HQ edits only a policy it manages.",
         bars={Tone.NEUTRAL: "the policy grants access to a group with no members"},
     ),
     FindingRule(
@@ -263,10 +265,13 @@ RULES: tuple[FindingRule, ...] = (
         Tone.NEUTRAL,
         _grant_reaches_only_loopback,
         gathered=True,
-        operator_action=Do(
-            "Remove the port from the grant, and deny it in its policy test.", label="Remove the port from the grant"
+        remedy=Yours(
+            Do(
+                "Remove the port from the grant, and deny it in its policy test.",
+                label="Remove the port from the grant",
+            ),
+            "HQ edits only a policy it manages.",
         ),
-        no_help_reason="HQ edits only a policy it manages.",
         bars={Tone.NEUTRAL: "a grant opens a port that only answers on the machine itself"},
     ),
     FindingRule(
@@ -274,11 +279,13 @@ RULES: tuple[FindingRule, ...] = (
         "Trusted networks wider than the tailnet",
         Tone.NEUTRAL,
         trusted_networks.wider_than_tailnet,
-        operator_action=Do(
-            "Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
-            label="Narrow HQ's trusted networks",
+        remedy=Yours(
+            Do(
+                "Narrow HQ's trusted networks to the tailnet's addresses and routes, then restart HQ.",
+                label="Narrow HQ's trusted networks",
+            ),
+            "HQ cannot change its own deploy settings.",
         ),
-        no_help_reason="HQ cannot change its own deploy settings.",
         bars={Tone.NEUTRAL: "HQ trusts addresses beyond the tailnet's"},
     ),
 )

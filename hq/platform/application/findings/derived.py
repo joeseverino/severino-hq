@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 from pydantic import ConfigDict, Field, create_model, with_config
 
 from hq.domains.control_plane.providers import PROVIDERS, enabled_controller_actions, observed
+from hq.platform.application.routes import reverse
 lazy from hq.domains.control_plane.models import OperationRequest
 lazy from hq.domains.control_plane.names import normalized_hostname
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -65,7 +66,7 @@ from .model import (
     records_by_part,
     written_fact,
 )
-from .steps import ByHand, Do, Does, Press, Remedy, Runs, Step, WrittenReason, WrittenSteps
+from .steps import ByHand, Do, Does, Outside, Plays, Press, Remedy, Runs, Step, Why, WrittenReason, WrittenSteps, Yours
 lazy from .. import automation_runs, cadence, capabilities, resource_capabilities
 lazy from ..domains import resources_of
 lazy from ..records.saves import row
@@ -199,14 +200,16 @@ def _playbooks(
 def _press(
     fix: Does, principal: Principal, subject: TopologyNode | None, reads: cadence.ControllerSweepCommand | None
 ) -> Press | None:
-    """The press that runs ``fix`` for this principal, or None for one who may
-    not run it, or where its command is not mounted.
+    """The press that runs ``fix`` for this principal, drawn refused where its
+    record will not take it now; None for one who may not run it, or where
+    its command is not mounted.
 
-    Absent rather than disabled: an offer that cannot work is worse than no
-    offer. The effect is the capability registry's, so a command that becomes
-    destructive tomorrow is never offered tomorrow without anyone editing a rule.
-    Reading again reads what the finding rests on (``reads``), posted at once,
-    so a fix with nothing to read offers nothing, never the command's form.
+    Absent for a reader not granted it, since a projection never advertises
+    authority its reader lacks. The effect is the capability registry's, so a
+    command that becomes destructive tomorrow is never offered tomorrow without
+    anyone editing a rule. Reading again reads what the finding rests on
+    (``reads``), posted at once, so a fix with nothing to read offers nothing,
+    never the command's form.
     """
 
     allowed, effect = _permitted(fix.capability, principal)
@@ -216,15 +219,11 @@ def _press(
         read = read_now_link(principal, **asdict(reads), name="remedy", recommended=True) if reads else None
         return Press(read) if read else None
     # A record's verb is pressed only where the record's own page would offer
-    # it now: its kind acts through something, its connection manages, its
-    # state allows the verb. A fix pressed on a route of its own (``url``)
-    # leads to the page that offers it.
-    if (
-        not fix.url
-        and (verb := ASKED_ACTION.get(fix.capability))
-        and not resource_capabilities.offers(fix.target, verb)
-    ):
-        return None
+    # it now (its kind acts through something, its connection manages, its
+    # state allows the verb), and drawn with that page's refusal otherwise. A
+    # fix pressed on a route of its own (``url``) leads to the page that offers it.
+    verb = "" if fix.url else ASKED_ACTION.get(fix.capability, "")
+    refused = fix.refused or (resource_capabilities.refused(fix.target, verb) if verb else "")
     action = next(
         (
             candidate
@@ -246,7 +245,7 @@ def _press(
             variant=fix.variant,
             intent=fix.intent,
             recommended=True,
-            refused=fix.refused,
+            refused=refused,
         )
     )
 
@@ -260,23 +259,40 @@ def _steps(
     reads: cadence.ControllerSweepCommand | None,
 ) -> tuple[Step, ...]:
     """What this principal is shown to do about ``finding``: its fixes as
-    ``offered``; else, where nothing is left, its remedy's step in words."""
+    ``offered``, its remedy's command first where no fix names it; for a
+    playbook's remedy, its press, refused where none is adopted, with the
+    command to run by hand only while no press is offered; else, where
+    nothing is left, its remedy's step in words."""
 
-    if steps := offered((*finding.fixes, *adopted), principal, subject, reads):
+    fixes: tuple[Does | ByHand | Do, ...] = finding.fixes
+    if isinstance(remedy, Runs) and not any(
+        isinstance(fix, Does) and fix.capability == remedy.capability for fix in fixes
+    ):
+        target = remedy.target or (subject.label if subject else "")
+        fixes = (Does(remedy.capability, target, intent=remedy.intent, variant=remedy.variant), *fixes)
+    steps = offered((*fixes, *adopted), principal, subject, reads)
+    if isinstance(remedy, Plays):
+        if not adopted:
+            refused = read_link(
+                "remedy", remedy.step.label, reverse("control_plane:playbooks"), refused=Why.NO_PLAYBOOK
+            )
+            return (Press(refused), *steps)
+        if any(isinstance(step, Press) for step in steps):
+            return tuple(step for step in steps if not isinstance(step, ByHand))
+    if steps:
         return steps
-    return (remedy.step,) if remedy else ()
+    return (remedy.step,) if isinstance(remedy, Outside | Yours | Plays) else ()
 
 
-def _remedy(finding: Finding, adopted: Iterable[Does]) -> Remedy | None:
-    """How ``finding`` is settled: its own remedy, else its rule's; ``Runs``
-    wherever it names a command HQ runs, for a reader who may not press it
-    too, so nothing beside that command says HQ cannot."""
+def _remedy(finding: Finding) -> Remedy | None:
+    """How ``finding`` is settled: by the command it names where it names
+    one, so nothing beside that command says HQ cannot; else its own remedy,
+    else its rule's."""
 
+    if command := next((fix for fix in finding.fixes if isinstance(fix, Does)), None):
+        return Runs(command.capability, command.target, intent=command.intent, variant=command.variant)
     declared = rules.rule_for(finding.rule)
-    remedy = finding.remedy or (declared.remedy if declared else None)
-    if remedy is None or isinstance(remedy, Runs):
-        return remedy
-    return Runs(remedy.step) if any(isinstance(fix, Does) for fix in (*finding.fixes, *adopted)) else remedy
+    return finding.remedy or (declared.remedy if declared else None)
 
 
 def offered(
@@ -311,7 +327,7 @@ def _resolved(
     runs that as a node of its own (a watched container on its machine)."""
 
     adopted, diagnostics = _playbooks(finding, subject, principal)
-    remedy = _remedy(finding, adopted)
+    remedy = _remedy(finding)
     about = part or subject
     subject_reads = tuple(
         action
@@ -328,6 +344,7 @@ def _resolved(
         investigations=investigations,
         steps=_steps(finding, adopted, remedy, principal, subject, wanted),
         remedy=remedy,
+        primary=remedy.page(finding, subject) if isinstance(remedy, Outside) else finding.primary,
         subject_link=read_link("subject", node_name(about), about.url) if about and about.url else finding.subject_link,
         read_capabilities=_held_to(finding, subject, principal),
         read_now=wanted if wanted is not None and read_now_link(principal, **asdict(wanted)) else None,

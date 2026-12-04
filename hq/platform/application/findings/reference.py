@@ -21,7 +21,7 @@ from ..tone import Tone
 from ..topology_model import TopologyNode
 from ..ui import counted
 from .model import Finding, FindingEstate, FindingRule, Held
-from .steps import Do, Does
+from .steps import Do, Does, Yours
 lazy from ..facts import snapshots_of
 lazy from ..infrastructure import declared_resources
 
@@ -135,10 +135,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.ATTENTION,
         _names_nothing,
         gathered=True,
-        operator_action=Do(
-            "Name a connection or domain HQ has, or add the one it names.", label="Name a connection HQ has"
+        remedy=Yours(
+            Do("Name a connection or domain HQ has, or add the one it names.", label="Name a connection HQ has"),
+            "HQ cannot tell which one was meant.",
         ),
-        no_help_reason="HQ cannot tell which one was meant.",
         bars={Tone.ATTENTION: "a record names a connection or domain HQ does not have"},
     ),
 )

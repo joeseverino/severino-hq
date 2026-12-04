@@ -34,7 +34,7 @@ from hq.domains.control_plane.observations.automation import LOGIN_KIND, REFUSED
 from hq.platform.application.json_schemas import MESSAGE, Int64
 
 from .findings.model import FindingRule
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .reading_facts import OnEachMachine, ReadingRow
 from .record_errors import worded
 from .security import Principal
@@ -266,8 +266,10 @@ RULES: tuple[FindingRule, ...] = (
         Tone.SERIOUS,
         _refused,
         gathered=True,
-        operator_action=Do("Authorize the login's key on the machine.", label="Authorize the login's key"),
-        no_help_reason="HQ cannot authorize a key on a machine that refuses its login.",
+        remedy=Yours(
+            Do("Authorize the login's key on the machine.", label="Authorize the login's key"),
+            "HQ cannot authorize a key on a machine that refuses its login.",
+        ),
         bars={Tone.SERIOUS: "a machine refuses the key of a login a playbook runs as"},
     ),
 )

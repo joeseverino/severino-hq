@@ -6,9 +6,10 @@ without loading every detector.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -23,6 +24,10 @@ from ..non_empty import RequiredText, holds_something
 lazy from ..capabilities import capability_spec, capability_words
 lazy from ..infrastructure import enabled_resources
 lazy from ..pages import command_reach
+
+if TYPE_CHECKING:
+    from ..topology_model import TopologyNode
+    from .model import Finding
 
 type StepNotes = Annotated[tuple[str, ...], Describe("What to know before or after it, a sentence each.")]
 
@@ -167,22 +172,38 @@ class Do:
 
 @display
 class Runs:
-    """A finding HQ settles itself: by the command its detector names (a
-    ``Does``), or by an adopted playbook that lists its rule among those it
-    ``fixes``. It holds no reason, so nothing beside a press says HQ cannot;
-    ``step`` is said where neither is offered, and a ``ByHand`` standing in
-    says its own ``why``."""
+    """A finding HQ settles by running ``capability`` on ``target``, the
+    finding's subject where empty: pressed for a reader who may run it, drawn
+    refused where its record will not take it now. A detector whose finding
+    names the command itself (a ``Does``) is settled this way too. It holds no
+    reason, so nothing beside its press says HQ cannot. Its command is held
+    to one a press may run where its press is built, as a ``Does``."""
+
+    capability: str
+    target: str = ""
+    intent: str = ""
+    variant: str = ""
+
+
+@display
+class Plays:
+    """A finding the adopted playbook that lists its rule among those it
+    ``fixes`` settles, one run over every machine a group of them names;
+    drawn refused, as ``Why.NO_PLAYBOOK``, on a machine none reaches.
+    ``step`` is what the press says."""
 
     step: Do
 
 
 @display
 class Outside:
-    """A finding settled outside HQ, on the page its detector links as its
-    ``primary``: what to do there, and why HQ cannot do it."""
+    """A finding settled outside HQ: what to do, why HQ cannot, and ``page``,
+    where it is done, read off the finding and its subject and drawn as the
+    finding's primary link."""
 
     step: Do
     why: RequiredText
+    page: Callable[[Finding, TopologyNode | None], ActionLink]
 
     def __post_init__(self) -> None:
         holds_something(self)
@@ -200,9 +221,9 @@ class Yours:
         holds_something(self)
 
 
-# How a rule's findings are settled, the one place its reason is said: a
-# rule that runs an operation has nowhere to put a sentence that HQ cannot.
-type Remedy = Runs | Outside | Yours
+# How a finding is settled, the one place its reason is said: a remedy HQ
+# runs has nowhere to put a sentence that HQ cannot.
+type Remedy = Runs | Plays | Outside | Yours
 
 
 # What can be done about a finding: HQ does it, or a person does it by hand,

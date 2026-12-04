@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from .derivations import reached
 from .findings.model import Finding, FindingEstate, FindingRule, opens
-from .findings.steps import Do
+from .findings.steps import Do, Yours
 from .moments import Span, moment, when
 from .references import Kind
 from .tone import Tone
@@ -63,10 +63,10 @@ RULES: tuple[FindingRule, ...] = (
         "Machines offline",
         Tone.ATTENTION,
         _offline,
-        operator_action=Do(
-            "Bring it back at the machine: power, network, then Tailscale.", label="Bring the machine back"
+        remedy=Yours(
+            Do("Bring it back at the machine: power, network, then Tailscale.", label="Bring the machine back"),
+            "HQ has no power or console access to machines.",
         ),
-        no_help_reason="HQ has no power or console access to machines.",
         bars={
             Tone.SERIOUS: f"a machine that serves a name or a role has been away for {Span(OFFLINE_AFTER)}",
             Tone.ATTENTION: f"a machine that serves no name or role has been away for {Span(OFFLINE_AFTER)}",
