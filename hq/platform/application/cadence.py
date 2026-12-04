@@ -764,7 +764,8 @@ def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweep
 
     refs = _read_refs(command)
     kinds = tuple(dict.fromkeys(command.kinds))
-    every, bare = command.every_connection, not (refs or kinds or command.every_connection)
+    every = command.every_connection
+    bare = not (refs or kinds or every)
     # Noted before policy is read, so the active cadence (not the twelve-hour
     # idle economy) decides the sweep.
     at = min(
