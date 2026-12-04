@@ -36,7 +36,7 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     ReadRequest,
 )
-from hq.platform.core.duties import Duty, soonest
+from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -547,7 +547,7 @@ def next_due() -> datetime | None:
 
     oldest, now = oldest_sweep(), timezone.now()
     settles = release_snapshots.settles_at()
-    return soonest(
+    return earliest(
         None if oldest is None else oldest + sweep_interval(),
         OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
         falls_silent(),

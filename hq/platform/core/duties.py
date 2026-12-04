@@ -82,7 +82,7 @@ def tables(labels: Iterable[str]) -> frozenset[str]:
     return frozenset(apps.get_model(label)._meta.db_table for label in labels)
 
 
-def soonest(*moments: datetime | None) -> datetime | None:
-    """The first of ``moments`` to come, None when none will."""
+def earliest(*moments: datetime | None) -> datetime | None:
+    """The earliest of ``moments`` set, None when none is."""
 
     return min((moment for moment in moments if moment is not None), default=None)

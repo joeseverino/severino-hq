@@ -15,6 +15,7 @@ from datetime import datetime
 from functools import cached_property
 from typing import Annotated, Any, TypedDict
 
+from hq.platform.core.duties import earliest
 from hq.platform.core.models import ReleaseSnapshot, ServerError
 
 from . import deploy_outcomes, release_pages, release_timeline
@@ -217,7 +218,7 @@ def _kept_before(held: tuple[Mapping[str, Any], ...]) -> tuple[Mapping[str, Any]
     snapshot says: when it went live, its subject, and whether it was deployed."""
 
     commits = {_sha(item) for item in held}
-    oldest = min((at for item in held if (at := _deployed(item).at) is not None), default=None)
+    oldest = earliest(*(_deployed(item).at for item in held))
     kept = ReleaseSnapshot.objects.values_list(
         "commit", "readings__went_live_at", "readings__subject", "readings__deployed"
     )

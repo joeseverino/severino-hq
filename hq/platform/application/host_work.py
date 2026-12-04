@@ -16,7 +16,7 @@ lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
-from hq.platform.core.duties import Duty, soonest
+from hq.platform.core.duties import Duty, earliest
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -130,7 +130,7 @@ def start_scheduled() -> datetime | None:
     runner.reap()
     approvals.lapse_expired()
     now = timezone.now()
-    return soonest(
+    return earliest(
         outbound_work.start_due(),
         LAPSE.next(Job.objects.all(), now),
         APPROVAL_LAPSE.next(ApprovalRequest.objects.all(), now),
