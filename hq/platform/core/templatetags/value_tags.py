@@ -311,7 +311,7 @@ def when(value, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] = ""):
 def last_read(value):
     """``{{ moment|last_read }}``: when a reading was taken (``freshness.last_read``), its moment a ``when``."""
 
-    return mark_safe(freshness.last_read(value, when))  # noqa: S308 - HQ's own words around a moment ``when`` escaped
+    return format_html("{} {}", freshness.LAST_READ, when(value))
 
 
 @answers(register)
