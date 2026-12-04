@@ -25,7 +25,7 @@ lazy from hq.domains.control_plane.observations import OBSERVATIONS, Observation
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
 from .asks import DONE, FAILED, LIVE, QUEUED, Standing, read_standing
-from .automation_runs import CHECK, capability_name, run_title
+from .automation_runs import CHECK, RUN_END, RUN_START, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
 from .doors import NOBODY, Attribution
@@ -474,8 +474,7 @@ def _run_procedure() -> Case:
 def _run_kind() -> Case:
     """``_kind_of`` as SQL, with ``capability_name``'s words either side of the procedure."""
 
-    start, end = capability_name("\0").split("\0")
-    run = Concat(Value(start), KT("input__operation"), Value(end), output_field=CharField())
+    run = Concat(Value(RUN_START), KT("input__operation"), Value(RUN_END), output_field=CharField())
     return Case(When(action=OperationRequest.Action.RUN, then=run), default=F("action"), output_field=CharField())
 
 

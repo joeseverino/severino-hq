@@ -105,19 +105,19 @@ AGAIN = "again"
 CHECK = "check"
 HERE = "here"
 RUN_HERE = "Run playbook"
+RUN_START, RUN_END = "automation.", ".run"
 
 
 def capability_name(operation_id: str) -> str:
     """The command a procedure is run through, which a grant or a rule names it by."""
 
-    return f"automation.{operation_id}.run"
+    return f"{RUN_START}{operation_id}{RUN_END}"
 
 
 def runs_procedure(name: str) -> bool:
-    """Whether the command named ``name`` is in the namespace ``capability_name``
-    gives the adopted catalog's procedures, the only commands an adoption moves."""
+    """Whether the command named ``name`` runs a procedure (``capability_name``), the only names an adoption moves."""
 
-    return name.startswith("automation.") and name.endswith(".run")
+    return name.startswith(RUN_START) and name.endswith(RUN_END)
 
 
 def run_title(operation_id: str, titles: Mapping[str, str], *, check: bool = False) -> str:
