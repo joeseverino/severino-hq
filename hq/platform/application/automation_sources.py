@@ -669,7 +669,7 @@ class HeadWay:
             return ""
         stated = run_row(preview).evidence.stated
         return dotted(
-            *(RECAP_KIND.said(record) for each in stated if each["kind"] == RECAP for record in each["records"])
+            *(RECAP_KIND.says(record).clause for each in stated if each["kind"] == RECAP for record in each["records"])
         )
 
 
