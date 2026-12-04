@@ -30,19 +30,9 @@ from .projection import projection_scope, read_once
 from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
-lazy from .app_update_approval import (
-    APPLY,
-    APPROVE,
-    Approval,
-    applied_at,
-    apply_of,
-    apply_target,
-    approval_of,
-    approve_target,
-    update_id,
-)
+lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, press_target, update_id
 lazy from .app_update_flow import UPDATE, merge_unread
-lazy from .app_update_open import OPEN, open_standing, open_target
+lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
 lazy from .dependency_updates import last_run
@@ -414,6 +404,23 @@ READ_GITHUB = UpdateAction(READ_NOW_CAPABILITY, reads=REPOSITORY_KINDS)
 
 
 @dataclass(frozen=True, slots=True)
+class Approval:
+    """Whether a state's press is held back, as its page, its finding and its
+    record each show it: why (``held``, "" when it is offered), and what the
+    press does when it is."""
+
+    held: str = ""
+    said: str = ""
+    # Held because no one adopted playbook applies it: the Playbooks page's step.
+    adopt: bool = False
+    # Held because a machine it runs on refuses the login its run plays as:
+    # that machine's finding's step.
+    login: bool = False
+    # Held because another run holds its playbook or machines: that run.
+    in_way: HeldWords | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateState:
     """Where one container's update stands, and the one thing to do about it,
     as its finding, the queue and its page all say it (``update_state``)."""
@@ -425,15 +432,7 @@ class UpdateState:
     words: str
     # The press it stands on, offered while nothing holds it back.
     action: UpdateAction | None = None
-    # Why the press is held back, "" when it is offered; and what the press does.
-    reason: str = ""
-    said: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as.
-    login: bool = False
-    # Held because another run holds its playbook or machines: that run.
-    in_way: HeldWords | None = None
+    approval: Approval = Approval()
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
@@ -455,7 +454,7 @@ class UpdateState:
     def refused(self) -> str:
         """Why its press is held back, "" when it is offered: its own press's reason."""
 
-        return self.reason if self.press is self.action else ""
+        return self.approval.held if self.press is self.action else ""
 
     @property
     def yours(self) -> UpdateAction | None:
@@ -514,11 +513,11 @@ def update_state(item: Container) -> UpdateState:
         target = pin.after.reference() if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
         identity = update_id(update.repository, update.app, target)
-        return _decided(
+        return UpdateState(
             UpdateKind.OPEN,
             _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
-            UpdateAction(APPROVE, approve_target(update)),
+            UpdateAction(APPROVE, press_target(update.repository, number=str(update.number), head_sha=update.head)),
             approval_of(update, identity),
             update=update,
             plan=plan,
@@ -528,25 +527,26 @@ def update_state(item: Container) -> UpdateState:
         # Its repository's default branch is past what production runs (``ImageStanding.update_state``).
         branch = built.repository.default_branch or "its branch"
         words = ended(f"{capfirst(branch)} is ahead of production")
-        return UpdateState(UpdateKind.DEPLOYS, "", words, reason=ended(f"Deploy {branch} from {built.repository.name}"))
+        deploy = Approval(ended(f"Deploy {branch} from {built.repository.name}"))
+        return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy)
     managed = managed_by(item)
     if managed is None:
         plan = plan_to(item)
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, reason=why, plan=plan)
+            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=Approval(why), plan=plan)
         return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
         pinned = _pinned_at_head(item, repository)
         identity = update_id(managed.repository, managed.app, target_at_head(item))
-        return _decided(
+        return UpdateState(
             UpdateKind.MERGED,
             move,
             ended(f"Merged in {managed.repository}, not applied"),
-            UpdateAction(APPLY, apply_target(managed, head)),
+            UpdateAction(APPLY, press_target(managed.repository, app=managed.app, head_sha=head)),
             apply_of(managed.repository, head, (item,), identity),
             managed=managed,
             plan=plan_to(item, pinned.reference()) if pinned else None,
@@ -554,17 +554,19 @@ def update_state(item: Container) -> UpdateState:
         )
     plan = plan_to(item)
     latest = _move(item, plan)
-    action = UpdateAction(OPEN, open_target(managed.repository, managed.app))
+    action = UpdateAction(OPEN, press_target(managed.repository, app=managed.app))
     held = app_branch(managed.repository, managed.app)
     opening = open_standing(managed.repository, managed.app)
     if held is not None and held.held:
         said = ended(f"Asks Renovate to open {held.branch}")
         pull = opening or Standing(IDLE, dotted(capfirst(held.until), said), word="Held by Renovate")
         words = ended(f"Renovate is holding its branch {held.until}")
-        return UpdateState(UpdateKind.HELD, latest, words, action, said=said, pull=pull, managed=managed, plan=plan)
+        held_by = Approval(said=said)
+        return UpdateState(UpdateKind.HELD, latest, words, action, held_by, pull=pull, managed=managed, plan=plan)
     said = "Asks Renovate to run."
     pull = opening or Standing(IDLE, dotted(UNOPENED, said), word="Not opened")
-    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, said=said, pull=pull, managed=managed, plan=plan)
+    asks = Approval(said=said)
+    return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
 
 
 def has_update(item: Container, state: UpdateState | None = None) -> bool:
@@ -607,19 +609,6 @@ def plan_for(item: Container) -> Plan | None:
     release published, so the move a card titles is the one whose risk it says."""
 
     return update_state(item).plan
-
-
-def _decided(
-    kind: UpdateKind, move: str, words: str, action: UpdateAction, approval: Approval, **of: Any
-) -> UpdateState:
-    """A state whose press runs while ``approval`` holds nothing back."""
-
-    held = (
-        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login, "in_way": approval.in_way}
-        if approval.held
-        else {"said": approval.said}
-    )
-    return UpdateState(kind, move, words, action, **held, **of)
 
 
 def of_app(repository: str, app: str) -> tuple[Container, ...]:

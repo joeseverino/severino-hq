@@ -46,7 +46,7 @@ UNREAD = "Waits on GitHub's read"
 def _login_refused(state: UpdateState) -> Read:
     """The person's step while a machine the run logs in to refuses its login, in its finding's words."""
 
-    return Read(Standing(FAILED, state.reason, word="Login refused"), yours=True)
+    return Read(Standing(FAILED, state.approval.held, word="Login refused"), yours=True)
 
 
 # The kinds of update HQ moves through its steps; the rest a person moves by hand.
@@ -151,14 +151,15 @@ def _approve(state: UpdateState) -> Read | None:
     asked = _asked(state)
     if (asked.preview or asked.merge) is not None and not _ended_badly(asked):
         return Read(Standing(DONE, word="Approved"))
-    if state.adopt:
+    if state.approval.adopt:
         return Read(
-            Standing(IDLE, state.reason, word="Needs a playbook", url=reverse("control_plane:playbooks")), yours=True
+            Standing(IDLE, state.approval.held, word="Needs a playbook", url=reverse("control_plane:playbooks")),
+            yours=True,
         )
-    if state.login:
+    if state.approval.login:
         return _login_refused(state)
-    if state.kind == UpdateKind.OPEN and not state.reason:
-        return Read(Standing(IDLE, state.said, word="Yours now"), yours=True)
+    if state.kind == UpdateKind.OPEN and not state.approval.held:
+        return Read(Standing(IDLE, state.approval.said, word="Yours now"), yours=True)
     return Read(Standing(IDLE), yours=True)
 
 
@@ -234,10 +235,12 @@ def _applied(state: UpdateState) -> Read:
     if asked.apply is None:
         if (refused := refusal(asked.merge)) is not None:
             return Read(refused)
-        if state.kind == UpdateKind.MERGED and state.login:
+        if state.kind == UpdateKind.MERGED and state.approval.login:
             return _login_refused(state)
         if state.kind == UpdateKind.MERGED:
-            return Read(Standing(IDLE, state.said, word="Waiting" if state.reason else "Yours now"), yours=True)
+            return Read(
+                Standing(IDLE, state.approval.said, word="Waiting" if state.approval.held else "Yours now"), yours=True
+            )
         return WAITING
     apply = asked.apply
     # Each machine's deployment on GitHub, as GitHub says it stands.

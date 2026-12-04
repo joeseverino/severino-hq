@@ -40,14 +40,13 @@ from .ui import counted, ended
 lazy from . import app_update_deployments as deployments, cadence
 lazy from .absence import NoneHeld, Unreadable
 lazy from .app_update_flow import UPDATE as SEQUENCE, again
-lazy from .app_updates import AppUpdate, app_updates, merged_of, target_at_head, update_state
+lazy from .app_updates import Approval, AppUpdate, app_updates, merged_of, target_at_head, update_state
 lazy from .approval_review import ChangePreview
 lazy from .approval_subjects import ApprovalSubject, every_call, measured_by, waits_for_a_person
 lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     CHECK,
-    HeldWords,
     may_run,
     operation_registry,
     queue_follow_up,
@@ -683,35 +682,12 @@ def applied_at(machine: str, app: str) -> str:
     return ""
 
 
-def apply_target(managed: Any, head: str) -> dict[str, str]:
-    """The route arguments a press applying ``managed``'s app at ``head`` posts to."""
+def press_target(repository: str, **of: str) -> dict[str, str]:
+    """The route arguments a press about an app update of ``repository``
+    posts to: its owner and name, then ``of``."""
 
-    owner, _, name = managed.repository.partition("/")
-    return {"owner": owner, "name": name, "app": managed.app, "head_sha": head}
-
-
-def approve_target(update: AppUpdate) -> dict[str, str]:
-    """The route arguments a press approving ``update`` at its head posts to."""
-
-    owner, _, name = update.repository.partition("/")
-    return {"owner": owner, "name": name, "number": str(update.number), "head_sha": update.head}
-
-
-@dataclass(frozen=True, slots=True)
-class Approval:
-    """Where approving an update stands, as its page, its finding and its
-    record each show it: why no approval is offered (``held``, "" when one
-    is), and what the press does when it is."""
-
-    held: str = ""
-    said: str = ""
-    # Held because no one adopted playbook applies it: the Playbooks page's step.
-    adopt: bool = False
-    # Held because a machine it runs on refuses the login its run plays as:
-    # that machine's finding's step.
-    login: bool = False
-    # Held because another run holds its playbook or machines: that run.
-    in_way: HeldWords | None = None
+    owner, _, name = repository.partition("/")
+    return {"owner": owner, "name": name, **of}
 
 
 def approval_of(update: AppUpdate, identity: str = "") -> Approval:
@@ -729,11 +705,6 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    try:
-        manifest = applier()
-    except PolicyError as refusal:
-        return Approval(str(refusal), adopt=True)
-    del manifest
     return _approval(items, "", f"Applies {repository} at {head[:7]}", identity)
 
 

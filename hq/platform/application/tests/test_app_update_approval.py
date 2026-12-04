@@ -256,7 +256,9 @@ class ApproveUpdateTests(TestCase):
 
         self.assertFalse(approve.disabled, approve.title)
         # Beside it, what the press does.
-        self.assertEqual(page.context["container"]["state"].said, f"Merges #7 and applies its merge commit on {APP}.")
+        self.assertEqual(
+            page.context["container"]["state"].approval.said, f"Merges #7 and applies its merge commit on {APP}."
+        )
         self.assertContains(page, "/approve/?next=")
         self.assertEqual(self.client.post(approve.url, {"__retry_key": "example-press"}).status_code, 302)
         self.assertEqual(self.preview().input["parameters"], {"revision": HEAD})
@@ -312,7 +314,7 @@ class ApproveUpdateTests(TestCase):
         # The press says so before it is made.
         operator(self.client)
         page = self.client.get(reverse("control_plane:detail", args=["example-box-app"]))
-        self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].said)
+        self.assertIn("Interrupts resolving 1 name", page.context["container"]["state"].approval.said)
 
     def test_an_approved_agents_call_previews_and_merges_as_approved(self):
         from django.contrib.auth import get_user_model
@@ -503,7 +505,7 @@ class ApproveUpdateTests(TestCase):
                 page = self.container_page()
                 # Drawn unusable, saying why, rather than refused once pressed.
                 act, state = page.context["container"]["act"], page.context["container"]["state"]
-                self.assertEqual((act.disabled, act.title), (True, state.reason))
+                self.assertEqual((act.disabled, act.title), (True, state.approval.held))
                 transaction.set_rollback(True)
 
     def built_after(self, *commits):

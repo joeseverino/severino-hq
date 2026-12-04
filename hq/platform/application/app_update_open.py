@@ -45,13 +45,6 @@ class OpenUpdateCommand:
     app: App
 
 
-def open_target(repository: str, app: str) -> dict[str, str]:
-    """The route arguments a press opening ``app``'s update posts to."""
-
-    owner, _, name = repository.partition("/")
-    return {"owner": owner, "name": name, "app": app}
-
-
 @transaction.atomic
 def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
     """Ask a run of the app's repository that opens the branch Renovate

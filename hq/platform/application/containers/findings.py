@@ -245,16 +245,16 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
             "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
             **_said_once(UNLESS_STALLED, evidence),
         }
-    if state.in_way is not None and state.yours:
+    if (in_way := state.approval.in_way) is not None and state.yours:
         # Another run holds it back: its line names that run and links to it.
-        waits = Standing(word=state.in_way.waits, url=state.in_way.href)
+        waits = Standing(word=in_way.waits, url=in_way.href)
         return {
             "under_way": waits,
-            **_said_once(Do("Ask again once that run ends.", label=state.in_way.waits), evidence),
+            **_said_once(Do("Ask again once that run ends.", label=in_way.waits), evidence),
         }
     if state.offered is None:
         # What holds it back is what to clear, so it is the one step, said once.
-        return _said_once(Do(state.reason or _way_said(state), label=_clears(state)), evidence)
+        return _said_once(Do(state.approval.held or _way_said(state), label=_clears(state)), evidence)
     reads = ControllerSweepCommand(kinds=state.offered.reads) if state.offered.reads else None
     return {"evidence": evidence, "fixes": (state.offered.remedy,), "read_now": reads}
 
@@ -268,13 +268,13 @@ def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
 def _clears(state: UpdateState) -> str:
     """The words on the control of what holds an update's press back."""
 
-    if state.adopt:
+    if state.approval.adopt:
         return "Adopt its playbook"
-    if state.login:
+    if state.approval.login:
         return "Authorize its run's login"
     if state.kind == UpdateKind.UNMATCHED:
         return "Match its Compose files"
-    return "Clear what holds it back" if state.reason else "Open where it stands"
+    return "Clear what holds it back" if state.approval.held else "Open where it stands"
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:
