@@ -57,7 +57,7 @@ class Tags:
         # What a domain serves stands in its section by one rule, the host's
         # core and every extension alike: the domain that declares it, else the
         # domain whose nav item is its page (a resource's web page, a
-        # capability's starting page, a route's `page`), else, for a
+        # capability's starting page or home, a route's `page`), else, for a
         # capability, the domain of the resource it acts on. What none places
         # carries no tag; only the API's own routes, which serve every
         # domain, stand in its section.
@@ -73,6 +73,7 @@ class Tags:
             if (
                 owner := declared.get(capability.name)
                 or self.pages.get(capability.reached_from)
+                or self.pages.get(capability.home)
                 or self.resource_owner.get(capability.subject_resource or "")
             )
         }

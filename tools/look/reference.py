@@ -119,7 +119,9 @@ def opened_walk(document):
     operations: dict[str, list[tuple[str, str, dict[str, Any]]]] = {}
     for path, item in document["paths"].items():
         for method, operation in item.items():
-            operations.setdefault(operation["tags"][0], []).append((method.upper(), path, operation))
+            # An operation no domain places carries no tag, and the walk opens tags.
+            for tag in operation.get("tags", ())[:1]:
+                operations.setdefault(tag, []).append((method.upper(), path, operation))
     seen: set[str] = set()
     walk = []
     for tag in document["tags"]:
