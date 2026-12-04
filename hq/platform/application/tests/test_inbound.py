@@ -13,6 +13,7 @@ from django.utils import timezone
 
 from hq.domains.control_plane.models import ReadRequest
 from hq.domains.control_plane.observations.portainer import ENVIRONMENT_KIND
+from hq.domains.control_plane.provider_adapters.github import INBOUND, PROVIDER
 from hq.domains.control_plane.tests import bridge_client
 
 # As the Worker forwards a GitHub delivery: the X-GitHub-Event header, and the
@@ -36,9 +37,7 @@ DIED = {
 }
 
 
-# What a GitHub delivery makes due: the repositories it is about, and the
-# webhook's delivery log, which now holds a delivery that arrived.
-PUSHED = ["github.open_pull_request", "github.repository", "github.webhook", "github.workflow_run"]
+PUSHED = sorted(INBOUND[PROVIDER].events["push"])
 
 
 def worker(*events: dict) -> dict:
