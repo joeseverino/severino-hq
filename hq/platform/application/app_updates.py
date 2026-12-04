@@ -40,7 +40,7 @@ lazy from .findings.model import Fact
 lazy from .findings.steps import Does
 lazy from .labels import dotted, lower_first
 lazy from .pages import PageAction, command_reach
-lazy from .sequences import Sequence
+lazy from .sequences import Lines, Sequence
 
 if TYPE_CHECKING:
     from .automation_runs import HeldWords
@@ -457,8 +457,7 @@ class UpdateState:
         """How the step HQ or a provider holds stands while that work is under
         way, linked to its run; None while it is not."""
 
-        at = self.flow.at
-        return at.standing if self.flow.at_work and at is not None and at.live else None
+        return self.lines.under_way if self.lines is not None else None
 
     def behind(self, item: Container) -> bool:
         """Whether ``item`` runs a release before the one its update moves it
@@ -474,6 +473,12 @@ class UpdateState:
         """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
 
         return UPDATE.of(self)
+
+    @cached_property
+    def lines(self) -> Lines | None:
+        """Its way as a finding speaks of it, by the step it stands at (``SequenceSpec.lines``)."""
+
+        return UPDATE.lines(self.flow)
 
 
 UNOPENED = "Renovate has not seen the release yet."

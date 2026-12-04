@@ -43,7 +43,6 @@ from ..workflow_contracts import ActionLink
 from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
-lazy from ..app_update_flow import UPDATE as WAY
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..asks import Standing
 lazy from ..sequences import UNLESS_STALLED
@@ -125,8 +124,8 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         )
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
-    lines = WAY.lines(state.flow)
-    under_way = upgrade.pop("under_way", None) or (lines.under_way if lines is not None else None)
+    lines = state.lines
+    under_way = upgrade.pop("under_way", None) or state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
     explanation = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
@@ -232,9 +231,9 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         said = [*([MAJOR] if plan.change == MAJOR else []), *([f"fixes {len(plan.fixes)}"] if plan.fixes else [])]
         label = f"Upgrade to {plan.target_tag}" + (f" ({', '.join(said)})" if said else "")
         return {"primary": opens(label, page.url), "fixes": _by_hand(running, plan), "evidence": evidence}
-    if state.flow.at_work:
+    if state.flow.at_work and state.lines:
         # Its own work's line says where it stands; the row opens its run.
-        at = state.flow.at or state.flow.steps[-1]
+        at = state.lines.step
         return {
             "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
             **_said_once(UNLESS_STALLED, evidence),
@@ -273,14 +272,14 @@ def _clears(state: UpdateState) -> str:
 def _way(state: UpdateState) -> tuple[Fact, ...]:
     """Where what HQ was asked stands, as its way says it among a finding's facts."""
 
-    lines = WAY.lines(state.flow)
+    lines = state.lines
     return (*lines.stopped, *lines.facts) if lines is not None else ()
 
 
 def _way_said(state: UpdateState) -> str:
     """Where what HQ was asked stands, as its way says it in a sentence."""
 
-    lines = WAY.lines(state.flow)
+    lines = state.lines
     return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
 
 
