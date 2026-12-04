@@ -17946,18 +17946,11 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "A wake-up request; with subjects, those are read on the next pull.\n\nEach of ``connection_refs`` forces every kind its credential reads, each of\n``kinds`` that kind, and ``every_connection`` the whole sweep, alone. A\npage's Refresh names every subject its problems rest on, in one call.",
-            "oneOf": [
+            "anyOf": [
               {
                 "properties": {
-                  "connection_refs": {
-                    "maxItems": 0
-                  },
                   "every_connection": {
                     "const": false
-                  },
-                  "kinds": {
-                    "maxItems": 0
                   }
                 }
               },
@@ -17966,47 +17959,13 @@
                   "connection_refs": {
                     "maxItems": 0
                   },
-                  "every_connection": {
-                    "const": true
-                  },
                   "kinds": {
                     "maxItems": 0
-                  }
-                },
-                "required": [
-                  "every_connection"
-                ]
-              },
-              {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "connection_refs": {
-                        "minItems": 1
-                      }
-                    },
-                    "required": [
-                      "connection_refs"
-                    ]
-                  },
-                  {
-                    "properties": {
-                      "kinds": {
-                        "minItems": 1
-                      }
-                    },
-                    "required": [
-                      "kinds"
-                    ]
-                  }
-                ],
-                "properties": {
-                  "every_connection": {
-                    "const": false
                   }
                 }
               }
             ],
+            "description": "A wake-up request; with subjects, those are read on the next pull.\n\nEach of ``connection_refs`` forces every kind its credential reads, each of\n``kinds`` that kind, and ``every_connection`` the whole sweep, alone. A\npage's Refresh names every subject its problems rest on, in one call.",
             "properties": {
               "connection_refs": {
                 "default": [],

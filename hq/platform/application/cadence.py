@@ -99,28 +99,14 @@ class ControllerSweepCommand:
 
     @classmethod
     def __get_pydantic_json_schema__(cls, schema: CoreSchema, handler: GetJsonSchemaHandler) -> dict[str, Any]:
-        # The shapes a sweep takes, said beside its fields: none, every
-        # connection alone, or some connections and types.
+        # The rule ``_read_subject`` holds, which no field can say alone:
+        # every connection names no connection or type besides.
         declared: dict[str, Any] = handler(schema)
-        handler.resolve_ref_schema(declared)["oneOf"] = _SHAPES
+        handler.resolve_ref_schema(declared)["anyOf"] = [
+            {"properties": {"every_connection": {"const": False}}},
+            {"properties": {"connection_refs": {"maxItems": 0}, "kinds": {"maxItems": 0}}},
+        ]
         return declared
-
-
-_NONE: dict[str, dict[str, Any]] = {
-    "connection_refs": {"maxItems": 0},
-    "kinds": {"maxItems": 0},
-    "every_connection": {"const": False},
-}
-_SHAPES: list[dict[str, Any]] = [
-    {"properties": _NONE},
-    {"properties": {**_NONE, "every_connection": {"const": True}}, "required": ["every_connection"]},
-    {
-        "properties": {"every_connection": {"const": False}},
-        "anyOf": [
-            {"properties": {field: {"minItems": 1}}, "required": [field]} for field in ("connection_refs", "kinds")
-        ],
-    },
-]
 
 
 def _seconds(name: str) -> int:
@@ -506,12 +492,8 @@ def every_sweep(kind: str) -> bool:
     return swept(kind) and own_clock(kind) is None
 
 
-type Subjects = tuple[tuple[str, ...], tuple[str, ...]]
-
-
-def _read_subject(command: ControllerSweepCommand) -> Subjects | None:
-    """``(connection_refs, kinds)`` the command forces, both empty for every
-    connection, or None for a bare wake-up.
+def _read_subject(command: ControllerSweepCommand) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """``(connection_refs, kinds)`` the command forces.
 
     Fails closed: a ref no controller reported. The command's type holds each
     kind to one HQ stores.
@@ -525,7 +507,7 @@ def _read_subject(command: ControllerSweepCommand) -> Subjects | None:
         raise ValidationError(
             {"connection_refs": ValidationError(f"No such connection: {', '.join(unknown)}.", code=Code.NOT_FOUND)}
         )
-    return (refs, kinds) if refs or kinds or command.every_connection else None
+    return refs, kinds
 
 
 def pass_due() -> str:
@@ -780,21 +762,21 @@ def request_controller_sweep(
     """Wake the pull-based controller; with subjects, have it read those now."""
 
     del principal
-    subject = _read_subject(command)
-    refs, kinds = subject or ((), ())
+    refs, kinds = _read_subject(command)
+    every, bare = command.every_connection, not (refs or kinds or command.every_connection)
     # Noted before policy is read, so the active cadence (not the twelve-hour
     # idle economy) decides the sweep.
-    asks = [ask(connection=ref, activity=True) for ref in refs]
-    if kinds or command.every_connection or not refs:
-        asks.append(ask(reads=kinds, every=command.every_connection, activity=True))
-    at = min(asks)
+    at = min(
+        [ask(connection=ref, activity=True) for ref in refs]
+        + ([ask(reads=kinds, every=every, activity=True)] if kinds or every or not refs else [])
+    )
     verdict = sweep_due()
-    said = _sweep_message(subject, due=bool(verdict["due"]))
+    said = _sweep_message(refs, kinds, current=bare and not verdict["due"])
     # A bare wake-up names nothing to wait for; every connection waits on every kind.
     forced = (*kinds, *(kind for ref in refs for kind in forced_kinds(ref, "") or ()))
     asked = (
         Asked(Standing(note=said), message=said)
-        if subject is None
+        if bare
         else asked_read(
             dict.fromkeys(forced), at, connection_ref=refs[0] if len(refs) == 1 and not kinds else "", message=said
         )
@@ -803,7 +785,7 @@ def request_controller_sweep(
         **asked.answer(),
         "due": bool(verdict["due"]),
         "reason": str(verdict["reason"]),
-        "read_now": _read_label(subject),
+        "read_now": "" if bare else ", ".join((*refs, *kinds)) or "every connection",
     }
 
 
@@ -826,21 +808,13 @@ CONTROLLER_REFRESH = CapabilitySpec(
 )
 
 
-def _read_label(subject: Subjects | None) -> str:
-    if subject is None:
-        return ""
-    refs, kinds = subject
-    return ", ".join((*refs, *kinds)) or "every connection"
-
-
-def _sweep_message(subject: Subjects | None, *, due: bool) -> str:
+def _sweep_message(refs: tuple[str, ...], kinds: tuple[str, ...], *, current: bool) -> str:
     """What asking says, in the refresh command's own words."""
 
-    refs, kinds = subject or ((), ())
     if refs or kinds:
         return CONTROLLER_REFRESH.requested(get_text_list([*refs, *map(registry_label, kinds)], "and"))
     asked = requested(CONTROLLER_REFRESH.words("all"))
-    return asked if due or subject is not None else f"{asked} What HQ shows is already up to date."
+    return f"{asked} What HQ shows is already up to date." if current else asked
 
 
 def _touch(path: Path) -> None:
