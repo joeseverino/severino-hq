@@ -89,7 +89,7 @@ _security_waiting = OnEachMachine(
     severity=lambda _rows: Tone.ATTENTION,
     claim=lambda rows: f"{counted(rows[0].security_upgrades, 'security upgrade', 'security upgrades')} waiting",
     explanation=lambda rows: agreed(rows[0].security_upgrades, "It fixes a known flaw.", "Each fixes a known flaw."),
-    evidence=lambda row: (("Upgrades waiting", f"{row.upgrades_waiting:,}"),),
+    evidence=lambda row: (("All upgrades waiting", f"{row.upgrades_waiting:,}"),),
     fixes=lambda node, _row: ByHand.on(node.label, "Install the waiting upgrades", "apt-get upgrade", Why.NOT_GRANTED),
 )
 

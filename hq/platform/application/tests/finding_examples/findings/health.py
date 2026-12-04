@@ -84,7 +84,7 @@ EXAMPLES = (
                 raises=(
                     Raised(
                         on(EDGE, "3 security upgrades waiting"),
-                        evidence=(("Upgrades waiting", "12"),),
+                        evidence=(("All upgrades waiting", "12"),),
                         steps=(
                             ByHand(
                                 "Install the waiting upgrades",
