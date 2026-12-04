@@ -26,6 +26,7 @@ from django.utils import timezone
 lazy from hq.domains.control_plane.models import ReadRequest
 lazy from hq.domains.control_plane.providers import registry_label
 lazy from hq.domains.control_plane.reading_parts import WHOLE, refused_parts
+lazy from hq.domains.jobs.models import JobState
 
 from .derived_inputs import region
 from .describe import Describe, listed
@@ -34,7 +35,7 @@ from .projection import read_once
 from .quoted import Quoted
 from .record_errors import Sentence, worded
 from .routes import reverse
-from .tone import Phrase, Tone
+from .tone import Phrase, Tone, words_and_tone
 from .ui import button_classes, ended
 lazy from . import cadence
 lazy from .action_links import READ_NOW_CAPABILITY, read_now_payload
@@ -45,7 +46,7 @@ lazy from .refusal_status import refusal_of, refusal_response
 lazy from .resource_operations import ASKED_ACTION
 lazy from .security import safe_next
 lazy from .web_writes import execute_posted, run_posted
-lazy from .work_runs import asked_operation, standing_tone, standing_word
+lazy from .work_runs import asked_operation
 
 IDLE = "idle"
 QUEUED = "queued"
@@ -53,6 +54,15 @@ RUNNING = "running"
 DONE = "done"
 FAILED = "failed"
 LIVE = frozenset({QUEUED, RUNNING})
+
+
+def _state_said(state: str) -> Phrase:
+    """A state in the words and tone of the first job state that stands so
+    (``JobState.stands``), failed as Failed; none while idle."""
+
+    said = next((each for each in JobState if each.stands == state), None)
+    return Phrase(said.label, said.tone) if said else Phrase("")
+
 
 # What asked-for work says while it waits its turn, and while a read is under way.
 WAITING = Phrase("Waiting…", Tone.ATTENTION)
@@ -113,8 +123,8 @@ class Standing:
     since: datetime | None = None
     # How far along, where the work knows.
     percent: int | None = None
-    # The state in words, where the work's own record has them; else the
-    # words its job state is said in (``work_runs.standing_word``).
+    # The state in words, where the work's own record has them, a ``Phrase``
+    # where they carry their own tone; else ``_state_said``.
     word: str = ""
     # The work's own page, where it has one.
     url: str = ""
@@ -138,13 +148,13 @@ class Standing:
 
     @property
     def label(self) -> str:
-        return self.word or standing_word(self.state)
+        return self.word or _state_said(self.state)
 
     @property
     def tone(self) -> str:
         """The tone its label is colored in, the one the page and the script draw; "" while idle."""
 
-        return standing_tone(self.state, self.label)
+        return words_and_tone(self.word)[1] or _state_said(self.state).tone
 
     @property
     def said(self) -> str:
@@ -172,7 +182,7 @@ class Standing:
             said["note"],
             since=since,
             percent=said["percent"],
-            word=said["label"],
+            word=Phrase(said["label"], said["tone"]),
             url=said["url"],
             stated=Quoted(said["stated"]),
         )

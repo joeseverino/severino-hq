@@ -26,6 +26,7 @@ from .derivations import reached
 from .describe import Describe
 from .entity_links import EntityLink, declared_link, provider_label
 from .labels import dotted, lower_first
+from .tone import Phrase, Tone
 from .ui import ended
 lazy from .action_links import command_url
 lazy from .domains import host_specs
@@ -37,7 +38,6 @@ lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
 lazy from .projection import read_once
 lazy from .routes import reverse
-lazy from .tone import Tone
 lazy from .url_query import with_query
 lazy from .work_runs import run_url
 
@@ -354,7 +354,7 @@ class StepSpec[Subject]:
     reads: Callable[[Subject], Read | None]
     by: str
     # What it says while it waits on the steps before it, read idle with no word.
-    waiting: str = "Waiting"
+    waiting: str = Phrase("Waiting", Tone.NEUTRAL)
     # The press that takes it, so it is the person's only while the subject
     # offers that press (``SequenceSpec.press``); "" for a step no press takes.
     takes: str = ""

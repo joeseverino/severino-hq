@@ -24,7 +24,7 @@ from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
 
-from .asks import DONE, FAILED, LIVE, QUEUED, RUNNING, Standing, read_standing
+from .asks import DONE, FAILED, LIVE, QUEUED, Standing, read_standing
 from .automation_runs import CHECK, capability_name, run_title
 from .conditions import PROBLEMS, holding
 from .display_words import Code
@@ -33,7 +33,7 @@ from .projection import Combined, read_once
 from .quoted import Quoted
 from .run_outcome import LEFT_OUT, OUTCOME, Ending
 from .run_readings import Reading, StatedKind, worded
-from .tone import Tally, Tone, Toned
+from .tone import Phrase, Tally, Tone, Toned
 from .ui import agreed, counted
 lazy from . import automation_adoption
 lazy from .app_update_approval import PULLED, PULLED_KIND, RECEIPT, RECEIPT_KIND
@@ -132,15 +132,6 @@ class RunProgress(TypedDict, total=False):
 # by its worker's renewals alone (``controller.renew_operation``) and read by
 # ``run_events`` alone.
 RUN_EVENTS = "events"
-# How work in each state stands for a control that follows it (``asks.Standing``).
-STANDS = {
-    JobState.QUEUED: QUEUED,
-    JobState.RUNNING: RUNNING,
-    JobState.SUCCEEDED: DONE,
-    JobState.FAILED: FAILED,
-    JobState.LOST: FAILED,
-    JobState.CANCELLED: FAILED,
-}
 # What a run says whose worker stopped reporting before it ended, so what it
 # changed is unknown: while its lease has run out, and once HQ ends it
 # (``Ending.UNKNOWN``).
@@ -804,14 +795,15 @@ def standing_of(run: WorkRun) -> Standing:
     the task its worker runs now and how far it has got. A run that will not
     start while no worker takes it has ended, so no page follows it."""
 
-    state = FAILED if run.word == NOT_STARTED else STANDS[JobState(run.state)]
+    state = FAILED if run.word == NOT_STARTED else JobState(run.state).stands
     now = get_text_list(
         [dotted(str(event.get("task") or ""), event["message"]) for event in run.evidence.under_way], "and"
     )
     controllers = run.kind in OperationRequest.Action.values and run.kind not in AUTOMATION_WORK
     waits = (CONTROLLER_DUE if controllers else WORKER_DUE) if state == QUEUED and run.source == RUN else ""
     note = run.note or now or waits
-    return Standing(state, note, since=run.created_at, percent=run.percent, word=run.word.label, url=run.url)
+    word = Phrase(run.word.label, run.tone)
+    return Standing(state, note, since=run.created_at, percent=run.percent, word=word, url=run.url)
 
 
 @dataclass(frozen=True, slots=True)
@@ -861,20 +853,6 @@ def asked_operation(key: str, action: str) -> Followed:
         return Followed(standing)
     read = read_standing((kind,), operation.completed_at or operation.updated_at)
     return Followed(standing, settling=True) if read.live else Followed(Standing())
-
-
-def standing_tone(state: str, word: str) -> str:
-    """The tone of the job state ``word`` names, else of the one ``state`` stands for; "" for idle."""
-
-    seen = next((seen for seen in JobState if seen.label == word), None)
-    seen = seen or next((seen for seen, stands in STANDS.items() if stands == state), None)
-    return seen.tone if seen else ""
-
-
-def standing_word(state: str) -> str:
-    """A control's state (``asks.Standing``) in the word its job state is said in; "" for idle."""
-
-    return next((seen.label for seen, stands in STANDS.items() if stands == state), "")
 
 
 def _run_row(
