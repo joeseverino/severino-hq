@@ -10,6 +10,8 @@ controller reports its connections, or a reachable read listed the domains.
 from collections.abc import Iterable
 from typing import Any
 
+from django.utils.text import capfirst
+
 from hq.domains.control_plane.models import REFERENCE_COLUMNS
 from hq.domains.control_plane.names import normalized_hostname
 from hq.domains.control_plane.providers import PROVIDERS, read_record
@@ -93,14 +95,13 @@ def _no_connection(held: Held, ref: str, reported: tuple[str, ...]) -> Finding:
 
 
 def _no_parent(held: Held, kind: str, missing: str) -> Finding:
-    what = PROVIDERS[kind].label.lower()
     return Finding(
         rule=RULE,
         **held.placed,
         claim=f"In {missing}, which HQ does not have",
         severity=Tone.ATTENTION,
         explanation="It cannot be applied anywhere.",
-        evidence=((f"{what.capitalize()} it names", missing),),
+        evidence=((f"{capfirst(PROVIDERS[kind].label)} it names", missing),),
         fixes=_edit(held.record),
     )
 
