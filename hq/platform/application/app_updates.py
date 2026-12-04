@@ -445,6 +445,15 @@ class UpdateState:
 
         return None if self.reason or self.flow.next is None else self.action
 
+    def behind(self, item: Container) -> bool:
+        """Whether ``item`` runs a release before the one its update moves it
+        to: its pull request's pin, else its default branch's head."""
+
+        if (pin := self.update.pin_of(item) if self.update else None) is not None:
+            return not _runs(item, pin.after)
+        managed = self.managed
+        return managed is not None and _behind(item, repositories()[managed.repository], managed.app) is not None
+
     @property
     def flow(self) -> Sequence:
         """Its way to running, step by step (``app_update_flow.UPDATE``)."""
@@ -604,21 +613,24 @@ def _pinned_at_head(item: Container, repository: Any) -> ImageRef | None:
 
     tails = set(map(_tail, item.compose_files))
     service = str((item.runtime or {}).get("service", "") or "")
-    standing = item.standing
     for each in repository.compose_images or ():
         pinned = ImageRef.parse(str(each.get("image") or ""))
         if (
             pinned is None
             or _tail(str(each.get("path") or "")) not in tails
-            or pinned.name != standing.image.name
+            or pinned.name != item.standing.image.name
             or (service and each.get("service") and each["service"] != service)
         ):
             continue
-        moved = pinned.tag != standing.tag or bool(
-            pinned.digest and standing.digest and pinned.digest != standing.digest
-        )
-        return pinned if moved else None
+        return None if _runs(item, pinned) else pinned
     return None
+
+
+def _runs(item: Container, image: ImageRef) -> bool:
+    """Whether ``item`` runs ``image``: its tag, and its digest where both name one."""
+
+    standing = item.standing
+    return image.tag == standing.tag and not (image.digest and standing.digest and image.digest != standing.digest)
 
 
 def app_branch(repository: str, app: str) -> Branch | None:

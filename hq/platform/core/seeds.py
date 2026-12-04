@@ -513,6 +513,7 @@ SEEDS: dict[str, Seed] = {
             "not-applied-merged-since",
             "applying",
             "applied",
+            "applied-behind",
         )
     },
     # The open app update's new image, whose publisher attaches no package list.

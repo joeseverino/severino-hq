@@ -25,9 +25,10 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # How the app update's approval ends in each seed that draws one: its preview
 # waiting for the playbook worker, refused on the host, its merge made and the
 # apply refused, that and a commit merged since that leaves the app alone
-# (its deployment one HQ refused to ask GitHub for), still applying, or applied.
+# (its deployment one HQ refused to ask GitHub for), still applying, applied,
+# or applied by a run that left its container on the release before.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
-APPLIED, MERGED_SINCE = "applied", "not-applied-merged-since"
+APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 # The approval's steps in the order each queues the next, and how long each
 # waits for its worker and then takes.
 _PREVIEW, _MERGE, _APPLY = range(3)

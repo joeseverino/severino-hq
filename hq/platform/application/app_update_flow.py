@@ -229,8 +229,8 @@ def _apply(state: UpdateState) -> Read | None:
     # Applied only where every machine's pull released every app.
     if not pull_applied(run_row(apply).evidence.stated):
         return Read(_ran(apply, ended="Incomplete"), parts, yours=True)
-    # Still merged and not applied, so a container read since it ended runs the pin from before it.
-    if state.kind == UpdateKind.MERGED and (behind := _read_since(_items(state), apply.completed_at)):
+    # Applied only once each container read since runs what the update moves it to.
+    if behind := [item for item in _read_since(_items(state), apply.completed_at) if state.behind(item)]:
         said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
         return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), parts, yours=True)
     return Read(Standing(DONE, word="Done", url=run_row(apply).url), parts)
@@ -345,6 +345,8 @@ UPDATE = SequenceSpec(
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED),
         "applied": Example("update-applied", _UPDATED),
+        # Its run ended well, yet the container HQ read since runs the release before.
+        "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE),
     },
 )
