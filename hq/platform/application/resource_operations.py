@@ -18,7 +18,7 @@ from django.utils import timezone
 from pydantic import Field
 
 from hq.domains.control_plane.desired_state import advance_dependents
-from hq.domains.control_plane.models import Applied, ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, Applied, ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.tls import CERTIFICATE_KIND
 from hq.domains.control_plane.providers import PROVIDERS, controller_action_policy
 lazy from hq.platform.core.attribution import own_operation
@@ -263,8 +263,6 @@ type Prepared = tuple[ManagedResource, dict[str, Any]]
 # An ask to queue: its record (None before it is known), its action, and the
 # key it is queued once for.
 type Ask = tuple[ManagedResource | None, str, str]
-# The states of an operation that waits on its record.
-_WAITS = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 
 def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
@@ -278,10 +276,10 @@ def answering(asks: Iterable[Ask]) -> dict[str, OperationRequest]:
     match = Q(idempotency_key__in=[key for _resource, _action, key in asked])
     for resource, action, _key in asked:
         if resource is not None:
-            match |= Q(resource=resource, action=action, state__in=_WAITS)
+            match |= Q(resource=resource, action=action, state__in=UNENDED)
     found = list(OperationRequest.objects.filter(match)) if asked else []
     once = {operation.idempotency_key: operation for operation in found}
-    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in _WAITS}
+    waits = {(operation.resource_id, operation.action): operation for operation in found if operation.state in UNENDED}
     return {
         key: answer for resource, action, key in asked if (answer := once.get(key) or _answers(waits, resource, action))
     }

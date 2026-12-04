@@ -33,7 +33,7 @@ from pydantic import (
     ValidationError,
 )
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 from hq.domains.control_plane.provider_adapters.automation import OPERATION_KIND
 lazy from hq.domains.control_plane import models
@@ -76,7 +76,7 @@ lazy from .record_errors import RecordNotFound
 lazy from .resource_operations import Prepared, asked_fields, enqueue
 lazy from .routes import reverse
 lazy from .tables import Cell, DataTable, Row, TableColumn
-lazy from .work_runs import UNENDED, run_row, run_url, seen_as_runs, standing_of, standings
+lazy from .work_runs import run_row, run_url, seen_as_runs, standing_of, standings
 
 if TYPE_CHECKING:
     from hq.domains.control_plane.models import (

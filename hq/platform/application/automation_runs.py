@@ -25,6 +25,7 @@ from hq.platform.application.json_schemas import MESSAGE, Int64
 from hq.platform.core.digests import digest
 lazy from hq.domains.control_plane.connection_shapes import READ_PROFILE
 lazy from hq.domains.control_plane.models import (
+    UNENDED,
     ApprovalRequest,
     ManagedResource,
     OperationHost,
@@ -372,7 +373,7 @@ def _active() -> tuple[OperationRequest, ...]:
             .prefetch_related("hosts")
             .filter(
                 action=OperationRequest.Action.RUN,
-                state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+                state__in=UNENDED,
             )
             .order_by("created_at", "pk")
         ),

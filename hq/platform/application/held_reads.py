@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ApprovalRequest, OperationRequest
 
 from . import approval_review, approvals
 from .contracts import Effect
@@ -28,7 +28,6 @@ from .security import Capability, Principal
 from .ui import ended
 lazy from .doors import Attribution
 lazy from .history import asked_by
-lazy from .work_runs import UNENDED
 
 
 class HeldRequestItem(HeldRequest):

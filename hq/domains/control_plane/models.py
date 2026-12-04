@@ -514,6 +514,8 @@ class OperationState(models.TextChoices):
 # puts it back or ends it (``controller.release_lapsed``), and until then it
 # reads as stopped early.
 OPERATION_LAPSE = Lapse(((OperationState.CLAIMED, "lease_expires_at", timedelta(0)),))
+# The states of an operation that has yet to end: waiting its turn or claimed.
+UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 
 
 class OperationRequest(TimestampedModel):

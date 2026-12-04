@@ -19,7 +19,7 @@ from mcp.shared.exceptions import MCPError
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from pydantic import Field
 
-from hq.domains.control_plane.models import ApprovalRequest, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ApprovalRequest, OperationRequest
 from hq.platform.application import approval_review, approvals
 from hq.platform.application.capabilities import run_capability
 from hq.platform.application.held_answer import applying
@@ -30,7 +30,7 @@ from hq.platform.application.ui import ended
 lazy from hq.platform.application.automation_runs import CANCEL
 lazy from hq.platform.application.projection import iso
 lazy from hq.platform.application.resource_operations import operation_asked
-lazy from hq.platform.application.work_runs import UNENDED, run_row, standing_of
+lazy from hq.platform.application.work_runs import run_row, standing_of
 
 IDENTIFIER = "io.modelcontextprotocol/tasks"
 # A person answers in minutes or hours, so a poll sooner than this only reads

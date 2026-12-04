@@ -16,7 +16,7 @@ from django.conf import settings
 from django.utils.text import capfirst
 from pydantic import ValidationError
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB, DeploymentStatus
 from hq.domains.control_plane.provider_adapters.github import (
     DEPLOYMENT_KIND,
@@ -36,7 +36,7 @@ lazy from .inbound_events import told
 lazy from .infrastructure import ManagedResourceCommand, save_carried, suggest_key
 lazy from .projection import read_once
 lazy from .resource_operations import THEN, acting_for, queue_carried, refusal
-lazy from .work_runs import UNENDED, run_row, run_url, standing_of
+lazy from .work_runs import run_row, run_url, standing_of
 
 # Why HQ asks GitHub for no deployment of an apply it cannot name there.
 UNNAMED: Final = "HQ cannot name the apply's deployment on GitHub."

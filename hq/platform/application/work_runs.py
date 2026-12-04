@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.utils.text import get_text_list
 from pydantic import Field, with_config
 
-from hq.domains.control_plane.models import OPERATION_LAPSE, OperationHost, OperationRequest, OperationState
+from hq.domains.control_plane.models import OPERATION_LAPSE, UNENDED, OperationHost, OperationRequest, OperationState
 from hq.domains.jobs.models import LAPSE as JOB_LAPSE, Job, JobState
 lazy from hq.domains.control_plane.observations import OBSERVATIONS, ObservationSpec
 lazy from hq.domains.jobs.runner import AUDIT_TYPE as JOB_AUDIT_TYPE
@@ -169,8 +169,6 @@ NOT_STARTED = Problem.NOT_STARTED
 # and what any other operation, which the controller takes, says.
 WORKER_DUE = "HQ's playbook worker has not taken it yet."
 CONTROLLER_DUE = "The controller has not taken it yet."
-# The states of a run that has no outcome to say yet.
-UNENDED = frozenset({OperationState.QUEUED, OperationState.CLAIMED})
 # A kind of work whose latest run ended so is one to look at.
 ENDED_BADLY = (JobState.FAILED, JobState.LOST)
 

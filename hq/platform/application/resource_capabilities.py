@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 lazy from django.conf import settings
 
-from hq.domains.control_plane.models import ManagedResource, OperationRequest
+from hq.domains.control_plane.models import UNENDED, ManagedResource, OperationRequest
 from hq.domains.control_plane.observations.host import UNIT_KIND
 from hq.domains.control_plane.provider_spec import ControllerActionPolicy
 from hq.domains.control_plane.providers import (
@@ -278,7 +278,7 @@ def removals_pending() -> frozenset[str]:
         lambda: frozenset(
             OperationRequest.objects.filter(
                 action=OperationRequest.Action.DELETE,
-                state__in=(OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED),
+                state__in=UNENDED,
             ).values_list("resource__key", flat=True)
         ),
     )
