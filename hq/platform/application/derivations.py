@@ -25,13 +25,13 @@ from typing import Any
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils import timezone
-lazy from django.apps import apps
 lazy from django.core.cache import caches
 lazy from django.core.cache.backends.base import DEFAULT_TIMEOUT
 lazy from django.db import DatabaseError, OperationalError, connection, transaction
 
 lazy from hq.platform.core import revisions
 lazy from hq.platform.core.database import holds_write_lock, without_waiting
+lazy from hq.platform.core.duties import tables
 lazy from hq.platform.core.lapses import Lapse
 lazy from hq.platform.core.revisions import CACHE_ALIAS, _uncounted
 
@@ -162,7 +162,7 @@ class Derivation:
         """The database tables behind ``reads``, resolved once models load."""
 
         if not self._tables:
-            self._tables.append(frozenset(apps.get_model(label)._meta.db_table for label in self.reads))
+            self._tables.append(tables(self.reads))
         return self._tables[0]
 
     @property

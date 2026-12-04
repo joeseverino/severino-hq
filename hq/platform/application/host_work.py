@@ -7,7 +7,6 @@ learns something is due sooner or, for work a boot leaves, once it serves
 """
 
 from datetime import datetime, timedelta
-from functools import cache
 from typing import Any
 
 from django.conf import settings
@@ -17,7 +16,7 @@ lazy from django.core.management import call_command
 lazy from django.db.migrations.recorder import MigrationRecorder
 lazy from django.db.models import Max
 
-from hq.platform.core.duties import Duty
+from hq.platform.core.duties import Duty, soonest
 lazy from hq.domains.content.content_sync import ContentSyncError, sync_content_index
 lazy from hq.domains.control_plane.models import APPROVAL_LAPSE, ApprovalRequest, OperationRequest
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -137,25 +136,17 @@ def start_scheduled() -> datetime | None:
     runner.reap()
     approvals.lapse_expired()
     now = timezone.now()
-    moments = (
+    return soonest(
         outbound_work.start_due(),
         LAPSE.next(Job.objects.all(), now),
         APPROVAL_LAPSE.next(ApprovalRequest.objects.all(), now),
     )
-    return min((moment for moment in moments if moment is not None), default=None)
-
-
-@cache
-def scheduled_reads() -> frozenset[str]:
-    """The tables a write to which can move when ``start_scheduled`` next has
-    work: a job queued, beating or ended, an approval asked for or answered."""
-
-    return frozenset(model._meta.db_table for model in (Job, ApprovalRequest))
 
 
 # Starts the work whose cadence has come round, and settles what ran out
-# unanswered, on the keeper's turn.
-SCHEDULED = Duty(scheduled_reads, start_scheduled)
+# unanswered, on the keeper's turn: a job queued, beating or ended, or an
+# approval asked for or answered, moves when it next has work.
+SCHEDULED = Duty(("jobs.Job", "control_plane.ApprovalRequest"), start_scheduled)
 
 
 DAILY = timedelta(days=1)

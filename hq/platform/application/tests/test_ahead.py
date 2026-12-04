@@ -430,8 +430,8 @@ class KeeperThreadTests(TransactionTestCase):
 
         derivations.forget()
         armed, registered, settled, answered = (threading.Event() for _ in range(4))
-        reads = frozenset() if asked else frozenset({UpstreamReading._meta.db_table})
-        duty = Duty(lambda: reads, lambda: settled.set() if armed.is_set() else None)
+        reads = () if asked else (UpstreamReading._meta.label,)
+        duty = Duty(reads, lambda: settled.set() if armed.is_set() else None)
         seen: list[bool] = []
 
         def request() -> None:

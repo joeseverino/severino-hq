@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from functools import cache, partial
+from functools import partial
 from pathlib import Path
 from threading import local
 from typing import Annotated, Any, Final, Literal
@@ -36,7 +36,7 @@ from hq.domains.control_plane.models import (
     ProviderConnection,
     ReadRequest,
 )
-from hq.platform.core.duties import Duty
+from hq.platform.core.duties import Duty, soonest
 lazy from hq.domains.control_plane.bridge_contract import declared_names
 lazy from hq.domains.control_plane.connection_kinds import LOGS_IN
 lazy from hq.domains.control_plane.observations import OBSERVATIONS
@@ -560,24 +560,12 @@ def next_due() -> datetime | None:
 
     oldest, now = oldest_sweep(), timezone.now()
     settles = release_snapshots.settles_at()
-    moments = (
+    return soonest(
         None if oldest is None else oldest + sweep_interval(),
         OPERATION_LAPSE.next(OperationRequest.objects.all(), now),
         falls_silent(),
         settles if settles is not None and settles > now else None,
     )
-    return min((moment for moment in moments if moment is not None), default=None)
-
-
-@cache
-def makes_due() -> frozenset[str]:
-    """The tables a write to which can make a pass due before ``next_due``:
-    work queued or taken, a record the schedule would act on, a reading
-    asked for. A sweep's readings, which make held work claimable, are
-    stored by the pass that then takes it; every other write ``pass_due``
-    reads (a channel heard) makes the next pass later."""
-
-    return frozenset(model._meta.db_table for model in (OperationRequest, ManagedResource, ReadRequest))
 
 
 def ring_when_due() -> datetime | None:
@@ -869,8 +857,15 @@ def _touch(path: Path) -> None:
     Path(temporary).replace(path)
 
 
-# Rings the controller when a pass is due, settled on the keeper's turn.
-RINGS = Duty(makes_due, ring_when_due)
+# Rings the controller when a pass is due, settled on the keeper's turn. A
+# write that can make a pass due before ``next_due``: work queued or taken, a
+# record the schedule would act on, a reading asked for. A sweep's readings,
+# which make held work claimable, are stored by the pass that then takes it;
+# every other write ``pass_due`` reads (a channel heard) makes the next pass
+# later.
+RINGS = Duty(
+    ("control_plane.OperationRequest", "control_plane.ManagedResource", "control_plane.ReadRequest"), ring_when_due
+)
 
 
 def ask_soon() -> None:
