@@ -11,9 +11,9 @@ from hq.platform.application.routes import reverse
 from hq.platform.application.security import safe_next
 from hq.platform.application.web_writes import run_posted
 from hq.platform.core.web_refusals import refused
-lazy from hq.platform.application.app_updates import UpdateKind, managed_by, plan_for, update_said, update_state
+lazy from hq.platform.application.app_updates import UpdateKind, has_update, managed_by, update_said, update_state
 lazy from hq.platform.application.containers.findings import UPDATE, needs_you
-lazy from hq.platform.application.containers.running import BEHIND, VULNERABLE, containers, standing_of
+lazy from hq.platform.application.containers.running import VULNERABLE, containers, standing_of
 lazy from hq.platform.application.containers.standard import HARDENING
 lazy from hq.platform.application.containers.tally import tally
 lazy from hq.platform.application.findings.derived import rule_of
@@ -104,9 +104,10 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
 
 
 class ContainerListView(PageMixin, TemplateView):
-    """Led by what to act on (``needs_you``): a version with an upgrade worth
-    making, or a vulnerable one the internet may reach, each once however many
-    containers run it. Then every container, one row each."""
+    """Led by what to act on: a version with an update (``has_update``, as
+    its row, its finding and every count judge it), or a vulnerable one the
+    internet may reach (``needs_you``), each once however many containers run
+    it. Then every container, one row each."""
 
     template_name = "control_plane/container_list.html"
     page_title = "Containers"
@@ -116,32 +117,31 @@ class ContainerListView(PageMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         found = containers()
-        groups: dict[str, dict] = {}
+        groups: dict[str, list] = {}
         for item in found:
-            if item.standing.state in (VULNERABLE, BEHIND):
-                groups.setdefault(
-                    item.standing.label, {"standing": item.standing, "containers": [], "plan": plan_for(item)}
-                )["containers"].append(item)
+            groups.setdefault(item.standing.label, []).append(item)
         # The images' reading is as old as its oldest image's.
         oldest = min(
             (item.standing for item in found if item.standing.read_at),
             key=lambda standing: standing.read_at,
             default=None,
         )
-        needs = [group for group in groups.values() if needs_you(group["standing"], group["containers"])]
-        # An image is listed to update when its plan recommends the move
-        # (``Plan.recommended``). A vulnerable one with no such move is listed
-        # only while the internet may reach it.
-        update_now = [group for group in needs if group["plan"] is not None and group["plan"].recommended]
-        no_update = [group for group in needs if group not in update_now]
         # Each image to update offers the press its update stands on, as its
         # finding does, else says how the work HQ holds on it stands.
         back = self.request.get_full_path()
-        states = [update_state(group["containers"][0]) for group in update_now]
-        update_now = [
-            {**group, "act": state.control(back), "working": state.working}
-            for group, state in zip(update_now, states, strict=True)
-        ]
+        update_now, no_update = [], []
+        for running in groups.values():
+            lead, standing = running[0], running[0].standing
+            if standing.state != VULNERABLE and not has_update(lead):
+                continue
+            state = update_state(lead)
+            group = {"standing": standing, "containers": running, "plan": state.plan}
+            if has_update(lead, state):
+                update_now.append(
+                    {**group, "said": update_said(lead, state), "act": state.control(back), "working": state.working}
+                )
+            elif standing.state == VULNERABLE and needs_you(running):
+                no_update.append(group)
         # Each reason is a section of its own, so its heading says what it holds.
         need_sections = [
             {

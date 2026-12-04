@@ -44,7 +44,7 @@ from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
 lazy from ..app_update_flow import UPDATE as WAY
-lazy from ..app_updates import UpdateKind, UpdateState, has_update, plan_for, update_state
+lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..asks import Standing
 lazy from ..cadence import ControllerSweepCommand
 lazy from ..sequences import UNLESS_STALLED
@@ -99,7 +99,7 @@ def _of(running: list[Container], subject: str) -> Iterator[Finding]:
     plan = state.plan
     if has_update(lead, state):
         yield _update(running, subject, plan, state)
-    elif standing.state == VULNERABLE and needs_you(standing, running):
+    elif standing.state == VULNERABLE and needs_you(running):
         yield _advisory(running, subject, plan)
     if by_tag := [item for item in running if _unpinned(item.standing)]:
         yield _unpinned_finding(by_tag, subject)
@@ -151,17 +151,12 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     )
 
 
-def needs_you(standing: ImageStanding, running: list[Container]) -> bool:
-    """Whether a version asks something of you: an upgrade its plan
-    recommends, or, a vulnerable one with none, the internet may reach it.
-    Otherwise its page says what is known and there is nothing to do yet."""
+def needs_you(running: list[Container]) -> bool:
+    """Whether a vulnerable version no update moves asks something of you:
+    the internet may reach it. Otherwise its page says what is known and
+    there is nothing to do yet."""
 
-    plan = plan_for(_lead(running))
-    if plan is not None and plan.recommended:
-        return True
-    return standing.state == VULNERABLE and any(
-        exposure_of_container(item).level in (OPEN, UNKNOWN) for item in running
-    )
+    return any(exposure_of_container(item).level in (OPEN, UNKNOWN) for item in running)
 
 
 def _names(running: list[Container]) -> str:
@@ -220,7 +215,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     """What a card about moving ``running`` on does: the one action its
     update's state offers (``update_state``), else why it offers none; and
     the page that plans it with no step, for a move its plan says is not
-    worth making (``Plan.recommended``)."""
+    worth making (``has_update``)."""
 
     lead = _lead(running)
     # HQ plans only what it watches; the containers page stands in for any other.

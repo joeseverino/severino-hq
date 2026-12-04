@@ -9,12 +9,13 @@ from typing import Any
 from django.utils.text import capfirst, get_text_list, slugify
 
 from hq.platform.application.app_updates import update_said
+from hq.platform.application.containers.running import VULNERABLE
 from hq.platform.application.display_words import Code
 from hq.platform.application.entity_links import declared_link, entity_link, web_url
 from hq.platform.application.figured import Figure
 from hq.platform.application.moments import when
 from hq.platform.application.tables import Below, Cell, DataTable, Row, TableColumn
-from hq.platform.application.tone import Severity
+from hq.platform.application.tone import Severity, Tone
 from hq.platform.application.ui import counted, ended, measured
 
 from .cells import change
@@ -30,14 +31,14 @@ def standing_cells(item: Any) -> tuple[Cell, Cell]:
     available."""
 
     standing = item.standing
-    if standing.state == "vulnerable":
+    if standing.state == VULNERABLE:
         known = Cell.toned(
             standing.vulnerabilities, standing.vulnerability_tone, icon="shield", tip=standing.vulnerabilities_note
         )
     else:
         known = Cell(capfirst(standing.vulnerabilities), muted=True, tip=standing.vulnerabilities_note)
     said = update_said(item)
-    if said.tone == "attention":
+    if said.tone == Tone.ATTENTION:
         update = Cell.toned(said, said.tone, icon="deploy")
     elif said.tone:
         update = Cell.toned(said, said.tone, icon="check-circle", ink="context")
@@ -202,7 +203,8 @@ def need_table(heading: str, groups: Sequence[Mapping[str, Any]]) -> DataTable:
 
 
 def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
-    standing, plan = group["standing"], group["plan"]
+    # An update no plan weighs (one its host builds) is its update's words.
+    standing, plan, said = group["standing"], group["plan"], group.get("said")
     image = (
         change(standing.label, standing.latest, url=(standing.release or {}).get("url", ""), code=True)
         if standing.newer
@@ -212,7 +214,7 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     if plan and plan.fixes:
         fixes = f"the change fixes {len(plan.fixes)} of {len(standing.known_vulnerabilities)}"
         known = replace(known, lines=(Cell(fixes, muted=True),))
-    elif standing.state != "vulnerable":
+    elif standing.state != VULNERABLE:
         known = Cell()
     runs = tuple(
         Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
@@ -221,16 +223,18 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
     if (working := group.get("working")) and (worked := Cell.standing(working)):
         runs = (*runs, worked)
     return (
-        replace(image, below=(Below("", _need_lines(standing, plan)),)),
+        replace(image, below=(Below("", _need_lines(standing, plan, said)),)),
         Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
         if plan
+        else Cell.toned(said, said.tone)
+        if said
         else Cell("No newer release", muted=True),
         known,
         Cell(lines=runs),
     )
 
 
-def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
+def _need_lines(standing: Any, plan: Any, update: Any) -> tuple[Cell, ...]:
     """What the change takes, the tag that moved, and each advisory and urgent finding."""
 
     if plan:
@@ -238,7 +242,7 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
         said += f" Snapshot {counted(len(plan.data), 'mount')} first." if plan.stateful else ""
         said += f" {ended(f'Checked afterwards by {plan.verified_by[0]}')}" if plan.verified_by else ""
     else:
-        said = f"{capfirst(standing.summary)}, and no newer release yet."
+        said = "" if update else f"{capfirst(standing.summary)}, and no newer release yet."
     if standing.release and standing.release.get("published"):
         said += f" Released {when(standing.release['published'])}."
     moved = (
@@ -268,4 +272,4 @@ def _need_lines(standing: Any, plan: Any) -> tuple[Cell, ...]:
         )
         for finding in standing.urgent[:_URGENT_SHOWN]
     )
-    return (Cell(said, role="prose"), *moved, *advisories, *urgent)
+    return (*((Cell(said, role="prose"),) if said else ()), *moved, *advisories, *urgent)
