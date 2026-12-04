@@ -102,9 +102,8 @@ def default_people_to_operator() -> None:
     post_save.connect(_operator_by_default, dispatch_uid="hq.tests.operator_by_default")
 
 
-# The interface of what a test writes outside every door. Named only here and in
-# tests, so no product code can take a test's binding for a door's
-# (tools/lint/ast-grep/rules/test-interface-bound-only-in-tests.yml).
+# The interface of what a test writes outside every door. Only tests import this
+# module (lint:imports), so no product code can take a test's binding for a door's.
 TEST_INTERFACE = "test"
 
 

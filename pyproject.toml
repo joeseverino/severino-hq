@@ -327,6 +327,20 @@ allowed_importers = [
 broken_contract_guidance = "Read what HQ was told from inbound_events; a new source reports through the bridge's events action."
 
 [[tool.importlinter.contracts]]
+name = "Only the web's entrypoint serves the controller bridge, on its private Unix socket; the bridge itself refuses a request from a network listener"
+type = "protected"
+protected_modules = ["hq.domains.control_plane.bridge_application"]
+allowed_importers = ["hq.**.tests", "hq.config.asgi"]
+broken_contract_guidance = "Call the bridge through its socket; hq/config/asgi.py hands each bridge application to unix_server.serving."
+
+[[tool.importlinter.contracts]]
+name = "Only tests and their tools import the test runner, so no product code can bind a test's interface and pass for a door"
+type = "protected"
+protected_modules = ["hq.platform.core.test_runner"]
+allowed_importers = ["hq.**.tests", "hq.platform.core.testing", "tools"]
+broken_contract_guidance = "Bind the door's own interface (hq.platform.application.security's constants)."
+
+[[tool.importlinter.contracts]]
 name = "Only the places a request may wait from enter an outbound exception, and only a job leaves its request"
 type = "protected"
 protected_modules = ["hq.platform.core.outbound_allowed"]
