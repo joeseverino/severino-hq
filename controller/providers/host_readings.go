@@ -209,9 +209,6 @@ func (r *Registry) hostPerimeter(ctx context.Context) ([]any, error) {
 // one of the machine's addresses. Nothing to check where nothing describes it.
 func (r *Registry) publishedPortsAt(ctx context.Context, ref string, addresses map[string]bool) map[int]bool {
 	ports := map[int]bool{}
-	if r.PublishedContainers == nil {
-		return ports
-	}
 	containers, err := r.PublishedContainers(ctx)
 	if err != nil {
 		return ports

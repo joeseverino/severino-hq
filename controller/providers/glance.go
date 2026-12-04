@@ -264,9 +264,6 @@ func (r *Registry) portainerGlance(ctx context.Context, wanted map[string]bool) 
 	if len(refs) == 0 {
 		return nil, &ProviderError{Message: "no Portainer connection was supplied"}
 	}
-	if r.Portainer == nil {
-		return nil, &ProviderError{Message: "Portainer is not connected to HQ on this host"}
-	}
 	var mu sync.Mutex
 	machines := []runtime.GlanceObservationMachine{}
 	group, groupCtx := errgroup.WithContext(ctx)
