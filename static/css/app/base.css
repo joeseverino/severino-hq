@@ -187,10 +187,15 @@ pre ::selection { color: var(--code-ink); }
 }
 
 /* A saved copy's way to what it is: a chip held in the bottom left corner, clear
-   of a phone's rounded corners and home bar. Its footer is the room the page
-   ends with, taller than the chip and its inset, so the last of the content
-   scrolls up past it rather than staying under it. */
-.demo-foot { block-size: calc(var(--space-24) + env(safe-area-inset-bottom, 0px)); }
+   of a phone's rounded corners and home bar. Its reach is the window's foot it
+   covers, taller than the chip and its inset. The footer is that room at the
+   page's end, so the last of the content scrolls up past it, and a control
+   reached by keyboard is scrolled clear of it (WCAG 2.4.11). */
+:root:has(.demo-about) {
+  --demo-about-reach: calc(var(--space-24) + env(safe-area-inset-bottom, 0px));
+  scroll-padding-bottom: var(--demo-about-reach);
+}
+.demo-foot { block-size: var(--demo-about-reach); }
 .demo-about {
   position: fixed; z-index: 9;
   inset-inline-start: max(var(--space-6), env(safe-area-inset-left, 0px));
