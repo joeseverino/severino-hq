@@ -80,8 +80,12 @@ def projection_scope(seed: Mapping[str, Any] | None = None, *, apart: bool = Fal
             current[_SEED] = {**current.get(_SEED, {}), **seed}
         yield
         return
-    with _READ_SCOPE.set({**(seed or {}), _SEED: dict(seed or {})}):
-        yield
+    with _READ_SCOPE.set(scope := {**(seed or {}), _SEED: dict(seed or {})}):
+        try:
+            yield
+        finally:
+            # A context copied inside (a remembered question's) outlives the block.
+            scope.clear()
 
 
 def serialized_reads[T](work: Callable[[], T]) -> T:
