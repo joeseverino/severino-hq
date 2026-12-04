@@ -391,7 +391,8 @@ def _cell(cell: Cell, context: Any) -> DrawnCell:
         fields=fields,
         moved=[Moved("editor", None, editor)]
         if editor and editor["open"]
-        else [] + [Moved("below", block.label or None, block) for block in cell.below],
+        # A block with no lines would open a line that draws nothing.
+        else [] + [Moved("below", block.label or None, block) for block in cell.below if block.lines],
         holds={
             SHOWN[part.shows]
             for part in (cell, *cell.parts, *cell.lines)
