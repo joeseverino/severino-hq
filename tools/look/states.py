@@ -482,10 +482,7 @@ class States(LayoutBrowserTests, ExampleEstateBrowserTests):
     def refused(self, name, width) -> str:
         """Why ``name`` at ``width`` is not a page to look at, if it is not."""
 
-        try:
-            self.open(name, width)
-        except BrowserError as refused:
-            return f"not a page ({str(refused).splitlines()[0]})"
+        self.open(name, width)
         # A named POST's page is its refusal, so it answers that refusal's
         # status; so does a page the viewer is refused.
         # Only a served page has an answer recorded: a part draws without one.

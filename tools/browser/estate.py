@@ -105,8 +105,13 @@ class ExampleEstateGate(BrowserGate):
         # A page without script runs no frame callback, so a wait on one never
         # ends, and starts no request of its own once loaded.
         if self.runs_script:
+            self.landed(path)
             self.in_flight.settle(f"{path} at {width}px")
         self.page.evaluate(FONTS_READY)
+
+    def landed(self, path):
+        """Until the page is the document a visitor of ``path`` ends up on,
+        which a page's script may open in its place: the one asked, here."""
 
 
 class ExampleEstateBrowserTests(ExampleEstateGate):

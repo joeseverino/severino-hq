@@ -18,6 +18,11 @@ DEMO = "demo"
 ALL = f"{DEMO}/all"
 # The seeds demo:build saves a site for.
 BUILT = ("showcase", "standard", "empty")
+# Until the page is the document a visitor stays on: demo-theme.js opens the
+# saved copy of an address with a query in its place before anything is drawn
+# (``hqDemo.leaving``), and the load of the address can end before the copy's
+# begins. An address with no query, or a query it holds no copy of, stays.
+LANDED = "() => window.hqDemo?.leaving === false"
 
 
 def is_demo(name: str) -> bool:

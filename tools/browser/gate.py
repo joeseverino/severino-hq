@@ -78,7 +78,7 @@ from tools.browser.watched import _HOLDS_THE_TEST, _Watched, failure_name, pickl
 
 # How long a test waits on the page for anything it asks: an action, a
 # navigation, a failure's shot of a long page.
-_ACTION_WITHIN = 30_000
+ACTION_WITHIN = 30_000
 
 
 # A browser that never comes up fails its class rather than holding the heavy
@@ -368,7 +368,7 @@ class BrowserGate(ShowsPopovers, SimpleTestCase):
         # commit, and every press for its element to hold still over two
         # frames. How fast either goes is perf's question, so an action gets
         # a navigation's 30 s.
-        self.context.set_default_timeout(_ACTION_WITHIN)
+        self.context.set_default_timeout(ACTION_WITHIN)
         # Playwright's record of what the test did, each step with the page as
         # it stood, kept beside a failure's screenshot (``shoot``).
         if self.traced:

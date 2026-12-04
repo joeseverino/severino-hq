@@ -14,6 +14,7 @@ import socket
 import sys
 import tempfile
 import time
+import traceback
 from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from typing import Any, NoReturn, override
@@ -24,6 +25,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
 from django.urls import Resolver404, resolve
+lazy from playwright.sync_api import Error as BrowserError
 
 from demo.serve import serving
 from hq.platform.application import fragments
@@ -34,7 +36,7 @@ from hq.platform.core.stalls import stall_watch
 from hq.platform.core.tests.browser.estate_pages import navigation
 from hq.platform.core.tests.browser.selectors import SELECTORS
 from hq.platform.core.tests.test_browser_derived_fixtures import derived_pages
-from tools.browser.gate import BrowserGate, add_css, findings_in
+from tools.browser.gate import ACTION_WITHIN, BrowserGate, add_css, findings_in
 from tools.browser.layout import LayoutBrowserTests
 from tools.browser.policy import LIFTED
 from tools.browser.stress import stress_pages
@@ -78,14 +80,10 @@ from tools.look.base import (
     tree_changed,
     tree_of,
 )
-from tools.look.demo import demo_address, is_demo, site
+from tools.look.demo import LANDED, demo_address, is_demo, site
 from tools.look.posts import Posted, is_post, posted
 from tools.look.records import EstatePages
-from tools.look.reference import (
-    draw_whole_reference,
-    render_reference,
-    wait_for_reference,
-)
+from tools.look.reference import draw_whole_reference, render_reference
 from tools.look.report import (
     Found,
     closing,
@@ -180,6 +178,16 @@ def _flush() -> None:
         call_command("flush", interactive=False, verbosity=0)
 
 
+def _stopped(broke: Exception) -> str:
+    """Where the look stopped on a page, by its own steps from ``look`` down
+    to the browser's call, and what the browser said."""
+
+    tools = str(Path(settings.BASE_DIR) / "tools")
+    steps = [frame.name for frame in traceback.extract_tb(broke.__traceback__)[1:] if frame.filename.startswith(tools)]
+    steps = [step for at, step in enumerate(steps) if not at or steps[at - 1] != step]
+    return f"stopped in {' > '.join(steps)} ({str(broke).splitlines()[0]})"
+
+
 def _marked_a_guess(request: Any) -> bool:
     """Whether the look sends a request of the browser's marked as a guess, so
     a part a page fetches that would act or reach out is refused
@@ -248,6 +256,12 @@ class Look(States):
         cls.tree_store = Path(store.name)
         cls.tree = tree_of(Path(settings.BASE_DIR), cls.tree_store)
         cls.clock_at = float(_asked().text(_CLOCK) or round(time.time()))
+        # Every wait on a page is bounded by the action timeout, so a look idle
+        # for twice that is stuck in a call that ignores it (a shot WebKit
+        # never finishes): the stall watch fails it there, naming the page and
+        # its step, as a wait that times out fails first as itself.
+        if stall_watch.enabled:
+            stall_watch.seconds = min(stall_watch.seconds or 0, 2 * ACTION_WITHIN / 1000)
         # What was asked is checked before the base is looked at, which takes a
         # while, and a name refused ends the run as `refuse_early` does.
         try:
@@ -451,6 +465,11 @@ class Look(States):
         super().visit(path, width)
 
     @override
+    def landed(self, path):
+        if self.on_demo:
+            self.page.wait_for_function(LANDED)
+
+    @override
     def open(self, name, width):
         self.on_demo = is_demo(name)
         if is_estate(name) or self.on_demo:
@@ -466,7 +485,6 @@ class Look(States):
         reference = self.page.locator(self.css(SELECTORS["reference"])).count() > 0
         self.on_reference = reference and self.runs_script
         if self.on_reference:
-            wait_for_reference(self.page)
             draw_whole_reference(self.page)
         # On every load, so each state shot again from a fresh page (a tag of
         # the reference opened) draws under it too.
@@ -656,8 +674,17 @@ class Look(States):
         how its look went."""
 
         self.shots = []
-        said = self.look(name, width, rule)
-        errors = self.errors[name, width] = self.refusals_so_far()
+        stopped: list[str] = []
+        try:
+            said = self.look(name, width, rule)
+        except BrowserError as broke:
+            # Each wait on the page is bounded by the context's default
+            # timeout, so a page that never gets there fails here, under a
+            # rule as its finding and without one as its error.
+            said = self.shoot_failure(name, width, _stopped(broke))
+            if not rule:
+                stopped, said = said, []
+        errors = self.errors[name, width] = [*stopped, *self.refusals_so_far()]
         report = _shot(name, width).with_suffix(".txt")
         if said:
             report.write_text("\n".join([f"{name} at {width}", *said]) + "\n", encoding="utf-8")
