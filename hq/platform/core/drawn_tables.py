@@ -148,7 +148,7 @@ def drawn(table: DataTable, context: Any, *, empty: str = "") -> dict[str, Any]:
         "footer": footer,
         "marks": mark_safe("".join(laid.marks)) + data_attributes(table.data),  # noqa: S308 - the layout's own attributes
         "rows": rows,
-        "shared": [(label, _value(cell, None, drawing, own=False)) for label, cell in table.shared],
+        "shared": [(label, count, _value(cell, None, drawing, own=False)) for label, count, cell in table.shared],
         # The open line a table whose rows hold cells back draws once, which tables.js clones.
         "frame": mark_safe(LINE_FRAME) if laid.held else "",  # noqa: S308 - the table's own literal markup
     }
