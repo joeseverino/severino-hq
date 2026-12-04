@@ -33,9 +33,6 @@ from .integration_specs import (
     capability_schema,
     command_adapter,
     kept_by,
-    takes_consent,
-    takes_sent_fields,
-    takes_stale_write_token,
 )
 from .integrations import held_graph
 from .labels import human_label
@@ -645,23 +642,19 @@ def _run(
     """Bind the target and run the handler, in one place.
 
     Every audit event the handler records names the caller and the capability,
-    and a command that names a connection attributes them to it too. The
-    stale-write token, and the names of the fields the payload held, go only
-    to a handler that declares them.
+    and a command that names a connection attributes them to it too. What
+    the runner hands beside the command goes only to a handler that declares
+    it (``CapabilitySpec.takes``).
     """
 
     principal = consent(consented).principal
-    arguments = _target_keyword(spec, target)
-    # A handler that writes a declaration takes the consent, and is handed no
-    # principal beside it.
-    if takes_consent(spec.handler):
-        arguments[CONSENT_KEYWORD] = consented
-    else:
-        arguments["principal"] = principal
-    if takes_stale_write_token(spec.handler):
-        arguments[STALE_WRITE_KEYWORD] = expected_updated_at
-    if takes_sent_fields(spec.handler):
-        arguments[SENT_KEYWORD] = sent
+    given = {
+        "principal": principal,
+        CONSENT_KEYWORD: consented,
+        STALE_WRITE_KEYWORD: expected_updated_at,
+        SENT_KEYWORD: sent,
+    }
+    arguments = _target_keyword(spec, target) | {keyword: given[keyword] for keyword in spec.takes}
     with (
         bindings.audit_operation(operation=spec.name, principal=principal),
         audit_connection(getattr(command, "connection_ref", "") or ""),

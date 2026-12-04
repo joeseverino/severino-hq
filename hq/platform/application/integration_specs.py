@@ -168,28 +168,23 @@ SENT_KEYWORD = "sent"
 CONSENT_KEYWORD = "consented"
 
 
-def takes_consent(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``consented`` by name: it writes a
-    declaration, which only a consented act may."""
-
-    return _declares(handler, CONSENT_KEYWORD)
-
-
-def takes_stale_write_token(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``expected_updated_at`` by name.
-
-    Only a handler that checks for a stale write declares it; every other
-    handler is called without it.
-    """
-
-    return _declares(handler, STALE_WRITE_KEYWORD)
+# What the runner hands a handler beside its command, each only to one that
+# names it: the principal it acts for, or, for one that writes a declaration,
+# the consent in its place; the stale-write token, for one that checks for a
+# stale write; the fields sent, for one that writes only those.
+RUNNER_KEYWORDS = ("principal", CONSENT_KEYWORD, STALE_WRITE_KEYWORD, SENT_KEYWORD)
 
 
-def takes_sent_fields(handler: Callable[..., Any]) -> bool:
-    """Whether a capability handler declares ``sent`` by name: it writes only
-    the fields its caller sent to a record that exists."""
+def declared(function: Callable[..., Any], keywords: Iterable[str]) -> frozenset[str]:
+    """Which of ``keywords`` ``function`` takes by name."""
 
-    return _declares(handler, SENT_KEYWORD)
+    parameters = inspect.signature(function, annotation_format=Format.STRING).parameters
+    return frozenset(
+        keyword
+        for keyword in keywords
+        if (parameter := parameters.get(keyword)) is not None
+        and parameter.kind in (inspect.Parameter.KEYWORD_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,14 +224,6 @@ def kept_by(spec: CapabilitySpec) -> Kept | None:
 
 
 @cache
-def _declares(handler: Callable[..., Any], keyword: str) -> bool:
-    parameter = inspect.signature(handler, annotation_format=Format.STRING).parameters.get(keyword)
-    return parameter is not None and parameter.kind in (
-        inspect.Parameter.KEYWORD_ONLY,
-        inspect.Parameter.POSITIONAL_OR_KEYWORD,
-    )
-
-
 def capability_schema(spec: CapabilitySpec) -> dict[str, Any]:
     """The input a capability accepts: its command's schema and the retry key.
 
@@ -354,6 +341,9 @@ class CapabilitySpec(Requires):
     # is drawn, so what it lists (a run that just ended) is current, and
     # given its reader, so it lists only what they may read.
     about: Callable[[Principal], CommandAbout] | None = None
+    # Which of ``RUNNER_KEYWORDS`` its handler takes, read once from its
+    # signature; one that takes the consent is handed no principal beside it.
+    takes: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "effect", Effect(self.effect))
@@ -372,6 +362,8 @@ class CapabilitySpec(Requires):
                 f"Capability {self.name!r} command {command.__name__} declares {IDEMPOTENCY_FIELD}; "
                 "the capability runner keeps the retry key, so leave it out."
             )
+        takes = declared(self.handler, RUNNER_KEYWORDS)
+        object.__setattr__(self, "takes", takes - {"principal"} if CONSENT_KEYWORD in takes else takes)
 
     @property
     def title(self) -> str:

@@ -148,11 +148,10 @@ def _told(arrived: InboundArrival) -> dict[str, Any]:
     return {"about": arrived["about"], "said_at": said_at, "fact": arrived["fact"]}
 
 
-def prune_events(_progress: Any = None, *, subject: str = "", principal: Any = None) -> dict[str, Any]:
+def prune_events(_progress: Any = None) -> dict[str, Any]:
     """Delete the events past the routine window: each did its work as it
     arrived, and the readings it asked for hold what changed."""
 
-    del subject, principal
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
     deleted, _ = InboundEvent.objects.filter(applied_at__lt=timezone.now() - timedelta(days=days)).delete()
     return {"deleted": deleted, "days": days}

@@ -59,7 +59,7 @@ from .projection import read_once
 from .read_requests import connection_providers, forced_kinds
 from .record_errors import Sentence, worded
 from .refusal_codes import Code
-from .security import Capability, Principal
+from .security import Capability
 from .tone import Tone, Toned
 lazy from . import outbound_work, release_snapshots
 lazy from .automation_runs import READ_PROFILE, claimant
@@ -760,14 +760,9 @@ class ControllerSweepRequested(AskedAnswer):
     ]
 
 
-def request_controller_sweep(
-    command: ControllerSweepCommand,
-    *,
-    principal: Principal,
-) -> ControllerSweepRequested:
+def request_controller_sweep(command: ControllerSweepCommand) -> ControllerSweepRequested:
     """Wake the pull-based controller; with subjects, have it read those now."""
 
-    del principal
     refs, kinds = _read_subject(command)
     every, bare = command.every_connection, not (refs or kinds or command.every_connection)
     # Noted before policy is read, so the active cadence (not the twelve-hour

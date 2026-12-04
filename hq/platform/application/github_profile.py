@@ -26,7 +26,7 @@ from .integration_specs import CapabilitySpec
 from .linked_accounts import GITHUB
 from .quoted import Quoted
 from .record_errors import RecordNotFound
-from .security import Capability, Principal
+from .security import Capability
 lazy from .cadence import CONTROLLER_REFRESH, ask
 lazy from .capabilities import command_spec
 lazy from .facts import loaded, stored_snapshot
@@ -141,7 +141,7 @@ class ProfileReadRequested(AskedAnswer):
     login: Annotated[str, Describe("The GitHub account to read, by its login.")]
 
 
-def request_read(command: ProfileReadCommand, *, principal: Principal) -> ProfileReadRequested:
+def request_read(command: ProfileReadCommand) -> ProfileReadRequested:
     """Ask the controller to read a profile now: the ``github.profile.read``
     capability, answering when it was asked.
 
@@ -150,7 +150,6 @@ def request_read(command: ProfileReadCommand, *, principal: Principal) -> Profil
     controller is gated as Refresh is.
     """
 
-    del principal
     if command.login not in accounts():
         raise RecordNotFound("No sign-in names that GitHub account.")
     at = ask(reads=(KIND,), activity=True)

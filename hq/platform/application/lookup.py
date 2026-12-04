@@ -228,12 +228,10 @@ class NameLookedUp(TypedDict):
 def look_up_name(
     command: NameCommand,
     *,
-    principal: Principal,
     resolver: Callable[..., dict] | None = None,
 ) -> NameLookedUp:
     """What a resolver outside this network returns for a name."""
 
-    del principal
     wanted = normalized_hostname(command.name)
     # The gateways are injected defaults, so no test here opens a socket.
     # Resolve at execution time so scoped replacements also cover registry calls.
@@ -357,7 +355,6 @@ class AddressLookedUp(TypedDict):
 def look_up_address(
     command: AddressCommand,
     *,
-    principal: Principal,
     resolver: Callable[..., dict] | None = None,
     allocations: Callable[..., dict] | None = None,
 ) -> AddressLookedUp:
@@ -368,7 +365,6 @@ def look_up_address(
     are reported rather than reconciled.
     """
 
-    del principal
     # A non-routable address is answered locally rather than asked about: the
     # resolver would find nothing and return a body that looks like an answer,
     # having been told an address from inside the estate to get there.

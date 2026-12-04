@@ -200,7 +200,7 @@ class DoorbellTests(TestCase):
         swept(age_seconds=600)
 
         with self.captureOnCommitCallbacks(execute=True):
-            result = request_controller_sweep(ControllerSweepCommand(), principal=cli_principal())
+            result = request_controller_sweep(ControllerSweepCommand())
 
         self.assertTrue(result["due"])
         self.assertTrue((self.directory / "doorbell").exists())

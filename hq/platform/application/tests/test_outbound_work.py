@@ -330,7 +330,7 @@ class DeclarationTests(SimpleTestCase):
             {"label": "x" * 61},
             {"effect": "read"},
             {"refuse": "never"},
-            {"run": lambda progress: {}},
+            {"run": lambda progress, *, other: {}},
             {"every": timedelta(0)},
             {"every": timedelta(hours=-1)},
             {"every": 3600},

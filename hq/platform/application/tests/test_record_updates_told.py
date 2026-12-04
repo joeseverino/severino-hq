@@ -9,7 +9,7 @@ from django.test import SimpleTestCase
 
 from ..capabilities import capability_registry
 from ..domains import host_records
-from ..integration_specs import CapabilitySpec, capability_schema, command_schema, kept_by, takes_sent_fields
+from ..integration_specs import SENT_KEYWORD, CapabilitySpec, capability_schema, command_schema, kept_by
 from ..records.commands import KEPT
 
 
@@ -67,7 +67,7 @@ class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):
         self.assertIn("calendar.entry.update", {spec.name for spec in specs})
         for spec in specs:
             with self.subTest(spec.name):
-                self.assertTrue(takes_sent_fields(spec.handler), f"{spec.name} would reset what it was not sent")
+                self.assertTrue(SENT_KEYWORD in spec.takes, f"{spec.name} would reset what it was not sent")
 
     def test_every_targeted_write_told_what_was_sent_says_what_it_keeps_and_no_other(self):
         for spec in capability_registry():
@@ -76,7 +76,7 @@ class EveryUpdateIsToldWhatWasSentTests(SimpleTestCase):
             with self.subTest(spec.name):
                 self.assertEqual(
                     kept_by(spec) is not None,
-                    takes_sent_fields(spec.handler),
+                    SENT_KEYWORD in spec.takes,
                     f"{spec.name} needs a field it could keep, or writes back what it was not sent",
                 )
 

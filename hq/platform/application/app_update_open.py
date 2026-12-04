@@ -23,7 +23,7 @@ from .app_update_approval import App, Holder
 from .contracts import Effect
 from .integration_specs import CapabilitySpec
 from .record_errors import RecordNotFound
-from .security import Capability, Principal
+from .security import Capability
 lazy from .app_updates import UpdateKind, app_branch, of_app, update_state
 lazy from .asks import DONE, FAILED, RUNNING, Asked, AskedAnswer, Standing
 lazy from .cadence import controller_standing
@@ -53,11 +53,10 @@ def open_target(repository: str, app: str) -> dict[str, str]:
 
 
 @transaction.atomic
-def open_update(command: OpenUpdateCommand, *, principal: Principal) -> AskedAnswer | RefusalEnvelope:
+def open_update(command: OpenUpdateCommand) -> AskedAnswer | RefusalEnvelope:
     """Ask a run of the app's repository that opens the branch Renovate
     holds it under, or that sees its newer release where it holds none."""
 
-    del principal
     states = [update_state(item) for item in of_app(command.repository, command.app)]
     kinds = {state.kind for state in states}
     # Asked again while it is under way, or once Renovate opened it, it is

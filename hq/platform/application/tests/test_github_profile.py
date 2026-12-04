@@ -136,7 +136,7 @@ class PlanTests(TestCase):
     def test_asking_makes_it_due_whatever_its_age(self):
         hold()
 
-        asked = github_profile.request_read(github_profile.ProfileReadCommand("example-user"), principal=operator())
+        asked = github_profile.request_read(github_profile.ProfileReadCommand("example-user"))
 
         self.assertTrue(github_profile.plan()["due"])
         self.assertIsNotNone(asked_at(github_profile.KIND))

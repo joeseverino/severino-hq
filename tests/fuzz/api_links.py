@@ -33,7 +33,6 @@ from hq.platform.application.integration_specs import (
     IDEMPOTENCY_HEADER,
     PAGE_FIELD,
     STALE_WRITE_KEYWORD,
-    takes_stale_write_token,
 )
 from hq.platform.application.projection import MAX_PAGE_SIZE
 from hq.platform.application.run_reads import RUNS
@@ -168,7 +167,7 @@ def _writes() -> dict[str, tuple[str, ...]]:
     return {
         spec.name: tuple(spec.required_capabilities)
         for spec in capability_registry()
-        if spec.subject_resource in LOCAL_RECORDS and takes_stale_write_token(spec.handler)
+        if spec.subject_resource in LOCAL_RECORDS and STALE_WRITE_KEYWORD in spec.takes
     }
 
 

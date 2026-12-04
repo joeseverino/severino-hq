@@ -282,14 +282,12 @@ def update_receipt(
 def replace_receipt(
     command: ReceiptUploadCommand,
     *,
-    principal: Principal,
     current_id: int,
     expected_updated_at: str | None = None,
     sent: frozenset[str] | None = None,
 ) -> ReceiptUploaded:
     """The ``receipt.replace`` capability, which authorizes it."""
 
-    del principal
     upload, sha256 = _received(command.file)
     receipt = _save(command, current_id=current_id, expected_updated_at=expected_updated_at, sent=sent, upload=upload)
     return {
@@ -302,10 +300,9 @@ def replace_receipt(
 
 
 @transaction.atomic
-def upload_receipt(command: ReceiptUploadCommand, *, principal: Principal) -> ReceiptUploaded:
+def upload_receipt(command: ReceiptUploadCommand) -> ReceiptUploaded:
     """The ``receipt.upload`` capability, which authorizes it."""
 
-    del principal
     upload, sha256 = _received(command.file)
     expense, asset = _relations(command)
     receipt = Receipt(

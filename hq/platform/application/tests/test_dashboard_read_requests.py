@@ -29,7 +29,7 @@ class DashboardAskTests(TestCase):
     def ask(self) -> list[AuditLog]:
         principal = cli_principal()
         with audit_operation(operation="dashboard.panels.refresh", principal=principal):
-            request_dashboard_refresh(DashboardRefreshCommand(), principal=principal)
+            request_dashboard_refresh(DashboardRefreshCommand())
         return list(AuditLog.objects.filter(metadata__operation="dashboard.panels.refresh"))
 
     def test_it_is_filed_as_a_read_request_naming_each_panel(self):

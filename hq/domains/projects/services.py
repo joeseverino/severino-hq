@@ -387,7 +387,6 @@ class DependencyUpdatesCommand:
 def set_dependency_updates(
     command: DependencyUpdatesCommand,
     *,
-    principal: Principal,
     current_slug: str,
     expected_updated_at: str | None = None,
 ) -> DependencyUpdatesSet | RefusalEnvelope:
@@ -398,7 +397,6 @@ def set_dependency_updates(
     that acts on it reads it later.
     """
 
-    del principal
     project = held(Project, _PROJECT, {"slug": current_slug}, expected_updated_at)
     refused = _updates_refusal(project, enabling=command.dependency_updates)
     if refused:

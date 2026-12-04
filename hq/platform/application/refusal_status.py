@@ -24,7 +24,7 @@ from .refusal_codes import Code, Door
 from .security import AuthorizationError, InsufficientScope, Principal
 lazy from .approvals import RefusedHold
 lazy from .denials import record_denial
-lazy from .integration_specs import CapabilitySpec, takes_stale_write_token
+lazy from .integration_specs import STALE_WRITE_KEYWORD, CapabilitySpec
 lazy from .refusal_pointers import RefusalPointers
 lazy from .resources import InvalidResourceInput, ResourceError
 
@@ -52,7 +52,7 @@ def capability_doors(spec: CapabilitySpec | None) -> tuple[Door, ...]:
         )
     return call_doors(
         targeted=bool(spec.target_kind),
-        stale_write=takes_stale_write_token(spec.handler),
+        stale_write=STALE_WRITE_KEYWORD in spec.takes,
         changes=spec.effect.changes,
     )
 

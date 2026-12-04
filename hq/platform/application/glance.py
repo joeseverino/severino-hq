@@ -35,7 +35,7 @@ from .labels import dotted, human_bytes
 from .machines import machines_once
 from .moments import Span, clock
 from .record_errors import PolicyError, RecordNotFound
-from .security import Capability, Principal
+from .security import Capability
 from .tone import Phrase, Severity, Tone
 from .ui import counted, measured
 lazy from .entity_links import record_name
@@ -247,10 +247,7 @@ class DashboardMachineSet(TypedDict):
 
 
 @transaction.atomic
-def select_dashboard_machine(
-    command: DashboardMachineCommand, *, principal: Principal, current_key: str
-) -> DashboardMachineSet:
-    del principal
+def select_dashboard_machine(command: DashboardMachineCommand, *, current_key: str) -> DashboardMachineSet:
     resource = ManagedResource.objects.filter(key=current_key, kind="machine").first()
     if resource is None:
         raise RecordNotFound("HQ has no machine by that key.")
@@ -333,8 +330,7 @@ class DashboardSettingsSaved(TypedDict):
 
 
 @transaction.atomic
-def save_dashboard_settings(command: DashboardSettingsCommand, *, principal: Principal) -> DashboardSettingsSaved:
-    del principal
+def save_dashboard_settings(command: DashboardSettingsCommand) -> DashboardSettingsSaved:
     configuration = DashboardConfiguration.objects.select_for_update().filter(pk=1).first() or DashboardConfiguration()
     configuration.weather_point = _as_point(command.weather_point)
     configuration.weather_label = command.weather_label.strip() or "Weather"

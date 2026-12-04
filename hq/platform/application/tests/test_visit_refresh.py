@@ -14,7 +14,6 @@ from .. import visit_refresh
 from ..asks import Standing
 from ..cadence_testing import controller_arrived, controller_never_arrived
 from ..record_errors import RecordNotFound
-from ..security import Principal, cli_principal
 from ..visit_refresh import Reads, VisitRefreshCommand, request_visit_refresh
 
 SWEEPS = override_settings(
@@ -60,8 +59,8 @@ class VisitRefreshTests(TestCase):
         # A controller that arrived a moment ago.
         controller_arrived()
 
-    def ask(self, name: str = "known", principal: Principal | None = None):
-        return request_visit_refresh(VisitRefreshCommand("example", name), principal=principal or cli_principal())
+    def ask(self, name: str = "known"):
+        return request_visit_refresh(VisitRefreshCommand("example", name))
 
     def test_a_page_hq_does_not_have_asks_for_nothing(self):
         store(FAST, age=OLD)
@@ -69,7 +68,7 @@ class VisitRefreshTests(TestCase):
         with page(FAST):
             for subject, name in (("example", "unknown"), ("no-such-subject", "known")):
                 with self.subTest(subject=subject), self.assertRaises(RecordNotFound):
-                    request_visit_refresh(VisitRefreshCommand(subject, name), principal=cli_principal())
+                    request_visit_refresh(VisitRefreshCommand(subject, name))
         self.assertEqual(asked(), set())
 
     def test_with_no_controller_arriving_nothing_is_asked_or_promised(self):

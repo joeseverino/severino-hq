@@ -30,7 +30,6 @@ from hq.platform.application.integration_specs import (
     STALE_WRITE_KEYWORD,
     CapabilitySpec,
     answer_type,
-    takes_stale_write_token,
     typed_keys,
 )
 from hq.platform.application.json_schemas import LOCAL, sent_schema
@@ -329,7 +328,7 @@ class _Builder:
             if capability.subject_resource != resource or not capability.target_kind:
                 continue
             body = {"target": f"{{$response.body#{at}/{identifier}}}"}
-            if takes_stale_write_token(capability.handler) and UPDATED_AT in carried:
+            if STALE_WRITE_KEYWORD in capability.takes and UPDATED_AT in carried:
                 body[STALE_WRITE_KEYWORD] = f"{{$response.body#{at}/{UPDATED_AT}}}"
             link = _link(_capability_id(capability.name), {}, body)
             if capability.target_query:

@@ -724,11 +724,12 @@ What running a command does is a `hq_sdk.capabilities.Effect` member
 spec given the value's string holds the member, and a value no member has is
 refused where the spec is written.
 
-A handler is called as `handler(command, *, principal, <target keyword>)`,
-the keyword being the one its `target_kind` binds (`current_slug`,
-`current_id`, ...). A handler that checks for a stale write also declares
-`expected_updated_at` and receives the caller's token; any other handler
-leaves it out and is never handed it.
+A handler is called as `handler(command, *, <target keyword>)`, the keyword
+being the one its `target_kind` binds (`current_slug`, `current_id`, ...). It
+is handed `principal` only where it declares it, and a handler that checks for
+a stale write declares `expected_updated_at` to receive the caller's token. An
+outbound work's `run` likewise receives `subject` and `principal` only where
+it names them.
 
 A handler refuses with one of the host's error codes, the ones the API
 reference lists on each operation (`Code` in

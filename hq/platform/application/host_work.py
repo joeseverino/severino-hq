@@ -39,11 +39,10 @@ lazy from .inbound import prune_events
 lazy from .public_registry import refresh
 
 
-def prune_audit(_progress: Any = None, *, subject: str = "", principal: Any = None) -> dict[str, Any]:
+def prune_audit(_progress: Any = None) -> dict[str, Any]:
     """Delete routine audit events, and the procedure proposals nothing
     still needs, past the one routine window, on the record."""
 
-    del subject, principal
     days = int(settings.SEVERINO_AUDIT_ROUTINE_DAYS)
     deleted = prune_routine(days=days)
     if deleted:
@@ -61,10 +60,9 @@ def prune_audit(_progress: Any = None, *, subject: str = "", principal: Any = No
     return {"deleted": deleted, "days": days, "proposals": proposals}
 
 
-def _clear_sessions(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+def _clear_sessions(_progress: Any) -> dict[str, Any]:
     """A session row outlives its expiry until something deletes it."""
 
-    del subject, principal
     before = Session.objects.count()
     call_command("clearsessions")
     return {"deleted": before - Session.objects.count()}
@@ -74,11 +72,10 @@ def _clear_sessions(_progress: Any, *, subject: str, principal: Any) -> dict[str
 NO_CONTENT_INDEX = "No content index set."
 
 
-def _content_index(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
+def _content_index(progress: Any) -> dict[str, Any]:
     """The site's content index, synced: a host that names none has no
     content source, which is no failure (settings.CONTENT_INDEX_URL)."""
 
-    del subject, principal
     if not settings.CONTENT_INDEX_URL:
         progress(NO_CONTENT_INDEX)
         return {}
@@ -88,13 +85,11 @@ def _content_index(progress: Any, *, subject: str, principal: Any) -> dict[str, 
         raise Failed(str(exc)) from exc
 
 
-def _public_registry(_progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject
+def _public_registry(_progress: Any, *, principal: Any) -> dict[str, Any]:
     return refresh(principal=principal)
 
 
-def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject
+def _logins(progress: Any, *, principal: Any) -> dict[str, Any]:
     return automation_logins.ask_logins(principal, asked_in=progress.job_id)
 
 
@@ -102,8 +97,7 @@ def _logins(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
 REPROJECT = "search.reproject"
 
 
-def _reproject(progress: Any, *, subject: str, principal: Any) -> dict[str, Any]:
-    del subject, principal
+def _reproject(progress: Any) -> dict[str, Any]:
     return reproject(progress)
 
 

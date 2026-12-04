@@ -30,7 +30,6 @@ from .freshness import PAGE_VISIT, freshness
 from .pages import PageVisit
 from .read_requests import forced_reads
 from .record_errors import RecordNotFound
-from .security import Principal
 lazy from . import machines
 lazy from .connections.credential_sight import fed_kinds
 lazy from .connections.security import ingress_kinds
@@ -222,7 +221,7 @@ class VisitRefreshCommand:
     name: Annotated[str, Field(max_length=HOSTNAME_LENGTH), Describe("Which one.")]
 
 
-def request_visit_refresh(command: VisitRefreshCommand, *, principal: Principal) -> VisitRefreshed:
+def request_visit_refresh(command: VisitRefreshCommand) -> VisitRefreshed:
     """Ask for the readings behind one page that are due.
 
     Asks for nothing, and promises nothing, while no controller is arriving to
@@ -230,7 +229,6 @@ def request_visit_refresh(command: VisitRefreshCommand, *, principal: Principal)
     that has long been closed.
     """
 
-    del principal
     reads = reads_of(command.subject, command.name)
     if reads is None:
         raise RecordNotFound("HQ has no such page.")

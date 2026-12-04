@@ -24,7 +24,9 @@ class CapabilityCommandFormTests(SimpleTestCase):
             trace: Annotated[str, ForAgents()]
 
         def spec(command):
-            return CapabilitySpec("example.check.run", "Check it.", "remote_write", "example.write", command, dict)
+            return CapabilitySpec(
+                "example.check.run", "Check it.", "remote_write", "example.write", command, lambda command: {}
+            )
 
         self.assertEqual(set(command_form_class(spec(ExampleCommand)).payload_names), {"note"})
         with self.assertRaises(ValueError):
