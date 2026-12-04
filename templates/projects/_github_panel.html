@@ -39,7 +39,7 @@ reading; nothing here calls GitHub.
   {% endfacts %}
   {% with rules=repo.rules environment=repo.production_environment %}
   {% facts %}
-    {% fact "Dependency updates" %}<div id="updates-state" data-updates-state>{% if project.dependency_updates %}On{% with pulls=repo.update_pulls|length %}, {% if pulls %}<a href="#updates">{{ pulls|counted:"open update,open updates" }}</a>{% else %}none open{% endif %}{% endwith %}{% else %}Off{% endif %}
+    {% fact "Dependency updates" %}<div id="updates-state" class="prose" data-updates-state>{% if project.dependency_updates %}On{% with pulls=repo.update_pulls|length %}, {% if pulls %}<a href="#updates">{{ pulls|counted:"open update,open updates" }}</a>{% else %}none open{% endif %}{% endwith %}{% else %}Off{% endif %}
       {% include "projects/_updates_run.html" with run=updates_run asked=run_asked %}
     </div>{% endfact %}
     {% if posture.measured %}
