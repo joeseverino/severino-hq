@@ -129,7 +129,7 @@ def _offers(context: Any, actions: list[dict[str, Any]], lead: Mapping[str, Any]
     if pressed := tuple(remedies(context, actions)):
         return pressed
     first = next((each["label"] for each in (*lead["actions"], *lead["steps"])), "")
-    return (PageAction(first, f"#{row}", primary=True),) if first else ()
+    return (PageAction.to_row(first, row),) if first else ()
 
 
 def _id(item: Mapping[str, Any], where: Where) -> str:

@@ -1600,7 +1600,8 @@ as every table does. It reads, in order:
   column: most rows have none. Since when (`Insight(since=...)`) is said in the origin panel, never
   on the row;
 - buttons: the owner's actions, and the first step that can be taken now when the owner offered
-  none. At most one is primary. Where the reader sorts their own queue, Dismiss or Restore is the
+  none, a link that opens the row (`PageAction.to_row`) and leaves while it is open, where the
+  step itself shows. At most one is primary. Where the reader sorts their own queue, Dismiss or Restore is the
   last of them (`row_actions put_away=`).
 
 **A queue refreshes from its top.** No row reads its own subject again. The card that holds a queue

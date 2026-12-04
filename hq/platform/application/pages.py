@@ -102,6 +102,15 @@ class PageAction:
     # A lone press that asks the controller for an operation, drawn as the
     # ask that says how that operation stands (``_followed``).
     asked: Ask | None = dataclasses.field(default=None, init=False, hash=False, compare=False)
+    # A link to a table row of its page, set only by ``to_row``: its own row
+    # hides it while open, where what it leads to already shows (tables.css).
+    opens_row: bool = dataclasses.field(default=False, init=False)
+
+    @classmethod
+    def to_row(cls, label: str, row: str) -> PageAction:
+        """The primary link that lands on the row ``row`` of this page, open (tables.js)."""
+
+        return cls._built(label=label, url=f"#{row}", primary=True, opens_row=True)
 
     @classmethod
     def command(
@@ -221,7 +230,7 @@ class PageAction:
 
     @classmethod
     def _built(cls, **values: Any) -> PageAction:
-        """One with the fields only ``command`` and ``of`` set, past the link's rule."""
+        """One with the fields only its constructors set, past the link's rule."""
 
         if unknown := values.keys() - {each.name for each in dataclasses.fields(cls)}:
             raise TypeError(f"PageAction has no field {', '.join(sorted(unknown))}")

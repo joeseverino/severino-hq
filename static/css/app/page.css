@@ -250,7 +250,7 @@ a:is(:hover, :focus-visible) > .muted { color: inherit; }
 .btn.danger { background: var(--danger); color: var(--accent-ink); border-color: var(--danger); }
 /* A quiet control: words only until hovered. */
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); --control-lift: none; }
-/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would. */ .btn.ghost.compact:is([data-kind="control"] > :first-child, [data-kind="control"] > :first-child > *) { margin-inline-start: calc(-1 * var(--space-4) - 1px); }
+/* A quiet compact button opening a row's controls stands its pad and border out, so its words start where a bordered button's edge would: the first shown, past a link to its open row (tables.css). */ .btn.ghost.compact:is([data-kind="control"] > :nth-child(1 of :not(.is-expanded [data-opens-row])), [data-kind="control"] > :nth-child(1 of :not(.is-expanded [data-opens-row])) > *) { margin-inline-start: calc(-1 * var(--space-4) - 1px); }
 @media (hover: hover) { .btn.ghost:hover { color: var(--ink); background: var(--bg-tint); border-color: transparent; } }
 /* A destructive action that should not be the loudest thing in its row: the
    same surface and lift as its neighbors, in red. */
