@@ -12,6 +12,7 @@ and their image, and the move is judged by the one judge every upgrade uses
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst
@@ -420,7 +421,7 @@ class Approval:
     in_way: HeldWords | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class UpdateState:
     """Where one container's update stands, and the one thing to do about it,
     as its finding, the queue and its page all say it (``update_state``)."""
@@ -492,9 +493,9 @@ class UpdateState:
         managed = self.managed
         return managed is not None and _behind(item, repositories()[managed.repository], managed.app) is not None
 
-    @property
+    @cached_property
     def flow(self) -> Sequence:
-        """Its way to running, step by step (``app_update_flow.UPDATE``)."""
+        """Its way to running, step by step (``app_update_flow.UPDATE``), read once."""
 
         return UPDATE.of(self)
 

@@ -37,7 +37,7 @@ lazy from .findings.steps import Does
 lazy from .infrastructure import enabled_resources
 lazy from .moments import Span, when, when_at
 lazy from .plugins import plugin_sequences
-lazy from .projection import read_once
+lazy from .projection import projection_scope, read_once
 lazy from .routes import reverse
 lazy from .url_query import with_query
 lazy from .work_runs import run_url
@@ -55,6 +55,8 @@ SEQUENCE: Final = "sequence"
 PERSON: Final = "person"
 # What a step says once it has stood under way past its ``stalls_after``.
 STALLED: Final = "Stalled"
+# What a step says while it waits, unless its declaration words its wait.
+WAITS: Final = Phrase("Waiting", Tone.NEUTRAL)
 # The states a step stands at while it is not done, and those it may stall in.
 _OPEN = (IDLE, QUEUED, RUNNING, FAILED)
 _UNDER_WAY = (IDLE, QUEUED, RUNNING)
@@ -365,7 +367,7 @@ class StepSpec[Subject]:
     reads: Callable[[Subject], Read | None]
     by: str
     # What it says while it waits on the steps before it, read idle with no word.
-    waiting: str = Phrase("Waiting", Tone.NEUTRAL)
+    waiting: str = WAITS
     # The press that takes it, so it is the person's only while the subject
     # offers that press (``SequenceSpec.press``); "" for a step no press takes.
     takes: str = ""
@@ -375,6 +377,9 @@ class StepSpec[Subject]:
     # The finding that speaks of a subject standing at it; None for the
     # workflow's, which speaks only once it failed.
     finds: Found | None = None
+    # Whether the subject's way passes through it, where only some subjects'
+    # do (the kinds it applies to); None for every subject's.
+    applies: Callable[[Subject], bool] | None = None
 
     def __post_init__(self) -> None:
         if not _admitted(self.by):
@@ -383,7 +388,7 @@ class StepSpec[Subject]:
     def of(self, subject: Subject, press: str = "") -> Step | None:
         """Its step for ``subject``, whose one press is ``press``."""
 
-        if (read := self.reads(subject)) is None:
+        if (self.applies is not None and not self.applies(subject)) or (read := self.reads(subject)) is None:
             return None
         standing, until = (
             read.standing,
@@ -490,8 +495,11 @@ class SequenceSpec[Subject]:
             raise ValueError(f"The steps {bare} of {self.name} say nothing should they fail: declare its finds.")
 
     def of(self, subject: Subject) -> Sequence:
-        press = self.press(subject)
-        steps = tuple(step for step in (step.of(subject, press) for step in self.steps) if step is not None)
+        """The way of ``subject``, its steps' readers sharing every read (``projection_scope``)."""
+
+        with projection_scope():
+            press = self.press(subject)
+            steps = tuple(step for step in (step.of(subject, press) for step in self.steps) if step is not None)
         live = any(step.live for step in steps)
         return Sequence(self.about(subject), steps, self.follows if live else "")
 
@@ -611,12 +619,11 @@ class SequenceSpec[Subject]:
     def _declared(self, step: Step) -> StepSpec[Subject]:
         return next(each for each in self.steps if each.title == step.title)
 
-    def lines(self, subject: Subject) -> Lines | None:
-        """What the way of ``subject`` says where a finding speaks of it: by
-        the step it stands at, else its last once HQ moved it through every
-        step; None for a way with no step, or one done that nothing moved."""
+    def lines(self, sequence: Sequence) -> Lines | None:
+        """What a subject's way, ``sequence``, says where a finding speaks of
+        it: by the step it stands at, else its last once HQ moved it through
+        every step; None for a way with no step, or one done that nothing moved."""
 
-        sequence = self.of(subject)
         step = sequence.at or (sequence.steps[-1] if sequence.at_work else None)
         if step is None:
             return None
@@ -628,7 +635,7 @@ class SequenceSpec[Subject]:
         """What the way of ``subject`` says while it stands at a step whose
         finding it raises itself (``Finds``); None while it raises none."""
 
-        lines = self.lines(subject)
+        lines = self.lines(self.of(subject))
         if lines is None or lines.sequence.at is None or not isinstance(finds := lines.finds, Finds):
             return None
         return None if lines.step.until is not None and not finds.waiting else lines

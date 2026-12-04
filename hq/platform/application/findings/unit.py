@@ -510,7 +510,7 @@ def _stall(way: UnitWay) -> str:
     (``unit_flow``): the step it stands failed at, or "". A unit that failed
     says nothing here, since its failure is ``unit-failed``'s."""
 
-    lines = UNIT_WAY.lines(way)
+    lines = UNIT_WAY.lines(UNIT_WAY.of(way))
     return lines.explanation if lines is not None and lines.failed and lines.finds == STALLED_RULE else ""
 
 

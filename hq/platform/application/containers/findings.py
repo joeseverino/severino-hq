@@ -126,7 +126,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
         )
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
-    lines = WAY.lines(state)
+    lines = WAY.lines(state.flow)
     under_way = upgrade.pop("under_way", None) or (lines.under_way if lines is not None else None)
     asked = lines is not None and (state.flow.at_work or lines.failed)
     explanation = _way_said(state) if asked and not under_way else state.words
@@ -280,14 +280,14 @@ def _clears(state: UpdateState) -> str:
 def _way(state: UpdateState) -> tuple[Fact, ...]:
     """Where what HQ was asked stands, as its way says it among a finding's facts."""
 
-    lines = WAY.lines(state)
+    lines = WAY.lines(state.flow)
     return (*lines.stopped, *lines.facts) if lines is not None else ()
 
 
 def _way_said(state: UpdateState) -> str:
     """Where what HQ was asked stands, as its way says it in a sentence."""
 
-    lines = WAY.lines(state)
+    lines = WAY.lines(state.flow)
     return " ".join(part for part in (ended(lines.claim), lines.explanation) if part) if lines is not None else ""
 
 

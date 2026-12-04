@@ -6,8 +6,10 @@ it. Each step is read from the one record that holds it: the repository's
 reading for the first two, and for the rest the operation each press queued,
 filed under the update's identity."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from django.utils.text import capfirst
 
@@ -27,7 +29,7 @@ from .moments import when
 from .projection import read_once
 from .quoted import Quoted
 from .routes import reverse
-from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
+from .sequences import PERSON, WAITS, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
 lazy from .action_links import READ_NOW_CAPABILITY
@@ -35,7 +37,10 @@ lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
-lazy from .work_runs import run_row, standing_of
+lazy from .work_runs import run_rows, seen_as_runs, standing_of
+
+if TYPE_CHECKING:
+    from .work_runs import WorkRun
 
 # A step waiting on the steps before it, said in the words its declaration gives.
 WAITING = Read(Standing(IDLE))
@@ -49,23 +54,39 @@ def _login_refused(state: UpdateState) -> Read:
     return Read(Standing(FAILED, state.approval.held, word="Login refused"), yours=True)
 
 
-# The kinds of update HQ moves through its steps; the rest a person moves by hand.
-_MOVED = (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED)
+# The kinds of update HQ moves through its steps; the rest a person moves by
+# hand. One merged already has its pull request's steps behind it.
+_MOVED = frozenset({UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED})
+_OPENING = _MOVED - {UpdateKind.MERGED}
+
+
+def _moved(state: UpdateState) -> bool:
+    return state.kind in _MOVED
+
+
+def _opening(state: UpdateState) -> bool:
+    return state.kind in _OPENING
 
 
 @dataclass(frozen=True, slots=True)
 class _Asked:
     """The operations of an update (``update_id``): while its pull request is
     open, the newest preview at its head and the merge and apply since; once
-    merged, the newest apply, kept however it ended until a newer one."""
+    merged, the newest apply, kept however it ended until a newer one. Each
+    is read once as the row every list of work draws (``run``)."""
 
     preview: OperationRequest | None = None
     merge: OperationRequest | None = None
     apply: OperationRequest | None = None
+    rows: Mapping[str, WorkRun] = field(default_factory=dict)
+
+    def run(self, operation: OperationRequest) -> WorkRun:
+        return self.rows[str(operation.pk)]
 
 
 def _asked(state: UpdateState) -> _Asked:
-    if not state.identity or state.kind not in _MOVED:
+    # Only an update HQ moves has an identity its operations are filed under.
+    if not state.identity:
         return _Asked()
     head = state.update.head if state.update else ""
     return read_once(f"app_update_flow.{state.identity}@{head}", lambda: _of(state.identity, head))
@@ -75,7 +96,7 @@ def _of(identity: str, head: str) -> _Asked:
     asked = UPDATE.filed().get(identity, ())
     applies = (each for each in asked if each.action == "run" and CHECK not in (each.input or {}))
     if not head:
-        return _Asked(apply=next(applies, None))
+        return _read(apply=next(applies, None))
     preview = next(
         (
             each
@@ -90,14 +111,24 @@ def _of(identity: str, head: str) -> _Asked:
         return _Asked()
     merge = next((each for each in asked if each.action == "merge" and each.created_at >= preview.created_at), None)
     apply = next((each for each in applies if each.created_at >= preview.created_at), None)
-    return _Asked(preview, merge, apply if merge is not None else None)
+    return _read(preview, merge, apply if merge is not None else None)
 
 
-def _ran(operation: OperationRequest, *, ended: str = "") -> Standing:
+def _read(
+    preview: OperationRequest | None = None,
+    merge: OperationRequest | None = None,
+    apply: OperationRequest | None = None,
+) -> _Asked:
+    found = [each.pk for each in (preview, merge, apply) if each is not None]
+    operations = OperationRequest.objects.filter(pk__in=found).select_related("resource")
+    rows = run_rows(seen_as_runs(operations)) if found else []
+    return _Asked(preview, merge, apply, {row.id: row for row in rows})
+
+
+def _ran(run: WorkRun, *, ended: str = "") -> Standing:
     """A step that is a run, as every list of work says it, said ``ended``
     with where it stopped once it ended badly."""
 
-    run = run_row(operation)
     standing = standing_of(run)
     if standing.state != FAILED and not ended:
         return standing
@@ -119,13 +150,11 @@ def _ended_badly(asked: _Asked) -> bool:
     """Whether the newest approval stopped before its merge landed, so the person may approve again."""
 
     last = asked.merge or asked.preview
-    stands = standing_of(run_row(last)).state if last is not None else IDLE
+    stands = standing_of(asked.run(last)).state if last is not None else IDLE
     return stands == FAILED or (asked.merge is None and stands == DONE)
 
 
-def _pull_request(state: UpdateState) -> Read | None:
-    if state.kind not in _MOVED:
-        return None
+def _pull_request(state: UpdateState) -> Read:
     if state.kind == UpdateKind.MERGED:
         return Read(Standing(DONE, note=f"In {state.managed.repository}", word="Merged"))
     if (update := state.update) is not None:
@@ -133,9 +162,7 @@ def _pull_request(state: UpdateState) -> Read | None:
     return Read(state.pull or Standing(IDLE), yours=True)
 
 
-def _checks(state: UpdateState) -> Read | None:
-    if state.kind == UpdateKind.MERGED or state.kind not in _MOVED:
-        return None
+def _checks(state: UpdateState) -> Read:
     if (update := state.update) is None:
         return WAITING
     said = update.checks.state if update.checks else ""
@@ -145,9 +172,7 @@ def _checks(state: UpdateState) -> Read | None:
     return Read(Standing(at, note=passed or update.checks_said.why, word=word), parts)
 
 
-def _approve(state: UpdateState) -> Read | None:
-    if state.kind == UpdateKind.MERGED or state.kind not in _MOVED:
-        return None
+def _approve(state: UpdateState) -> Read:
     asked = _asked(state)
     if (asked.preview or asked.merge) is not None and not _ended_badly(asked):
         return Read(Standing(DONE, word="Approved"))
@@ -163,40 +188,37 @@ def _approve(state: UpdateState) -> Read | None:
     return Read(Standing(IDLE), yours=True)
 
 
-def _preview(state: UpdateState) -> Read | None:
-    if state.kind == UpdateKind.MERGED or state.kind not in _MOVED:
-        return None
-    preview = _asked(state).preview
-    if preview is None:
+def _preview(state: UpdateState) -> Read:
+    asked = _asked(state)
+    if (preview := asked.preview) is None:
         return WAITING
+    run = asked.run(preview)
     if preview.state == OperationRequest.State.SUCCEEDED:
-        return Read(Standing(DONE, _receipts(preview), word="Passed", url=run_row(preview).url))
-    return Read(_ran(preview, ended="" if preview.state in UNENDED else "Failed"))
+        return Read(Standing(DONE, _receipts(run), word="Passed", url=run.url))
+    return Read(_ran(run, ended="" if preview.state in UNENDED else "Failed"))
 
 
-def _receipts(run: OperationRequest) -> str:
+def _receipts(run: WorkRun) -> str:
     """What each machine's last pull proved, as ``run`` stated it: how much its apply releases there."""
 
     return dotted(
         *(
             f"{reading.host}: {said}"
-            for reading in run_row(run).evidence.readings
+            for reading in run.evidence.readings
             if reading.kind == RECEIPT
             for _title, said, _tone in reading.records
         )
     )
 
 
-def _merge(state: UpdateState) -> Read | None:
-    if state.kind == UpdateKind.MERGED or state.kind not in _MOVED:
-        return None
+def _merge(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.merge is None:
         refused = refusal(asked.preview)
         return Read(refused) if refused is not None else WAITING
     merge = asked.merge
     if merge.state in UNENDED:
-        standing = _ran(merge)
+        standing = _ran(asked.run(merge))
         return Read(
             Standing(standing.state, dotted(standing.note, waits_on(merge)), standing.since, word=standing.label)
         )
@@ -219,9 +241,7 @@ def merge_unread(state: UpdateState) -> bool:
     return apply is not None and apply.state not in UNENDED
 
 
-def _apply(state: UpdateState) -> Read | None:
-    if state.kind not in _MOVED:
-        return None
+def _apply(state: UpdateState) -> Read:
     read = _applied(state)
     if not (read.yours and merge_unread(state)):
         return read
@@ -239,24 +259,25 @@ def _applied(state: UpdateState) -> Read:
             return _login_refused(state)
         if state.kind == UpdateKind.MERGED:
             return Read(
-                Standing(IDLE, state.approval.said, word="Waiting" if state.approval.held else "Yours now"), yours=True
+                Standing(IDLE, state.approval.said, word=WAITS if state.approval.held else "Yours now"), yours=True
             )
         return WAITING
     apply = asked.apply
+    run = asked.run(apply)
     # Each machine's deployment on GitHub, as GitHub says it stands.
     parts = deployed(apply)
     if apply.state in UNENDED:
-        return Read(_ran(apply), parts)
+        return Read(_ran(run), parts)
     if apply.state != OperationRequest.State.SUCCEEDED:
-        return Read(_ran(apply, ended="Failed"), parts, yours=True)
+        return Read(_ran(run, ended="Failed"), parts, yours=True)
     # Applied only where every machine's pull released every app.
-    if not pull_applied(run_row(apply).evidence.stated):
-        return Read(_ran(apply, ended="Incomplete"), parts, yours=True)
+    if not pull_applied(run.evidence.stated):
+        return Read(_ran(run, ended="Incomplete"), parts, yours=True)
     # Applied only once each container read since runs what the update moves it to.
     if behind := [item for item in _read_since(_items(state), apply.completed_at) if state.behind(item)]:
         said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
-        return Read(Standing(FAILED, said, word="Incomplete", url=run_row(apply).url), parts, yours=True)
-    return Read(Standing(DONE, word="Done", url=run_row(apply).url), parts)
+        return Read(Standing(FAILED, said, word="Incomplete", url=run.url), parts, yours=True)
+    return Read(Standing(DONE, word="Done", url=run.url), parts)
 
 
 def _items(state: UpdateState) -> tuple[Container, ...]:
@@ -271,13 +292,11 @@ def _read_since(items: tuple[Container, ...], moment: datetime) -> list[Containe
     return [item for item in items if item.running.observed_at and item.running.observed_at > moment]
 
 
-def _health(state: UpdateState) -> Read | None:
+def _health(state: UpdateState) -> Read:
     """What each container it moves says of itself once its apply ended,
     however it ended, as HQ last read it: its own health check while it
     runs, else the state it stopped in; waiting until a read after it ended."""
 
-    if state.kind not in _MOVED:
-        return None
     apply = _asked(state).apply
     if apply is None or apply.state in UNENDED:
         return WAITING
@@ -313,41 +332,35 @@ def again(state: UpdateState) -> OperationAsked | None:
     step = state.flow.at or state.flow.steps[-1]
     said = f"{step.title} {lower_first(step.line)}"
     message = ended(f"Already asked. {said}" if step.live else said)
-    return operation_asked(operation, queued=False, standing=step.standing, message=message)
-
-
-def _press(state: UpdateState) -> str:
-    return press.capability if (press := state.press) else ""
-
-
-def _about(state: UpdateState) -> str:
-    return f"Update {state.move}" if state.move else "Update"
+    return operation_asked(operation, queued=False, standing=step.standing, message=message, run=asked.run(operation))
 
 
 def _subjects() -> dict[str, UpdateState]:
     """Each container whose update HQ moves through its steps, by its address, ``machine:container``."""
 
     states = ((item.address, update_state(item)) for item in containers())
-    return {address: state for address, state in states if state.kind in _MOVED}
+    return {address: state for address, state in states if _moved(state)}
 
 
 # The example estate's containers, by the step each seed leaves its update at.
 _UPDATED, _MERGED, _HELD = "docker-host-01:home-automation", "docker-host-01:immich", "docker-host-01:jellyfin"
 
-PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS)
-CHECKS = StepSpec("Checks", _checks, GITHUB)
-APPROVE = StepSpec("Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS)
-PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve")
-MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview")
-APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS)
-HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies")
+PULL_REQUEST = StepSpec("Pull request", _pull_request, GITHUB, takes=OPEN_PRESS, applies=_moved)
+CHECKS = StepSpec("Checks", _checks, GITHUB, applies=_opening)
+APPROVE = StepSpec(
+    "Approve", _approve, PERSON, waiting="Yours, once checks pass", takes=APPROVE_PRESS, applies=_opening
+)
+PREVIEW = StepSpec("Preview", _preview, HOST, waiting="After you approve", applies=_opening)
+MERGE = StepSpec("Merge", _merge, GITHUB, waiting="After the preview", applies=_opening)
+APPLY = StepSpec("Apply", _apply, HOST, waiting="After it merges", takes=APPLY_PRESS, applies=_moved)
+HEALTH = StepSpec("Health check", _health, HOST, waiting="After it applies", applies=_moved)
 
 UPDATE = SequenceSpec(
     "app_update",
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
-    about=_about,
+    about=lambda state: f"Update {state.move}" if state.move else "Update",
     subjects=_subjects,
-    press=_press,
+    press=lambda state: press.capability if (press := state.press) else "",
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
