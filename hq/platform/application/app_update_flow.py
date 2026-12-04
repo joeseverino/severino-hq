@@ -11,7 +11,7 @@ from datetime import datetime
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.models import OperationRequest
+from hq.domains.control_plane.models import UNENDED, OperationRequest
 from hq.domains.control_plane.observations.github import PROVIDER as GITHUB
 from hq.domains.control_plane.observations.host import PROVIDER as HOST
 
@@ -51,7 +51,6 @@ def _login_refused(state: UpdateState) -> Read:
 
 # The kinds of update HQ moves through its steps; the rest a person moves by hand.
 _MOVED = (UpdateKind.OPEN, UpdateKind.MERGED, UpdateKind.HELD, UpdateKind.UNOPENED)
-_ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,7 +170,7 @@ def _preview(state: UpdateState) -> Read | None:
         return WAITING
     if preview.state == OperationRequest.State.SUCCEEDED:
         return Read(Standing(DONE, _receipts(preview), word="Passed", url=run_row(preview).url))
-    return Read(_ran(preview, ended="" if preview.state in _ACTIVE else "Failed"))
+    return Read(_ran(preview, ended="" if preview.state in UNENDED else "Failed"))
 
 
 def _receipts(run: OperationRequest) -> str:
@@ -195,7 +194,7 @@ def _merge(state: UpdateState) -> Read | None:
         refused = refusal(asked.preview)
         return Read(refused) if refused is not None else WAITING
     merge = asked.merge
-    if merge.state in _ACTIVE:
+    if merge.state in UNENDED:
         standing = _ran(merge)
         return Read(
             Standing(standing.state, dotted(standing.note, waits_on(merge)), standing.since, word=standing.label)
@@ -216,7 +215,7 @@ def merge_unread(state: UpdateState) -> bool:
     shows the merge, so reading GitHub again is the person's step."""
 
     apply = _asked(state).apply if state.kind == UpdateKind.OPEN else None
-    return apply is not None and apply.state not in _ACTIVE
+    return apply is not None and apply.state not in UNENDED
 
 
 def _apply(state: UpdateState) -> Read | None:
@@ -243,7 +242,7 @@ def _applied(state: UpdateState) -> Read:
     apply = asked.apply
     # Each machine's deployment on GitHub, as GitHub says it stands.
     parts = deployed(apply)
-    if apply.state in _ACTIVE:
+    if apply.state in UNENDED:
         return Read(_ran(apply), parts)
     if apply.state != OperationRequest.State.SUCCEEDED:
         return Read(_ran(apply, ended="Failed"), parts, yours=True)
@@ -277,7 +276,7 @@ def _health(state: UpdateState) -> Read | None:
     if state.kind not in _MOVED:
         return None
     apply = _asked(state).apply
-    if apply is None or apply.state in _ACTIVE:
+    if apply is None or apply.state in UNENDED:
         return WAITING
     items = _items(state)
     read = _read_since(items, apply.completed_at)

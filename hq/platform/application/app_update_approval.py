@@ -69,7 +69,6 @@ lazy from .playbook_reach import logins_refused, reached
 lazy from .sequences import Flow
 
 _COMMIT = re.compile(COMMIT)
-_ACTIVE = (OperationRequest.State.QUEUED, OperationRequest.State.CLAIMED)
 
 
 @dataclass(frozen=True, slots=True)
