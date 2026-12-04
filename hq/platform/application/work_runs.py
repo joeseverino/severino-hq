@@ -598,34 +598,26 @@ def seen_as_runs(operations: QuerySet, now: datetime | None = None) -> QuerySet:
     return operations.annotate(seen=run_seen_state(now or timezone.now()), title=_run_title())
 
 
-def _untaken(operation: OperationRequest, seen: JobState, said: dict[str, str]) -> str:
+def _untaken(operation: OperationRequest, seen: JobState) -> str:
     """What a run or scan that waits is waiting for, in a sentence, while the
     playbook worker that takes it does not report; "" while it does, or
-    for anything else. ``said`` keeps each profile's, so a list asks once."""
+    for anything else. Read once per profile for a page."""
 
     if seen != JobState.QUEUED or operation.action not in AUTOMATION_WORK:
         return ""
     profile = run_profile(operation)
-    if profile not in said:
-        said[profile] = automation_standing(profile).cannot("")
-    return said[profile]
+    return read_once(f"work_runs.untaken.{profile}", lambda: automation_standing(profile).cannot(""))
 
 
-def _held(operation: OperationRequest, seen: JobState, said: dict[str, str]) -> str:
+def _held(operation: OperationRequest, seen: JobState) -> str:
     """Why queued work a controller does is offered to no claim
-    (``controller.held``), "" for any other. ``said`` keeps every held one's,
-    so a list asks once."""
+    (``controller.held``), "" for any other. Read once for a page."""
 
     if seen != JobState.QUEUED or operation.action in AUTOMATION_WORK:
         return ""
-    if _HELD not in said:
-        said[_HELD] = ""
-        said.update(held(OperationRequest.objects.exclude(action__in=AUTOMATION_WORK)))
-    return said.get(str(operation.pk), "")
-
-
-# Where ``said`` notes that ``_held`` has asked.
-_HELD = "controller.held"
+    return read_once("work_runs.held", lambda: held(OperationRequest.objects.exclude(action__in=AUTOMATION_WORK))).get(
+        str(operation.pk), ""
+    )
 
 
 def run_rows(operations: Iterable[SeenRun], now: datetime | None = None) -> list[WorkRun]:
@@ -646,17 +638,8 @@ def standings(operations: Iterable[SeenRun], now: datetime | None = None) -> lis
 
 def _seen_rows(found: list[SeenRun], now: datetime | None, who: Mapping[str, Attribution]) -> list[WorkRun]:
     now = now or timezone.now()
-    said: dict[str, str] = {}
     return [
-        _run_row(
-            operation,
-            JobState(operation.seen),
-            operation.title,
-            now,
-            who.get(str(operation.pk), NOBODY),
-            untaken=_untaken(operation, JobState(operation.seen), said),
-            held=_held(operation, JobState(operation.seen), said),
-        )
+        _run_row(operation, JobState(operation.seen), operation.title, now, who.get(str(operation.pk), NOBODY))
         for operation in found
     ]
 
@@ -680,8 +663,7 @@ def run_of(operation_id: str, now: datetime | None = None) -> tuple[WorkRun, Ope
     if found is None:
         return None
     who = asked_by(OperationRequest, (found,)).get(str(found.pk), NOBODY)
-    seen = JobState(found.seen)
-    return _run_row(found, seen, found.title, now, who, untaken=_untaken(found, seen, {})), found
+    return _run_row(found, JobState(found.seen), found.title, now, who), found
 
 
 def run_url(operation_id: str) -> str:
@@ -734,17 +716,12 @@ def hydrated(rows: Iterable[Sequence[Any]]) -> list[WorkRun]:
         )
     )
     now = timezone.now()
-    said: dict[str, str] = {}
-    built: list[WorkRun] = []
-    for source, pk, seen, _created, title, _lead in page:
-        by = who[source].get(str(pk), NOBODY)
-        if source == JOB:
-            built.append(job_run(jobs[pk], title, by))
-        else:
-            run, stands = runs[pk], JobState(seen)
-            untaken, held_by = _untaken(run, stands, said), _held(run, stands, said)
-            built.append(_run_row(run, stands, title, now, by, untaken=untaken, held=held_by))
-    return built
+    return [
+        job_run(jobs[pk], title, who[source].get(str(pk), NOBODY))
+        if source == JOB
+        else _run_row(runs[pk], JobState(seen), title, now, who[source].get(str(pk), NOBODY))
+        for source, pk, seen, _created, title, _lead in page
+    ]
 
 
 def job_run(job: Job, title: str = "", by: Attribution = NOBODY) -> WorkRun:
@@ -832,11 +809,9 @@ def _asked_operations() -> dict[tuple[str, str], tuple[WorkRun, OperationRequest
     found = OperationRequest.objects.filter(created_at__gte=now - read_request_lifetime(), action__in=FOLLOWED)
     seen = found.select_related("resource").annotate(seen=run_seen_state(now)).order_by("created_at")
     newest = {(operation.resource.key, operation.action): operation for operation in seen}
-    said: dict[str, str] = {}
     return {
-        key: (_run_row(operation, stands, "", now, NOBODY, held=_held(operation, stands, said)), operation)
+        key: (_run_row(operation, JobState(operation.seen), "", now, NOBODY), operation)
         for key, operation in newest.items()
-        for stands in (JobState(operation.seen),)
     }
 
 
@@ -861,14 +836,12 @@ def _run_row(
     title: str,
     now: datetime,
     by: Attribution,
-    *,
-    untaken: str = "",
-    held: str = "",
 ) -> WorkRun:
     """One operation as the row every list of work draws; one that waits
-    while no worker will take it (``untaken``) says it has not started, and
-    why, and one no claim is offered yet (``held``) says why."""
+    while no worker will take it (``_untaken``) says it has not started, and
+    why, and one no claim is offered yet (``_held``) says why."""
 
+    untaken = _untaken(operation, seen)
     asked = operation.input or {}
     result = operation.result or {}
     status = result.get("status") or {}
@@ -912,7 +885,7 @@ def _run_row(
         if stuck
         else STOPPED_REPORTING
         if lapsed
-        else held
+        else _held(operation, seen)
         if operation.state in UNENDED
         else _said(operation, problem, evidence),
         by=by,
