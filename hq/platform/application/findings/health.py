@@ -59,7 +59,7 @@ def _read_source(node: TopologyNode, row: HostHealth) -> tuple[ByHand, ...]:
         step
         for name in row.sources_disabled
         for step in ByHand.on(
-            node.label, f"Read what {name} served", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED
+            node.label, "Read the disabled source", f"cat {shlex.quote(f'{SOURCES}/{name}')}", Why.NOT_GRANTED
         )
     )
 

@@ -47,7 +47,7 @@ EXAMPLES = (
                         evidence=(("Source", "example-agent.sources.disabled"),),
                         steps=(
                             ByHand(
-                                "Read what example-agent.sources.disabled served",
+                                "Read the disabled source",
                                 f'ssh {EDGE} "sudo cat /etc/apt/sources.list.d/example-agent.sources.disabled"',
                                 Why.NOT_GRANTED,
                                 EDGE,
