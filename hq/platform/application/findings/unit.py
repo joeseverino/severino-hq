@@ -17,6 +17,7 @@ from django.utils.text import capfirst, get_text_list
 from hq.domains.control_plane.observations.host import UNIT_KIND, SystemdName
 
 from ..action_links import ActionLink
+from ..freshness import behind
 from ..moments import Span, moment, when
 from ..quoted import Quoted
 from ..reading_facts import OnEachMachine, ReadingRow, read, stated, unjudged
@@ -158,7 +159,7 @@ class UnitState(ReadingRow):
         if int(self.restarts or 0) < RESTARTING_FROM or self.failed:
             return False
         if self.active == "active":
-            return bool(self.active_at) and not self.behind(self.active_at, SETTLED_AFTER)
+            return bool(self.active_at) and not behind(moment(self.active_at), moment(self.read_at), SETTLED_AFTER)
         return self.sub == "auto-restart" or self.active == "activating"
 
     @property
@@ -172,14 +173,6 @@ class UnitState(ReadingRow):
         if self.kept_active and self.active not in ("active", "failed"):
             return "Not started"
         return ""
-
-    def behind(self, stamp: str, by: timedelta) -> bool:
-        """Whether ``stamp`` was more than ``by`` before the unit was read."""
-
-        # Judged as of the reading, never now: a reading too old to judge is
-        # ``unit-state-unread``'s to say.
-        then, read = moment(stamp), moment(self.read_at)
-        return then is not None and read is not None and read - then > by
 
 
 def unit_state(record: dict[str, Any]) -> UnitState:

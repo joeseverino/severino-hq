@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.host import (
 
 from .. import unit_timers
 from ..absence import UNREPORTED
-from ..freshness import missed
+from ..freshness import behind, missed
 from ..moments import Span, moment, since_when, when
 from ..projection import iso
 from ..reading_facts import ReadingRow, stated, unjudged
@@ -120,14 +120,8 @@ class Rendering(ReadingRow):
         succeeded has nothing current.
         """
 
-        # Judged as of the reading, never now: while HQ is not in use the
-        # controller reads hours apart, and a renderer that has run every hour
-        # since is not behind for that. A reading too old to judge is
-        # ``render-status-unread``'s (``reading_facts.unjudged``).
-        when, read = moment(stamp), moment(self.read_at)
-        if when is None:
-            return True
-        return read is not None and read - when > within
+        then = moment(stamp)
+        return then is None or behind(then, moment(self.read_at), within)
 
 
 def rendering(record: dict[str, Any], read_at: datetime | None = None) -> Rendering:

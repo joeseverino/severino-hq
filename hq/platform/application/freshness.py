@@ -403,8 +403,12 @@ def freshness(
 _BEHIND = timedelta(hours=1)
 
 
-def behind(observed: datetime | None, newest: datetime | None) -> bool:
-    """Whether a record last seen at ``observed`` was left behind by its
-    kind's newest reading, taken at ``newest``."""
+def behind(observed: datetime | None, newest: datetime | None, by: timedelta = _BEHIND) -> bool:
+    """Whether ``observed`` was more than ``by`` before ``newest``: a record
+    left behind by its kind's newest reading, or a stamp a reading carries
+    that was already old when it was read."""
 
-    return observed is not None and newest is not None and newest - observed > _BEHIND
+    # Judged as of the reading, never now: while HQ is not in use the
+    # controller reads hours apart, and what ran every hour since is not
+    # behind for that. A reading too old to judge is its unread finding's.
+    return observed is not None and newest is not None and newest - observed > by
