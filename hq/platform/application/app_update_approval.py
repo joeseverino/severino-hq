@@ -12,7 +12,7 @@ and what each may do: docs/Architecture.md, "Approving an app update".
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
@@ -128,11 +128,9 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
         return None
     try:
         manifest = applier()
-        hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
+        then = _bound(manifest, applied_on(manifest, _moved(updates)))
     except PolicyError:
         then = None
-    else:
-        then = {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
     # The open pull request, by the `owner/name#number` its reading is titled.
     return ApprovalSubject(
         OPEN_PULL_REQUEST,
@@ -265,9 +263,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     carrying the merge to queue once the preview passes, and the run that
     applies the merge once it is made."""
 
-    principal = consent(consented).principal
-    manifest = applier()
-    may_run(manifest, principal)
+    manifest = _applier_for(consented)
     updates = _updates(command)
     if not updates:
         raise RecordNotFound("No open app update is that pull request.")
@@ -277,43 +273,70 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
         reason = _unapprovable(update)
         if reason:
             raise PolicyError(reason)
-    if updates[0].containers and (repeated := again(update_state(updates[0].containers[0]))) is not None:
-        return repeated
-    hosts = applied_on(manifest, tuple(item for update in updates for item in update.containers))
-    reached(manifest, hosts)
-    pull = _declared(command, consented=consented)
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
     targets = [[update.app, target] for update in updates for target in update.targets or ("",)]
+
+    def then(hosts: tuple[str, ...]) -> dict[str, Any]:
+        pull = _declared(command, consented=consented)
+        applies = SEQUENCE.then(**_bound(manifest, hosts), repository=command.repository, targets=targets)
+        apps = sorted({update.app for update in updates})
+        return SEQUENCE.then(pull_request=pull.key, head_sha=command.head_sha, apps=apps, **{THEN: applies})
+
     # The preview is the run in check mode, asked the one way every preview
     # is (``queue_run``), whose record is the playbook's as approved: the
     # apply runs only while it still is.
-    return queue_run(
-        manifest,
-        {
-            "operation": manifest.id,
-            "revision": manifest.revision,
-            "parameters": _parameters(manifest, command.head_sha),
-            "hosts": list(hosts),
-            THEN: SEQUENCE.then(
-                pull_request=pull.key,
-                head_sha=command.head_sha,
-                apps=sorted({update.app for update in updates}),
-                **{
-                    THEN: SEQUENCE.then(
-                        operation=manifest.id,
-                        revision=manifest.revision,
-                        hosts=list(hosts),
-                        repository=command.repository,
-                        targets=targets,
-                    )
-                },
-            ),
-        },
-        reason="",
-        consented=consented,
-        check=True,
-        flow=updates_of(command.repository, targets, command.head_sha),
-    )
+    flow = updates_of(command.repository, targets, command.head_sha)
+    return _queue_apply(manifest, _moved(updates), command.head_sha, then, consented=consented, flow=flow, check=True)
+
+
+def _applier_for(consented: Consented) -> OperationManifest:
+    """The playbook that applies an app update (``applier``), refused unless the person who consented may run it."""
+
+    manifest = applier()
+    may_run(manifest, consent(consented).principal)
+    return manifest
+
+
+def _queue_apply(
+    manifest: OperationManifest,
+    items: tuple[Container, ...],
+    revision: str,
+    then: Callable[[tuple[str, ...]], dict[str, Any]],
+    *,
+    consented: Consented,
+    flow: Flow,
+    check: bool = False,
+) -> OperationAsked:
+    """Queue ``manifest``'s run at ``revision`` on the machines ``items`` run
+    on, carrying what ``then`` makes of them; while HQ moves the update
+    already, where that stands, queuing nothing (``again``)."""
+
+    if items and (repeated := again(update_state(items[0]))) is not None:
+        return repeated
+    hosts = applied_on(manifest, items)
+    reached(manifest, hosts)
+    bound = _run_input(manifest, revision, hosts, then(hosts))
+    return queue_run(manifest, bound, reason="", consented=consented, check=check, flow=flow)
+
+
+def _bound(manifest: OperationManifest, hosts: tuple[str, ...] | list[str]) -> dict[str, Any]:
+    """The playbook as approved and the machines it runs on, which a run binds."""
+
+    return {"operation": manifest.id, "revision": manifest.revision, "hosts": list(hosts)}
+
+
+def _run_input(
+    manifest: OperationManifest, revision: str, hosts: tuple[str, ...] | list[str], then: dict[str, Any]
+) -> dict[str, Any]:
+    """What a run of ``manifest`` at ``revision`` on ``hosts`` is queued with, carrying ``then``."""
+
+    return {**_bound(manifest, hosts), "parameters": _parameters(manifest, revision), THEN: then}
+
+
+def _moved(updates: tuple[AppUpdate, ...]) -> tuple[Container, ...]:
+    """The containers ``updates`` move."""
+
+    return tuple(item for update in updates for item in update.containers)
 
 
 def applied_on(manifest: OperationManifest, items: tuple[Container, ...]) -> tuple[str, ...]:
@@ -362,31 +385,15 @@ def apply_update(command: ApplyUpdateCommand, *, consented: Consented) -> Operat
     """Run the playbook that applies app updates at the default branch's head,
     where a container of the app still runs a pin from before it."""
 
-    principal = consent(consented).principal
-    manifest = applier()
-    may_run(manifest, principal)
+    manifest = _applier_for(consented)
     items = merged_of(command.repository, command.app)
     if not items:
         raise RecordNotFound("Every container of that app runs what its default branch pins.")
     if (repositories()[command.repository].head or {}).get("sha") != command.head_sha:
         raise PolicyError("Its default branch has a new head since you looked. Look again.")
-    if (repeated := again(update_state(items[0]))) is not None:
-        return repeated
-    hosts = applied_on(manifest, items)
-    reached(manifest, hosts)
-    return queue_run(
-        manifest,
-        {
-            "operation": manifest.id,
-            "revision": manifest.revision,
-            "parameters": _parameters(manifest, command.head_sha),
-            "hosts": list(hosts),
-            THEN: SEQUENCE.then(repository=command.repository),
-        },
-        reason="",
-        consented=consented,
-        flow=updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha),
-    )
+    flow = updates_of(command.repository, [[command.app, target_at_head(item)] for item in items], command.head_sha)
+    then = SEQUENCE.then(repository=command.repository)
+    return _queue_apply(manifest, items, command.head_sha, lambda _hosts: then, consented=consented, flow=flow)
 
 
 def run_ended(run: OperationRequest, then: dict[str, Any]) -> dict[str, Any]:
@@ -444,13 +451,7 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
         raise PolicyError("The playbook adopted now is not the one approved, so nothing ran.")
     hosts = [str(host) for host in then.get("hosts") or ()]
     reached(manifest, tuple(hosts))
-    bound = {
-        "operation": manifest.id,
-        "revision": manifest.revision,
-        "parameters": _parameters(manifest, sha),
-        "hosts": hosts,
-        THEN: SEQUENCE.then(repository=str(then.get("repository", ""))),
-    }
+    bound = _run_input(manifest, sha, hosts, SEQUENCE.then(repository=str(then.get("repository", ""))))
     filed = updates_of(str(then.get("repository", "")), list(then.get("targets") or ()), sha)
     return {"run": str(queue_follow_up(manifest, bound, asked=merge, once=f"{manifest.id}:{sha}", flow=filed).pk)}
 
