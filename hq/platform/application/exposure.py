@@ -9,7 +9,7 @@ docs/Derived-Facts.md#exposure.
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from hq.domains.control_plane.names import normalized_hostname
+from hq.domains.control_plane.names import access_covers, normalized_hostname
 from hq.domains.control_plane.observations import OBSERVATIONS
 from hq.domains.control_plane.providers import PROVIDERS
 lazy from hq.domains.control_plane.observations.host import PERIMETER_KIND
@@ -182,31 +182,34 @@ def path_gates_of(hostname: str) -> tuple[str, ...]:
 def _gates(hostname: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     subject = Subject.of(hostnames=(hostname,))
     return tuple(
-        (f"{joined.relation}: {joined.title}".rstrip(": "), _gated_paths(joined.record, hostname))
+        # A gate that states no scope for the name (an access list on a proxy
+        # host) covers the host it is attached to.
+        (f"{joined.relation}: {joined.title}".rstrip(": "), gated_paths(joined.record, hostname) or ())
         for joined in readings().about(subject)
         if joined.spec.restricts and joined.hostnames
     )
 
 
-def _gated_paths(record, hostname: str) -> tuple[str, ...]:
-    """The paths a gate covers on ``hostname``, or () when it covers all of it.
+def gated_paths(record, hostname: str) -> tuple[str, ...] | None:
+    """The paths a gate's scopes cover on ``hostname``, () when one covers all
+    of it, or None when none names it.
 
     A gate scoped as ``host/wp-admin*`` protects that path, not the name: the
     rest of the site answers anyone. Only a bare host, ``host/`` or ``host/*``
-    stands in front of everything. A gate that states no scope (an access
-    list on a proxy host) covers the host it is attached to.
+    stands in front of everything. A scope's host names ``hostname`` as
+    Cloudflare Access matches it, wildcards included.
     """
 
     scopes = [str(item) for item in (record.get("domain"), *(record.get("domains") or ())) if item]
     paths = []
     for scope in scopes:
         host, _, path = scope.partition("/")
-        if normalized_hostname(host) != hostname:
+        if not access_covers(host, hostname):
             continue
         if path in ("", "*"):
             return ()
         paths.append(f"/{path}")
-    return tuple(paths)
+    return tuple(paths) or None
 
 
 def public_name(route: Route) -> bool:

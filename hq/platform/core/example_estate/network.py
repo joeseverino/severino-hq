@@ -5,6 +5,7 @@ import json
 from datetime import timedelta
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.providers import record_spec
 
@@ -266,6 +267,50 @@ def zone():
             "cpu_time_p50_us": 5_430.0,
             "cpu_time_p99_us": 10_149.0,
         },
+        # The zone's blog, on its custom domain alone: its Preview URLs
+        # stand behind Access.
+        {
+            "connection_ref": CLOUDFLARE,
+            "account_id": "0123abcd",
+            "name": "blog",
+            "deployments": [
+                {
+                    "id": "example-blog-deployment",
+                    "created_on": iso(timedelta(days=9)),
+                    "source": "wrangler",
+                    "author_email": "operator@example.com",
+                    "versions": [{"id": "example-blog-version", "number": 7, "percentage": 100, "tag": ""}],
+                },
+            ],
+            "domains": [f"blog.{ZONE}"],
+            "previews": True,
+            "subdomain": "example",
+            "bindings": [{"type": "assets", "name": "ASSETS"}],
+            "requests": 2_118,
+            "errors": 0,
+            "cpu_time_us": 6_904_000,
+            "cpu_time_p50_us": 2_870.0,
+            "cpu_time_p99_us": 6_312.0,
+        },
+    )
+    # The sign-in in front of every Preview URL of the blog and the site: the
+    # site still answers at its workers.dev address.
+    store(
+        ACCESS_APP_KIND,
+        *(
+            {
+                "connection_ref": CLOUDFLARE,
+                "account_id": "0123abcd",
+                "id": hexed("access-app", worker, length=32),
+                "name": f"{worker} previews",
+                "type": "self_hosted",
+                "domain": f"*-{worker}.example.workers.dev",
+                "destinations": [f"*-{worker}.example.workers.dev"],
+                "session_duration": "24h",
+                "policies": [{"id": hexed("access-policy", worker, length=32), "name": "Service tokens"}],
+            }
+            for worker in ("blog", "site")
+        ),
     )
     # The edge certificate's renewal, as the alert history keeps it.
     store(
@@ -282,10 +327,9 @@ def zone():
             "sent": iso(timedelta(minutes=9)),
         },
     )
-    # The rest of the account: nothing on D1, Access or tunnels.
+    # The rest of the account: nothing on D1, service tokens or tunnels.
     for kind in (
         "cloudflare.d1_database",
-        "cloudflare.access_app",
         "cloudflare.access_service_token",
         "cloudflare.tunnel",
         "cloudflare.redirect",

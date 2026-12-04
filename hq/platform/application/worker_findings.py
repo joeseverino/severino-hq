@@ -1,17 +1,18 @@
 """A Worker answering at a Cloudflare-hosted address beside a custom domain
-(its workers.dev address or its Preview URLs): a second public address,
-outside the zone's rules, whose name says the account's workers.dev
-subdomain."""
+(its workers.dev address or its Preview URLs) that no Access application
+covers: a second public address, outside the zone's rules, whose name says the
+account's workers.dev subdomain."""
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.cloudflare import WORKER_KIND, WorkerRecord
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND, WorkerRecord
 
 from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do
 from .references import Kind
 from .tone import Tone
-lazy from . import workers
+lazy from . import exposure, workers
+lazy from .facts import inventory_records
 
 ON_WORKERS_DEV = "worker-on-workers-dev"
 # Cloudflare's own ways to close a workers.dev address: turn it off, in the
@@ -34,12 +35,21 @@ def _subject(estate: FindingEstate, worker: WorkerRecord) -> str:
 
 
 def _hosted(worker: WorkerRecord) -> tuple[str, ...]:
-    """The Cloudflare-hosted addresses it answers at, as their facts say them."""
+    """The Cloudflare-hosted addresses it answers at that no Access application
+    stands in front of, as their facts say them."""
 
-    return (
-        *((worker.workers_dev,) if worker.workers_dev else ()),
-        *((f"Preview URLs under {worker.subdomain}.workers.dev",) if worker.previews else ()),
+    previews = f"*-{worker.name}.{worker.subdomain}.workers.dev" if worker.previews and worker.subdomain else ""
+    addresses = (
+        (worker.workers_dev, worker.workers_dev),
+        (previews, f"Preview URLs under {worker.subdomain}.workers.dev"),
     )
+    return tuple(said for address, said in addresses if address and not _behind_access(address))
+
+
+def _behind_access(address: str) -> bool:
+    """Whether an Access application's scope covers all of ``address``."""
+
+    return any(exposure.gated_paths(record, address) == () for _read, record in inventory_records(ACCESS_APP_KIND))
 
 
 def _on_workers_dev(estate: FindingEstate) -> tuple[Finding, ...]:
