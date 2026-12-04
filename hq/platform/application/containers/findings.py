@@ -44,7 +44,6 @@ from .hardening import help_for
 from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
-lazy from ..asks import Standing
 lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, MAJOR, Plan
@@ -125,7 +124,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
     lines = state.lines
-    under_way = upgrade.pop("under_way", None) or state.working
+    under_way = state.working
     asked = lines is not None and (state.flow.at_work or lines.failed)
     explanation = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
@@ -238,35 +237,19 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
             "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
             **_said_once(UNLESS_STALLED, evidence),
         }
-    if (in_way := state.approval.in_way) is not None and state.yours:
-        # Another run holds it back: its line names that run and links to it.
-        waits = Standing(word=in_way.waits, url=in_way.href)
-        return {
-            "under_way": waits,
-            **_said_once(Do("Ask again once that run ends.", label=in_way.waits), evidence),
-        }
-    if state.offered is None:
+    if held := state.approval.held:
         # What holds it back is what to clear, so it is the one step, said once.
-        return _said_once(Do(state.approval.held or _way_said(state), label=_clears(state)), evidence)
-    return {"evidence": evidence, "fixes": (state.offered.remedy,)}
+        return _said_once(Do(held, label=state.approval.clears), evidence)
+    if (offered := state.offered) is None:
+        # No press of the person's moves it now: where its way stands is the one step.
+        return _said_once(Do(_way_said(state), label=state.lines.claim if state.lines else ""), evidence)
+    return {"evidence": evidence, "fixes": (offered.remedy,)}
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:
     """``step`` as its one step and its reason, so the row says it once."""
 
     return {"fixes": (step,), "evidence": evidence, "no_help_reason": step.text}
-
-
-def _clears(state: UpdateState) -> str:
-    """The words on the control of what holds an update's press back."""
-
-    if state.approval.adopt:
-        return "Adopt its playbook"
-    if state.approval.login:
-        return "Authorize its run's login"
-    if state.kind == UpdateKind.UNMATCHED:
-        return "Match its Compose files"
-    return "Clear what holds it back" if state.approval.held else "Open where it stands"
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:

@@ -157,7 +157,7 @@ def update(
 NO_PLAYBOOK = "No adopted playbook applies an app update. On Playbooks, adopt the one that does."
 
 
-def held_by(why: str, label: str = "Clear what holds it back") -> Raised:
+def held_by(why: str, label: str) -> Raised:
     """The update, held back by ``why``, which is all it says to do, under ``label``."""
 
     return Raised(MOVED, steps=(Do(why, label=label),))
@@ -218,6 +218,23 @@ LOCAL = Raised(
 )
 
 
+def ahead() -> Example:
+    """app, its image deployed by example/app, whose default branch is past
+    what production runs, and no newer release published."""
+
+    def given():
+        estate(app_tags=("v1.2.0",))
+        store(repository="example/app", deployments=[{"environment": "production", "sha": "def"}])
+
+    return Example(given=given, raises=(AHEAD, KUMA))
+
+
+# Its release deploys it, which no press of HQ's does.
+AHEAD = Raised(
+    "app: Has an update", steps=(Do("Deploy main from example/app.", label="Deploy it through its release"),)
+)
+
+
 # An app a repository holds, in each state its update can stand in.
 STATES = (
     # An open pull request is approved in one press, which previews, merges and applies it.
@@ -268,18 +285,17 @@ STATES = (
     update(
         pull(moves=[moved()]),
         on=(EDGE,),
-        raises=(held_by("The playbook that applies it does not run on every machine the app runs on."),),
+        raises=(
+            held_by(
+                "The playbook that applies it does not run on every machine the app runs on.",
+                "Check where its playbook runs",
+            ),
+        ),
     ),
     # Its own run under way: the row opens that run, and nothing is asked until it stalls.
     update(pull(moves=[moved()]), queued=True, raises=(Raised(MOVED, steps=(UNLESS_STALLED,)),)),
-    # Another run holds its playbook: it waits on that run, by name.
-    update(
-        pull(moves=[moved()]),
-        queued=False,
-        raises=(
-            Raised(MOVED, steps=(Do("Ask again once that run ends.", label="Waits on “Run example.apps_apply”"),)),
-        ),
-    ),
+    # Another run holds its playbook: its one step names that run and when it was asked, and nothing is pressed.
+    update(pull(moves=[moved()]), queued=False, raises=(Raised(MOVED),)),
     # Merged on the default branch and not applied: one press applies it at that head.
     update(
         compose_images=[{"path": "compose/app/compose.yaml", "service": "app", "image": PINNED}],
@@ -374,6 +390,7 @@ EXAMPLES = (
             *STATES,
             # An image its host builds is moved by the pull request that changes what it is built from.
             local(pull(app="thumb")),
+            ahead(),
         ),
         # With none open, it is current: no registry says otherwise.
         quiet=(NEWEST, local()),

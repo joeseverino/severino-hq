@@ -43,7 +43,6 @@ lazy from .pages import PageAction, command_reach
 lazy from .sequences import Lines, Sequence
 
 if TYPE_CHECKING:
-    from .automation_runs import HeldWords
     from .dependency_updates import Branch
 
 # What an update's new pins bring of their own, as every page labels it.
@@ -401,13 +400,13 @@ class Approval:
 
     held: str = ""
     said: str = ""
+    # What clears what holds it, in the few words of its step's control (``Do.label``).
+    clears: str = ""
     # Held because no one adopted playbook applies it: the Playbooks page's step.
     adopt: bool = False
     # Held because a machine it runs on refuses the login its run plays as:
     # that machine's finding's step.
     login: bool = False
-    # Held because another run holds its playbook or machines: that run.
-    in_way: HeldWords | None = None
 
 
 @dataclass(frozen=True)
@@ -508,7 +507,9 @@ def update_state(item: Container) -> UpdateState:
     if _ahead(built := item.standing):
         branch = built.repository.default_branch or "its branch"
         words = ended(f"{capfirst(branch)} is ahead of production")
-        deploy = Approval(ended(f"Deploy {branch} from {built.repository.name}"))
+        deploy = Approval(
+            ended(f"Deploy {branch} from {built.repository.name}"), clears="Deploy it through its release"
+        )
         return UpdateState(UpdateKind.DEPLOYS, "", words, approval=deploy)
     managed = managed_by(item)
     if managed is None:
@@ -516,7 +517,8 @@ def update_state(item: Container) -> UpdateState:
         if (unmatched := _unmatched(item)) is not None:
             holder, why = unmatched
             words = ended(f"HQ can't match it to the Compose files in {holder}")
-            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=Approval(why), plan=plan)
+            unmatched_by = Approval(why, clears="Match its Compose files")
+            return UpdateState(UpdateKind.UNMATCHED, _move(item, plan), words, approval=unmatched_by, plan=plan)
         return UpdateState(UpdateKind.BY_HAND, _move(item, plan), BY_HAND, plan=plan)
     repository = repositories()[managed.repository]
     if (move := _behind(item, repository, managed.app)) is not None:

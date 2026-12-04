@@ -270,7 +270,7 @@ def approve_update(command: ApproveUpdateCommand, *, consented: Consented) -> Op
     if updates[0].head != command.head_sha:
         raise PolicyError("The update has a new head commit since you reviewed it. Review it again.")
     for update in updates:
-        reason = _unapprovable(update)
+        reason, _clears = _unapprovable(update)
         if reason:
             raise PolicyError(reason)
     # An update that moves no pin is brought by a commit: the head until the merge, then the commit it makes.
@@ -508,22 +508,26 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     )
 
 
-def _unapprovable(update: AppUpdate) -> Sentence:
-    """Why ``update`` cannot be approved as it stands, or ""."""
+def _unapprovable(update: AppUpdate) -> tuple[Sentence, str]:
+    """Why ``update`` cannot be approved as it stands, and the few words on
+    the control of what clears it; both "" where it can."""
 
+    review = "Review it on GitHub"
     if not update.renovates:
-        return worded("HQ's Renovate run did not open it from this repository. Review it on GitHub.")
+        return worded("HQ's Renovate run did not open it from this repository. Review it on GitHub."), review
     if not update.whole:
-        return worded("HQ could not read every file it changes. Review it on GitHub.")
+        return worded("HQ could not read every file it changes. Review it on GitHub."), review
     if not update.within_apps:
-        return worded("It changes files outside the apps it names. Review it on GitHub.")
+        return worded("It changes files outside the apps it names. Review it on GitHub."), review
     if not update.readable:
-        return worded("HQ could not read the images this update moves from its Compose files. Review it on GitHub.")
+        return worded(
+            "HQ could not read the images this update moves from its Compose files. Review it on GitHub."
+        ), review
     if (checks := update.checks.state if update.checks else "") == "pending":
-        return worded("Its checks are running. Approve it once they pass.")
+        return worded("Its checks are running. Approve it once they pass."), "Wait for its checks"
     if checks != "success":
-        return worded("Its checks are not passing. Approve it once they pass.")
-    return worded("")
+        return worded("Its checks are not passing. Approve it once they pass."), "Open its checks"
+    return worded(""), ""
 
 
 # Why GitHub refused a merge (``github.MergeRefusal``), as the update says it.
@@ -708,30 +712,31 @@ def approval_of(update: AppUpdate, identity: str = "") -> Approval:
 def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
-    return _approval(items, "", f"Applies {repository} at {head[:7]}", identity)
+    return _approval(items, ("", ""), f"Applies {repository} at {head[:7]}", identity)
 
 
-def _approval(items: tuple[Container, ...], refused: str, does: str, identity: str) -> Approval:
+def _approval(items: tuple[Container, ...], refused: tuple[str, str], does: str, identity: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
-    ``refused``, that playbook does not run where ``items`` run, or a run
-    other than the update's own (``identity``, ``update_id``) is in its way."""
+    ``refused`` (why, and what clears it), that playbook does not run where
+    ``items`` run, or a run other than the update's own (``identity``,
+    ``update_id``) is in its way."""
 
     try:
         manifest = applier()
     except PolicyError as refusal:
-        return Approval(str(refusal), adopt=True)
-    if refused:
-        return Approval(refused)
+        return Approval(str(refusal), clears="Adopt its playbook", adopt=True)
+    if refused[0]:
+        return Approval(refused[0], clears=refused[1])
     try:
         hosts = applied_on(manifest, items)
     except PolicyError as refusal:
-        return Approval(str(refusal))
+        return Approval(str(refusal), clears="Check where its playbook runs")
     # A machine that refused the login the run plays as refuses the press, as ``reached`` does.
     if logins_refused(manifest, hosts):
-        return Approval(LOGIN_REFUSED, login=True)
+        return Approval(LOGIN_REFUSED, clears="Authorize its run's login", login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
     if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
-        return Approval(busy.sentence, in_way=busy)
+        return Approval(busy.sentence, clears=busy.waits)
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)
