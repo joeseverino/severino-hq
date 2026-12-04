@@ -252,9 +252,6 @@ class Read:
     # The provider that moves the step for this subject, where that varies by
     # subject (the provider that sent an event); "" for the step's declared one.
     by: str = ""
-    # The press that takes it for this subject, where that varies by subject;
-    # "" for the step's declared one (``StepSpec.takes``).
-    takes: str = ""
 
     def __post_init__(self) -> None:
         if self.by and not _admitted(self.by):
@@ -406,7 +403,7 @@ class StepSpec[Subject]:
             standing = replace(standing, state=FAILED, word=STALLED, note=dotted(stood, standing.note))
         if standing.state == IDLE and not standing.word:
             standing = replace(standing, word=self.waiting)
-        yours = read.yours and (read.takes or self.takes) == press
+        yours = read.yours and self.takes == press
         return Step(self.title, standing, read.parts, PERSON if yours else read.by or self.by, read.told, until)
 
 

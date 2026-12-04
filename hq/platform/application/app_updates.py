@@ -17,9 +17,8 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.text import capfirst
 
-from hq.domains.control_plane.observations.github import REPOSITORY_KINDS, Checks, PullRequestRecord
+from hq.domains.control_plane.observations.github import Checks, PullRequestRecord
 
-from .action_links import READ_NOW_CAPABILITY
 from .card_items import Answer
 from .containers.image_findings import ranked
 from .containers.running import Container, containers, published_digest, standing_of
@@ -32,7 +31,7 @@ from .tone import Phrase, Tone
 from .ui import counted, ended
 from .upgrades import Plan, fixes_said, plan_to, weigh
 lazy from .app_update_approval import APPLY, APPROVE, applied_at, apply_of, approval_of, press_target, update_id
-lazy from .app_update_flow import UPDATE, merge_unread
+lazy from .app_update_flow import UPDATE
 lazy from .app_update_open import OPEN, open_standing
 lazy from .asks import IDLE, Standing
 lazy from .containers.findings import BY_HAND
@@ -380,28 +379,18 @@ class UpdateKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class UpdateAction:
-    """The one press a state offers: its command, and the route arguments it
-    posts to, or the kinds of reading it reads where it is a read."""
+    """The one press a state offers: its command, and the route arguments it posts to."""
 
     capability: str
     target: Mapping[str, str] = field(default_factory=dict)
-    reads: tuple[str, ...] = ()
 
     @property
     def remedy(self) -> Does:
-        if self.reads:
-            # A finding's read presses what the finding rests on (``read_now``).
-            return Does(self.capability)
         url, _ = command_reach(self.capability, self.target)
         return Does(self.capability, url=url, method="POST")
 
     def control(self, back: str, refused: str = "") -> PageAction | None:
-        query = {"next": back, **({"kind": self.reads} if self.reads else {})}
-        return PageAction.command(self.capability, self.target, primary=True, query=query, refused=refused)
-
-
-# Reading GitHub again: what moves an update HQ merged on once the merge is read.
-READ_GITHUB = UpdateAction(READ_NOW_CAPABILITY, reads=REPOSITORY_KINDS)
+        return PageAction.command(self.capability, self.target, primary=True, query={"next": back}, refused=refused)
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,36 +434,23 @@ class UpdateState:
     identity: str = ""
 
     @property
-    def press(self) -> UpdateAction | None:
-        """The press its way stands on: reading GitHub again once HQ merged
-        it and GitHub's read has not shown that yet, else its own."""
-
-        return READ_GITHUB if merge_unread(self) else self.action
-
-    @property
-    def refused(self) -> str:
-        """Why its press is held back, "" when it is offered: its own press's reason."""
-
-        return self.approval.held if self.press is self.action else ""
-
-    @property
     def yours(self) -> UpdateAction | None:
         """Its press while its way offers the person a step (``Sequence.yours``),
         held back or not; None while work stands (``working``)."""
 
-        return self.press if self.flow.yours else None
+        return self.action if self.flow.yours else None
 
     @property
     def offered(self) -> UpdateAction | None:
         """Its press, while it is the person's (``yours``) and nothing holds it back."""
 
-        return None if self.refused else self.yours
+        return None if self.approval.held else self.yours
 
     def control(self, back: str) -> PageAction | None:
         """The control a page draws for its press while it is the person's,
         unusable with its reason while something holds it back."""
 
-        return press.control(back, refused=self.refused) if (press := self.yours) else None
+        return press.control(back, refused=self.approval.held) if (press := self.yours) else None
 
     @property
     def working(self) -> Standing | None:

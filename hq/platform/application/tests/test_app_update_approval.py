@@ -6,20 +6,16 @@ update, and stops what comes after it."""
 
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from django.db import transaction
-from django.http import QueryDict
 from django.test import TestCase
 from django.urls import reverse
 from pydantic import MISSING, Field
 
 from hq.domains.control_plane.models import ApprovalRequest, CapabilityRule, ManagedResource, OperationRequest
-from hq.domains.control_plane.observations.github import REPOSITORY_KINDS
 from hq.platform.application.contracts import Closed
 from hq.platform.core.testing import run_ended
 
-from ..action_links import read_now_payload
 from ..approvals import ApproveCommand, Settled, approve
 from ..capabilities import run_capability
 from ..controller import ControllerReport, claim_next_operation, report_operation
@@ -446,12 +442,8 @@ class ApproveUpdateTests(TestCase):
             (standing.title, standing.tone, standing.taken, standing.live), ("Apply", "serious", False, False)
         )
         self.assertIn("Start the pull unit", standing.words)
-        # Approved and merged already: until HQ reads the merge, its press reads GitHub's repositories again.
-        read = self.container_page().context["container"]["act"]
-        self.assertEqual(
-            (read.method, read_now_payload(QueryDict(urlsplit(read.url).query))),
-            ("post", {"kinds": list(REPOSITORY_KINDS)}),
-        )
+        # Approved and merged already, so nothing presses Approve again before HQ reads the merge.
+        self.assertIsNone(self.container_page().context["container"]["act"])
         self.merged_on_main()
         apply = self.client.get(reverse("control_plane:detail", args=["example-box-app"])).context["container"]["act"]
         from .test_containers import named, queued

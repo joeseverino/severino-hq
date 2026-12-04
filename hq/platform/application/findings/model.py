@@ -160,8 +160,7 @@ class Finding:
     # every page but its own, its subject's included.
     part_label: str = ""
     # What to read again so its check runs on fresh data, set by derivation
-    # where its reader may ask for it, from what its detector names here where
-    # it rests on readings its subject does not say; the queue's Refresh asks it.
+    # where its reader may ask for it; the queue's Refresh asks it.
     read_now: ControllerSweepCommand | None = None
     # When the reading it rests on was taken, where one reading dates it, and
     # that reading's kind: a card says how old what it claims is once it is

@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from hq.domains.control_plane.models import ManagedResource, OperationRequest
 from hq.domains.control_plane.provider_adapters.github import COMMIT, PULL_REQUEST_KIND, REPOSITORY
 lazy from hq.domains.control_plane.names import normalized_hostname
-lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST
+lazy from hq.domains.control_plane.observations.github import PULL_REQUEST_KIND as OPEN_PULL_REQUEST, REPOSITORY_KINDS
 lazy from hq.domains.control_plane.observations.host import CONTAINER_CHANGED
 lazy from hq.domains.control_plane.provider_adapters.declarations import MACHINE_KIND
 
@@ -442,6 +442,8 @@ def apply_merged(merge: OperationRequest, then: dict[str, Any]) -> dict[str, str
 
     if merge.state != OperationRequest.State.SUCCEEDED:
         return {}
+    # GitHub is read again now, so the pull request reads merged before its apply ends.
+    cadence.ask(reads=REPOSITORY_KINDS, subject=str(then.get("repository", "")))
     # GitHub's sha is the one value the approval did not fix.
     sha = str(((merge.result or {}).get("status") or {}).get("merge_sha") or "")
     if not _COMMIT.fullmatch(sha):

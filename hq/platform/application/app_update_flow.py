@@ -32,7 +32,6 @@ from .routes import reverse
 from .sequences import PERSON, WAITS, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .action_links import READ_NOW_CAPABILITY
 lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
@@ -44,8 +43,6 @@ if TYPE_CHECKING:
 
 # A step waiting on the steps before it, said in the words its declaration gives.
 WAITING = Read(Standing(IDLE))
-# Where an update HQ merged waits while GitHub's read still shows its pull request open.
-UNREAD = "Waits on GitHub's read"
 
 
 def _login_refused(state: UpdateState) -> Read:
@@ -232,25 +229,7 @@ def _merge(state: UpdateState) -> Read:
     return Read(Standing(FAILED, note=why or "GitHub gave no reason", word=word))
 
 
-def merge_unread(state: UpdateState) -> bool:
-    """Whether HQ merged the update and its apply ended, while GitHub's read
-    still shows its pull request open: no apply is asked again until a read
-    shows the merge, so reading GitHub again is the person's step."""
-
-    apply = _asked(state).apply if state.kind == UpdateKind.OPEN else None
-    return apply is not None and apply.state not in UNENDED
-
-
 def _apply(state: UpdateState) -> Read:
-    read = _applied(state)
-    if not (read.yours and merge_unread(state)):
-        return read
-    said = read.standing
-    unread = Standing(FAILED, dotted(said.label, said.note), said.since, word=UNREAD, url=said.url)
-    return Read(unread, read.parts, yours=True, takes=READ_NOW_CAPABILITY)
-
-
-def _applied(state: UpdateState) -> Read:
     asked = _asked(state)
     if asked.apply is None:
         if (refused := refusal(asked.merge)) is not None:
@@ -360,7 +339,7 @@ UPDATE = SequenceSpec(
     (PULL_REQUEST, CHECKS, APPROVE, PREVIEW, MERGE, APPLY, HEALTH),
     about=lambda state: f"Update {state.move}" if state.move else "Update",
     subjects=_subjects,
-    press=lambda state: press.capability if (press := state.press) else "",
+    press=lambda state: state.action.capability if state.action else "",
     follow_ons={OperationRequest.Action.RUN: run_ended, OperationRequest.Action.MERGE: apply_merged},
     starts={OperationRequest.Action.RUN: run_started},
     filed_as=lambda state: state.identity,
@@ -383,8 +362,6 @@ UPDATE = SequenceSpec(
         "applied": Example("update-applied", _UPDATED),
         # Its run ended well, yet the container HQ read since runs the release before: apply it again.
         "applied-behind": Example("update-applied-behind", _UPDATED, APPLY, FAILED, APPLY),
-        # The same, its merge not yet read from GitHub: reading GitHub again moves it on.
-        "merge-unread": Example("update-merge-unread", _UPDATED, APPLY, FAILED, APPLY),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE, APPLY),
     },
 )

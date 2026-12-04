@@ -46,7 +46,6 @@ from .standard import HARDENING, STANDARD
 lazy from ..app_update_flow import UPDATE as WAY
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, update_state
 lazy from ..asks import Standing
-lazy from ..cadence import ControllerSweepCommand
 lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, MAJOR, Plan
@@ -250,8 +249,7 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
     if state.offered is None:
         # What holds it back is what to clear, so it is the one step, said once.
         return _said_once(Do(state.approval.held or _way_said(state), label=_clears(state)), evidence)
-    reads = ControllerSweepCommand(kinds=state.offered.reads) if state.offered.reads else None
-    return {"evidence": evidence, "fixes": (state.offered.remedy,), "read_now": reads}
+    return {"evidence": evidence, "fixes": (state.offered.remedy,)}
 
 
 def _said_once(step: Do, evidence: tuple[Fact, ...]) -> dict[str, Any]:

@@ -27,8 +27,7 @@ from .work import APPS, HELD_APP, UPDATED_APP, app_update, check_run
 # apply refused, that and a commit merged since that leaves the app alone
 # (its deployment one HQ refused to ask GitHub for), still applying, applied,
 # or applied by a run that left its container on the release before, read
-# from GitHub since or, its read lost ("merge-unread"), with its pull request
-# still open.
+# from GitHub since.
 PREVIEW_QUEUED, PREVIEW_FAILED, NOT_APPLIED, APPLYING = "queued", "preview-failed", "not-applied", "applying"
 APPLIED, MERGED_SINCE, BEHIND = "applied", "not-applied-merged-since", "applied-behind"
 # The approval's steps in the order each queues the next, and how long each

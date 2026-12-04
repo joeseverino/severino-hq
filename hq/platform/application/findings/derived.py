@@ -390,12 +390,9 @@ def _no_help_reason(finding: Finding) -> str:
 
 
 def _read_subject(finding: Finding, subject: TopologyNode | None) -> cadence.ControllerSweepCommand | None:
-    """What to read now so the check re-runs on fresh data: what its detector
-    named, where it rests on readings its subject does not say; None when no
-    reading is involved."""
+    """What to read now so the check re-runs on fresh data; None when no reading
+    is involved."""
 
-    if finding.read_now is not None:
-        return finding.read_now
     if subject is not None and subject.kind == "connection" and subject.connection_ref:
         return cadence.ControllerSweepCommand(connection_refs=(subject.connection_ref,))
     kind = finding.scope or (subject.kind_key if subject is not None else "")
