@@ -76,8 +76,8 @@ def lower_first(text: str) -> str:
 def restates(said: str, word: str, *, opening: bool = False) -> bool:
     """Whether ``said`` is only ``word``'s words, case, stops and separators
     aside ("Waiting…", ``get_resource`` and "Get resource"), or with
-    ``opening`` begins with them ("Waiting for checks"): the one compare of
-    two texts, so a line that only says another again is left out alike everywhere."""
+    ``opening`` begins with them ("Waiting for checks"): the one test of a
+    line that says another again, so it is left out alike everywhere."""
 
     words, own = (re.findall(r"[^\W_]+", text.casefold()) for text in (said, word))
     return bool(own) and (words[: len(own)] if opening else words) == own

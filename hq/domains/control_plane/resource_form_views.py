@@ -15,7 +15,7 @@ from hq.platform.application.certificates import UPLOAD
 from hq.platform.application.entity_links import kind_label, page_url, record_name
 from hq.platform.application.glance import DASHBOARD_MACHINE, dashboard_machine_selected
 from hq.platform.application.infrastructure import resolved_spec, suggest_key
-from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first
+from hq.platform.application.labels import SAVE_CHANGES, adding, lower_first, restates
 from hq.platform.application.naming import name_context
 from hq.platform.application.pages import page_context
 from hq.platform.application.plugins import import_reference
@@ -276,8 +276,8 @@ def _form_facts(resource, form) -> tuple[tuple[str, str, str], ...]:
     stays only when no form field has its label.
     """
 
-    asked = {str(field.label).strip().casefold() for field in form}
-    return tuple(row for row in readout_rows(resource) if str(row[0]).strip().casefold() not in asked)
+    asked = [str(field.label) for field in form]
+    return tuple(row for row in readout_rows(resource) if not any(restates(str(row[0]), label) for label in asked))
 
 
 def _after_save(request, kind: str, resource, saved: str) -> str:

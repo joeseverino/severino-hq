@@ -23,7 +23,7 @@ from hq.platform.application.freshness import reading_age
 from hq.platform.application.history import asked_by
 from hq.platform.application.infrastructure import RecordState, serialize_resource
 from hq.platform.application.inventory import service_hostnames
-from hq.platform.application.labels import field_label
+from hq.platform.application.labels import field_label, restates
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, RecordListMixin, RecordPageMixin, page_context
 from hq.platform.application.payload_words import value_words
@@ -117,7 +117,7 @@ def _spec_rows(
     # fields the readout *is* the spec, and the disclosure would repeat it
     # whole.
     rows = tuple(rows)
-    shown = {str(label).strip().casefold() for label, _, _ in rows}
+    shown = [str(label) for label, _, _ in rows]
     # A value the readout or the page's own name already shows is not said
     # again under a second label.
     said: set[str] = set()
@@ -131,7 +131,7 @@ def _spec_rows(
         if value is None or name in provider.reported_fields:
             continue
         label = field_label(name, fields[name].title) if name in fields else name
-        if label.strip().casefold() in shown:
+        if any(restates(label, readout) for readout in shown):
             continue
         rendered = value_words(value)
         # And not the thing the page is already titled. A machine's name is its

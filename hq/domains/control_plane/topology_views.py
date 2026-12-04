@@ -14,7 +14,7 @@ from hq.platform.application.action_links import topology_url
 from hq.platform.application.domains import HOST_TRAFFIC_DAYS
 from hq.platform.application.drawings import LegendKey
 from hq.platform.application.entity_links import NODE_KINDS, node_link
-from hq.platform.application.labels import lower_first
+from hq.platform.application.labels import lower_first, restates
 from hq.platform.application.moments import moment
 from hq.platform.application.pages import PageAction, PageMixin
 from hq.platform.application.references import Kind
@@ -419,7 +419,7 @@ class TopologyView(PageMixin, TemplateView):
                     # heading names, says nothing under it.
                     "subtitle": (
                         ""
-                        if node.subtitle.casefold() in {str(link.label).casefold(), _LANES[lane][1].casefold()}
+                        if any(restates(node.subtitle, said) for said in (str(link.label), _LANES[lane][1]))
                         else node.subtitle
                     ),
                     "neighbors": " ".join(sorted(neighbors[node.id])),

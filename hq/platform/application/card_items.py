@@ -282,13 +282,11 @@ class ListRow:
 
     def __post_init__(self) -> None:
         # A line that repeats what the row already says says nothing.
-        said = {self.title.casefold()}
-        if self.detail.casefold() in said:
+        if restates(self.detail, self.title):
             object.__setattr__(self, "detail", "")
-        said.add(self.detail.casefold())
-        if (
-            not any(matched for _, matched in self.snippet)
-            and "".join(text for text, _ in self.snippet).casefold() in said
+        snippet = "".join(text for text, _ in self.snippet)
+        if not any(matched for _, matched in self.snippet) and (
+            restates(snippet, self.title) or restates(snippet, self.detail)
         ):
             object.__setattr__(self, "snippet", ())
 
