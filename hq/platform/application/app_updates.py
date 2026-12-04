@@ -21,7 +21,7 @@ from hq.domains.control_plane.observations.github import Checks, PullRequestReco
 
 from .card_items import Answer
 from .containers.image_findings import ranked
-from .containers.running import Container, containers, published_digest, standing_of
+from .containers.running import Container, ImageStanding, containers, published_digest, standing_of
 from .containers.words import UPDATE_AVAILABLE, named
 from .entity_links import EntityLink
 from .github_estate import PullCheck, PullChecks, Repository, pull_check_runs, pull_checks, repositories
@@ -505,8 +505,7 @@ def update_state(item: Container) -> UpdateState:
             plan=plan,
             identity=identity,
         )
-    if (built := item.standing).update_state == UPDATE_AVAILABLE and not built.newer:
-        # Its repository's default branch is past what production runs (``ImageStanding.update_state``).
+    if _ahead(built := item.standing):
         branch = built.repository.default_branch or "its branch"
         words = ended(f"{capfirst(branch)} is ahead of production")
         deploy = Approval(ended(f"Deploy {branch} from {built.repository.name}"))
@@ -551,6 +550,13 @@ def update_state(item: Container) -> UpdateState:
     return UpdateState(UpdateKind.UNOPENED, latest, UNOPENED, action, asks, pull=pull, managed=managed, plan=plan)
 
 
+def _ahead(standing: ImageStanding) -> bool:
+    """Whether a repository HQ reads deploys ``standing``'s image, and its
+    default branch is past what production runs (``ImageStanding.update_state``)."""
+
+    return standing.update_state == UPDATE_AVAILABLE and not standing.newer
+
+
 def has_update(item: Container, state: UpdateState | None = None) -> bool:
     """Whether ``item`` has an update, as its row (``update_said``), its
     finding and every count of updates say it: for an image built on its
@@ -565,10 +571,11 @@ def has_update(item: Container, state: UpdateState | None = None) -> bool:
 
 def update_said(item: Container, state: UpdateState | None = None) -> Phrase:
     """``item``'s update in the words its row and its page say, in attention
-    exactly where ``has_update`` counts it: for an image built on its host,
-    its update state's move or its words; for a pulled one, its standing's."""
+    exactly where ``has_update`` counts it: for an image built on its host or
+    one its repository deploys, its update state's move or its words; for any
+    other, its standing's."""
 
-    if not item.standing.built_here:
+    if not (item.standing.built_here or _ahead(item.standing)):
         return item.standing.update_said
     state = state or update_state(item)
     if has_update(item, state):

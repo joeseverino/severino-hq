@@ -11,6 +11,7 @@ from hq.domains.control_plane.observations.host import RENDER_STATUS_KIND, UNIT_
 from hq.platform.application.security import cli_principal
 from hq.platform.core.testing import declare, operator
 
+from ..app_updates import update_said
 from ..containers.words import UP_TO_DATE, UPDATE_AVAILABLE
 from ..hq_context import hq_context
 from ..inventory_testing import store
@@ -138,11 +139,10 @@ class ProjectionTests(TestCase):
 
         self.assertTrue(found.release.behind)
         self.assertEqual(found.container.standing.update_state, UPDATE_AVAILABLE)
-        # Each names the branch that is ahead.
+        # Each names the branch that is ahead, its row in attention, as the count of updates counts it.
+        said = update_said(found.container)
         self.assertIn("main", found.release.standing)
-        self.assertIn("main", found.container.standing.update)
-        # Its row says it in attention, as the count of updates counts it.
-        self.assertEqual(found.container.standing.update_said.tone, "attention")
+        self.assertEqual((said.tone, "Main" in said), ("attention", True))
 
 
 @SITE

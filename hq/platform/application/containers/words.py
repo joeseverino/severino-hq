@@ -170,17 +170,6 @@ class ImageStandingWords:
         return UP_TO_DATE if self.newest else UPDATE_UNKNOWN
 
     @property
-    def update(self: ImageStanding) -> str:
-        """The update state in a few words."""
-
-        state = self.update_state
-        if state == UPDATE_AVAILABLE and self.repository is not None and not self.newer:
-            return f"{self.repository.default_branch or 'its branch'} is ahead"
-        if state in (UPDATE_AVAILABLE, UPDATE_HELD):
-            return f"{self.latest} available"
-        return "up to date" if state == UP_TO_DATE else "unknown"
-
-    @property
     def update_note(self: ImageStanding) -> str:
         """Why the update state is unknown or its newest release held back,
         or "" when it is known."""
