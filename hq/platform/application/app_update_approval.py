@@ -119,10 +119,6 @@ def _updates(command: ApproveUpdateCommand) -> tuple[AppUpdate, ...]:
     )
 
 
-def _image(image: Any) -> str:
-    return f"{image.name}:{image.tag}@{image.digest}" if image else ""
-
-
 def _measured(command: ApproveUpdateCommand, _target: object = None) -> ApprovalSubject | None:
     """What an approval is of: the head, every pin before and after, what the
     new pins fix and bring, and the run that applies the merge, so a moved
@@ -148,8 +144,8 @@ def _measured(command: ApproveUpdateCommand, _target: object = None) -> Approval
                 {
                     "app": update.app,
                     "service": pin.service,
-                    "before": _image(pin.before),
-                    "after": _image(pin.after),
+                    "before": pin.before.reference() if pin.before else "",
+                    "after": pin.after.reference(),
                     "digest": pin.digest,
                 }
                 for update in updates

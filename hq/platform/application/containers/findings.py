@@ -7,6 +7,7 @@ tag, and one per container for the hardening standard it fails
 
 import shlex
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from functools import partial
 from typing import Any
 
@@ -371,7 +372,7 @@ def _by_hand(running: list[Container], plan: Plan) -> tuple[Advice, ...]:
                 label="Deploy it through HQ's release",
             ),
         )
-    wanted = f"{standing.image.name}:{plan.target_tag}" + (f"@{plan.target_digest}" if plan.target_digest else "")
+    wanted = replace(standing.image, tag=plan.target_tag, digest="").reference(plan.target_digest)
     return _compose_steps(running, lambda _item: wanted)
 
 

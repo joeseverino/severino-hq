@@ -241,10 +241,6 @@ def _key(update: Any) -> str:
     return f"{update.repository.replace('/', ':')}:{update.number}:{update.app}"
 
 
-def _image(image: Any) -> str:
-    return f"{image.name}:{image.tag}" if image.tag else image.name
-
-
 def serialize_app_update(update: Any) -> AppUpdateRecord:
     # Each container it moves stands on the one pull request, so the first names the way of all.
     return row(
@@ -255,8 +251,8 @@ def serialize_app_update(update: Any) -> AppUpdateRecord:
         pins=[
             {
                 "service": pin.service,
-                "before": _image(pin.before) if pin.before else None,
-                "after": _image(pin.after),
+                "before": pin.before.tagged if pin.before else None,
+                "after": pin.after.tagged,
                 "digest": pin.digest,
                 "scanned": pin.scanned,
             }

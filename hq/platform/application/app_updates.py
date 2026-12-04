@@ -191,7 +191,7 @@ class AppUpdate:
         """What it moves its app to, each pin as written (``update_id``); none
         where it moves no pin, and the commit that brings it names the move."""
 
-        return tuple(_reference(pin.after) for pin in self.pins)
+        return tuple(pin.after.reference() for pin in self.pins)
 
     def moves(self, item: Container) -> bool:
         return any(each.address == item.address for each in self.containers)
@@ -319,7 +319,7 @@ def _update(
         pin = _pin_of(item, pins)
         if pin is None:
             continue
-        target = standing_of(_pinned(pin))
+        target = standing_of(pin.after.reference(pin.digest))
         fixed, brought = weigh(item.standing, pin.after.tag, target.advisories, pin.checked)
         for each in fixed:
             fixes.setdefault(str(each.get("id", "")), each)
@@ -352,19 +352,8 @@ def _update(
 
 def _pin(service: str, before: ImageRef | None, after: ImageRef) -> Pin:
     digest = published_digest(after)
-    target = standing_of(f"{after.name}:{after.tag}@{digest}") if digest else None
+    target = standing_of(after.reference(digest)) if digest else None
     return Pin(service, before, after, digest, target.checked if target else None, target.attested if target else None)
-
-
-def _pinned(pin: Pin) -> str:
-    return _reference(pin.after, pin.digest)
-
-
-def _reference(image: ImageRef, digest: str = "") -> str:
-    """The reference that names ``image``, pinned to ``digest`` or its own."""
-
-    digest = digest or image.digest
-    return f"{image.name}:{image.tag}" + (f"@{digest}" if digest else "")
 
 
 def _pin_of(item: Container, pins: tuple[Pin, ...]) -> Pin | None:
@@ -521,8 +510,8 @@ def update_state(item: Container) -> UpdateState:
 
     if (update := update_of(item)) is not None:
         pin = update.pin_of(item)
-        plan = plan_to(item, _pinned(pin) if pin else "")
-        target = _reference(pin.after) if pin else update.head
+        plan = plan_to(item, pin.after.reference(pin.digest) if pin else "")
+        target = pin.after.reference() if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
         identity = update_id(update.repository, update.app, target)
         return _decided(
@@ -560,7 +549,7 @@ def update_state(item: Container) -> UpdateState:
             UpdateAction(APPLY, apply_target(managed, head)),
             apply_of(managed.repository, head, (item,), identity),
             managed=managed,
-            plan=plan_to(item, _reference(pinned)) if pinned else None,
+            plan=plan_to(item, pinned.reference()) if pinned else None,
             identity=identity,
         )
     plan = plan_to(item)
@@ -675,7 +664,7 @@ def target_at_head(item: Container) -> str:
     managed = managed_by(item)
     repository = repositories()[managed.repository]
     if (pinned := _pinned_at_head(item, repository)) is not None:
-        return _reference(pinned)
+        return pinned.reference()
     return str(((_build(repository, managed.app) or {}).get("commits") or [""])[-1])
 
 
