@@ -9,7 +9,6 @@ work is live (``Ask.follows``, ``core.live``).
 """
 
 import hashlib
-import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -105,12 +104,6 @@ def restates(sentence: str, word: str) -> bool:
     """Whether ``sentence`` says nothing ``word`` does not, its stops aside."""
 
     return bool(sentence) and _bare(sentence) == _bare(word)
-
-
-def said_in(sentence: str, said: str) -> bool:
-    """Whether ``said`` already says ``sentence`` in whole words, its stops aside."""
-
-    return bool(sentence) and re.search(rf"\b{re.escape(_bare(sentence))}\b", _bare(said)) is not None
 
 
 @dataclass(frozen=True, slots=True)

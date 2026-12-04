@@ -159,6 +159,8 @@ class QueueItem(TypedDict):
     # How the work HQ does on it now stands, so its row says it and asks
     # again (``Finding.under_way``); null while none is under way.
     under_way: StandingAnswer | None
+    # Its claim and detail are that work's own words (``Finding.says_its_work``).
+    says_its_work: bool
     family: str
     # Why it is as urgent as its status says (``attention.finding_why``).
     why: str
@@ -243,6 +245,7 @@ def _queue_item(source_id: str, source: str, finding: Finding, findings_url: str
         "notice": finding.notice is not None,
         "held": finding.held,
         "under_way": finding.under_way.as_json() if finding.under_way else None,
+        "says_its_work": finding.says_its_work,
         # A rule's findings are one kind of matter, named as the rule names itself.
         "family": rule.title if rule is not None else finding.family,
         "why": finding_why(finding, rule),

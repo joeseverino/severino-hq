@@ -10,7 +10,7 @@ from django.utils.text import slugify
 
 from hq.platform.application import action_items
 from hq.platform.application.action_links import read_now_link
-from hq.platform.application.asks import Ask, read_ask, said_in
+from hq.platform.application.asks import Ask, read_ask
 from hq.platform.application.cadence import CONTROLLER_REFRESH
 from hq.platform.application.decisions import decision
 from hq.platform.application.derived_inputs import region
@@ -168,7 +168,7 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     if late := item.get("late"):
         said.append(Cell.reading(reading=late))
     under = item.get("under_way")
-    lines: tuple[Cell, ...] = _under_way(under, f"{item['claim']} {item.get('detail') or ''}") if under else ()
+    lines: tuple[Cell, ...] = _under_way(under, item["says_its_work"]) if under else ()
     if said:
         first, *rest = said
         lines = (
@@ -178,16 +178,16 @@ def _said(item: Mapping[str, Any], title: Cell, where: Where) -> Cell:
     return replace(title, parts=tuple(line), lines=lines, below=_below(item))
 
 
-def _under_way(standing: Mapping[str, Any], said: str) -> tuple[Cell, ...]:
+def _under_way(standing: Mapping[str, Any], said: bool) -> tuple[Cell, ...]:
     """How the work HQ does on it now stands, as every follower of it says
     it (``asks.Standing``): its state's word in its tone, linked to its page,
-    then what it does, each where the row's claim and detail (``said``) do
-    not already say it; no line where they say it all. Since when it stands
-    so is among the row's facts."""
+    then what it does; where the row's claim and detail are that work's own
+    words (``said``), only the word linked to its page, and no line when it
+    has none. Since when it stands so is among the row's facts."""
 
-    note = standing["note"] if not said_in(standing["note"], said) else ""
-    if not (note or standing["url"]) and said_in(standing["label"], said):
+    if said and not standing["url"]:
         return ()
+    note = "" if said else standing["note"]
     word = Cell.toned(standing["label"], standing["tone"], standing["url"])
     return (replace(word, parts=(Cell(note, dot=True),) if note else ()),)
 

@@ -592,6 +592,7 @@ class SequenceSpec[Subject]:
             fixes=(Does(press, key, url=command_url(press, key)),) if press else (),
             since=since,
             under_way=lines.under_way,
+            says_its_work=True,
             notice=Notice(finds.notice(subject)) if finds.notice and not lines.failed else None,
         )
 

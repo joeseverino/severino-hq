@@ -200,6 +200,9 @@ class Finding:
     # its page: its row says it and asks again until that work ends, so it
     # says where it stands without a refresh.
     under_way: Standing | None = field(default=None, kw_only=True)
+    # Its claim and explanation are that work's own words (a way's step,
+    # ``sequences.Lines``), so its row says nothing of the work but its page.
+    says_its_work: bool = field(default=False, kw_only=True)
     # The findings it follows from, each by its key (``matter_key``), as the
     # rule that knows the dependency declares them: while one stands, this
     # stands beneath it (``findings.fold``).
