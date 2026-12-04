@@ -51,9 +51,6 @@ func (w *Worker) connections(ctx context.Context, carry []string) {
 		w.logger().Warn("connections sweep skipped", slog.Any("error", err))
 		return
 	}
-	if connections == nil {
-		connections = []ConnectionRecord{}
-	}
 	w.post("connections", w.Bridge.Connections(ctx, w.ID, connections))
 }
 
