@@ -12,9 +12,9 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
+from ..code_identity import HOST
 from .facts import ROOT, Import, imports, module_name, package_of
 
-PACKAGES = ("hq", "hq_sdk")
 # What keeps an import from running as its module does.
 WAITING = {"lazy", "called", "typed"}
 
@@ -25,7 +25,7 @@ def executed(found: list[Import]) -> list[Import]:
     return [each for each in found if not each.waits & WAITING]
 
 
-def import_graph(root: Path = ROOT, packages: tuple[str, ...] = PACKAGES) -> dict[str, set[str]]:
+def import_graph(root: Path = ROOT, packages: tuple[str, ...] = HOST) -> dict[str, set[str]]:
     """Each module, and the modules of this repository it imports as it runs.
 
     A module's own packages are already being imported when it runs, so an

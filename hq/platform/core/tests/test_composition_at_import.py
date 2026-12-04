@@ -15,10 +15,9 @@ from pathlib import Path
 
 from django.test import SimpleTestCase, tag
 
+from hq.platform.application.code_identity import HOST
 from hq.platform.core.tests.composition_reads import PREFIX
 from hq.platform.core.tests.test_settings_env import REPO_ROOT
-
-OURS = ("hq", "hq_sdk")
 
 # Read once per process by Django itself, which a test changes only through the setting.
 ONCE_PER_PROCESS = {
@@ -97,7 +96,7 @@ PLANTED = {
 @tag("source", "tree")
 class CompositionAtImportTests(SimpleTestCase):
     def test_no_module_reads_the_composition_as_it_loads(self):
-        found = composition_reads(module_names(REPO_ROOT, OURS))
+        found = composition_reads(module_names(REPO_ROOT, HOST))
         self.assertEqual([read for read in found if module_of(read) not in ONCE_PER_PROCESS], [], MOVE_IT)
         self.assertEqual(
             ONCE_PER_PROCESS - {module_of(read) for read in found},

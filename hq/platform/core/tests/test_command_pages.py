@@ -22,7 +22,8 @@ from hq.platform.application.agent_access import SET_AGENT_ACCESS
 from hq.platform.application.attention import waiting_for_approval
 from hq.platform.application.capabilities import capability_registry, command_spec
 from hq.platform.application.capability_policy import agents_may_hold
-from hq.platform.application.command_forms import SWITCH_VARIANTS, is_switch, own_fields, switch_field
+from hq.platform.application.command_forms import CONFIRMATION, SWITCH_VARIANTS, is_switch, own_fields, switch_field
+from hq.platform.application.effects import Effect
 from hq.platform.application.glance import DASHBOARD_MACHINE
 from hq.platform.application.integration_specs import CapabilitySpec, command_schema, kept_by
 from hq.platform.application.integration_testing import override_integration_graph
@@ -35,10 +36,6 @@ from hq.platform.application.web_writes import RETRY_KEY_FIELD
 from hq.platform.core.bindings import operation_context
 from hq.platform.core.models import AgentAccess
 from hq.platform.core.testing import declare, operator
-
-# The changes said on their page, by the confirmation their button waits on.
-# A change to HQ alone is said by its button.
-CONFIRMED = {"infrastructure_change", "destructive"}
 
 
 def buttons(page) -> list[str]:
@@ -58,7 +55,7 @@ def standing(page, spec) -> list[str]:
 
 
 def stated(page, effect: str) -> bool:
-    return effect not in CONFIRMED or bool(select(page, "name", "__confirm_effect"))
+    return Effect(effect).rank < Effect.INFRASTRUCTURE_CHANGE.rank or bool(select(page, "name", CONFIRMATION))
 
 
 def switch_words(spec) -> list[str]:

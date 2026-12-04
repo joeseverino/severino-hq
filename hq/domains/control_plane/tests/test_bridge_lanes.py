@@ -11,6 +11,7 @@ from typing import Any
 from django.test import TestCase
 from django.utils import timezone
 
+from hq.domains.control_plane import bridge_actions
 from hq.domains.control_plane.bridge_actions import DECLARED, WORKER_WORK
 from hq.domains.control_plane.models import OperationRequest
 from hq.domains.control_plane.providers import PROVIDERS
@@ -20,8 +21,6 @@ from . import bridge_client
 
 # The one name the controller and the worker both claim under: the host's.
 HOST = "example-host"
-WORKER = {"claim", "renew", "report", "waiting"}
-AUTOMATION = ("automation.operation", "automation.source")
 
 
 def claimed(kind: str, action: str = OperationRequest.Action.RUN) -> OperationRequest:
@@ -63,13 +62,13 @@ class LaneTestCase(TestCase):
 
 class WorkerSocketTests(LaneTestCase):
     def test_it_serves_no_action_but_the_workers_own(self):
-        for action in sorted(set(DECLARED) - WORKER):
+        for action in sorted(set(DECLARED) - {served.name for served in bridge_actions.WORKER_ACTIONS}):
             with self.subTest(action=action):
                 answer = bridge_client.request(f"/{action}", query={"controller-id": HOST}, app=bridge_client.worker())
                 self.assertEqual(answer.status, 404, answer.body)
 
     def test_it_claims_no_work_of_a_kind_outside_the_automation_kinds(self):
-        for kind in sorted(set(PROVIDERS) - set(AUTOMATION)):
+        for kind in sorted(set(PROVIDERS) - bridge_actions.AUTOMATION_KINDS):
             with self.subTest(kind=kind):
                 self.refused(claim(bridge_client.worker(), kind, "reconcile"))
         self.assertEqual(claim(bridge_client.worker(), "automation.operation", "run").status, 200)
@@ -117,7 +116,7 @@ class WorkerSocketTests(LaneTestCase):
 
 class EventsSocketTests(LaneTestCase):
     def test_it_serves_no_action_but_the_events(self):
-        for action in sorted(set(DECLARED) - {"events"}):
+        for action in sorted(set(DECLARED) - {served.name for served in bridge_actions.EVENTS_ACTIONS}):
             with self.subTest(action=action):
                 answer = bridge_client.request(f"/{action}", query={"controller-id": HOST}, app=bridge_client.events())
                 self.assertEqual(answer.status, 404, answer.body)

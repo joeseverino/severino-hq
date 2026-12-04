@@ -9,7 +9,7 @@ import json
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from hq.platform.application import tokens
+from hq.platform.application import security, tokens
 from hq.platform.application.security import HELD_ONLY_AT, AuthorizationError, Capability, could_hold, web_principal
 from hq.platform.core.testing import AGENT, operator
 
@@ -90,7 +90,7 @@ class GrantedTests(SimpleTestCase):
     def test_each_permission_granted_is_held_on_both_surfaces(self):
         for permission in BEYOND_A_READ:
             claims = {"client_id": "example-automation", "scope": f"read {permission}"}
-            for interface in ("api", "mcp"):
+            for interface in sorted(security.AGENT_SURFACES):
                 with self.subTest(permission=permission, interface=interface):
                     principal = tokens.token_principal(claims, interface)
                     self.assertTrue(principal.permits(permission))
@@ -110,14 +110,12 @@ class GrantedTests(SimpleTestCase):
 class TokenPrincipalTests(SimpleTestCase):
     """What every surface's token principal is, whichever surface asks."""
 
-    SURFACES = ("api", "mcp")
-
     def test_a_principal_holds_exactly_what_the_token_granted(self):
         """The narrow grant is the entire point: a credential on a phone holding
         every capability would make the OAuth ceremony buy nothing."""
 
         claims = {"client_id": "example-agent", "scope": "read write_projects"}
-        for interface in self.SURFACES:
+        for interface in sorted(security.AGENT_SURFACES):
             with self.subTest(interface):
                 principal = tokens.token_principal(claims, interface)
                 self.assertEqual(principal.interface, interface)
@@ -311,14 +309,14 @@ class DeviceScopeTests(TestCase):
 
         for capability in (held for held in HELD_ONLY_AT if could_hold("web", (held,))):
             claims = {"client_id": "example-phone", "sub": PERSON, "scope": f"{capability} {DEVICE}"}
-            for surface in ("api", "mcp"):
+            for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertTrue(tokens.token_principal(claims, surface).permits(capability))
 
     def test_an_agent_with_the_same_grant_holds_none_of_them(self):
         for capability in HELD_ONLY_AT:
             claims = {"client_id": "example-agent", "sub": PERSON, "scope": str(capability)}
-            for surface in ("api", "mcp"):
+            for surface in sorted(security.AGENT_SURFACES):
                 with self.subTest(capability=capability, surface=surface):
                     self.assertFalse(tokens.token_principal(claims, surface).permits(capability))
 

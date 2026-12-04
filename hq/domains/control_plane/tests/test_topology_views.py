@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from hq.platform.application.markup_testing import elements, select, within
 from hq.platform.application.tests.host_only import host_only
+from hq.platform.application.topology_lenses import TRACE_DIRECTIONS
 from hq.platform.core.testing import declare, operator
 
 
@@ -34,7 +35,7 @@ class TraceLinkTests(TestCase):
         depths = [asks(link["url"]) for link in context["trace_depth_links"]]
         for asked in (*directions, *depths):
             self.assertEqual((asked["focus"], asked["lens"]), ("resource:internal-name", "unobserved-resources"))
-        self.assertEqual({asked["direction"] for asked in directions}, {"inbound", "outbound", "both"})
+        self.assertEqual({asked["direction"] for asked in directions}, set(TRACE_DIRECTIONS))
         self.assertEqual({asked["direction"] for asked in depths}, {"inbound"})
         self.assertEqual(
             [asked["depth"] for asked in depths], [str(link["depth"]) for link in context["trace_depth_links"]]
