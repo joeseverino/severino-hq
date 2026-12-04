@@ -455,6 +455,13 @@
    label held to its value by the narrow gap. */
 .facts-list > .fact { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; gap: var(--space-1) var(--space-6); }
 .facts-list .fact-detail { color: var(--muted); }
+/* A value whose identifier stays a wrapped inline block (in a cell, where
+   figures.css leaves it a box) has its baseline on that block's last line
+   where an engine has no `baseline-source`, which would lift it over the
+   facts above, so there its pair lines up by its top. */
+@supports not (baseline-source: first) {
+  .facts-list > .fact:has(> .fact-value code) { align-items: start; }
+}
 /* On the page, a list lays as many pairs to a row as keep each a short label
    and a short value wide, as a description list does at width (Ant Design's
    Descriptions, Tailwind's description lists), so a few short facts fill a
