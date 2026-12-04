@@ -19,6 +19,9 @@
 #USAGE flag "--go" help="The controller's Go tests instead, as test:controller runs them: the arguments are go test's, packages from controller/ then its flags (./host -run TestName). With --at, the Go test files laid over are each _test.go, testdata and test-support package file this tree changed, a _test.go file is kept as <ref> has it with --keep, and a package that does not build at <ref> is said so"
 #USAGE flag "--composed" help="When a change reaches the extensions (hq_sdk, shared templates): the suite composed with the set mise.local.toml names, as the image runs it, on this checkout (it takes no --at); labels narrow it"
 #USAGE arg "[arguments]..." var=#true double_dash="automatic" help="Test labels, dotted, then any options for Django's test command, passed as typed (--profile, for a slow test before anything is changed to speed it up: each class's cProfile summed up by its costliest frames, kept in var/profile on the machine that ran it; with --go, go test's); or shell suites by path (tests/shell/test-heavy.sh), each run as lint:shell runs it, under every shell its first line calls for, with --at on <ref>'s scripts. Without one, every test:* gate on every Python and the controller's tests"
+#USAGE example "HQ_GATE_HERE=1 mise run test <labels>" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
+#USAGE example "HQ_GATE_THERE=1 mise run test <labels>" header="Only on the second machine, waiting for its turn there"
+#USAGE example "pkill -USR1 -f 'manage.py test'" header="Print every thread's stack of a run that seems stalled, and go on; its workers' with pkill -USR1 -P <that pid>"
 
 # Labels, shell suites, a ref or --go are handed to tools/gate/at.py, which reads mise's parse and takes
 # the heavy turn, or a share of it when tools/gate/turn.py weighs the run one process. The lint tools

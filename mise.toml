@@ -381,6 +381,8 @@ arg "[base]" env="CHECK_BASE" help="The ref to diff against; default the nearest
 flag "--list" help="Print the selected test modules and run nothing"
 flag "--whole" help="Run the whole suite and every quick gate, whatever changed: a pass records the tree"
 flag "--parallel <workers>" env="CHECK_PARALLEL" default="auto" help="Test workers per suite; 1 rules out an order or isolation failure"
+example "HQ_GATE_HERE=1 mise run fast" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
+example "HQ_GATE_THERE=1 mise run fast" header="Only on the second machine, waiting for its turn there"
 '''
 run = ". ./tools/lib/remote.sh; uv run python -m tools.gate.fast"
 

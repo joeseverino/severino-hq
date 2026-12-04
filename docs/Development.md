@@ -1020,13 +1020,21 @@ A run kept here or left waiting says why, with each machine's free tokens:
 [dev:look] runs here: it takes 2 tokens, and gates has 0 of 6 tokens free
 ```
 
-A machine that does not answer within five seconds leaves the run here, after
-one line saying so; so does a run inside a turn here, one whose flag acts on
-this machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one
-typed with `HQ_GATE_REMOTE=` before it, and a look that takes no share, which
-runs here without a line. One with `HQ_GATE_THERE=1` runs only
+Every run's first line says where it runs, the gates with no second machine
+set included. A machine that does not answer within five seconds leaves the
+run here; so does a run inside a turn here, one whose flag acts on this
+machine (`--open`, `--docs`, `browser --linux`, `perf --image`), one typed
+with `HQ_GATE_HERE=1` or `HQ_GATE_REMOTE=` before it, and a look that takes
+no share, which runs beside the turn. Each says why, and the room this
+machine's turn has, before any line on its wait for it:
+
+```text
+[fast] runs here: HQ_GATE_HERE is set; it takes every token, and this machine has 1 of 4 tokens free
+```
+
+One with `HQ_GATE_THERE=1` runs only
 there, waiting for its turn there, and where no machine takes it nothing
-runs. A task the release check runs that
+runs. The tasks it runs read `HQ_GATE_SAID` and say nothing more. A task the release check runs that
 reads a secret or the deploy host (`failure-logs`, `mint`, the host check)
 never asks.
 

@@ -33,6 +33,8 @@
 #USAGE flag "--no-script" help="As the server drew it, before any script runs"
 #USAGE flag "--deep" help="Also every page the estate pages link to: each record and the command forms it opens"
 #USAGE flag "--composed" help="With the extension set mise.local.toml names loaded, as mise run test --composed loads it, so estate/all and the route names reach the extensions' pages; its first line names the tree each is imported from, and HQ_LOCAL_PYTHONPATH on the command line composes an extension worktree instead. The extensions bring no data of their own: their pages draw empty beside the seed's estate"
+#USAGE example "HQ_GATE_HERE=1 mise run dev:look connections" header="On this machine, never a second one (docs/Development.md, Gates on a second machine)"
+#USAGE example "HQ_GATE_THERE=1 mise run dev:look connections" header="Only on the second machine, waiting for its turn there"
 
 # The look is tools/look/; `mise run perf` measures after
 # it, in the same heavy turn. The docs' pictures are demo/screenshot.py's, a
