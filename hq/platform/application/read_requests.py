@@ -108,6 +108,12 @@ class ReadMoments:
 
     @classmethod
     def now(cls) -> ReadMoments:
+        """Read once for every answer a page judges, each container's update among them."""
+
+        return read_once("read_requests.moments", cls._read)
+
+    @classmethod
+    def _read(cls) -> ReadMoments:
         probed: dict[str, datetime] = {}
         for ref, observed_at in ProviderConnection.objects.values_list("connection_ref", "observed_at"):
             probed[ref] = max(observed_at, probed.get(ref, observed_at))

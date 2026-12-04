@@ -25,7 +25,6 @@ from .derivations import reached
 from .entity_links import kind_label
 from .inbound_reads import event_title, item_of
 from .moments import moment
-from .projection import read_once
 from .read_requests import ReadMoments, read_request_lifetime
 from .sequences import Example, Read, SequenceSpec, Step, StepSpec
 
@@ -68,7 +67,7 @@ def _landed(arrived: Arrived) -> Read | None:
 
     if not arrived.reads:
         return None
-    moments = _moments()
+    moments = ReadMoments.now()
     lapsed = reached(arrived.applied_at + read_request_lifetime())
     parts = tuple(_part(kind, arrived.applied_at, moments, lapsed) for kind in arrived.reads)
     url = arrived.audit
@@ -91,17 +90,13 @@ def _part(kind: str, asked: datetime, moments: ReadMoments, lapsed: bool) -> Ste
     )
 
 
-def _moments() -> ReadMoments:
-    return read_once("inbound_flow.moments", ReadMoments.now)
-
-
 def _subjects() -> dict[str, Arrived]:
     """Each event kept with a kind it made due not read since it arrived
     (``ReadMoments.answered``), newest first, by its id; one whose every kind
     was read is done, as the events list says, and on its way no longer."""
 
     adapt = connection.ops.adapt_datetimefield_value
-    read = json.dumps({kind: adapt(at) for kind, at in _moments().read.items()})
+    read = json.dumps({kind: adapt(at) for kind, at in ReadMoments.now().read.items()})
     unread = RawSQL(
         "EXISTS (SELECT 1 FROM json_each(reads) AS due LEFT JOIN json_each(%s) AS seen ON seen.key = due.value"
         " WHERE seen.value IS NULL OR seen.value <= applied_at)",
