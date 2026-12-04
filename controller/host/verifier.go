@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/cenkalti/backoff/v5"
+
 	"github.com/joeseverino/severino-hq/controller/internal/atomicfile"
 )
 
@@ -48,45 +50,31 @@ func installVerifier(ctx context.Context, client *http.Client, from, path, pinne
 	return staged.Replace()
 }
 
-// download writes the release to file, from its start on each attempt.
+// download writes the release to file, from its start on each of three
+// attempts, 2s and then 4s apart.
 func download(ctx context.Context, client *http.Client, from string, file *os.File) error {
-	var last error
-	for attempt := range 3 {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt) * 2 * time.Second):
-			}
-		}
+	_, err := backoff.Retry(ctx, func() (int64, error) {
 		if err := file.Truncate(0); err != nil {
-			return err
+			return 0, backoff.Permanent(err)
 		}
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
-			return err
+			return 0, backoff.Permanent(err)
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodGet, from, http.NoBody)
 		if err != nil {
-			return err
+			return 0, backoff.Permanent(err)
 		}
 		response, err := client.Do(request)
 		if err != nil {
-			last = err
-			continue
+			return 0, err
 		}
+		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			response.Body.Close()
-			last = fmt.Errorf("GitHub answered %d", response.StatusCode)
-			continue
+			return 0, fmt.Errorf("GitHub answered %d", response.StatusCode)
 		}
-		_, err = io.Copy(file, io.LimitReader(response.Body, 512<<20))
-		response.Body.Close()
-		if err == nil {
-			return nil
-		}
-		last = err
-	}
-	return last
+		return io.Copy(file, io.LimitReader(response.Body, 512<<20))
+	}, backoff.WithBackOff(&backoff.ExponentialBackOff{InitialInterval: 2 * time.Second, Multiplier: 2, MaxInterval: 4 * time.Second}), backoff.WithMaxTries(3))
+	return err
 }
 
 func fileDigest(path string) (string, error) {
