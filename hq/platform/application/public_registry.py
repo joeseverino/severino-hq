@@ -441,7 +441,7 @@ def _pending(
     ``key``, the subjects wanted, and those of them due to be read now."""
 
     stored = stored_snapshot(kind)
-    kept = {str(record.get(key, "")): record for record in (stored.records if stored is not None else ())}
+    kept = _by(key, stored)
     wanted = tuple(dict.fromkeys(subjects))
     due = [
         subject
@@ -613,17 +613,26 @@ def refresh(
     return {**result, "recorded": recorded + list(result.get("recorded") or ())}
 
 
-def registry_due() -> bool:
-    """Whether the refresh would read an image or a digest now, as it
-    chooses them: one HQ has not read, one past its cadence, or an image now
-    running as references it was not read for."""
+def _by(key: str, stored: ProviderInventory | None) -> dict[str, Mapping[str, Any]]:
+    """A stored reading's records by ``key``."""
 
-    now = timezone.now()
+    return {str(record.get(key, "")): record for record in (stored.records if stored is not None else ())}
+
+
+def registry_due() -> bool:
+    """Whether the containers name what a read cannot wait for the refresh's
+    own clock for: an image or a digest HQ has never read, or an image now
+    running as references it was not read for. A read that was refused, and
+    one past its cadence, wait for the refresh's ``every``. A digest of an
+    image whose registry refused HQ is refused as its image was."""
+
     images = wanted_images()
-    return bool(
-        _pending(IMAGE_KIND, "image", images, now, moved=lambda name, record: _moved(record, images[name]))[3]
-        or _pending(DIGEST_KIND, "digest", wanted_digests(), now)[3]
-    )
+    read_images = _by("image", stored_snapshot(IMAGE_KIND))
+    read_digests = _by("digest", stored_snapshot(DIGEST_KIND))
+    refused = {name for name, record in read_images.items() if record.get("unread")}
+    return any(
+        name not in read_images or _moved(read_images[name], references) for name, references in images.items()
+    ) or any(digest not in read_digests and digest.partition("@")[0] not in refused for digest in wanted_digests())
 
 
 # The host job that reads what is due of every reading HQ takes itself.
