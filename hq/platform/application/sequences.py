@@ -313,6 +313,10 @@ class Lines:
         )
 
 
+# What a person does about work HQ or a provider carries on its own.
+UNLESS_STALLED = "Nothing, unless it stalls: then open its run and read why."
+
+
 @dataclass(frozen=True, slots=True)
 class Finds:
     """The finding a subject raises while its way stands at a step: the

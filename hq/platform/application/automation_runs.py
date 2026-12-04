@@ -6,7 +6,7 @@ here. What it binds to, and what its approval is measured against:
 docs/Architecture.md, "Running a playbook".
 """
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, make_dataclass, replace
 from datetime import timedelta
@@ -348,15 +348,16 @@ def adopted_record(manifest: OperationManifest) -> ManagedResource:
     return resource
 
 
-def _holding(key: str, hosts: list[str]) -> OperationRequest | None:
-    """A run waiting or working on the procedure ``key`` names, else the oldest on any of these hosts.
+def _holding(key: str, hosts: list[str], apart: Collection[OperationRequest] = ()) -> OperationRequest | None:
+    """A run waiting or working on the procedure ``key`` names, else the oldest
+    on any of these hosts, ``apart`` from those given.
 
     One run per procedure is also the database's rule
     (``one_active_operation_per_resource_action``); one writer per host is
     this, read where no other writer commits before the run it queues.
     """
 
-    active = _active()
+    active = [run for run in _active() if run not in apart]
     same = next((run for run in active if run.resource is not None and run.resource.key == key), None)
     return same or next((run for run in active if _machines(run) & set(hosts)), None)
 
@@ -398,23 +399,28 @@ def _held_by(holder: OperationRequest, key: str, hosts: list[str]) -> dict[str, 
     }
 
 
-def run_in_way(manifest: OperationManifest, hosts: Iterable[str]) -> str:
+def run_in_way(
+    manifest: OperationManifest, hosts: Iterable[str], own: Collection[OperationRequest] = ()
+) -> HeldWords | None:
     """Why a run of ``manifest`` on ``hosts`` asked now would be refused for
-    another run waiting or working (``_holding``), as a page says it; "" when
-    none is in its way, so a page offers no press it refuses."""
+    another run waiting or working (``_holding``), as a page says it; None when
+    none is in its way, so a page offers no press it refuses. A run of the
+    work it would carry on (``own``) is never in its own way: that work's
+    standing says it."""
 
     asked, key = list(hosts), resource_key(manifest.id)
-    holder = _holding(key, asked)
-    words = held_words(_held_by(holder, key, asked)) if holder is not None else None
-    return words.sentence if words else ""
+    holder = _holding(key, asked, own)
+    return held_words(_held_by(holder, key, asked)) if holder is not None else None
 
 
 @dataclass(frozen=True, slots=True)
 class HeldWords:
-    """A refused run's reason in a page's words, and where the run in its way is shown."""
+    """A refused run's reason in a page's words, where the run in its way is
+    shown, and the few words a control line links to it by (``waits``)."""
 
     sentence: str
     href: str
+    waits: str = ""
     link: str = "See that run"
     # The button that cancels that run, for a reader who may cancel it now.
     cancel: PageAction | None = None
@@ -443,7 +449,9 @@ def held_words(details: object, principal: Principal | None = None) -> HeldWords
     else:
         held = f"“{title}” already has a run on {get_text_list(machines, 'and')}, {since}"
         sentence = f"{ended(held)} A playbook runs once at a time, so ask again once that run ends."
-    return HeldWords(sentence, run_url(str(holding["id"])), cancel=_holder_cancel(holding, principal))
+    return HeldWords(
+        sentence, run_url(str(holding["id"])), f"Waits on “{title}”", cancel=_holder_cancel(holding, principal)
+    )
 
 
 def _holder_cancel(holding: dict[str, Any], principal: Principal | None) -> PageAction | None:

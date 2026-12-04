@@ -31,7 +31,7 @@ from .asks import DONE, FAILED, IDLE, QUEUED, RUNNING, Standing
 from .conditions import DEGRADED, REPORTED, held_since
 from .github_estate import WAITING_RULE, WAITING_SERIOUS_AFTER, Repository, repositories
 from .moments import Span, moment
-from .sequences import Example, Finds, Read, SequenceSpec, Step, StepSpec
+from .sequences import UNLESS_STALLED, Example, Finds, Read, SequenceSpec, Step, StepSpec
 from .ui import counted
 lazy from .facts import kept_by
 lazy from .findings.model import FindingEstate, matter_key
@@ -258,7 +258,7 @@ def _carried(deploy: Deploy) -> str:
 ON_ITS_WAY = Finds(
     "deploy-running",
     "Deploys on their way",
-    operator_action="Nothing, unless it stalls: then open its run on GitHub and read why.",
+    operator_action=UNLESS_STALLED,
     no_help_reason="It finishes on its own.",
     clears="the deploy reaches production",
     under_way="a deploy is on its way to production",

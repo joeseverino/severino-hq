@@ -44,6 +44,8 @@ from .running import VULNERABLE, Container, ImageStanding, containers
 from .standard import HARDENING, STANDARD
 lazy from ..app_update_flow import UPDATE as WAY
 lazy from ..app_updates import UpdateKind, UpdateState, has_update, plan_for, update_state
+lazy from ..asks import Standing
+lazy from ..sequences import UNLESS_STALLED
 lazy from ..topology_estate import machine_nodes
 lazy from ..upgrades import HIGH, MAJOR, Plan
 
@@ -123,7 +125,7 @@ def _update(running: list[Container], subject: str, plan: Plan | None, state: Up
     # Once a press is asked, its card says where that stands, as its way
     # words it; while its run is under way, the run's own standing says it.
     lines = WAY.lines(state)
-    under_way = lines.under_way if lines is not None else None
+    under_way = upgrade.pop("under_way", None) or (lines.under_way if lines is not None else None)
     asked = lines is not None and (state.flow.at_work or lines.failed)
     explanation = _way_said(state) if asked and not under_way else state.words
     # What the claim and its line say is not said again among its facts; a
@@ -240,11 +242,27 @@ def _upgrade(running: list[Container], plan: Plan | None, state: UpdateState | N
         said = [*([MAJOR] if plan.change == MAJOR else []), *([f"fixes {len(plan.fixes)}"] if plan.fixes else [])]
         label = f"Upgrade to {plan.target_tag}" + (f" ({', '.join(said)})" if said else "")
         return {"primary": opens(label, page.url), "fixes": _by_hand(running, plan), "evidence": evidence}
-    if state.offered is None or state.flow.at_work:
+    if state.flow.at_work:
+        # Its own work's line says where it stands; the row opens its run.
+        at = state.flow.at or state.flow.steps[-1]
+        return {
+            "primary": opens("Open its run", at.standing.url) if at.standing.url else None,
+            **_said_once(UNLESS_STALLED, evidence),
+        }
+    if state.in_way is not None and state.yours:
+        # Another run holds it back: its line names that run and links to it.
+        waits = Standing(word=state.in_way.waits, url=state.in_way.href)
+        return {"under_way": waits, **_said_once("Ask again once that run ends.", evidence)}
+    if state.offered is None:
         # What holds it back is what to clear, so it is the one step, said once.
-        reason = state.reason or _way_said(state)
-        return {"fixes": (Do(reason),), "evidence": evidence, "no_help_reason": reason}
+        return _said_once(state.reason or _way_said(state), evidence)
     return {"evidence": evidence, "fixes": (state.offered.remedy,)}
+
+
+def _said_once(step: str, evidence: tuple[Fact, ...]) -> dict[str, Any]:
+    """``step`` as its one step and its reason, so the row says it once."""
+
+    return {"fixes": (Do(step),), "evidence": evidence, "no_help_reason": step}
 
 
 def _way(state: UpdateState) -> tuple[Fact, ...]:

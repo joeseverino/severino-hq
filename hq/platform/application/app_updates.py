@@ -52,6 +52,7 @@ lazy from .pages import PageAction, command_reach
 lazy from .sequences import Sequence
 
 if TYPE_CHECKING:
+    from .automation_runs import HeldWords
     from .dependency_updates import Branch
 
 # What an update's new pins bring of their own, as every page labels it.
@@ -429,6 +430,8 @@ class UpdateState:
     adopt: bool = False
     # Held because a machine it runs on refuses the login its run plays as.
     login: bool = False
+    # Held because another run holds its playbook or machines: that run.
+    in_way: HeldWords | None = None
     # How its pull request stands before Renovate opened it: its last Open
     # PR (``app_update_open.open_standing``), else what Renovate waits for.
     pull: Standing | None = None
@@ -440,10 +443,24 @@ class UpdateState:
     identity: str = ""
 
     @property
-    def offered(self) -> UpdateAction | None:
-        """Its press, while nothing holds it back and the step it takes is the person's next."""
+    def yours(self) -> UpdateAction | None:
+        """Its press while the step it takes is the person's next and nothing
+        is at work on it, held back or not; None while work stands, whose own
+        line then says where."""
 
-        return None if self.reason or self.flow.next is None else self.action
+        return None if self.flow.at_work or self.flow.next is None else self.action
+
+    @property
+    def offered(self) -> UpdateAction | None:
+        """Its press, while it is the person's (``yours``) and nothing holds it back."""
+
+        return None if self.reason else self.yours
+
+    def control(self, back: str) -> PageAction | None:
+        """The control a page draws for its press while it is the person's,
+        unusable with its reason while something holds it back."""
+
+        return press.control(back, refused=self.reason) if (press := self.yours) else None
 
     def behind(self, item: Container) -> bool:
         """Whether ``item`` runs a release before the one its update moves it
@@ -474,15 +491,16 @@ def update_state(item: Container) -> UpdateState:
         plan = plan_to(item, _pinned(pin) if pin else "")
         target = _reference(pin.after) if pin else update.head
         fixes = f", and fixes {lower_first(update.fixes_said.short)}" if update.fixes else ""
+        identity = update_id(update.repository, update.app, target)
         return _decided(
             UpdateKind.OPEN,
             _move(item, plan) or (pin.said if pin else ""),
             ended(f"Pull request {update.label} moves it{fixes}"),
             UpdateAction(APPROVE, approve_target(update)),
-            approval_of(update),
+            approval_of(update, identity),
             update=update,
             plan=plan,
-            identity=update_id(update.repository, update.app, target),
+            identity=identity,
         )
     managed = managed_by(item)
     if managed is None:
@@ -496,15 +514,16 @@ def update_state(item: Container) -> UpdateState:
     if (move := _behind(item, repository, managed.app)) is not None:
         head = str((repository.head or {}).get("sha") or "")
         pinned = _pinned_at_head(item, repository)
+        identity = update_id(managed.repository, managed.app, target_at_head(item))
         return _decided(
             UpdateKind.MERGED,
             move,
             ended(f"Merged in {managed.repository}, not applied"),
             UpdateAction(APPLY, apply_target(managed, head)),
-            apply_of(managed.repository, head, (item,)),
+            apply_of(managed.repository, head, (item,), identity),
             managed=managed,
             plan=plan_to(item, _reference(pinned)) if pinned else None,
-            identity=update_id(managed.repository, managed.app, target_at_head(item)),
+            identity=identity,
         )
     plan = plan_to(item)
     latest = _move(item, plan)
@@ -554,7 +573,7 @@ def _decided(
     """A state whose press runs while ``approval`` holds nothing back."""
 
     held = (
-        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login}
+        {"reason": approval.held, "adopt": approval.adopt, "login": approval.login, "in_way": approval.in_way}
         if approval.held
         else {"said": approval.said}
     )

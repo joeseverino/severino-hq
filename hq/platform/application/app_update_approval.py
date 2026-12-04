@@ -46,6 +46,7 @@ lazy from .automation_logins import LOGIN_REFUSED
 lazy from .automation_manifest import REVISION_INPUT as REVISION, OperationManifest
 lazy from .automation_runs import (
     CHECK,
+    HeldWords,
     may_run,
     operation_registry,
     queue_follow_up,
@@ -740,9 +741,11 @@ class Approval:
     # Held because a machine it runs on refuses the login its run plays as:
     # that machine's finding's step.
     login: bool = False
+    # Held because another run holds its playbook or machines: that run.
+    in_way: HeldWords | None = None
 
 
-def approval_of(update: AppUpdate) -> Approval:
+def approval_of(update: AppUpdate, identity: str = "") -> Approval:
     """How approving ``update`` stands now. The applier is resolved as the
     approval resolves it (``applier``), so no surface offers a press it refuses."""
 
@@ -750,10 +753,11 @@ def approval_of(update: AppUpdate) -> Approval:
         update.containers,
         _unapprovable(update),
         f"Merges {update.label} and applies its merge commit",
+        identity,
     )
 
 
-def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approval:
+def apply_of(repository: str, head: str, items: tuple[Container, ...], identity: str = "") -> Approval:
     """How applying ``repository``'s default branch at ``head`` where ``items`` run stands now."""
 
     try:
@@ -761,12 +765,13 @@ def apply_of(repository: str, head: str, items: tuple[Container, ...]) -> Approv
     except PolicyError as refusal:
         return Approval(str(refusal), adopt=True)
     del manifest
-    return _approval(items, "", f"Applies {repository} at {head[:7]}")
+    return _approval(items, "", f"Applies {repository} at {head[:7]}", identity)
 
 
-def _approval(items: tuple[Container, ...], refused: str, does: str) -> Approval:
+def _approval(items: tuple[Container, ...], refused: str, does: str, identity: str) -> Approval:
     """Its press held back while no one playbook applies it, it is
-    ``refused``, or that playbook does not run where ``items`` run."""
+    ``refused``, that playbook does not run where ``items`` run, or a run
+    other than the update's own (``identity``, ``update_id``) is in its way."""
 
     try:
         manifest = applier()
@@ -782,8 +787,8 @@ def _approval(items: tuple[Container, ...], refused: str, does: str) -> Approval
     if logins_refused(manifest, hosts):
         return Approval(LOGIN_REFUSED, login=True)
     # A press while another run holds the playbook or its machines is refused (``queue_run``).
-    if busy := run_in_way(manifest, hosts):
-        return Approval(busy)
+    if (busy := run_in_way(manifest, hosts, SEQUENCE.filed().get(identity, ()))) is not None:
+        return Approval(busy.sentence, in_way=busy)
     interrupts = [f"{doing} {counted(len(names), 'name')}" for doing, names in interrupted(items)]
     said = ended(f"{does} on {get_text_list(list(hosts), 'and')}")
     return Approval(said=ended(f"{said} Interrupts {get_text_list(interrupts, 'and')}") if interrupts else said)

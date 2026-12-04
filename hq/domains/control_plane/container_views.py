@@ -65,7 +65,8 @@ def container_detail(resource: Any, request: Any) -> dict[str, Any]:
         "item": item,
         "plan": plan,
         "state": state,
-        "act": _act(state, request.get_full_path()),
+        # The press beside its card's line.
+        "act": state.control(request.get_full_path()) if state is not None else None,
         # The repository whose Compose files build its image on its host.
         "managed": managed_by(item) if item is not None and item.standing.built_here else None,
         # Where the operator names what its image is built from, when the image does not say.
@@ -95,16 +96,6 @@ def _problems(item: Any, request: Any) -> dict[str, tuple[Any, ...]]:
         ),
         "runtime": (*(row for rule, row in card if rule == HARDENING), *(item.posture.notes(drawn) if item else ())),
     }
-
-
-def _act(state: Any, back: str) -> Any:
-    """The press beside its card's line while a step is the person's and
-    nothing HQ asked is under way, drawn unusable with its reason while
-    something holds it back."""
-
-    if state is None or state.action is None or state.flow.at_work or state.flow.next is None:
-        return None
-    return state.action.control(back, refused=state.reason)
 
 
 class ContainerListView(PageMixin, TemplateView):
@@ -140,7 +131,7 @@ class ContainerListView(PageMixin, TemplateView):
         no_update = [group for group in needs if group not in update_now]
         # Each image to update offers the press its update stands on, as its finding does.
         back = self.request.get_full_path()
-        update_now = [{**group, "act": _act(update_state(group["containers"][0]), back)} for group in update_now]
+        update_now = [{**group, "act": update_state(group["containers"][0]).control(back)} for group in update_now]
         # Each reason is a section of its own, so its heading says what it holds.
         need_sections = [
             {
