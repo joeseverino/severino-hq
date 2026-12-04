@@ -34,13 +34,12 @@ of its repository instead: the production deploy, and the repository's alerts.
     {% fact "Update" icon="deploy" %}
       {% if standing.newer %}{% entity standing.release.url|outside label=update code=True %}{% else %}{% status update %}{% endif %}
     {% detail %}
-      {% if standing.built_here %}
-      {% elif standing.newer %}
+      {% if standing.newer %}
         {% if standing.release.published %}<small>released {{ standing.release.published|when_text }}</small>{% endif %}
         {% if standing.newer|length > 1 %}<small>newest of {{ standing.newer|length|counted:"newer release,newer releases" }}</small>{% endif %}
       {% elif standing.update_state == "current" %}
         <small>No newer version.</small>
-      {% else %}
+      {% elif standing.update_note %}
         <small>{{ standing.update_note }}</small>
       {% endif %}
       {% if standing.reading.said %}<small>{% include "partials/_reading_age.html" with reading=standing.reading only %}</small>{% endif %}
