@@ -1,19 +1,19 @@
 """The packages a checkout's suite lives in, and what the image's copy of it leaves out."""
 
 import re
+import subprocess
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[4]
 
 
 def packages(root: Path) -> tuple[str, ...]:
-    """A checkout's top-level Python packages: each directory at its root that holds an ``__init__.py``."""
+    """The packages a checkout's suite lives in, read from its tree so a new one joins every reader at
+    once: each directory at its root that holds an ``__init__.py`` and that git does not ignore."""
 
-    return tuple(sorted(entry.name for entry in root.iterdir() if (entry / "__init__.py").is_file()))
+    found = {entry.name for entry in root.iterdir() if (entry / "__init__.py").is_file()}
+    # git check-ignore exits 1 when it ignores none of them.
+    ignored = subprocess.run(["git", "check-ignore", *found], cwd=root, capture_output=True, text=True, check=False)
+    return tuple(sorted(found - set(ignored.stdout.split())))
 
-
-# The packages the suite lives in, read from the tree so a new one joins every reader at once.
-SUITE = packages(ROOT)
 
 # The image's copy of the checkout into /app, with what it leaves out.
 IMAGE_COPY = re.compile(r"^COPY ((?:--exclude=\S+ )+)\. /app$", re.MULTILINE)
