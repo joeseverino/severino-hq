@@ -26,7 +26,7 @@ from .tone import Phrase, Toned
 lazy from .freshness import reading_age
 
 if TYPE_CHECKING:
-    from .asks import Ask
+    from .asks import Ask, Standing
     from .entity_links import EntityLink
     from .freshness import Freshness
     from .pages import PageAction, RowMark, RowOrder
@@ -301,6 +301,18 @@ class Cell:
 
         said = Phrase(text, tone) if tone and not isinstance(text, Toned) else text
         return cls(status=_mark(said, href=url, **look)) if text else cls()
+
+    @classmethod
+    def standing(cls, standing: Standing, *, says_its_work: bool = False) -> Cell | None:
+        """How work stands, as every follower of it says it: its word in its
+        tone, linked to its page, then what it does; only the linked word
+        where the words beside it are that work's own (``says_its_work``),
+        and None when that leaves nothing to say."""
+
+        if says_its_work and not standing.url:
+            return None
+        note = (cls(standing.note, dot=True),) if standing.note and not says_its_work else ()
+        return replace(cls.toned(standing.label, standing.tone, standing.url), parts=note)
 
     @classmethod
     def chip(cls, name: str, title: str = "") -> Cell:

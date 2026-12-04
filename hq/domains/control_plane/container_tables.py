@@ -218,9 +218,8 @@ def _need_cells(group: Mapping[str, Any]) -> tuple[Cell, ...]:
         Cell(item.running.name, item.url, muted=True, parts=(Cell("on"), Cell(item.machine.name)))
         for item in group["containers"]
     )
-    if working := group.get("working"):
-        note = (Cell(working.note, dot=True),) if working.note else ()
-        runs = (*runs, replace(Cell.toned(working.label, working.tone, working.url), parts=note))
+    if (working := group.get("working")) and (worked := Cell.standing(working)):
+        runs = (*runs, worked)
     return (
         replace(image, below=(Below("", _need_lines(standing, plan)),)),
         Cell(plan.change_label, lines=(Cell(f"risk {plan.risk}", muted=True),))
