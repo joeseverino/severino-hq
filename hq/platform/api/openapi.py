@@ -347,7 +347,7 @@ class _Builder:
         method: str,
         view: Any,
         operation_id: str,
-        tag: str | None,
+        tag: str,
         **fields: Any,
     ) -> None:
         # An expansion's concrete operation can refuse with fewer codes than its view declares,
@@ -378,7 +378,7 @@ class _Builder:
         operation: dict[str, Any] = {
             "operationId": operation_id,
             "summary": summary,
-            **({"tags": [tag]} if tag else {}),
+            "tags": [tag],
             **fields,
             "security": [{BEARER: list(scopes)}],
             "responses": self._responses(view, codes, answer, held, links),
