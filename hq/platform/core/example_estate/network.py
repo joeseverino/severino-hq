@@ -5,7 +5,7 @@ import json
 from datetime import timedelta
 
 from hq.domains.control_plane.models import ManagedResource, ProviderConnection
-from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND
+from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, workers_dev_address
 from hq.domains.control_plane.observations.portainer import RUNTIME_KIND
 from hq.domains.control_plane.providers import record_spec
 
@@ -304,8 +304,8 @@ def zone():
                 "id": hexed("access-app", worker, length=32),
                 "name": f"{worker} previews",
                 "type": "self_hosted",
-                "domain": f"*-{worker}.example.workers.dev",
-                "destinations": [f"*-{worker}.example.workers.dev"],
+                "domain": workers_dev_address(f"*-{worker}", "example", on=True),
+                "destinations": [workers_dev_address(f"*-{worker}", "example", on=True)],
                 "session_duration": "24h",
                 "policies": [{"id": hexed("access-policy", worker, length=32), "name": "Service tokens"}],
             }

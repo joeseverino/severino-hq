@@ -5,7 +5,12 @@ account's workers.dev subdomain."""
 
 from django.utils.text import get_text_list
 
-from hq.domains.control_plane.observations.cloudflare import ACCESS_APP_KIND, WORKER_KIND, WorkerRecord
+from hq.domains.control_plane.observations.cloudflare import (
+    ACCESS_APP_KIND,
+    WORKER_KIND,
+    WorkerRecord,
+    workers_dev_address,
+)
 
 from .findings.model import Finding, FindingEstate, FindingRule
 from .findings.steps import Do
@@ -38,7 +43,8 @@ def _hosted(worker: WorkerRecord) -> tuple[str, ...]:
     """The Cloudflare-hosted addresses it answers at that no Access application
     stands in front of, as their facts say them."""
 
-    previews = f"*-{worker.name}.{worker.subdomain}.workers.dev" if worker.previews and worker.subdomain else ""
+    # Its Preview URLs as one pattern: each is <version or alias>-<worker> under the subdomain.
+    previews = workers_dev_address(f"*-{worker.name}", worker.subdomain, on=worker.previews)
     addresses = (
         (worker.workers_dev, worker.workers_dev),
         (previews, f"Preview URLs under {worker.subdomain}.workers.dev"),
