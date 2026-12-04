@@ -54,8 +54,8 @@ from hq.platform.core.template_parts import Option, Part, SlotsNode, answers, sl
 from hq.platform.core.templatetags.facts_tags import FACT
 from hq.platform.core.templatetags.status_tags import urgency_tone
 lazy from hq.domains.control_plane.provider_spec import expiry_phrase
-lazy from hq.platform.application import references, security
-lazy from hq.platform.application.freshness import LAST_READ, age_of
+lazy from hq.platform.application import freshness, references, security
+lazy from hq.platform.application.freshness import age_of
 lazy from hq.platform.application.moments import this_year
 lazy from hq.platform.application.problems import problems_about as _problems_about
 lazy from hq.platform.application.references import reference_of
@@ -309,10 +309,9 @@ def when(value, form: Annotated[str, Reads(one_of(tuple(_WHEN_FORMS)))] = ""):
 
 @register.filter
 def last_read(value):
-    """``{{ moment|last_read }}``: when a reading was taken, said as every page
-    says it (``freshness.LAST_READ``), its moment a ``when``."""
+    """``{{ moment|last_read }}``: when a reading was taken (``freshness.last_read``), its moment a ``when``."""
 
-    return format_html("{} {}", LAST_READ, when(value))
+    return mark_safe(freshness.last_read(value, when))  # noqa: S308 - HQ's own words around a moment ``when`` escaped
 
 
 @answers(register)

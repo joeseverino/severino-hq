@@ -45,15 +45,15 @@ OUT_OF_DATE = "Out of date"
 COULD_NOT_READ = "Could not be read"
 
 
-def last_read(at: datetime | str) -> str:
-    """When a reading was taken, as a sentence in plain text, worded as of
-    its reading (``moments.Reworded``)."""
+def last_read(at: datetime | str, moment: Callable[[datetime | str], str] = when) -> str:
+    """When a reading was taken, its moment in ``moment``'s words (a page's ``<time>``,
+    else plain text), worded as of its reading (``moments.Reworded``)."""
 
-    return Reworded(_last_read, at)
+    return Reworded(_last_read, at, moment)
 
 
-def _last_read(at: datetime | str) -> str:
-    return f"{LAST_READ} {when(at)}"
+def _last_read(at: datetime | str, moment: Callable[[datetime | str], str]) -> str:
+    return f"{LAST_READ} {moment(at)}"
 
 
 @dataclass(frozen=True, slots=True)
