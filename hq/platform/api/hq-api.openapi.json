@@ -1591,6 +1591,10 @@
               "operations.stated.host",
               "operations.stated.kind",
               "operations.stated.records",
+              "operations.check",
+              "operations.preview",
+              "operations.preview.host",
+              "operations.preview.lines",
               "operations.effect",
               "operations.attempts",
               "operations.profile",
@@ -1705,6 +1709,10 @@
               "stated.host",
               "stated.kind",
               "stated.records",
+              "check",
+              "preview",
+              "preview.host",
+              "preview.lines",
               "effect",
               "attempts",
               "profile",
@@ -3216,6 +3224,10 @@
               "stated.host",
               "stated.kind",
               "stated.records",
+              "check",
+              "preview",
+              "preview.host",
+              "preview.lines",
               "effect",
               "attempts",
               "profile",
@@ -7264,7 +7276,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "business_use_percentage": {
                 "$ref": "#/components/schemas/BusinessUseShare"
@@ -7763,6 +7775,33 @@
         "required": [
           "ok",
           "data"
+        ],
+        "type": "object"
+      },
+      "AutomationRunApplyRequest": {
+        "additionalProperties": false,
+        "description": "A capability call: the command, the record it acts on, and that record as it was last read.",
+        "properties": {
+          "expected_updated_at": {
+            "$ref": "#/components/schemas/ExpectedUpdatedAt"
+          },
+          "payload": {
+            "additionalProperties": false,
+            "description": "The preview to apply, by its run's id.",
+            "properties": {
+              "operation_id": {
+                "description": "The preview to apply. Its `operation.id`; only one that passed is applied.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "operation_id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
         ],
         "type": "object"
       },
@@ -8274,7 +8313,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "One entry, as every surface states it.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "about": {
                 "$ref": "#/components/schemas/CalendarEntryAbout",
@@ -8699,7 +8738,7 @@
             "description": "The list its targets are read from, by the name `describe_resources` gives it; null for none."
           },
           "summary": {
-            "description": "What the command does, in a sentence.",
+            "description": "What the command does beyond what its label says, in a sentence; empty for none.",
             "type": "string"
           }
         },
@@ -10555,7 +10594,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "admin_notes": {
                 "$ref": "#/components/schemas/AdminNotes"
@@ -11707,7 +11746,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "content_type": {
                 "$ref": "#/components/schemas/ContentType",
@@ -13714,7 +13753,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "doc_id": {
                 "$ref": "#/components/schemas/DocId",
@@ -15383,7 +15422,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "about": {
                 "$ref": "#/components/schemas/ExpenseAbout",
@@ -18417,7 +18456,7 @@
                 "title": "Declared host unit spec"
               }
             ],
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "enabled": {
                 "description": "Whether HQ keeps the live record as it expects.",
@@ -22269,6 +22308,9 @@
           "by": {
             "$ref": "#/components/schemas/_Work/properties/by"
           },
+          "check": {
+            "$ref": "#/components/schemas/_Work/properties/check"
+          },
           "condition": {
             "anyOf": [
               {
@@ -22323,6 +22365,9 @@
           "playbook": {
             "description": "The id of the playbook a run runs; empty for any other operation.",
             "type": "string"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/_Work/properties/preview"
           },
           "profile": {
             "$ref": "#/components/schemas/_Evidence/properties/profile"
@@ -22389,6 +22434,8 @@
           "finished_at",
           "duration_seconds",
           "stated",
+          "check",
+          "preview",
           "effect",
           "attempts",
           "profile",
@@ -22432,6 +22479,9 @@
           },
           "by": {
             "$ref": "#/components/schemas/_WorkPartial/properties/by"
+          },
+          "check": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/check"
           },
           "condition": {
             "anyOf": [
@@ -22486,6 +22536,9 @@
           },
           "playbook": {
             "$ref": "#/components/schemas/OperationItem/properties/playbook"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/preview"
           },
           "profile": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
@@ -25371,7 +25424,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "category": {
                 "$ref": "#/components/schemas/ProjectCategory",
@@ -27305,7 +27358,7 @@
           },
           "payload": {
             "additionalProperties": false,
-            "description": "The command: the fields its input schema names.",
+            "description": "A field left out keeps its value.",
             "properties": {
               "amount": {
                 "anyOf": [
@@ -31343,6 +31396,41 @@
         },
         "type": "object"
       },
+      "StatedPreview": {
+        "additionalProperties": false,
+        "description": "What a run's playbook said a change would do on one machine.",
+        "properties": {
+          "host": {
+            "description": "The machine.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "What it said, line by line, as Ansible printed it.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "StatedPreviewPartial": {
+        "additionalProperties": false,
+        "description": "What a run's playbook said a change would do on one machine.",
+        "properties": {
+          "host": {
+            "$ref": "#/components/schemas/StatedPreview/properties/host"
+          },
+          "lines": {
+            "$ref": "#/components/schemas/StatedPreview/properties/lines"
+          }
+        },
+        "type": "object"
+      },
       "StatedReading": {
         "additionalProperties": false,
         "description": "One kind of reading a run's playbook stated of one machine.",
@@ -34354,6 +34442,9 @@
           "by": {
             "$ref": "#/components/schemas/_Work/properties/by"
           },
+          "check": {
+            "$ref": "#/components/schemas/_Work/properties/check"
+          },
           "correlation": {
             "$ref": "#/components/schemas/_Work/properties/correlation"
           },
@@ -34394,6 +34485,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_Evidence/properties/matched"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/_Work/properties/preview"
           },
           "profile": {
             "$ref": "#/components/schemas/_Evidence/properties/profile"
@@ -34448,6 +34542,8 @@
           "finished_at",
           "duration_seconds",
           "stated",
+          "check",
+          "preview",
           "effect",
           "attempts",
           "profile",
@@ -34512,6 +34608,9 @@
           "by": {
             "$ref": "#/components/schemas/_WorkPartial/properties/by"
           },
+          "check": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/check"
+          },
           "correlation": {
             "$ref": "#/components/schemas/_WorkPartial/properties/correlation"
           },
@@ -34550,6 +34649,9 @@
           },
           "matched": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/matched"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/_WorkPartial/properties/preview"
           },
           "profile": {
             "$ref": "#/components/schemas/_EvidencePartial/properties/profile"
@@ -34866,6 +34968,10 @@
             "description": "Who asked for it, through which door, and who approved it, as Runs names them.",
             "type": "string"
           },
+          "check": {
+            "description": "Whether it is a preview: its playbook run in Ansible's check mode.",
+            "type": "boolean"
+          },
           "correlation": {
             "description": "The correlation id its asker sent; empty when it sent none.",
             "type": "string"
@@ -34903,6 +35009,13 @@
             "description": "The machines it acts on, each by its name in HQ.",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "preview": {
+            "description": "What its playbook said a change would do, by machine; empty when it said nothing.",
+            "items": {
+              "$ref": "#/components/schemas/StatedPreview"
             },
             "type": "array"
           },
@@ -34966,7 +35079,9 @@
           "started_at",
           "finished_at",
           "duration_seconds",
-          "stated"
+          "stated",
+          "check",
+          "preview"
         ],
         "type": "object"
       },
@@ -34982,6 +35097,9 @@
           },
           "by": {
             "$ref": "#/components/schemas/_Work/properties/by"
+          },
+          "check": {
+            "$ref": "#/components/schemas/_Work/properties/check"
           },
           "correlation": {
             "$ref": "#/components/schemas/_Work/properties/correlation"
@@ -35000,6 +35118,13 @@
           },
           "hosts": {
             "$ref": "#/components/schemas/_Work/properties/hosts"
+          },
+          "preview": {
+            "description": "What its playbook said a change would do, by machine; empty when it said nothing.",
+            "items": {
+              "$ref": "#/components/schemas/StatedPreviewPartial"
+            },
+            "type": "array"
           },
           "resource": {
             "$ref": "#/components/schemas/_Work/properties/resource"
@@ -35718,7 +35843,6 @@
     },
     "/api/v2/capabilities/asset.create/": {
       "post": {
-        "description": "Add a new asset.",
         "operationId": "assetCreateV2",
         "parameters": [
           {
@@ -35793,7 +35917,6 @@
     },
     "/api/v2/capabilities/asset.delete/": {
       "post": {
-        "description": "Delete one asset.",
         "operationId": "assetDeleteV2",
         "parameters": [
           {
@@ -35868,7 +35991,6 @@
     },
     "/api/v2/capabilities/asset.update/": {
       "post": {
-        "description": "Change one asset. A field left out keeps its value.",
         "operationId": "assetUpdateV2",
         "parameters": [
           {
@@ -35939,6 +36061,101 @@
         ],
         "x-hq-capability": "asset.update",
         "x-hq-effect": "remote_write"
+      }
+    },
+    "/api/v2/capabilities/automation.run.apply/": {
+      "post": {
+        "description": "Apply what a preview showed: run its playbook again, acting, on the same machines with the same inputs.",
+        "operationId": "automationRunApplyV2",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationRunApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunAskedSuccess"
+                }
+              }
+            },
+            "description": "Success.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControl"
+              }
+            },
+            "links": {
+              "getRunsV2": {
+                "operationId": "getRunsV2",
+                "parameters": {
+                  "path.identifier": "$response.body#/data/operation/id"
+                }
+              }
+            }
+          },
+          "202": {
+            "$ref": "#/components/responses/AwaitingApprovalAccepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/UntargetedChangeBadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ChangeForbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/ChangeNotFound"
+          },
+          "405": {
+            "$ref": "#/components/responses/MethodNotAllowed"
+          },
+          "409": {
+            "$ref": "#/components/responses/ChangeConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/ChangeTooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "manage_infrastructure"
+            ]
+          }
+        ],
+        "summary": "Apply preview",
+        "tags": [
+          "hq.jobs"
+        ],
+        "x-hq-capability": "automation.run.apply",
+        "x-hq-effect": "infrastructure_change"
       }
     },
     "/api/v2/capabilities/automation.run.cancel/": {
@@ -36188,7 +36405,7 @@
     },
     "/api/v2/capabilities/calendar.entry.update/": {
       "post": {
-        "description": "Change one of your events on the calendar. A field left out keeps its value.",
+        "description": "Change one of your events on the calendar.",
         "operationId": "calendarEntryUpdateV2",
         "parameters": [
           {
@@ -36488,7 +36705,7 @@
     },
     "/api/v2/capabilities/contact.submission.review/": {
       "post": {
-        "description": "Mark one message read, replied, archived or spam, and keep a note on it. A field left out keeps its value.",
+        "description": "Mark one message read, replied, archived or spam, and keep a note on it.",
         "operationId": "contactSubmissionReviewV2",
         "parameters": [
           {
@@ -36563,7 +36780,6 @@
     },
     "/api/v2/capabilities/content.create/": {
       "post": {
-        "description": "Add a new content item.",
         "operationId": "contentCreateV2",
         "parameters": [
           {
@@ -36638,7 +36854,6 @@
     },
     "/api/v2/capabilities/content.delete/": {
       "post": {
-        "description": "Delete one content item.",
         "operationId": "contentDeleteV2",
         "parameters": [
           {
@@ -36713,7 +36928,6 @@
     },
     "/api/v2/capabilities/content.update/": {
       "post": {
-        "description": "Change one content item. A field left out keeps its value.",
         "operationId": "contentUpdateV2",
         "parameters": [
           {
@@ -37088,7 +37302,6 @@
     },
     "/api/v2/capabilities/documentation.create/": {
       "post": {
-        "description": "Add a new document.",
         "operationId": "documentationCreateV2",
         "parameters": [
           {
@@ -37163,7 +37376,6 @@
     },
     "/api/v2/capabilities/documentation.delete/": {
       "post": {
-        "description": "Delete one document.",
         "operationId": "documentationDeleteV2",
         "parameters": [
           {
@@ -37313,7 +37525,6 @@
     },
     "/api/v2/capabilities/documentation.update/": {
       "post": {
-        "description": "Change one document. A field left out keeps its value.",
         "operationId": "documentationUpdateV2",
         "parameters": [
           {
@@ -37388,7 +37599,6 @@
     },
     "/api/v2/capabilities/expense.create/": {
       "post": {
-        "description": "Add a new expense.",
         "operationId": "expenseCreateV2",
         "parameters": [
           {
@@ -37463,7 +37673,6 @@
     },
     "/api/v2/capabilities/expense.delete/": {
       "post": {
-        "description": "Delete one expense.",
         "operationId": "expenseDeleteV2",
         "parameters": [
           {
@@ -37538,7 +37747,6 @@
     },
     "/api/v2/capabilities/expense.update/": {
       "post": {
-        "description": "Change one expense. A field left out keeps its value.",
         "operationId": "expenseUpdateV2",
         "parameters": [
           {
@@ -38590,7 +38798,7 @@
     },
     "/api/v2/capabilities/infrastructure.resource.update/": {
       "post": {
-        "description": "Change HQ's copy of a record. HQ then applies it to the live system. A field left out keeps its value.",
+        "description": "Change HQ's copy of a record. HQ then applies it to the live system.",
         "operationId": "infrastructureResourceUpdateV2",
         "parameters": [
           {
@@ -39251,7 +39459,6 @@
     },
     "/api/v2/capabilities/project.create/": {
       "post": {
-        "description": "Add a new project.",
         "operationId": "projectCreateV2",
         "parameters": [
           {
@@ -39326,7 +39533,6 @@
     },
     "/api/v2/capabilities/project.delete/": {
       "post": {
-        "description": "Delete one project.",
         "operationId": "projectDeleteV2",
         "parameters": [
           {
@@ -39627,7 +39833,6 @@
     },
     "/api/v2/capabilities/project.update/": {
       "post": {
-        "description": "Change one project. A field left out keeps its value.",
         "operationId": "projectUpdateV2",
         "parameters": [
           {
@@ -39777,7 +39982,7 @@
     },
     "/api/v2/capabilities/receipt.update/": {
       "post": {
-        "description": "Change a receipt's details. The file itself does not change. A field left out keeps its value.",
+        "description": "Change a receipt's details. The file itself does not change.",
         "operationId": "receiptUpdateV2",
         "parameters": [
           {
@@ -40247,6 +40452,7 @@
                 "asset.create",
                 "asset.delete",
                 "asset.update",
+                "automation.run.apply",
                 "automation.run.cancel",
                 "calendar.entry.create",
                 "calendar.entry.delete",
@@ -40559,6 +40765,7 @@
                 "posture-unmet",
                 "automation-worker-absent",
                 "login-refused",
+                "head-change-waits",
                 "offsite-backup-late",
                 "event-channel-silent",
                 "events-worker-behind",

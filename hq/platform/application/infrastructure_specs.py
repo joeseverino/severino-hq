@@ -29,7 +29,7 @@ from .entity_links import page_url, record_name
 from .integration_specs import CapabilitySpec, DetailRead, ListFilter, ListRead, ResourceSpec, typed_keys
 from .labels import adding, lower_first, one
 from .policy_fixes import allow_reach, remove_empty_groups, remove_loopback_ports
-from .records.commands import EDIT, KEPT
+from .records.commands import EDIT
 from .references import Reference
 from .resource_capabilities import MACHINE_DETAILS
 from .resource_refusals import INFRASTRUCTURE
@@ -71,7 +71,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             "infrastructure.resource.update",
-            f"Change HQ's copy of a record. HQ then applies it to the live system. {KEPT}",
+            "Change HQ's copy of a record. HQ then applies it to the live system.",
             Effect.REMOTE_WRITE,
             Capability.MANAGE_INFRASTRUCTURE,
             infrastructure.ManagedResourceCommand,

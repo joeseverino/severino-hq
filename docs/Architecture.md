@@ -1562,6 +1562,7 @@ or one out of range is refused when it is built. What it holds, and why:
 | `retry` | `never`, `observe_first` or `safe` | After an uncertain failure, whether the run may repeat, or must be observed first. |
 | `fixes` | The finding rules a run of it fixes, `filesystem-nearly-full`; empty by default | A finding of one about a machine it may run on offers its Run page, the machine chosen, as a remedy. It grants nothing: the run is authorized, approved and held as any other, and it is left out of what a run binds to. |
 | `readings` | The kinds of reading a run states through `set_stats`, `apps.pull`; empty for one that states its result alone | Whoever asks for a run knows what to read back. Each is a kind HQ declares the words of (`work_runs.wording`), so an adoption refuses one it does not, and it is left out of what a run binds to. |
+| `previews_head` | Whether HQ previews it at each new head of its repository's default branch; false by default | A merge reaches its machines only through a person's press ([Applying each head](#applying-each-head)). Only a change written for named hosts whose one required input is `revision` may say so, and it is left out of what a run binds to. |
 
 `admits(kind, host)` says whether a target is one the manifest names.
 
@@ -1580,7 +1581,7 @@ A procedure is a playbook, `<name>.yml`, with a sidecar beside it,
 `<name>.hq.yml`, anywhere in the repository. The sidecar says what HQ needs to
 know that Ansible has no word for. That is the manifest's `id`, `target_kinds`,
 `hosts`, `delegates_to`, `privilege`, `effect`, `timeout_seconds`, `recovery`, `retry`,
-`fixes` and `readings`, as the table above has them. It also holds `inputs`, which gives each text input
+`fixes`, `readings` and `previews_head`, as the table above has them. It also holds `inputs`, which gives each text input
 its roles' argument specs declare a `pattern` and a `max_length`. The rest is
 Ansible's own, read from the playbook and its roles at the commit ([Scanning
 the playbooks](#scanning-the-playbooks)), and a sidecar names no playbook,
@@ -1601,6 +1602,25 @@ the reader to fill. A playbook with an optional input the finding does not
 fill is not offered, since left to its default it reads what it picks (the
 host's newest pull) rather than what the finding is about. The form still
 validates every input and a run still goes through the canonical capability.
+
+### Applying each head
+
+A playbook whose sidecar says `previews_head` reaches its machines the way
+Argo CD's manual sync does: a diff of each commit, then one press. Each time a
+reading of the repositories is stored, HQ queues a preview of it, as itself,
+at the head of the source's default branch, on the hosts it names, once for
+each head (`automation_sources.preview_heads`). The preview is the run in check mode,
+so it applies nothing. Its way (`automation_sources.HEAD`, on the playbook's record)
+stands at Approve while the preview's `host.recap` says a task would change,
+and raises a finding until it is applied. The preview's page draws what each
+machine would change and the press that applies it,
+`automation.run.apply`, which queues the same playbook as adopted then, on
+the same machines with the same inputs, acting, once for that preview, as
+AWX runs a check job's template. Its security properties: HQ asks by itself
+only for previews; an apply is a person's press, or an agent's held for one,
+and it runs only the playbook that was previewed, refused once another is
+adopted; the revision a preview names is judged on the host, by whatever the
+playbook runs there.
 
 ### Checking a repository of playbooks
 
@@ -2147,7 +2167,8 @@ result. The `runs` read carries each reading as stated; the run's page says
 each record in the words its kind declares, a swept reading's
 `ObservationSpec` (`title`, `describe`) or a playbook's own `StatedKind`
 (the applier's `apps.pull` and `apps.receipt`, `app_update_approval.PULLED_KIND`
-and `RECEIPT_KIND`), names and
+and `RECEIPT_KIND`, and Ansible's recap of each host, `host_recap.RECAP_KIND`),
+draws each machine's preview under Changes, names and
 counts a kind HQ declares nothing of, and folds the readings as stated under
 Raw data (`work_runs.wording`). A
 journal names each claim before it is sent and records a run once it starts,

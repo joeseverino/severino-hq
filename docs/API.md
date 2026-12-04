@@ -958,7 +958,8 @@ one answer. The exceptions are the shapes that are MCP's own: `get_findings`
 (`dashboard_answer.AgentSnapshot`) and `describe_capabilities`
 (`capability_answer`). `describe_capabilities` answers in two levels, as an API
 catalog is read. With no `name` and no `resource`, it is an index of each
-capability's name, label, summary, effect and resource, without its schema,
+capability's name, label, effect and resource, and its summary where it says
+more than its label, without its schema,
 and `refused` on one the caller lacks a permission for. Narrowed, it is each entry in full, as `/api/v2/capabilities/`
 answers it. The definitions the entries' `input_schema`s share are held once in
 the answer's root `$defs`, which each `#/$defs/<name>` there points to. The API

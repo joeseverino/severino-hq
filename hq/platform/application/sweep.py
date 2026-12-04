@@ -33,7 +33,7 @@ from .inventory import (
 from .read_requests import askers, settle_read_requests
 from .zones import RECORD_KIND, adopt_discovered_records
 lazy from . import automation_adoption, host_sections, problems, release_snapshots
-lazy from .automation_sources import SCAN, scan_when_due
+lazy from .automation_sources import PREVIEW_HEAD, SCAN, preview_heads, scan_when_due
 lazy from .cadence import ask
 lazy from .first_seen import look_due
 lazy from .public_registry import registry_due
@@ -78,7 +78,7 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
     with bindings.audit_operation(operation=automation_adoption.ADOPT, principal=principal):
         serialized(partial(automation_adoption.derive_records, principal=principal))
     # What each host section derives from the readings just stored, and a
-    # playbook source whose branch moved is scanned again.
+    # playbook source whose branch moved is scanned again and previewed.
     for descriptor in host_sections.HOST_DOMAINS:
         if descriptor.swept:
             serialized(partial(host_sections.load(descriptor.swept), payload.keys(), principal=principal))
@@ -86,6 +86,9 @@ def record_sweep(payload: dict[str, Any], *, admitted: Admitted) -> dict[str, An
         # HQ's own act too, so the scan's rows say HQ asked for it.
         with bindings.audit_operation(operation=SCAN, principal=principal):
             serialized(partial(scan_when_due, principal=principal))
+        # And a playbook that previews each head is previewed at a new one.
+        with bindings.audit_operation(operation=PREVIEW_HEAD, principal=principal):
+            serialized(partial(preview_heads, principal=principal))
     # And everything already declared that the sweep just found unchanged, so
     # a declaration nothing touched still reads as observed.
     confirmed = serialized(partial(confirm_observed, payload))

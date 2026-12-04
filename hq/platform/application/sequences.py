@@ -651,7 +651,9 @@ def of_record(kind: str, key: str) -> Sequence | None:
     """The way of the record ``key`` names, where a workflow's subjects are records of ``kind``."""
 
     spec = record_way(kind)
-    return spec.of(subject) if spec is not None and (subject := spec.now().get(key)) is not None else None
+    way = spec.of(subject) if spec is not None and (subject := spec.now().get(key)) is not None else None
+    # A record whose way passes through no step has none.
+    return way if way is not None and way.steps else None
 
 
 def spoken_for(resource: ManagedResource) -> bool:

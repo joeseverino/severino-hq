@@ -33,8 +33,9 @@ class Records:
     on_delete: str = ""
     # The records any reader may count; every row when empty.
     visible: str = ""
-    # (verb, summary, label) where the derived wording would say less than it
-    # should; an empty one keeps the derived.
+    # (verb, summary, label) where the derived label says less than the
+    # command does: a summary it has none of, or a label in place of the
+    # derived one; an empty one keeps the derived.
     wording: tuple[tuple[str, str, str], ...] = ()
     # (verb, variant, words): a mode a page offers its command in (``CapabilitySpec.variants``).
     variants: tuple[tuple[str, str, str], ...] = ()

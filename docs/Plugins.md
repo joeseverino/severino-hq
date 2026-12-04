@@ -844,7 +844,8 @@ declared `@keeps(Kept(read))`, where `read` answers the stored record by its
 target as a caller sends it (`as_sent(record, Command, {})`); HQ lays what was
 sent over that before it builds the command. The handler sets only
 `written(command, sent)` on the record, locked, so a field changed since the
-caller's read and not sent stands. Its summary ends with `KEPT`. All five
+caller's read and not sent stands. Its input schema says a field left out
+keeps its value, so its summary does not. All four
 come from `hq_sdk.capabilities`, and the host's composed suite refuses an
 update that would reset a field it was not sent.
 

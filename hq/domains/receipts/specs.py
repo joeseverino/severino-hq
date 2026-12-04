@@ -16,7 +16,6 @@ from hq.platform.application.integration_specs import (
     ResourceSpec,
 )
 from hq.platform.application.labels import adding
-from hq.platform.application.records.commands import KEPT
 from hq.platform.application.records.fields import RecordId
 from hq.platform.application.resources import BoundedQuery, SearchText
 from hq.platform.application.search_contracts import SearchDefinition
@@ -49,7 +48,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
         ),
         CapabilitySpec(
             receipts.REPLACE,
-            f"Replace a receipt's file, and change its details with it. {KEPT}",
+            "Replace a receipt's file, and change its details with it.",
             Effect.REMOTE_WRITE,
             authority,
             receipts.ReceiptUploadCommand,

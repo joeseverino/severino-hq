@@ -79,9 +79,7 @@ def capabilities() -> tuple[CapabilitySpec, ...]:
     return (
         CapabilitySpec(
             contact_submissions.REVIEW,
-            # Its last sentence is records.KEPT, which test_record_updates_told holds it to.
-            "Mark one message read, replied, archived or spam, and keep a note on it. "
-            "A field left out keeps its value.",
+            "Mark one message read, replied, archived or spam, and keep a note on it.",
             Effect.REMOTE_WRITE,
             Capability.MANAGE_CONTACTS,
             ContactReviewCommand,

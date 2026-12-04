@@ -30,7 +30,7 @@ from .routes import reverse
 from .sequences import PERSON, Example, Read, SequenceSpec, Step, StepSpec
 from .tone import Tone
 from .ui import ended
-lazy from .app_update_approval import RECEIPT, REFUSED, host_runs, pull_applied, waits_on
+lazy from .app_update_approval import RECEIPT, REFUSED, pull_applied, waits_on
 lazy from .automation_manifest import REVISION_INPUT as REVISION
 lazy from .automation_runs import CHECK
 lazy from .resource_operations import OperationAsked, operation_asked, refusal
@@ -229,9 +229,6 @@ def _apply(state: UpdateState) -> Read | None:
     # Applied only where every machine's pull released every app.
     if not pull_applied(run_row(apply).evidence.stated):
         return Read(_ran(apply, ended="Incomplete"), parts, yours=True)
-    # A merge that changed a machine's own half waits on a host run the pull never makes.
-    if host := host_runs(run_row(apply).evidence.stated):
-        return Read(Standing(FAILED, host, word="Needs a host run", url=run_row(apply).url), parts, yours=True)
     # Still merged and not applied, so a container read since it ended runs the pin from before it.
     if state.kind == UpdateKind.MERGED and (behind := _read_since(_items(state), apply.completed_at)):
         said = dotted(*(f"{item.running.name} runs {item.standing.tag}" for item in behind))
@@ -348,8 +345,6 @@ UPDATE = SequenceSpec(
         # A commit merged since that leaves the app alone keeps its failed apply on its card.
         "not-applied-merged-since": Example("update-not-applied-merged-since", _UPDATED, APPLY, FAILED),
         "applied": Example("update-applied", _UPDATED),
-        # Applied by a merge that changed the machine's own half too.
-        "host-run": Example("update-applied-host-changed", _UPDATED, APPLY, FAILED),
         "merged": Example("app-updates", _MERGED, APPLY, IDLE),
     },
 )

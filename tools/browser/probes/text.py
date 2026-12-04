@@ -429,7 +429,7 @@ IDENTIFIER = "code, kbd, samp, time, .token, [data-entity]"
 # letters do; an inline block moves whole, one word, and an item of a
 # wrapping flex line (a dot list's part) stands its line's gap from the one
 # before. A line
-# the markup ends (`<br>`) is no break.
+# the markup ends (`<br>`, a newline a `<pre>` keeps) is no break.
 LINES_SHORT_OF_THEIR_ROOM = (
     "(unseen) => {"
     + DESCRIBE
@@ -549,6 +549,13 @@ LINES_SHORT_OF_THEIR_ROOM = (
       while (drawn !== block && getComputedStyle(drawn).display === 'contents') drawn = drawn.parentElement;
       if (!drawn.checkVisibility()) continue;
       const text = node.textContent;
+      // A newline its box keeps (`<pre>`, `white-space: pre-line`) ends a
+      // line where it was written, as a `<br>` does.
+      const kept = getComputedStyle(drawn);
+      const keepsBreaks = /^(preserve|preserve-breaks|break-spaces)$/.test(kept.whiteSpaceCollapse)
+        || /^(pre|break-spaces)/.test(kept.whiteSpace);
+      const endsLine = (gap) => keepsBreaks && gap.includes('\\n');
+      if (words.length && endsLine(text.match(/^[ \\t\\n\\r\\f]*/)[0])) words.at(-1).ended = true;
       for (const match of text.matchAll(/[^ \\t\\n\\r\\f]+/g)) {
         const end = match.index + match[0].length;
         range.setStart(node, match.index);
@@ -566,6 +573,7 @@ LINES_SHORT_OF_THEIR_ROOM = (
         if ((open && match.index === 0 && words.length) || (whole && words.at(-1)?.held === whole)) words.at(-1).push(...pieces);
         else words.push(Object.assign(pieces, { home: home(node), held: whole }));
         open = end === text.length;
+        if (endsLine(text.slice(end).match(/^[ \\t\\n\\r\\f]*/)[0])) words.at(-1).ended = true;
       }
       if (/[ \\t\\n\\r\\f]$/.test(text) || text === '') open = false;
     }
@@ -635,6 +643,7 @@ _LINE_ENDS = (
             ('eeee <span style="white-space: nowrap">ff gggg</span>', "10ch"),
             ('<div style="padding-inline-end: 8ch">hhhh iiii jjjj</div>', "20ch"),
             ("example aaaa bbbb cccc dddd", "24ch; text-wrap: balance"),
+            ('<div>kk</div><pre style="margin: 0">ll\nmm nn</pre>', "20ch"),
         )
     )
     + "</tr></tbody></table>"

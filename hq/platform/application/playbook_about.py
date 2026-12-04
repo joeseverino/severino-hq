@@ -102,6 +102,11 @@ def about(manifest: OperationManifest, principal: Principal) -> CommandAbout:
             if manifest.readings
             else ()
         ),
+        *(
+            (CommandFact("Previews", "Each new head of its branch, which you approve to apply"),)
+            if manifest.previews_head
+            else ()
+        ),
         CommandFact("Adopted commit", manifest.revision[:SHORT_REVISION]),
         CommandFact("Playbook file", manifest.playbook),
     )

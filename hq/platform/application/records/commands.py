@@ -24,7 +24,7 @@ from .declaration import Records
 
 # What a person calls the target, by kind.
 _TARGET_NAMES = {"slug": "slug", "integer": "ID", "doc_id": "ID", "key": "key"}
-# What an update says of a field its caller leaves out (``records.saves.written``).
+# What an update's input schema says of a field its caller leaves out (``records.saves.written``).
 KEPT = "A field left out keeps its value."
 # What opens every record's form, and so what its update is called: "Edit an asset".
 EDIT = "Edit"
@@ -78,7 +78,7 @@ def as_an_update_declares(schema: dict[str, Any], always_sent: frozenset[str] = 
         name: {key: value for key, value in declared.items() if key != "default"}
         for name, declared in schema.get("properties", {}).items()
     }
-    updated = {**schema, "properties": properties}
+    updated = {**schema, "properties": properties, "description": KEPT}
     required = [name for name in schema.get("required", ()) if name in always_sent]
     if required:
         updated["required"] = required
@@ -90,30 +90,10 @@ def as_an_update_declares(schema: dict[str, Any], always_sent: frozenset[str] = 
 def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
     title = records.title or records.noun
     command = load(records.command)
-    # verb, declared, effect, permission, command, handler, summary, label, targeted
+    # verb, declared, effect, permission, command, handler, label, targeted
     verbs = (
-        (
-            "create",
-            records.create,
-            Effect.REMOTE_WRITE,
-            records.write,
-            command,
-            records.save,
-            ended(f"Add a new {title}"),
-            adding(title),
-            False,
-        ),
-        (
-            "update",
-            True,
-            Effect.REMOTE_WRITE,
-            records.write,
-            command,
-            records.save,
-            ended(f"Change one {title}"),
-            f"{EDIT} {one(title)}",
-            True,
-        ),
+        ("create", records.create, Effect.REMOTE_WRITE, records.write, command, records.save, adding(title), False),
+        ("update", True, Effect.REMOTE_WRITE, records.write, command, records.save, f"{EDIT} {one(title)}", True),
         (
             "delete",
             True,
@@ -121,7 +101,6 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
             records.delete,
             DeleteCommand,
             deleter(records.resource),
-            ended(f"Delete one {title}"),
             f"Delete {one(title)}",
             True,
         ),
@@ -131,7 +110,8 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
     return tuple(
         CapabilitySpec(
             f"{records.noun}.{verb}",
-            _keeping(verb, wording.get(verb, ("", ""))[0] or summary),
+            # Its label says what it does; a domain's own wording says more.
+            wording.get(verb, ("", ""))[0],
             effect,
             permission,
             command_type,
@@ -144,16 +124,9 @@ def _specs(records: Records) -> tuple[CapabilitySpec, ...]:
             verb={"update": EDIT, "delete": DELETE}.get(verb, ""),
             variants=tuple((variant, words) for of, variant, words in records.variants if of == verb),
         )
-        for verb, declared, effect, permission, command_type, handler, summary, label, targeted in verbs
+        for verb, declared, effect, permission, command_type, handler, label, targeted in verbs
         if declared
     )
-
-
-def _keeping(verb: str, summary: str) -> str:
-    """An update's summary, which says what it does with a field left out,
-    whatever its domain's own wording says first."""
-
-    return f"{summary} {KEPT}" if verb == "update" else summary
 
 
 def capability_specs() -> tuple[CapabilitySpec, ...]:
